@@ -3,18 +3,21 @@
 //! `operator` event in this node's device seat; an edit adds a version and
 //! keeps every earlier one (PIN-04). No other verb, tool or file makes or
 //! changes a pin but `parinn intent set`, for a room's intent, and an
-//! accepted configuration (I2). `pin list` whose output is not a terminal is a
-//! recall tool: it writes the events holding each pin's current version and
-//! the pin candidates inside the envelope and records the recall (OWN-12,
-//! RCL-07).
+//! accepted configuration (I2). `pin list` names the version each pin
+//! qualifies by (PIN-10) and shows no quarantined text (VIEW-11). Where its
+//! output is not a terminal it is a recall tool: it writes the events
+//! holding each pin's newest version and the pin candidates inside the
+//! envelope and records the recall (OWN-12, RCL-07).
 
+use std::collections::BTreeSet;
 use std::io::Write;
 
 use administration::AdminError;
 use administration::act::{self, Act};
 use administration::pin::{self, Candidate, Pin};
+use administration::quarantine::Quarantine;
 use audit::entry::{Counter, Kind, Occurrence};
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, Seq};
 use redaction::Redactor;
 use serde_json::json;
 
@@ -511,39 +514,33 @@ fn list(
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
-    let writer = taking.node.device_writer();
-    let read = |e: administration::AdminError| failed(OP, &e, stderr);
-    let acts = act::acts(&taking.store, &taking.node).map(|acts| pin::pins(&acts));
-    let candidates = pin::candidates(&taking.store, &taking.node);
-    let both = acts.and_then(|p| candidates.map(|c| (p, c)));
+    let listed = Listed::of(&taking).map_err(|e| failed(OP, &e, stderr));
 
-    both.map_err(read).map_or_else(
+    listed.map_or_else(
         |code| code,
-        |(p, c)| match ctx.terminal {
-            true => written(write_listing(writer, &p, &c, as_json, stdout), stderr),
-            false => recall_listing(ctx, taking, &p, &c, cursor.as_deref(), stdout, stderr),
+        |listed| match ctx.terminal {
+            true => written(listed.write(as_json, stdout), stderr),
+            false => recall_listing(ctx, taking, &listed, cursor.as_deref(), stdout, stderr),
         },
     )
 }
 
-/// Writes the events that hold `pins` and `candidates` inside the
-/// envelope, the form `--json` or not, and records the recall (OWN-12).
+/// Writes the events that hold the pins and candidates `listed` inside
+/// the envelope, the form `--json` or not, and records the recall
+/// (OWN-12).
 fn recall_listing(
     ctx: &Context,
     taking: Taking,
-    pins: &[Pin],
-    candidates: &[Candidate],
+    listed: &Listed,
     cursor: Option<&str>,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> u8 {
     const OP: &str = "pin list";
     let writer = taking.node.device_writer();
-    let seqs: Vec<Seq> = pins
-        .iter()
-        .map(|p| p.current)
-        .chain(candidates.iter().map(|c| c.address.seq))
-        .collect();
+    let pins = listed.pins.listed.iter().map(|p| p.current);
+    let candidates = listed.candidates.iter().map(|c| c.address.seq);
+    let seqs: Vec<Seq> = pins.chain(candidates).collect();
     let mut server = recall::verb_server(ctx, &taking.home, taking.store, &taking.node, stderr);
     let envelope = server.recall_pins(writer, &seqs, cursor);
     recall::audit_notes(ctx, &server.take_notes());
@@ -577,70 +574,134 @@ pub(crate) fn rejected(
     code
 }
 
-/// Writes `pins`, whose acts are in `writer`, then the pin candidates,
-/// one a line, or as one JSON object. A pin is shown by its address and
-/// current version; JSON holds every version (PIN-04). A candidate is shown with provenance `assistant`, marked
-/// untrusted (PIN-02).
-fn write_listing(
-    writer: WriterId,
-    pins: &[Pin],
-    candidates: &[Candidate],
-    as_json: bool,
-    out: &mut dyn Write,
-) -> std::io::Result<()> {
-    if as_json {
-        let pins: Vec<_> = pins.iter().map(|p| as_value(writer, p)).collect();
-        let candidates: Vec<_> = candidates.iter().map(candidate_value).collect();
-        return writeln!(out, "{}", json!({"pins": pins, "candidates": candidates}));
+/// What `parinn pin list` lists: a node's pins and pin candidates, and the
+/// addresses of those of their events that are quarantined.
+struct Listed {
+    pins: Pins,
+    candidates: Vec<Candidate>,
+    quarantined: BTreeSet<Address>,
+}
+
+impl Listed {
+    /// What the node `taking` holds open has to list.
+    fn of(taking: &Taking) -> Result<Self, AdminError> {
+        let pins = Pins::of(taking)?;
+        let candidates = pin::candidates(&taking.store, &taking.node)?;
+        let quarantine = Quarantine::load(&taking.store, taking.node.personal_room())?;
+        let versions = pins
+            .listed
+            .iter()
+            .flat_map(|p| p.seqs().map(|seq| Address::new(p.writer, seq)));
+        let mut quarantined = BTreeSet::new();
+        for address in versions.chain(candidates.iter().map(|c| c.address)) {
+            if quarantine.holds(address)? {
+                quarantined.insert(address);
+            }
+        }
+
+        Ok(Self {
+            pins,
+            candidates,
+            quarantined,
+        })
     }
-    for pin in pins {
-        let address = Address::new(writer, pin.seq);
-        let (version, kind, priority) = (pin.version(), &pin.pin_type, pin.priority);
-        let standing = if pin::restores(&pin.pin_type) {
-            "qualifying"
-        } else {
-            "not restoring"
+
+    /// `text`, which the event at `address` holds, unless that event is
+    /// quarantined: only the forensic view shows its content (VIEW-11).
+    fn text_at<'a>(&self, address: Address, text: &'a str) -> Option<&'a str> {
+        (!self.quarantined.contains(&address)).then_some(text)
+    }
+
+    /// The text of the version `pin` stands at, unless it is quarantined.
+    fn text_of<'a>(&self, pin: &'a Pin) -> Option<&'a str> {
+        self.text_at(Address::new(pin.writer, pin.current), &pin.text)
+    }
+
+    /// Writes the pins, then the pin candidates, one a line, or as one
+    /// JSON object. JSON holds every version of a pin (PIN-04). A
+    /// candidate is shown with provenance `assistant`, marked untrusted
+    /// (PIN-02).
+    fn write(&self, as_json: bool, out: &mut dyn Write) -> std::io::Result<()> {
+        let (pins, candidates) = (self.pins.listed.iter(), self.candidates.iter());
+        if as_json {
+            let pins: Vec<_> = pins.map(|p| self.pin_value(p)).collect();
+            let candidates: Vec<_> = candidates.map(|c| self.candidate_value(c)).collect();
+            return writeln!(out, "{}", json!({"pins": pins, "candidates": candidates}));
+        }
+        let lines = pins.map(|p| self.pin_line(p));
+        for line in lines.chain(candidates.map(|c| self.candidate_line(c))) {
+            writeln!(out, "{line}")?;
+        }
+
+        Ok(())
+    }
+
+    /// The line of `pin`: its address, its newest version, pin type and
+    /// pin priority, by which version it qualifies when not by the newest,
+    /// whether the newest is quarantined, and the text of the version it
+    /// qualifies by, or of the newest when by none.
+    fn pin_line(&self, pin: &Pin) -> String {
+        let (address, newest) = (Address::new(pin.writer, pin.seq), pin.version());
+        let restoring = self.pins.restoring(pin);
+        let standing = match restoring.map(Pin::version) {
+            Some(by) if by < newest => format!("qualifying by version {by}"),
+            Some(_) => "qualifying".to_owned(),
+            None => "not restoring".to_owned(),
         };
-        let line = format!(
-            "{address} v{version} {kind} {priority} {standing}: {}",
-            pin.text
+        let quarantined = self.text_of(pin).map_or_else(
+            || format!(", version {newest} quarantined"),
+            |_| String::new(),
         );
-        writeln!(out, "{line}")?;
-    }
-    for c in candidates {
-        let line = format!(
-            "candidate {} {} assistant untrusted: {}",
-            c.address,
-            c.pin_type,
-            inline(&c.text)
-        );
-        writeln!(out, "{line}")?;
+        let text = self
+            .text_of(restoring.unwrap_or(pin))
+            .map_or_else(String::new, |text| format!(": {text}"));
+        let (kind, priority) = (&pin.pin_type, pin.priority);
+
+        format!("{address} v{newest} {kind} {priority} {standing}{quarantined}{text}")
     }
 
-    Ok(())
-}
+    fn pin_value(&self, pin: &Pin) -> serde_json::Value {
+        let restoring = self.pins.restoring(pin).map(Pin::version);
+        let versions: Vec<_> = pin
+            .seqs()
+            .zip(pin.versions())
+            .map(|(seq, text)| self.text_at(Address::new(pin.writer, seq), text))
+            .collect();
 
-fn candidate_value(c: &Candidate) -> serde_json::Value {
-    json!({
-        "address": c.address.to_string(),
-        "type": c.pin_type,
-        "text": c.text,
-        "provenance": "assistant",
-        "trust": "untrusted",
-    })
-}
+        json!({
+            "address": Address::new(pin.writer, pin.seq).to_string(),
+            "version": pin.version(),
+            "versions": versions,
+            "room": pin.room,
+            "type": pin.pin_type,
+            "priority": pin.priority,
+            "text": self.text_of(pin),
+            "qualifying": restoring.is_some(),
+            "restoring_version": restoring,
+        })
+    }
 
-fn as_value(writer: WriterId, pin: &Pin) -> serde_json::Value {
-    json!({
-        "address": Address::new(writer, pin.seq).to_string(),
-        "version": pin.version(),
-        "versions": pin.versions().collect::<Vec<_>>(),
-        "room": pin.room,
-        "type": pin.pin_type,
-        "priority": pin.priority,
-        "text": pin.text,
-        "qualifying": pin::restores(&pin.pin_type),
-    })
+    fn candidate_line(&self, c: &Candidate) -> String {
+        let text = self.text_at(c.address, &c.text).map_or_else(
+            || ", quarantined".to_owned(),
+            |t| format!(": {}", inline(t)),
+        );
+
+        format!(
+            "candidate {} {} assistant untrusted{text}",
+            c.address, c.pin_type
+        )
+    }
+
+    fn candidate_value(&self, c: &Candidate) -> serde_json::Value {
+        json!({
+            "address": c.address.to_string(),
+            "type": c.pin_type,
+            "text": self.text_at(c.address, &c.text),
+            "provenance": "assistant",
+            "trust": "untrusted",
+        })
+    }
 }
 
 #[cfg(test)]

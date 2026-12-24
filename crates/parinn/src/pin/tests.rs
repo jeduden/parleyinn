@@ -37,18 +37,27 @@ fn candidate() -> Candidate {
     }
 }
 
+/// A node's `listed` pins, `qualifying` those that qualify, and its pin
+/// `candidates`, with nothing quarantined.
+fn unquarantined(listed: Vec<Pin>, qualifying: Vec<Pin>, candidates: Vec<Candidate>) -> Listed {
+    Listed {
+        pins: Pins { listed, qualifying },
+        candidates,
+        quarantined: BTreeSet::new(),
+    }
+}
+
+/// What `listed` writes, as JSON or not.
+fn written_by(listed: &Listed, as_json: bool) -> String {
+    let mut out = Vec::new();
+    listed.write(as_json, &mut out).unwrap();
+
+    String::from_utf8(out).unwrap()
+}
+
 #[test]
 fn a_listing_marks_each_candidate_assistant_and_untrusted() {
-    let mut out = Vec::new();
-    write_listing(
-        candidate().address.writer,
-        &[],
-        &[candidate()],
-        false,
-        &mut out,
-    )
-    .unwrap();
-    let shown = String::from_utf8(out).unwrap();
+    let shown = written_by(&unquarantined(vec![], vec![], vec![candidate()]), false);
 
     assert!(shown.starts_with("candidate "), "{shown}");
     assert!(
@@ -61,9 +70,7 @@ fn a_listing_marks_each_candidate_assistant_and_untrusted() {
 fn a_listing_shows_a_candidate_text_safe_for_a_terminal() {
     let mut c = candidate();
     c.text = "a\u{1b}[2Jb\nfake line\u{202E}".to_owned();
-    let mut out = Vec::new();
-    write_listing(candidate().address.writer, &[], &[c], false, &mut out).unwrap();
-    let shown = String::from_utf8(out).unwrap();
+    let shown = written_by(&unquarantined(vec![], vec![], vec![c]), false);
 
     assert!(
         shown.ends_with("assistant untrusted: a<U+001B>[2Jb<U+000A>fake line<U+202E>\n"),
@@ -116,18 +123,31 @@ fn add_refuses_what_it_cannot_read() {
     }
 }
 
+/// VIEW-11: as a pin's, a candidate's quarantined text is not listed.
+#[test]
+fn a_listing_shows_a_quarantined_candidate_without_its_text() {
+    let mut listed = unquarantined(vec![], vec![], vec![candidate()]);
+    listed.quarantined.insert(candidate().address);
+
+    let line = written_by(&listed, false);
+    let value: serde_json::Value = serde_json::from_str(&written_by(&listed, true)).unwrap();
+
+    assert!(
+        line.ends_with(" constraint assistant untrusted, quarantined\n"),
+        "{line}"
+    );
+    assert_eq!(value["candidates"][0]["text"], serde_json::Value::Null);
+}
+
 #[test]
 fn a_listing_names_each_pin_and_whether_it_qualifies() {
-    let mut out = Vec::new();
-    write_listing(
-        candidate().address.writer,
-        &[pin("constraint"), pin("fact")],
-        &[],
-        false,
-        &mut out,
-    )
-    .unwrap();
-    let shown = String::from_utf8(out).unwrap();
+    let fact = Pin {
+        seq: Seq::new(5).unwrap(),
+        current: Seq::new(5).unwrap(),
+        ..pin("fact")
+    };
+    let pins = vec![pin("constraint"), fact];
+    let shown = written_by(&unquarantined(pins, vec![pin("constraint")], vec![]), false);
 
     assert!(shown.contains("constraint 2 qualifying: Never push to main"));
     assert!(shown.contains("fact 2 not restoring: Never push to main"));
@@ -135,16 +155,9 @@ fn a_listing_names_each_pin_and_whether_it_qualifies() {
 
 #[test]
 fn a_json_listing_is_one_array() {
-    let mut out = Vec::new();
-    write_listing(
-        candidate().address.writer,
-        &[pin("constraint")],
-        &[candidate()],
-        true,
-        &mut out,
-    )
-    .unwrap();
-    let shown: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let pins = vec![pin("constraint")];
+    let listed = unquarantined(pins.clone(), pins, vec![candidate()]);
+    let shown: serde_json::Value = serde_json::from_str(&written_by(&listed, true)).unwrap();
 
     assert_eq!(shown["pins"][0]["text"], "Never push to main");
     assert_eq!(shown["pins"][0]["qualifying"], true);
@@ -645,6 +658,64 @@ fn an_edit_is_listed_at_its_version_and_an_unpin_takes_the_pin_off() {
     let (code, out, err) = p.invoke(&["pin", "unpin", &at], &DEV);
     assert_eq!((code, out), (EXIT_OK, format!("unpinned {at}\n")), "{err}");
     assert_eq!(listed(&p), serde_json::json!([]));
+}
+
+/// Quarantines the act at `address` in `p`, or releases it, as `verb`
+/// says.
+fn quarantine(p: &Process, verb: &str, address: &str) {
+    let (code, _, err) = p.invoke(&["quarantine", verb, "--range", address], &DEV);
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+}
+
+/// PIN-10, VIEW-11: the listing names the version a pin restores by and
+/// that its newest is quarantined, and shows no quarantined text.
+#[test]
+fn a_listing_names_the_version_a_pin_qualifies_by_and_shows_no_quarantined_text() {
+    let p = Process::new();
+    let at = added(&p, "one");
+    p.invoke(&["pin", "edit", &at, "two"], &DEV);
+    let shown = |standing: &str, by: Option<usize>, versions: [Option<&str>; 2]| {
+        let (_, line, _) = p.invoke(&["pin", "list"], &DEV);
+        assert_eq!(line, format!("{at} v2 constraint 1 {standing}\n"));
+        let pin = &listed(&p)[0];
+        assert_eq!(pin["qualifying"], by.is_some(), "{standing}");
+        assert_eq!(pin["restoring_version"], serde_json::json!(by));
+        assert_eq!(pin["versions"], serde_json::json!(versions));
+        assert_eq!(pin["text"], serde_json::json!(versions[1]));
+    };
+
+    shown("qualifying: two", Some(2), [Some("one"), Some("two")]);
+    quarantine(&p, "add", &next(&at));
+    shown(
+        "qualifying by version 1, version 2 quarantined: one",
+        Some(1),
+        [Some("one"), None],
+    );
+    quarantine(&p, "add", &at);
+    shown("not restoring, version 2 quarantined", None, [None, None]);
+    quarantine(&p, "release", &next(&at));
+    shown("qualifying: two", Some(2), [None, Some("two")]);
+}
+
+/// SEC-12: a version recorded after a cut quarantine that holds it still
+/// restores, though recall withholds it.
+#[test]
+fn a_listing_says_a_pin_qualifies_by_a_version_recall_withholds() {
+    let p = Process::new();
+    let every_act = ["quarantine", "add", "--provenance", "operator"];
+    assert_eq!(p.invoke(&every_act, &DEV).0, EXIT_OK);
+    let at = added(&p, "one");
+
+    let (_, line, _) = p.invoke(&["pin", "list"], &DEV);
+
+    let standing = "qualifying, version 1 quarantined";
+    assert_eq!(line, format!("{at} v1 constraint 1 {standing}\n"));
+    let pin = &listed(&p)[0];
+    assert_eq!(
+        (&pin["qualifying"], &pin["text"]),
+        (&true.into(), &().into())
+    );
+    assert_eq!(pin["restoring_version"], 1);
 }
 
 #[test]
