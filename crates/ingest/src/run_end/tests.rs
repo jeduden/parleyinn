@@ -344,7 +344,7 @@ fn main_run() -> [Log; 2] {
         continues(None, 6, "m", "f"),
         ends(None, 7, "m"),
         ends(None, 8, "m"),
-        // Two calls claim `d`, and the logs of two runs `h`.
+        // Two calls claim `d`, and `b` continues `h`.
         reports(None, 9, "x", "d"),
         reports(None, 10, "y", "d"),
         starts(None, 11, "h1", "h"),
@@ -357,8 +357,16 @@ fn main_run() -> [Log; 2] {
         starts(None, 20, "w1", "w"),
         ends(None, 21, "w1"),
         ends(None, 22, "sleep"),
+        // This run and `b` each continue `k`.
+        starts(None, 23, "k1", "k"),
+        ends(None, 24, "k1"),
+        continues(None, 25, "k2", "k"),
+        ends(None, 26, "k2"),
+        // The other writer holds the line 18 that continued `q` before.
+        continues(None, 27, "q3", "q"),
+        ends(None, 28, "q3"),
         observed(false, 2),
-        line(None, 23),
+        line(None, 29),
     ];
     let ingested = vec![
         calls(13, &["p1"]),
@@ -370,11 +378,12 @@ fn main_run() -> [Log; 2] {
 }
 
 /// The logs of its subagents' runs.
-fn subagents() -> [Log; 9] {
-    let [b, d, e, f, h, p, q, w, x] = ["b", "d", "e", "f", "h", "p", "q", "w", "x"].map(Some);
+fn subagents() -> [Log; 10] {
+    let [b, d, e, f, h, k, p, q, w, x] =
+        ["b", "d", "e", "f", "h", "k", "p", "q", "w", "x"].map(Some);
     let runs = [
         // Its background call ends before its last turn does, and it
-        // continues `h`.
+        // continues `h`, then `k`.
         vec![
             background(b, 1, "bash"),
             reply(b, 2),
@@ -383,7 +392,9 @@ fn subagents() -> [Log; 9] {
             continues(b, 5, "h2", "h"),
             reply(b, 6),
             ends(b, 7, "h2"),
-            reply(b, 8),
+            continues(b, 8, "k3", "k"),
+            ends(b, 9, "k3"),
+            reply(b, 10),
         ],
         vec![
             reply(f, 1),
@@ -406,12 +417,15 @@ fn subagents() -> [Log; 9] {
             reply(e, 5),
         ],
         vec![reply(h, 1), message("h", 2), reply(h, 3)],
+        vec![reply(k, 1), message("k", 2), reply(k, 3)],
         vec![
             reply(q, 1),
             message("q", 2),
             starts(q, 3, "x1", "x"),
             ends(q, 4, "x1"),
             reply(q, 5),
+            message("q", 6),
+            reply(q, 7),
         ],
         // Its one reply comes before the first line naming its run.
         vec![unnamed(reply(x, 1)), line(x, 2)],
@@ -438,7 +452,7 @@ fn every_way() -> Vec<Log> {
         vec![in_u(false, 5), of("u", None, 2), of("u", Some("z"), 3)],
         vec![of("u", Some("r"), 1)],
     ];
-    let others = (12..).zip(others).map(|(n, marks)| log(n, marks));
+    let others = (13..).zip(others).map(|(n, marks)| log(n, marks));
 
     main_run()
         .into_iter()
@@ -510,5 +524,5 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
         subagents_ended += recorded.iter().filter(|e| e.ended_by.is_some()).count();
     }
 
-    assert!(subagents_ended > 800, "{subagents_ended}");
+    assert!(subagents_ended > 1600, "{subagents_ended}");
 }
