@@ -1,18 +1,12 @@
-//! A backup's copy (ADM-06): the store, its search index and payloads,
-//! written to a directory of the person's, which holds no key of the
-//! node's (SEC-10), and checked there as `parinn verify` checks a
-//! record.
+//! Where a backup is written (ADM-06): a new directory of the person's,
+//! outside the home, that only its owner can read.
 
 use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use key::signing::PublicKey;
-use store::Store;
-
 use crate::home::Home;
-use crate::verify::{Report, VerifyError, verify, verify_shape};
 
 /// Why a backup's directory cannot be made.
 #[derive(Debug)]
@@ -77,22 +71,6 @@ pub fn destination(home: &Home, dest: &Path) -> Result<PathBuf, DestinationError
     let _ = fs::remove_dir(dest);
 
     Err(refused)
-}
-
-/// Checks the store copied into `dir` as `parinn verify` checks the one
-/// it was copied from, against the device key `node_key`.
-///
-/// # Errors
-///
-/// Fails at the copy's first failure, naming it, or when it cannot be
-/// read.
-pub fn check(dir: &Path, node_key: &PublicKey) -> Result<Report, VerifyError> {
-    let copy = Store::open_read_only(&dir.join("store.db"))?;
-    let report = verify(&copy, node_key)?;
-    // With no deadline the index is derived to its end.
-    verify_shape(&copy, &|| true)?;
-
-    Ok(report)
 }
 
 #[cfg(test)]

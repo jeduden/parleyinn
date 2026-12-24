@@ -1,30 +1,14 @@
 use std::fs;
 
-use key::random::OsEntropy;
 use testkit::TempDir;
 
 use super::*;
-use crate::node::Node;
 
 fn home(dir: &TempDir) -> Home {
     let root = dir.path().join(".parinn");
     let home = Home::locate(Some(root.as_os_str()), None).unwrap();
     home.create().unwrap();
     home
-}
-
-/// A started node's store, copied into a new directory, and the node's
-/// public device key.
-fn copied(dir: &TempDir) -> (Home, PathBuf, PublicKey) {
-    let home = home(dir);
-    let mut store = Store::open(&home.store()).unwrap();
-    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
-    let dest = destination(&home, &dir.path().join("copy")).unwrap();
-    store
-        .copy_to(&dest, || Ok::<(), store::StoreError>(()))
-        .unwrap();
-
-    (home, dest, node.device().public())
 }
 
 #[cfg(unix)]
@@ -94,39 +78,4 @@ fn a_destination_with_no_home_to_compare_with_is_not_left_behind() {
 
     assert!(matches!(e, DestinationError::Io { .. }), "{e}");
     assert!(!dir.path().join("copy").exists());
-}
-
-#[test]
-fn a_copy_of_a_record_passes_verify() {
-    let dir = TempDir::new().unwrap();
-    let (_, dest, node_key) = copied(&dir);
-
-    let report = check(&dest, &node_key).unwrap();
-
-    assert_eq!(report.writers, 1);
-    assert!(report.events > 0);
-}
-
-#[test]
-fn a_copy_changed_after_it_was_made_fails_verify() {
-    let dir = TempDir::new().unwrap();
-    let (_, dest, node_key) = copied(&dir);
-    let db = rusqlite::Connection::open(dest.join("store.db")).unwrap();
-    db.execute("UPDATE events SET content = '{}' WHERE seq = 1", [])
-        .unwrap();
-    drop(db);
-
-    let e = check(&dest, &node_key).unwrap_err();
-
-    assert_eq!(e.class(), "content", "{e}");
-}
-
-#[test]
-fn a_directory_with_no_copy_in_it_cannot_be_checked() {
-    let dir = TempDir::new().unwrap();
-    let (_, _, node_key) = copied(&dir);
-
-    let e = check(&dir.path().join("nothing"), &node_key).unwrap_err();
-
-    assert_eq!(e.class(), "store", "{e}");
 }

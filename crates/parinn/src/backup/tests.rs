@@ -102,6 +102,31 @@ fn a_backup_says_what_it_holds_as_json() {
     assert_eq!(said["writers"], 1);
     assert!(said["events"].as_u64().unwrap() > 0);
     assert!(said["backup"].as_str().unwrap().ends_with("copy"));
+    assert_eq!(said["index_checked"], true);
+}
+
+/// ENG-03: a copy's search index is derived again for no longer than
+/// `parinn verify` derives the home's.
+#[test]
+fn a_backup_whose_index_is_not_derived_in_time_says_so_and_counts_it() {
+    let mut p = recorded();
+    p.clock_step = 100;
+
+    let (code, out, err) = create_in(&p, &target(&p), &[]);
+    let (_, as_json, _) = create_in(&p, &p.dir.path().join("second"), &["--json"]);
+
+    assert_eq!(code, 0, "{err}");
+    let but = ", verified but for its search index, which was not derived again in time\n";
+    assert!(out.ends_with(but), "{out}");
+    let said: Value = serde_json::from_str(&as_json).unwrap();
+    assert_eq!(said["index_checked"], false);
+    let unchecked: Vec<String> = entries(&p)
+        .into_iter()
+        .filter(|e| e.counter.as_deref() == Some("verify_timed_out"))
+        .map(|e| e.operation)
+        .collect();
+    assert_eq!(unchecked, [OP; 2]);
+    assert!(failures(&p).is_empty());
 }
 
 #[test]
@@ -225,6 +250,31 @@ fn a_copy_that_does_not_pass_verify_is_kept_counted_and_exits_3() {
     );
     assert_eq!(failures(&p), ["the backup does not pass verify"]);
     assert!(target(&p).join("store.db").exists());
+}
+
+#[test]
+fn a_copy_that_was_changed_or_is_missing_does_not_pass() {
+    let p = recorded();
+    create_in(&p, &target(&p), &[]);
+    let db = rusqlite::Connection::open(target(&p).join("store.db")).unwrap();
+    db.execute("UPDATE events SET content = '{}' WHERE seq = 1", [])
+        .unwrap();
+    drop(db);
+    let refused = |dir: &Path| {
+        p.with_context(&DEV, |ctx| {
+            let (_, _, key) = source(ctx, &mut Vec::new()).unwrap();
+            checked(ctx, dir, &key).unwrap_err()
+        })
+    };
+
+    let changed = refused(&target(&p));
+    let missing = refused(&p.dir.path().join("nothing"));
+
+    assert!(
+        matches!(&changed, Failure::Verify(e) if e.class() == "content"),
+        "{changed}"
+    );
+    assert!(matches!(missing, Failure::Store(_)), "{missing}");
 }
 
 #[test]

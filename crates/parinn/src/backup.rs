@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use administration::backup;
 use administration::home::Home;
 use administration::node::verifying_key;
-use administration::verify::{Report, VerifyError};
+use administration::verify::{Report, Shape, VerifyError, verify};
 use audit::AuditError;
 use audit::entry::{Counter, Kind, Occurrence, holds_path};
 use audit::log::Log;
@@ -26,6 +26,7 @@ use key::signing::PublicKey;
 use serde_json::json;
 use store::{Store, StoreError};
 
+use crate::verify_command::checked_shape;
 use crate::{
     Context, EXIT_INTEGRITY, EXIT_USAGE, LogSettings, failed, log_redactor, store_failed, written,
 };
@@ -163,8 +164,11 @@ fn create(ctx: &Context, asked: &Asked, stdout: &mut dyn Write, stderr: &mut dyn
     if let Err(why) = copy(&home, &store, &dest) {
         return undone(ctx, &dest, Some(named), &why, stderr);
     }
-    match checked(&dest, &key) {
-        Ok(report) => written(writeln!(stdout, "{}", said(asked, &dest, &report)), stderr),
+    match checked(ctx, &dest, &key) {
+        Ok((report, shape)) => {
+            let line = said(asked, &dest, &report, shape);
+            written(writeln!(stdout, "{line}"), stderr)
+        }
         Err(why) => {
             count(ctx, Kind::Failed, "the backup does not pass verify", stderr);
             let _ = writeln!(
@@ -230,13 +234,16 @@ fn noted<'a>(ctx: &Context, home: &Home, dest: &'a Path) -> Result<&'a str, Fail
     Ok(destination)
 }
 
-/// Verifies the copy at `dest`: its record, its derived artifacts and
-/// its audit log's chain.
-fn checked(dest: &Path, key: &PublicKey) -> Result<Report, Failure> {
-    let report = backup::check(dest, key)?;
+/// Checks the copy at `dest` as `parinn verify` checks the home: its
+/// record, its shape within the same deadline (ENG-03), and its audit
+/// log's chain.
+fn checked(ctx: &Context, dest: &Path, key: &PublicKey) -> Result<(Report, Shape), Failure> {
+    let copy = Store::open_read_only(&dest.join("store.db"))?;
+    let report = verify(&copy, key)?;
+    let shape = checked_shape(ctx, OP, &copy)?;
     Log::new(dest.join("audit")).verify()?;
 
-    Ok(report)
+    Ok((report, shape))
 }
 
 /// Counts a backup that could not be written and removes what is at
@@ -289,15 +296,24 @@ fn audit(ctx: &Context, occurrence: &Occurrence, stderr: &mut dyn Write) {
     }
 }
 
-/// What the backup holds, for a person or as JSON.
-fn said(asked: &Asked, dest: &Path, report: &Report) -> String {
+/// What the backup holds and how much of it was checked, for a person or
+/// as JSON.
+fn said(asked: &Asked, dest: &Path, report: &Report, shape: Shape) -> String {
     let path = dest.display().to_string();
     let (events, writers) = (report.events, report.writers);
+    let index_checked = shape == Shape::Checked;
     if asked.as_json {
-        json!({"backup": path, "events": events, "writers": writers}).to_string()
-    } else {
-        format!("backed up {events} events of {writers} writers to {path}, verified")
+        return json!({"backup": path, "events": events, "writers": writers,
+            "index_checked": index_checked})
+        .to_string();
     }
+    let but = if index_checked {
+        ""
+    } else {
+        " but for its search index, which was not derived again in time"
+    };
+
+    format!("backed up {events} events of {writers} writers to {path}, verified{but}")
 }
 
 #[cfg(test)]
