@@ -156,16 +156,24 @@ fn a_process_left_behind_is_stopped_and_not_stored() {
     leaves_behind(&world, "sleep 60");
 }
 
+/// Names itself with a byte that is not UTF-8. Given an argument, it then
+/// waits, for a minute at most.
+const NAMES_ITSELF: &str = r#"
+#include <sys/prctl.h>
+#include <unistd.h>
+int main(int c,char**v){
+  prctl(PR_SET_NAME,"\377");
+  if(c>1){alarm(60);pause();}
+  return 0;}
+"#;
+
 #[test]
 fn a_process_left_behind_whose_name_is_not_text_is_stopped_too() {
     let world = World::new();
-    // The kernel names a process after its program's file.
-    let copy = |name| {
-        format!("s=\"$TMPDIR/$(printf '{name}')\"; cp \"$(command -v sleep)\" \"$s\"; \"$s\"")
-    };
-    listed(&world, &format!("{} 0", copy("s")));
+    let program = world.probe(NAMES_ITSELF, &[]);
+    listed(&world, &program);
 
-    leaves_behind(&world, &format!("{} 60", copy("\\377")));
+    leaves_behind(&world, &format!("{program} stay"));
 }
 
 /// Runs `start` restricted, in the background of a check that ends
