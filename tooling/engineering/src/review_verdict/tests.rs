@@ -1,3 +1,5 @@
+use review_run::rulings::{Kind, Raised};
+
 use super::*;
 
 fn repo() -> Checkout {
@@ -175,6 +177,21 @@ fn the_checkout_s_weighing_reuses_a_verdict_for_the_same_head_and_dispatch_alone
         weighing_problems(&review_run::verdict::weigh_kept),
         Vec::<String>::new()
     );
+}
+
+#[test]
+fn the_ruling_the_weighing_is_tried_with_reads_and_names_the_one_finding_that_blocks() {
+    let rulings = Rulings::parse(RULED).unwrap();
+
+    for interdiff in [true, false] {
+        let raised = Raised::parse(&blocked(interdiff).raised).unwrap();
+        let ruled: Vec<Option<Kind>> = raised
+            .rulable
+            .iter()
+            .map(|r| rulings.on(Some(&r.handle)))
+            .collect();
+        assert_eq!(ruled, [Some(Kind::Rejected)]);
+    }
 }
 
 #[test]
