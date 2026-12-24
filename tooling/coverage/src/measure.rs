@@ -6,6 +6,7 @@ use std::path::Path;
 
 use crate::Host;
 use crate::lcov::{self, Lines};
+use crate::partial;
 use crate::plan::{Plan, TestLayer};
 
 pub use scenario::runner::Shard;
@@ -448,9 +449,9 @@ fn run_layer(
 }
 
 /// Writes the lcov the cargo command `args` exports to `path`, as it
-/// came, and returns what it parsed.
+/// came but for a few partial profiles ([`partial::report`]), and returns what it parsed.
 fn export_lcov(host: &dyn Host, args: &[String], path: &Path) -> Result<Lines, String> {
-    let text = host.cargo_output(args)?;
+    let text = partial::report(host, args)?;
     host.write(path, &text)?;
 
     lcov::parse(&text)
