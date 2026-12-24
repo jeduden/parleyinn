@@ -152,7 +152,8 @@ impl Session {
     fn turn_capture_off(&mut self) -> String {
         person(self.home.path(), &["risk-acceptance", "record"]);
         let shown = person(self.home.path(), &["uninstall"]);
-        self.wait_for_binding("not_held");
+        self.wait_until_serving(false);
+        self.wait_for_binding("held");
 
         shown
     }
@@ -226,6 +227,19 @@ impl Session {
         let what = format!("the MCP server to say its session binding is {state}");
         wait_until(&what, || {
             Ok(self.call("mcp_server_get", &json!({}))["session_binding"] == state)
+        })
+        .unwrap();
+    }
+
+    /// Waits until its MCP server serves its run, or no run: one that
+    /// serves a run refuses a call that names no tool-use id, and one that
+    /// serves none answers it (PRV-14).
+    #[track_caller]
+    fn wait_until_serving(&mut self, serving: bool) {
+        let call = json!({"name": "pin_list", "arguments": {"scope": "room"}});
+        wait_until(&format!("the MCP server's serving to be {serving}"), || {
+            let reply = self.harness.request("tools/call", call.clone())?;
+            Ok(reply["result"]["isError"] == serving)
         })
         .unwrap();
     }
@@ -340,7 +354,7 @@ fn uninstall_stops_a_running_harness_session_s_capture_until_capture_is_on_again
             "past {while_off}: {cited:?}"
         );
     }
-    session.wait_for_binding("held");
+    session.wait_until_serving(true);
     let (home, transcript) = session.stop();
     let lines = recorded_lines(home.path(), &transcript);
     assert_eq!(lines, [1, 2, 3, 4], "each line once");

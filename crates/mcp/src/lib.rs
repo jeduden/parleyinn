@@ -321,7 +321,10 @@ impl Server {
     /// (REC-13), whether the search index reads, how many searches the
     /// deadline timed out since it started, and its version.
     fn mcp_server_get(&self) -> String {
-        let held = self.runs.as_deref().is_some_and(|r| r.serving());
+        let held = self
+            .runs
+            .as_deref()
+            .is_some_and(|r| r.holds_session_binding());
         let readable = self.store.search_index_unindexed_writers().is_ok();
 
         json!({

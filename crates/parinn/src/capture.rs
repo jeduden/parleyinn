@@ -118,7 +118,11 @@ impl mcp::tool_call::Runs for Finder {
     /// before it holds a session binding, nor while capture is off, when no
     /// call could find its run (ADM-02).
     fn serving(&self) -> bool {
-        self.0.serving.load(Ordering::SeqCst) && !self.0.off.load(Ordering::SeqCst)
+        self.holds_session_binding() && !self.0.off.load(Ordering::SeqCst)
+    }
+
+    fn holds_session_binding(&self) -> bool {
+        self.0.serving.load(Ordering::SeqCst)
     }
 
     #[expect(

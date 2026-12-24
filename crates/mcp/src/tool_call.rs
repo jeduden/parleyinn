@@ -24,6 +24,12 @@ pub trait Runs {
     /// served under no run.
     fn serving(&self) -> bool;
 
+    /// Whether the server holds a session binding (REC-13), which it keeps
+    /// while capture is off, when it serves no run.
+    fn holds_session_binding(&self) -> bool {
+        self.serving()
+    }
+
     /// The runs whose transcript lines ingest has read carrying
     /// `tool_use_id`, waiting while none does, at most `wait`; with how
     /// long it waited.

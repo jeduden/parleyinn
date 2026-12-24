@@ -118,10 +118,16 @@ fn harness_session(w: &mut World, tool: String) -> Result<(), String> {
     steps(w).tool = tool;
     make_run(w, MAIN, 3, Some(SUBAGENT))?;
     serve(w, MAIN, "startup", &[])?;
+    count_refusals(w)
+}
+
+/// Notes how many each refusal counter holds before the case.
+fn count_refusals(w: &mut World) -> Result<(), String> {
+    let mut before = Vec::new();
     for counter in REFUSALS {
-        let n = counted(w, counter)?;
-        steps(w).before.push((counter.to_owned(), n));
+        before.push((counter.to_owned(), counted(w, counter)?));
     }
+    steps(w).before = before;
     Ok(())
 }
 
@@ -233,17 +239,19 @@ fn restarts_unbound(w: &mut World) -> Result<(), String> {
 
 /// The person turns capture off by `parinn uninstall`, whose widening act
 /// needs the residual risks accepted that the served run leaves open
-/// (OWN-22). The running MCP server takes a moment to see it.
+/// (OWN-22). The running MCP server takes a moment to see it: until then it
+/// refuses, and counts, a call that carries no tool-use id.
 #[when(regex = r"^capture is off$")]
 fn capture_is_off(w: &mut World) -> Result<(), String> {
     accept_risks(w)?;
     run_core_at_terminal(w, &["uninstall"])?;
     expect_success(w, "parinn uninstall")?;
     wait_until("the MCP server to serve no run", || {
-        let state = json!({"name": "mcp_server_get", "arguments": {}});
-        let reply = harness(w)?.request("tools/call", state)?;
-        Ok(reply_text(&reply).contains("\"not_held\""))
+        let bare = json!({"name": "pin_list", "arguments": {"scope": "room"}});
+        let reply = harness(w)?.request("tools/call", bare)?;
+        Ok(reply["result"]["isError"] == false)
     })?;
+    count_refusals(w)?;
     call_in_each_scope(w)
 }
 

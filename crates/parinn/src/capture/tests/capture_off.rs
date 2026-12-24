@@ -57,6 +57,26 @@ fn serves_a_run(f: &Fixture) -> bool {
     Finder(f.shared.clone()).serving()
 }
 
+fn holds_a_binding(f: &Fixture) -> bool {
+    Finder(f.shared.clone()).holds_session_binding()
+}
+
+#[test]
+fn a_server_holds_its_session_binding_from_when_it_takes_it_also_while_capture_is_off() {
+    let (f, node, mut running) = started();
+    running.look();
+    assert!(!holds_a_binding(&f));
+
+    f.bind(SESSION, &f.main(), HARNESS);
+    running.look();
+    assert!(holds_a_binding(&f));
+
+    take(&f, &node, &Act::CaptureOff);
+    running.look();
+    assert!(holds_a_binding(&f));
+    assert!(!serves_a_run(&f));
+}
+
 #[test]
 fn once_capture_is_off_a_running_server_records_nothing_more_and_serves_no_run() {
     let (f, node, mut running) = started();
