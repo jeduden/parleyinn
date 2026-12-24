@@ -39,7 +39,7 @@ use store::{Erase, NewEvent, PromptCommitmentName, RangeEvent, Store, StoredSeat
 
 use crate::AdminError;
 use crate::node::Node;
-use crate::purge::copies::{Copies, NamingLines};
+use crate::purge::copies::{Copies, EnvelopeLines};
 use crate::purge::kept::KeptAct;
 use crate::quarantine::{Invalid, Selector, device_writers, utc_seconds};
 
@@ -699,7 +699,7 @@ pub fn carry_out(
     prompts: &[PromptCommitmentName],
     entropy: &mut dyn Entropy,
 ) -> Result<Done, AdminError> {
-    let mut naming = NamingLines::new();
+    let mut naming = EnvelopeLines::new();
     let mut tries = 1;
     loop {
         // A purge that erases no event leaves no copy to look for.

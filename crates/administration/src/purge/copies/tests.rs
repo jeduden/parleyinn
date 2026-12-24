@@ -19,10 +19,12 @@ fn envelope(addresses: &[Address]) -> String {
     transcript::envelope(&items)
 }
 
-/// A transcript line of `class` holding `text`.
+/// The line the harness writes of a tool result `text`, recorded under
+/// `class`.
 fn holding(n: u8, class: Provenance, text: &str) -> NewEvent {
+    let pair = transcript::mcp_pair("mcp__parinn__event_get", n.into(), text).unwrap();
     NewEvent {
-        content: json!({"line": n, "text": json!({"content": text}).to_string()}),
+        content: json!({"line": n, "text": pair[1].to_string()}),
         provenance: class,
         ..line(n, EventKind::TranscriptLine)
     }
@@ -50,7 +52,7 @@ impl Fixture {
 
     /// What the purge of `plans` leaves behind that names what it erases.
     fn left(&self, plans: &[Plan]) -> Copies {
-        let mut naming = NamingLines::new();
+        let mut naming = EnvelopeLines::new();
         naming.read_on(&self.store).unwrap();
         naming.copies(&self.store, plans).unwrap()
     }

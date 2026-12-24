@@ -352,7 +352,10 @@ fn a_recall_result_of_an_erased_event_is_a_copy_and_any_other_line_naming_it_onl
         testkit::transcript::envelope(&items.iter().map(item).collect())
     };
     let own = Provenance::Mcp("parinn".to_owned());
-    let of = |class: &Provenance, text: &str| copied(&store, class, text).unwrap();
+    let of = |class: &Provenance, text: &str| {
+        let pair = testkit::transcript::mcp_pair("mcp__parinn__event_get", 1, text).unwrap();
+        copied(&store, class, &pair[1].to_string()).unwrap()
+    };
 
     let erased = envelope(&[(1, "")]);
     assert_eq!(of(&own, &erased), Some(Copied::Recalled));

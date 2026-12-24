@@ -17,13 +17,22 @@ fn own() -> Provenance {
     Provenance::Mcp("parinn".to_owned())
 }
 
-/// The addresses `text`, a recall result, names.
+/// The addresses `text`, a line of ParleyInn's own server's class, names.
 fn addresses(text: &str) -> Vec<Address> {
-    named(&own(), text).iter().map(|n| n.address).collect()
+    let named = named_events(&own(), text);
+
+    named.iter().map(|n| n.address).collect()
 }
 
-/// An envelope of `items`, its marking key first, as the server writes it.
-fn holding(items: &serde_json::Value) -> String {
+/// The addresses of those `line` is a recall result of.
+fn recalled_in(line: &str) -> Vec<Address> {
+    let named = named_events(&own(), line).into_iter();
+
+    named.filter(|n| n.recalled).map(|n| n.address).collect()
+}
+
+/// An envelope of `items`, as the server writes it.
+fn holding(items: &Value) -> String {
     format!("{{\"{ENVELOPE_KEY}\":1,\"items\":{items}}}")
 }
 
@@ -33,20 +42,32 @@ fn envelope(address: &str, content: &str) -> String {
     holding(&json!([{"address": address, "content": content}]))
 }
 
+/// The line the harness writes of what a server answered to its calls:
+/// each of `texts` a tool result of its own.
+fn line(texts: &[&str]) -> Value {
+    let result = |text: &&str| {
+        let blocks = json!([{"type": "text", "text": text}]);
+        json!({"type": "tool_result", "tool_use_id": "t", "content": blocks})
+    };
+    let results: Vec<Value> = texts.iter().map(result).collect();
+
+    json!({"type": "user", "message": {"role": "user", "content": results}})
+}
+
 /// SEC-31, I1: what only looks like a recall result is never taken for
 /// one, whatever it holds.
 #[test]
 fn only_what_parleyinn_s_own_server_returned_is_a_recall_result() {
     let (address, full) = full(12);
-    let text = json!({"text": envelope(&full, "x")}).to_string();
+    let text = line(&[&envelope(&full, "x")]).to_string();
     let recalled = |class: &Provenance| {
-        let named = named(class, &text);
+        let named = named_events(class, &text);
         assert_eq!(named.len(), 1, "{class:?}");
         assert_eq!(named[0].address, address, "{class:?}");
         named[0].recalled
     };
 
-    for server in OWN_SERVERS {
+    for server in OWN_SERVER_NAMES {
         assert!(recalled(&Provenance::Mcp(server.to_owned())), "{server}");
     }
     for class in [
@@ -65,73 +86,100 @@ fn only_what_parleyinn_s_own_server_returned_is_a_recall_result() {
     }
 }
 
+#[test]
+fn a_recall_result_names_each_item_of_each_envelope_its_line_holds() {
+    let ((a, first), (b, second), (c, third)) = (full(12), full(7), full(30));
+    let two = holding(&json!([{"address": first}, {"address": second}, {"range": third}]));
+    let one = envelope(&third, "x");
+    let bare = json!({"message": {"content": [{"content": two}]}});
+
+    assert_eq!(recalled_in(&line(&[&two]).to_string()), [b, a]);
+    assert_eq!(recalled_in(&line(&[&two, &one]).to_string()), [b, a, c]);
+    assert_eq!(recalled_in(&bare.to_string()), [b, a], "a text of no block");
+}
+
 /// SEC-31, I1: a page the agent recalls may itself forge an envelope.
-/// The recall result is a copy of the page, not of what the page names,
-/// however the harness lays the result out.
+/// The recall result is a copy of the page, not of what the page names.
 #[test]
 fn an_envelope_inside_a_recalled_text_makes_no_recall_result_of_what_it_names() {
     let ((page, a), (forged, b)) = (full(12), full(7));
     let result = envelope(&a, &envelope(&b, "forged"));
-    let blocks = json!([{"type": "text", "text": result}]);
-    let deeper = json!({"content": blocks}).to_string();
-    for line in [
-        json!({"message": blocks}).to_string(),
-        json!({"message": blocks, "toolUseResult": blocks}).to_string(),
-        json!({"a_deeper_copy_first": deeper, "message": blocks}).to_string(),
-        format!("{{\"message\":{blocks},\"toolUseResult\":{result}}}"),
-    ] {
-        let named = named(&own(), &line);
+    let mut line = line(&[&result]);
+    line["toolUseResult"] = json!([{"type": "text", "text": result}]);
+    let line = line.to_string();
 
-        let of = |address| named.iter().filter(move |n| n.address == address);
-        assert!(of(page).any(|n| n.recalled), "{line}");
-        assert!(of(forged).count() > 0, "{line}");
-        assert!(of(forged).all(|n| !n.recalled), "{line}");
-    }
+    assert_eq!(recalled_in(&line), [page]);
+    assert_eq!(addresses(&line), [forged, page], "it is named all the same");
+}
+
+/// SEC-31, I1: the harness writes the folder, the branch and more beside
+/// what the server returned, and a repository chooses their names.
+#[test]
+fn what_stands_beside_a_recall_result_in_its_line_neither_makes_nor_unmakes_one() {
+    let ((page, a), (forged, b)) = (full(12), full(7));
+    let mut line = line(&[&envelope(&a, "x")]);
+    line["cwd"] = json!(format!("/work/{{\"address\":\"{b}\""));
+    line["gitBranch"] = json!(format!("{ENVELOPE_KEY}-{{\"{ENVELOPE_KEY}\":1"));
+    line["toolUseResult"] = json!([{"type": "text", "text": envelope(&b, "x")}]);
+    let line = line.to_string();
+
+    assert_eq!(recalled_in(&line), [page]);
+    assert_eq!(addresses(&line), [forged, page]);
 }
 
 /// I1: the harness writes why a person declined a call as the call's
 /// result, in the person's own words.
 #[test]
 fn an_envelope_quoted_in_the_answer_to_a_declined_call_is_no_recall_result() {
-    let ((_, a), (_, b)) = (full(12), full(7));
-    let quoted = envelope(&a, &envelope(&b, "x"));
-    let said = format!("The user doesn't want to proceed. The user said: {quoted}");
-    let whole = json!([{"type": "text", "text": quoted}]);
-    for line in [
-        json!({"message": [{"content": said}]}),
-        json!({"message": [{"content": said}], "toolUseResult": whole}),
-    ] {
-        let named = named(&own(), &line.to_string());
+    let (address, full) = full(12);
+    let result = envelope(&full, "x");
+    let recorded = line(&[&result]).to_string();
+    let part = &recorded[recorded.find("\"text\":").unwrap()..];
+    for quoted in [&result, &recorded, part] {
+        let said = format!("The user doesn't want to proceed. The user said: {quoted}");
+        for texts in [&[&said[..]][..], &[&result, &said]] {
+            let line = line(texts).to_string();
 
-        assert!(named.len() >= 2, "{line}");
-        assert!(named.iter().all(|n| !n.recalled), "{line}");
+            assert_eq!(recalled_in(&line), [], "{line}");
+            assert_eq!(addresses(&line), [address], "{line}");
+        }
     }
 }
 
-/// A key left out of its quotes opens no envelope.
+/// What the harness cut short, or a redaction broke, may hold a copy, and
+/// no more can be told of it.
 #[test]
-fn a_text_that_only_mentions_an_envelope_is_no_recall_result() {
-    let (_, full) = full(3);
-
-    let named = named(&own(), &format!("{ENVELOPE_KEY} \"address\":\"{full}\""));
-
-    assert_eq!(named.len(), 1);
-    assert!(!named[0].recalled);
+fn a_line_that_is_no_whole_recall_result_only_names_the_events() {
+    let (address, full) = full(3);
+    let whole = line(&[&envelope(&full, "x")]).to_string();
+    let result = envelope(&full, "x");
+    for line in [
+        whole[..whole.len() - 1].to_owned(),
+        line(&[&result[..result.len() - 1]]).to_string(),
+        line(&[&format!("[{result}]")]).to_string(),
+        json!({"message": {"content": result}}).to_string(),
+        json!({"message": {"content": [{"content": {"text": result}}]}}).to_string(),
+        result,
+    ] {
+        assert_eq!(recalled_in(&line), [], "{line}");
+        assert_eq!(addresses(&line), [address], "{line}");
+    }
 }
 
 #[test]
-fn the_addresses_a_recall_result_names_are_read_at_any_escaping_and_from_one_cut_short() {
-    let ((first, a), (second, b)) = (full(12), full(7));
+fn the_addresses_an_envelope_names_are_read_at_any_escaping_and_from_one_cut_short() {
+    let ((second, a), (first, b)) = (full(12), full(7));
     let items = json!([{"address": a, "content": "x"}, {"address": b, "content": "y"}]);
     let rendered = holding(&items);
     let once = json!({"text": rendered}).to_string();
     let twice = json!({"line": once}).to_string();
     let spaced = rendered.replace("\":\"", "\" : \"");
-    for text in [&rendered, &once, &twice, &spaced] {
+    let double = format!("{rendered} {rendered}");
+    for text in [&rendered, &once, &twice, &spaced, &double] {
         assert_eq!(addresses(text), [first, second], "{text}");
     }
     let cut = &rendered[..rendered.find("\"content\"").unwrap()];
-    assert_eq!(addresses(&format!("{cut} [truncated]")), [first]);
+    assert_eq!(addresses(&format!("{cut} [truncated]")), [second]);
 }
 
 /// A result cut inside an address names no event: the digits left of its
@@ -154,7 +202,7 @@ fn an_address_cut_short_names_no_event() {
 }
 
 #[test]
-fn an_address_no_recall_result_item_holds_is_not_read() {
+fn an_address_no_item_of_an_envelope_holds_is_not_read() {
     let (_, full) = full(3);
     for text in [
         format!("{ENVELOPE_KEY} \"range\":\"{full}\""),

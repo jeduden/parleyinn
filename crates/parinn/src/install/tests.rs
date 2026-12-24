@@ -589,5 +589,5 @@ fn a_recall_result_comes_from_the_server_as_the_install_and_the_plugin_name_it()
         installed,
         format!("plugin_{}_{bundled}", plugin.as_str().unwrap()),
     ];
-    assert_eq!(record::recall_result::OWN_SERVERS, named.each_ref());
+    assert_eq!(record::recall_result::OWN_SERVER_NAMES, named.each_ref());
 }

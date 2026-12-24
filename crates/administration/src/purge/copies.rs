@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use record::event::EventKind;
 use record::id::{Address, Seq};
-use record::recall_result::{self, Named};
+use record::recall_result::{self, NamedEvent};
 use store::{Scan, Store, Unread};
 
 use super::{Plan, Reason, planned};
@@ -21,11 +21,11 @@ use crate::AdminError;
 const COPYING: [EventKind; 2] = [EventKind::TranscriptLine, EventKind::UnparsedLine];
 
 /// The recorded lines whose envelopes name events.
-pub(super) struct NamingLines {
+pub(super) struct EnvelopeLines {
     /// How far the record was read for them.
     pub(super) scan: Scan,
     /// Each, with the events it names.
-    lines: BTreeMap<Address, Vec<Named>>,
+    lines: BTreeMap<Address, Vec<NamedEvent>>,
     /// The lines that could not be read to look for one.
     pub(super) unread: Unread,
 }
@@ -40,7 +40,7 @@ pub(super) struct Copies {
     pub(super) possible: Vec<Address>,
 }
 
-impl NamingLines {
+impl EnvelopeLines {
     /// Those of a record not read yet.
     pub(super) fn new() -> Self {
         Self {
@@ -60,7 +60,7 @@ impl NamingLines {
         let lines = &mut self.lines;
         let unread = store.scan(&mut self.scan, &mut |address, class, content| {
             let text = content["text"].as_str().unwrap_or_default();
-            let named = recall_result::named(class, text);
+            let named = recall_result::named_events(class, text);
             if !named.is_empty() {
                 lines.insert(address, named);
             }

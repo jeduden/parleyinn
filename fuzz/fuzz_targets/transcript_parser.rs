@@ -40,14 +40,14 @@ fuzz_target!(|data: &[u8]| {
         nested: false,
     };
     let mut classifier = Classifier::new(shapes, session, redactor);
-    let own = recall_result::OWN_SERVERS.map(|server| Provenance::Mcp(server.to_owned()));
+    let own = recall_result::OWN_SERVER_NAMES.map(|server| Provenance::Mcp(server.to_owned()));
     for line in text.split('\n') {
         let class = match classifier.line(line) {
             Classified::Unparsed(_) => Provenance::Unparsed,
             Classified::Line(class, _) => class,
         };
         for class in own.iter().chain([&class]) {
-            let _ = recall_result::named(class, line);
+            let _ = recall_result::named_events(class, line);
         }
     }
 });

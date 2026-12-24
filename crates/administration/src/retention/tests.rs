@@ -3,7 +3,7 @@ use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use crate::purge::prompts::tests::{prompted, recorded_by, undated};
 use key::random::OsEntropy;
-use testkit::TempDir;
+use testkit::{TempDir, transcript};
 
 const T0: u64 = 1_760_000_000;
 
@@ -485,9 +485,10 @@ fn applying_purges_all_that_aged_out_at_once_and_the_copies_of_it() {
     let mut f = fixture();
     let writer = f.ingest.writer;
     let first = Address::new(writer, seq(1)).full(&f.node.personal_room());
-    let result = testkit::transcript::envelope(&json!([{"address": first}]));
+    let text = transcript::envelope(&json!([{"address": first}]));
+    let pair = transcript::mcp_pair("mcp__parinn__event_get", 1, &text).unwrap();
     let copy = NewEvent {
-        content: json!({"text": result}),
+        content: json!({"text": pair[1].to_string()}),
         ..line(
             4,
             Provenance::Mcp("parinn".to_owned()),

@@ -434,7 +434,7 @@ enum Copied {
 /// none when no envelope in it names one.
 fn copied(store: &Store, class: &Provenance, text: &str) -> Result<Option<Copied>, IngestError> {
     let mut copied = None;
-    for named in recall_result::named(class, text) {
+    for named in recall_result::named_events(class, text) {
         if store.event_facts(named.address)?.is_some_and(|f| f.erased) {
             if named.recalled {
                 return Ok(Some(Copied::Recalled));

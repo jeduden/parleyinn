@@ -110,15 +110,13 @@ fn a_recorded_recall_result_names_each_event_it_holds_and_no_other() {
         let mut arguments = arguments;
         arguments["scope"] = json!("room");
         let result = super::recall_calls::tool(&mut server, tool, arguments);
-        let text = result["content"][0]["text"].as_str().unwrap();
-        let recorded = json!({"message": {"content": [{"content": text}]}}).to_string();
-        for server in recall_result::OWN_SERVERS {
-            for text in [text, &recorded] {
-                let named = recall_result::named(&Provenance::Mcp(server.to_owned()), text);
-                let copied: Vec<Address> = named.iter().map(|n| n.address).collect();
-                assert_eq!(copied, held(seqs), "{tool}: {text}");
-                assert!(named.iter().all(|n| n.recalled), "{tool}: {text}");
-            }
+        let line = json!({"message": {"content": [{"content": result["content"]}]}}).to_string();
+        for server in recall_result::OWN_SERVER_NAMES {
+            let class = Provenance::Mcp(server.to_owned());
+            let named = recall_result::named_events(&class, &line);
+            let copied: Vec<Address> = named.iter().map(|n| n.address).collect();
+            assert_eq!(copied, held(seqs), "{tool}: {line}");
+            assert!(named.iter().all(|n| n.recalled), "{tool}: {line}");
         }
     }
 }
