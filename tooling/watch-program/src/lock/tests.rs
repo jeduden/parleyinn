@@ -134,8 +134,11 @@ fn a_rename_between_folders_works_and_gains_no_right() {
     let root = root.display();
     let within = format!("mv {root}/own/a/f {root}/own/b/f && cat {root}/own/b/f >/dev/null");
     assert_eq!(status(&allowed, &within), 0);
+    // `mv` copies where it may not rename, `ln` has no other way.
+    let link = format!("ln {root}/own/b/f {root}/own/a/f");
+    assert_eq!(status(&allowed, &link), 0);
     let gain = format!("ln {root}/else/secret {root}/own/a/secret");
-    assert_ne!(status(&allowed, &gain), 0);
+    assert_eq!(status(&allowed, &gain), 1);
 }
 
 #[test]
