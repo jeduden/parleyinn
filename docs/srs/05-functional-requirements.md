@@ -305,7 +305,8 @@ whose key the core MUST keep like a device seat's, and which only the key that
 certified the run seat it names, or the key a rotation names in its place
 (PRV-12), MAY certify, by a seat certificate naming it an ingest seat beside
 that run seat (PRV-11, PRV-13); any other seat naming a run seat MUST share no
-add or role (SEC-27); after a node identity change (REC-24), or once a key such
+add or role (SEC-27), but a subagent's has the role of its main run's seat it
+names (LANE-23); after a node identity change (REC-24), or once a key such
 a seat needs is missing (SEC-10), `parinn ingest` MUST append what remains of a
 run recorded before it to such a seat in the personal room, certified by a
 device key or token key that makes its writer `witnessed` (PRV-13), by a seat

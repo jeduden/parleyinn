@@ -145,9 +145,12 @@ summary: >-
   principal has a member seat there; where it has none, asking for the join is a
   widening principal act (LANE-23, LANE-25)
 - `parinn run join <run> <room>`: the principal's ask for a join, such as one
-  ParleyInn suggested, for one of its runs, after which its harness session's
-  MCP server records the run's join request, which then needs no further
-  acceptance, only the room's admission (LANE-23); widening
+  ParleyInn suggested, for one of its runs but a subagent's, which joins under
+  its main run's join and is refused; the MCP server of the run's harness
+  session then records the run's join request, which needs no further
+  acceptance, only the room's admission, and the joins of the run and its
+  subagents; it lists each subagent of that harness session, with its seat in
+  the room or why it has none (LANE-23); widening
 - `parinn join-request accept|decline <join-request>`: accept a join request one
   of the principal's runs made without its ask (LANE-23; widening), or decline
   it (a cut)

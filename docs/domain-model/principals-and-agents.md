@@ -60,29 +60,30 @@ summary: >-
   role, each as REC-02 sets: a new run joins only as Join says.
 - **Run**: One agent's execution within one harness session, on one node, keyed
   by the harness session and the harness's agent id: a harness session's
-  transcripts contain its main agent's run and one per subagent, a **harness
-  resume** that keeps its harness session continues the run, while a harness
-  resume that starts a new harness session without marking itself a fork, a
-  **harness clear**, or a **harness
-  fork** (a new harness session, marked by `source` = `fork`, whose transcript
-  repeats an earlier one's lines)
-  starts a new run (REC-02), of the same agent only where the harness gives a
-  stable agent id; without one, whether it is the resumed run's agent is open
-  (OQ-43), and until then it is its own agent. It has run seats and carries its
-  recall taint (SEC-13), sandbox state (OWN-22), seat keys (SEC-10), kernel
-  namespace (CMP-02) and spans (LMK-01). As a noun, "run" has no other meaning.
+  transcripts contain its main agent's run, its **main run**, and one per
+  subagent, a **harness resume** that keeps its harness session continues the
+  run, while a harness resume that starts a new harness session without marking
+  itself a fork, a **harness clear**, or a **harness fork** (a new harness
+  session, marked by `source` = `fork`, whose transcript repeats an earlier
+  one's lines) starts a new run (REC-02), of the same agent only where the
+  harness gives a stable agent id; without one, whether it is the resumed run's
+  agent is open (OQ-43), and until then it is its own agent. It has run seats
+  and carries its recall taint (SEC-13), sandbox state (OWN-22), seat keys
+  (SEC-10), kernel namespace (CMP-02) and spans (LMK-01). As a noun, "run" has
+  no other meaning.
 - **Subagent**: An agent the harness started for another agent. It has its own
   run, tied to its parent's run by a parent link, with its own seats and
-  writers, among them a seat in each room its parent's run seat is a member of
-  when it starts, joined then with that seat's role and no appointment, under
-  its parent's join (LANE-23). It takes a delegated task without a delegation
-  grant. Its run records that task as untrusted `harness_text`, never `user`
-  (PRV-15). A worktree match of its tool call names its own run, by the
-  harness's agent id its hook input carries (REC-27, ASM-24). A subagent is
-  **continued** when a later tool result names its agent id as one the harness
-  runs again (Claude Code: `resumedAgentId` or `revivedAgentId`), not a harness
-  resume: it keeps its run, which runs on in the background, and its parent
-  link names no tool call (REC-02, REC-29).
+  writers. Beside its personal-room seat, it joins each room its harness
+  session's main run has a seat in, under that run's join, with that seat's role
+  and no appointment, as soon as one MCP server holds that seat's key and the
+  subagent's run-seat key; its join names that seat (LANE-23). It takes a
+  delegated task without a delegation grant. Its run records that task as
+  untrusted `harness_text`, never `user` (PRV-15). A worktree match of its tool
+  call names its own run, by the harness's agent id its hook input carries
+  (REC-27, ASM-24). A subagent is **continued** when a later tool result names
+  its agent id as one the harness runs again (Claude Code: `resumedAgentId` or
+  `revivedAgentId`), not a harness resume: it keeps its run, which runs on in
+  the background, and its parent link names no tool call (REC-02, REC-29).
 - **Ingested run**: A run ingested from a transcript no MCP server ingested as
   it grew, with origin `ingested`, whose events are untrusted (REC-22).
 - **Facilitator**: The service account, at most one per room, whose device seat,

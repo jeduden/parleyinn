@@ -505,11 +505,11 @@
       "texts": [
         {
           "file": "docs/domain-model/principals-and-agents.md",
-          "quote": "among them a seat in each room its parent's run seat is a member of when it starts, joined then with that seat's role and no appointment, under its parent's join (LANE-23)"
+          "quote": "Beside its personal-room seat, it joins each room its harness session's main run has a seat in, under that run's join, with that seat's role and no appointment, as soon as one MCP server holds that seat's key and the subagent's run-seat key"
         },
         {
           "file": "docs/srs/05b-room-collaboration-requirements.md",
-          "quote": "a subagent's join MUST ride on its parent's: at its start it joins each room its parent's run seat is a member of, with that seat's role and no appointment."
+          "quote": "A subagent MUST join only under its harness session's main run's join, with the role of that run's seat, no appointment and no join request of its own: each room but the personal room where its MCP server holds the key of that run's member seat, as soon as that server holds the subagent's run-seat key too."
         }
       ]
     },
@@ -729,15 +729,15 @@
       "texts": [
         {
           "file": "docs/domain-model/principals-and-agents.md",
-          "quote": "among them a seat in each room its parent's run seat is a member of when it starts, joined then with that seat's role and no appointment, under its parent's join (LANE-23)"
+          "quote": "Beside its personal-room seat, it joins each room its harness session's main run has a seat in, under that run's join, with that seat's role and no appointment, as soon as one MCP server holds that seat's key and the subagent's run-seat key"
         },
         {
           "file": "docs/srs/05b-room-collaboration-requirements.md",
-          "quote": "a subagent's join MUST ride on its parent's: at its start it joins each room its parent's run seat is a member of, with that seat's role and no appointment."
+          "quote": "A subagent MUST join only under its harness session's main run's join, with the role of that run's seat, no appointment and no join request of its own: each room but the personal room where its MCP server holds the key of that run's member seat, as soon as that server holds the subagent's run-seat key too."
         },
         {
           "file": "docs/domain-model/acts-and-roles.md",
-          "quote": "a subagent under its parent's (Subagent, LANE-23)"
+          "quote": "a subagent under its main run's join (Subagent, LANE-23)"
         }
       ]
     },

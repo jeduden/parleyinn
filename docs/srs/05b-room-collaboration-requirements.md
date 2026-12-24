@@ -43,11 +43,12 @@ contributor.
 A mute MUST withhold every capability but read, from one seat or the whole room,
 never the owner's device seats; a whole-room mute leaves posting to the roles
 its room settings name.
-Except the owner's device seats and the seat ingest starts, with its run seat's
-role, a seat with no role assignment or appointment MUST be a viewer, but a
-run's personal-room seat and its seat in a room it created MUST have the
-contributor role, and a paired phone's personal-room seat none, reading within
-its device scope.
+Except the owner's device seats, the seat ingest starts, with its run seat's
+role, and a subagent's seat, with its main run's seat's role (LANE-23), a seat
+with no role assignment or appointment MUST be a viewer, but a run's
+personal-room seat and its seat in a room it created MUST have the contributor
+role, and a paired phone's personal-room seat none, reading within its device
+scope.
 ParleyInn MUST check every room act against the seat's role and the room state,
 and create room, join, a join request and leave against admission and the add
 instead, as a deterministic function of the record, and MUST NOT call a model to
@@ -163,28 +164,34 @@ Until PRV-10 ships, a room MUST admit no seat of another principal, and
 admission, invites, bars and the owner's protection, which name principal keys,
 apply only once it ships (open: OQ-42).
 A run MUST join a room only when its own principal asks for the join or accepts
-it, both widening principal acts that MUST say they cover branches the room
-names later, and only as the room's admission permits, which the owner's
-principal key always satisfies; joining any room MUST stay explicit.
+it, both widening principal acts, and only as the room's admission permits,
+which the owner's principal key always satisfies; joining any room MUST stay
+explicit.
+Either act MUST say that it covers branches the room names later and every
+subagent of the run's harness session, later ones included, and MUST list each
+subagent that harness session has, with whether it joins.
 A join request MUST be a room act of the run's personal-room seat naming the
 room, needing that acceptance unless its principal asked, an ask covering only
-the run seat its MCP server then holds; a device seat MUST join only by its
-principal's own act at a principal surface, or by its node before recording
-there any event LANE-01 routes to that node's device seat, without admission
-when its principal has a member seat there, else on a widening principal act,
-and a paired phone never joins.
+the run seat whose key its MCP server then holds and the subagents that join
+under it; a device seat MUST join only by its principal's own act at a principal
+surface, or by its node before recording there any event LANE-01 routes to that
+node's device seat, without admission when its principal has a member seat
+there, else on a widening principal act, and a paired phone never joins.
 ParleyInn MAY suggest joining a run to a room that names its worktree's branch,
-and MUST NOT join it without that acceptance; a subagent's join MUST ride on its
-parent's: at its start it joins each room its parent's run seat is a member of,
-with that seat's role and no appointment.
+and MUST NOT join it without that acceptance.
+A subagent MUST join only under its harness session's main run's join, with the
+role of that run's seat, no appointment and no join request of its own: each
+room but the personal room where its MCP server holds the key of that run's
+member seat, as soon as that server holds the subagent's run-seat key too.
 A refused join MUST be audited and counted.
 A join MUST be recorded as a room act signed by the seat key the seat joins
-with, certified by a seat certificate that chains to its principal key.
+with, certified by a seat certificate that chains to its principal key, and a
+subagent's MUST name the main run's seat it joins under.
 The seat id MUST be derived from the room's id and that seat key.
 For a run, ParleyInn MUST return the id to its harness session's MCP server.
 ParleyInn MUST keep no run-to-seat table, deriving a run's seats only from its
 personal-room seat, the create room and join acts its seats' writers record, and
-the seats naming one of its seats.
+the seats naming one of its seats, but a subagent's, which names its main run's.
 A subagent that joins MUST get its own seat id, as MUST any other joining run; a
 seat its principal adds again after a kick or a leave MUST keep its seat id and
 writer.

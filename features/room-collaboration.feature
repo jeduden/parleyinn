@@ -21,6 +21,7 @@ Feature: Room collaboration (LANE)
     And only the owner assigns a role, and an invite or invite link records the role it names as a role assignment for every seat that chains to the invited principal key and joins under it, run seats included
     And a seat with no role assignment or appointment, other than the owner's device seats, is a viewer, and a paired phone's personal-room seat has no role and reads only within its device scope
     And the seat "parinn ingest" starts, naming a run seat, has that run seat's role, with no role assignment of its own
+    And a subagent's seat, naming its main run's seat in the room, has that seat's role, with no role assignment of its own
     And a role assignment of the moderator role to a run seat is refused, since a run seat has the moderator role only by appointment
     And a device seat of "alice", but a paired phone's, has every room capability, for room acts and the principal acts that need one, but writing a room summary, editing and unpinning only pins its principal wrote from a device seat that do not restore unstamped, and making a list removal of any pin but the intent or a verdict, while her agents' run seats have only their role and any appointment
     And an appointment of a run seat or another principal's device seat as moderator is accepted only as a principal act of the owner, or of a principal whose device seat has the moderator role by role assignment, and only the appointer or the owner revokes it
@@ -114,12 +115,14 @@ Feature: Room collaboration (LANE)
     Given an isolated ParleyInn home
     And a room owned by "bob" that admits only a list of principal keys naming "alice"'s principal key
     And a run of "alice" whose harness session's MCP server keeps in memory a seat key certified by her device key, which her principal key certifies
+    And three subagents of that harness session: "sub-1", which that run started, and "sub-2", which "sub-1" started, whose run-seat keys that MCP server holds, and "sub-3", which that run started, whose run-seat key went with an earlier MCP server
     When ParleyInn suggests the room and "alice" accepts the join as her widening principal act
     Then a join signed by the seat key is recorded as a room act, the seat's add
-    And the acceptance showed that it covers the branches the room names later by branch links
+    And the acceptance showed that it covers the branches the room names later by branch links and every subagent of the run's harness session, later ones included, and listed "sub-1" and "sub-2", which join with the run, and "sub-3", which has no seat in the room
+    And "sub-1" and "sub-2" each join under that join with no further principal act, with their own seat id, the run's seat's role, no appointment and no join request, each join naming the run's seat, and each one's run is tied to its parent's run by a parent link
     And the seat id derived from the room id and that key is returned to that MCP server
     And a second node holding the record derives the same id
-    And no table maps the run to the seat, and a rebuild derives which seats the run has from the record alone: its personal-room seat, the create room and join acts its seats' writers record, and the seats naming one of its seats
+    And no table maps the run to the seat, and a rebuild derives which seats the run has from the record alone: its personal-room seat, the create room and join acts its seats' writers record, and the seats naming one of its seats, but a subagent's, which names its main run's
     And a join by "mallory", whose principal key the admission list does not name, is refused, audited and counted
     And a run of "bob" joins on his acceptance though the admission list does not name his principal key, since the owner's principal key always satisfies its room's admission, for its device and run seats alike, and that acceptance, saying so, records a contributor role assignment for the seat that run joins with
     And a join "alice" neither asked for nor accepted does not happen
@@ -133,8 +136,8 @@ Feature: Room collaboration (LANE)
     And asking for a device seat's join to a room in which "alice" has no member seat is recorded as her widening principal act
     And the phone joins no room: its answer goes to its device seat in her personal room, a member there from its pairing with no add, naming the room, and the room shows it by address
     And the phone signs with its own device key and seals its device seat's writer with that seat's key, and the node it pairs with only holds the writer
-    When a subagent of that run starts
-    Then it joins the room with no further principal act, under its parent's join, with its own seat id, its parent seat's role and no appointment, and its run is tied to its parent's run by a parent link
+    When that run starts another subagent, and "sub-3" continues on a new run seat whose key that MCP server holds
+    Then each joins the room the way "sub-1" did, with no further principal act
     When "alice"'s run leaves the room
     Then acts under its seat id are refused and the id stays in the room's history
     When the run joins the room again on "alice"'s acceptance

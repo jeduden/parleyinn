@@ -15,7 +15,7 @@ Feature: Room (LANE)
     And the events after the switch to "feature/x" went to the writer of the run's seat in "R", with no principal act
     And the events after the switch to "spike" went to its personal-room seat again
     And each event belongs to exactly one seat's writer and names its run, and the run's history spans both writers, tied together by the run
-    And no table maps a run to a seat: its seats derive only from its personal-room seat, the create room and join acts its seats' writers record, and the seats naming one of its seats
+    And no table maps a run to a seat: its seats derive only from its personal-room seat, the create room and join acts its seats' writers record, and the seats naming one of its seats, but a subagent's, which names its main run's
     And a run's seat in a room the run created routes its events exactly as a seat it joined
     And a principal act of "alice" on "R", from a node of hers with no seat in "R", is recorded on that node's device seat in "R", which joins without admission since her run's seat is a member there
     And a principal act of "alice" that acts on no room, such as her risk acceptance, goes to the recording node's device seat in her personal room
