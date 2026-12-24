@@ -286,6 +286,26 @@ fn a_home_that_would_not_verify_is_left_as_it_was() {
 }
 
 #[test]
+fn a_seat_whose_certificate_record_is_refused_is_not_reinstated_without_it() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    let mut rolled_back = b.twin("b");
+    b.pin("fact", "held here");
+    restored(&mut a, &b.copy());
+    let certified = rolled_back.run_seat(1);
+    let copy = rolled_back.copy();
+    let plan = ready(a.plan(&copy));
+    assert_eq!(plan.refused_segments.len(), 1, "b's device seat");
+    assert_eq!(plan.reinstated.seats, [certified]);
+    let before = whole(&a.store);
+
+    let failed = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut OsEntropy);
+
+    let e = failed.unwrap().unwrap_err();
+    assert_eq!(e.class(), "seat", "{e}");
+    assert_eq!(whole(&a.store), before);
+}
+
+#[test]
 fn a_purge_or_a_quarantine_taken_since_the_plan_stops_it() {
     let (a, mut b) = (fixture("a"), fixture("b"));
     b.ingest_run("session-9");
