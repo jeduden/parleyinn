@@ -327,6 +327,29 @@ fn a_run_seat_is_named_in_the_start_marker_once_the_server_holds_its_key() {
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
 }
 
+/// The start marker names a run seat before the server goes on to audit
+/// what it read, so `parinn run join` finds a new subagent's key held.
+#[test]
+fn a_run_seat_is_named_in_the_start_marker_before_what_was_read_is_audited() {
+    let mut s = served();
+    s.append_to_subagent("a1", 1);
+    std::fs::write(s.f.subagent("a2"), "no JSON\n").unwrap();
+    let (home, named) = (s.f.home.clone(), Arc::new(Mutex::new(Vec::new())));
+    let seen = named.clone();
+    // An audit entry reads the clock: the one of the line of no JSON.
+    s.running.capture.clock = Box::new(move || {
+        seen.lock().unwrap().push(held_run_seats(&home));
+        1_760_000_000
+    });
+
+    s.running.poll();
+
+    assert_eq!(s.f.counted(), ["events_unparsed"]);
+    let at_the_audit = named.lock().unwrap().pop();
+    assert_eq!(at_the_audit, Some(vec![held_by(&s.running)]));
+    assert_eq!(held_by(&s.running).len(), 3);
+}
+
 #[test]
 fn the_held_run_seats_are_listed_apart_for_each_running_server() {
     let s = served();

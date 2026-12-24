@@ -409,6 +409,8 @@ impl Running {
                 self.capture.limit,
                 &mut OsEntropy,
             );
+            // A run is in the record by now, so its run seat is named at once.
+            self.leave_start_marker(&transcripts);
             if read.is_ok() {
                 self.waiting.remove(path);
             }
@@ -419,7 +421,6 @@ impl Running {
             }
             self.read_line_fields(path);
         }
-        self.leave_start_marker(&transcripts);
         self.take_up_asks();
         if self.closed.elapsed() >= self.close_every {
             self.close_segments();
