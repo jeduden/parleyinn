@@ -27,6 +27,9 @@ pub(super) struct Counts<'a> {
     /// dropped line it states
     /// ([`review_eval::report::dropped_off_form`]).
     pub(super) dropped_off_form: usize,
+    /// The generalists' finding lines the review could not read, written
+    /// again in form when asked once more ([`crate::restate`]).
+    pub(super) restated: usize,
 }
 
 /// The agents the summary names for what went wrong.
@@ -49,7 +52,8 @@ pub(super) struct Named<'a> {
 /// The summary: who ran of whom, what the generalists kept, how many
 /// specialists were cut off with their whole diff read, how many
 /// generalists were cut off, how many lines were set aside, how many of
-/// the generalists' lines were read as the dropped line they state, who
+/// the generalists' lines were read as the dropped line they state, how
+/// many they wrote again in form, who
 /// did not run, who read part of their diff, whose report holds a line
 /// that does not read or the gate refuses, whose answer the review
 /// cannot read, who was consulted, and each generalist's closing
@@ -104,6 +108,13 @@ pub(super) fn summary(counts: &Counts, named: &Named, closings: &[String]) -> St
             s,
             " Read off its form, as the dropped line it states: {} of the generalists' answers.",
             counted(counts.dropped_off_form, "line")
+        );
+    }
+    if counts.restated > 0 {
+        let _ = write!(
+            s,
+            " Written again in form when asked once more: {} of the generalists' answers.",
+            counted(counts.restated, "line")
         );
     }
     for (label, names) in [

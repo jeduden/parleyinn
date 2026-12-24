@@ -223,7 +223,7 @@ Only an agent whose run log holds no model call did not run, and it MUST be
 named in a blocking finding of the review outcome.
 A run that was charged MUST NOT run again, however it ended and whatever lines
 of its log do not read: what its log states is its report, so no run is paid for
-twice.
+twice; the question ENG-41 has a generalist asked is a run of its own.
 Only an agent that did not run, its run having cost nothing, MAY run again,
 once, as the same agent, told what was wrong and the forms again, and judged by
 that run alone: one the tool could not start, or one the model's API turned away
@@ -308,6 +308,17 @@ from text another agent passes on, and alone weighs each finding `blocking` or
 severity before its place MUST be read as the finding it states, and one the
 tool that runs the review (ENG-28) cannot read, whichever it gives first, MUST
 be a blocking finding, never dropped.
+Before it decides on such a line of a generalist whose run ended with a
+successful result, the tool MUST ask that generalist once, in the same review,
+to write its lines that do not read again in form, in a run of its own that is
+handed those lines and starts only when its cost cap, a specialist's, fits in
+the pull request's cap (ENG-38), which it is charged to.
+It MUST take a line so written only as a finding that reads, of the severity the
+first line gives and at a place that one names, when it names one, MUST count
+the lines taken in the review outcome's summary, and MUST leave every other line
+as it was answered, a blocking finding, asking no second time.
+A weighing with a line so taken MUST NOT be stored for reuse, and an evaluation
+run (ENG-32) MUST ask nothing.
 A line of its answer at a place that gives `dropped` or `none` MUST be read as
 the dropped line it states and counted in the review outcome's summary; a
 finding of a severity other than `blocking` or `nit` MUST be kept as blocking,

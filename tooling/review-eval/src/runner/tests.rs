@@ -499,6 +499,19 @@ fn a_command_is_capped_at_what_the_review_holds_for_it() {
 }
 
 #[test]
+fn a_command_asks_another_prompt_in_place_of_its_own() {
+    let mut c = Command::new("claude", &["--verbose", "-p", "x", "y"], Path::new("/w"));
+
+    ask(&mut c, "again".to_owned());
+
+    assert_eq!(c.args, ["--verbose", "-p", "again", "y"]);
+    // A command that asks nothing is left as it is.
+    let mut bare = Command::new("claude", &["--version"], Path::new("/w"));
+    ask(&mut bare, "again".to_owned());
+    assert_eq!(bare.args, ["--version"]);
+}
+
+#[test]
 fn every_agent_is_refused_reads_outside_its_trees_and_of_the_process_files() {
     // Pinned as text: the process files hold every environment on the
     // machine, the review's own among them, and nothing outside the two

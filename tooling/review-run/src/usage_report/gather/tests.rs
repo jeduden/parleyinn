@@ -47,6 +47,10 @@ fn a_log_s_name_says_its_agent_part_and_attempt() {
         stem("srs-pin.1.second.jsonl"),
         want("srs-pin", Some(1), "second")
     );
+    assert_eq!(
+        stem("review-code.asked.jsonl"),
+        want("review-code", None, "asked")
+    );
     assert_eq!(stem("lang-rust.stderr"), None);
     assert_eq!(stem(".jsonl"), None);
 }

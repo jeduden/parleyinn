@@ -207,6 +207,17 @@ fn review_run_names_an_unread_line(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
+    regex = r"^review-run asks a generalist whose finding line it cannot read once more, in the same review, to write it again in form: a nit so written at its place approves with the question's cost in the review's spend, a line answered in no form again requests changes and is named in a blocking finding with no third run, and a blocking one written again as a nit is not taken and requests changes$"
+)]
+fn review_run_asks_once_more(w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    outcome(engineering::review_restated::review_run_asks_once_more(
+        eng(w).checkout()?,
+        work.path(),
+    ))
+}
+
+#[then(
     regex = r"^review-run reads a generalist's line at a place that gives dropped or none as the dropped line it states and counts it in the summary, and keeps a finding of severity note as blocking but stores no answer holding one, so a review given the answer store runs that generalist again$"
 )]
 fn review_run_reads_severities(w: &mut World) -> Result<(), String> {

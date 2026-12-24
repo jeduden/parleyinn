@@ -29,12 +29,12 @@ pub struct Stem {
     pub attempt: String,
 }
 
-/// Reads `<name>[.<part>][.first|.second].jsonl`; none for any other
+/// Reads `<name>[.<part>][.first|.second|.asked].jsonl`; none for any other
 /// file name.
 #[must_use]
 pub fn stem(file: &str) -> Option<Stem> {
     let rest = file.strip_suffix(".jsonl")?;
-    let (rest, attempt) = ["first", "second"]
+    let (rest, attempt) = ["first", "second", crate::restate::ASKED]
         .iter()
         .find_map(|a| rest.strip_suffix(&format!(".{a}")).map(|r| (r, *a)))
         .unwrap_or((rest, "final"));
