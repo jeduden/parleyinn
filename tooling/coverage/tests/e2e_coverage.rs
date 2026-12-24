@@ -37,7 +37,9 @@ fn coverage_in(home: &Path, args: &[&str], cargo: &str) -> Output {
 /// metadata ...` and `sh llvm-cov ...` read the two scripts this writes
 /// to `home`, the working directory. Their workspace has one crate, `a`,
 /// with a unit floor of `floor`; its unit tests pass and `report` is
-/// their lcov. Any other llvm-cov command fails.
+/// their lcov. Any other llvm-cov command fails. That cargo-llvm-cov
+/// takes these arguments shows where `scripts/ci-local.sh` runs it on a
+/// touched crate; CI's unit layer gives it the same ones but `-p`.
 fn stand_in_for_cargo(home: &Path, floor: u8, report: &str) {
     let root = home.display();
     let metadata = format!(

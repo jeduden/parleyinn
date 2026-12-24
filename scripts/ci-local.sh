@@ -111,7 +111,7 @@ size_check() {
 # Runs command $2 as gate $1, in the log; a failure shows the log's end.
 # The percentage is from the line `coverage --crate` prints, such as
 # "store: 99.6% of its lines (3451/3464) run by its unit tests", known by
-# its ending: the tool's errors start like the line of crate coverage.
+# its ending: the tool's errors start like the line for the crate `coverage`.
 execute() {
   local start=$SECONDS
   echo "ci-local: running $1 ..."
