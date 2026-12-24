@@ -126,7 +126,7 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
                     kind: Kind::Failed,
                     counter: Counter::RecallRefused,
                     operation: tool,
-                    detail: "a recall call was refused: the writer labels could not be assigned",
+                    detail: "a recall call was refused: the writer labels could not be read or assigned",
                 }
             }
             mcp::Note::PinCandidateRefused(detail) => Occurrence::Degraded {

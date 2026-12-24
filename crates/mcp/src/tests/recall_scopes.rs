@@ -202,6 +202,28 @@ fn an_unreadable_record_refuses_in_fixed_text() {
     assert_eq!(refusal(&result), NO_INDEX);
 }
 
+/// Expands a range the label `A1` names, on a `server` whose labels fail,
+/// and returns why, as noted for the log.
+fn labels_failed(server: &mut Server) -> String {
+    server.take_notes();
+
+    let result = tool(
+        server,
+        "event_expand",
+        json!({"range": "A1:1-2", "scope": "room"}),
+    );
+
+    assert_eq!(
+        refusal(&result),
+        "the writer labels cannot be read or assigned: run parinn verify"
+    );
+    let notes = server.take_notes();
+    match notes.as_slice() {
+        [Note::LabelsFailed { tool, cause }] if *tool == "event_expand" => cause.clone(),
+        _ => panic!("{notes:?}"),
+    }
+}
+
 #[test]
 fn a_label_that_cannot_be_assigned_is_a_noted_failure_not_a_missing_label() {
     let f = fixture_of(&lines(3, 5));
@@ -211,27 +233,24 @@ fn a_label_that_cannot_be_assigned_is_a_noted_failure_not_a_missing_label() {
          BEGIN SELECT RAISE(ABORT, 'no'); END",
     );
 
-    let result = tool(
-        &mut server,
-        "event_expand",
-        json!({"range": "A1:1-2", "scope": "room"}),
-    );
+    assert!(!labels_failed(&mut server).is_empty());
+}
 
-    assert_eq!(
-        refusal(&result),
-        "the writer labels cannot be assigned: run parinn verify"
-    );
-    let notes = server.take_notes();
-    let failed: Vec<_> = notes
-        .iter()
-        .filter_map(|n| match n {
-            Note::LabelsFailed { tool, cause } => Some((*tool, cause.clone())),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(failed.len(), 1, "{notes:?}");
-    assert_eq!(failed[0].0, "event_expand");
-    assert!(!failed[0].1.is_empty());
+/// I6: a label that cannot be read back is no missing label either.
+#[test]
+fn a_label_that_cannot_be_read_is_a_noted_failure_naming_its_event() {
+    let f = fixture_of(&lines(3, 5));
+    let mut server = f.server().with_labeller(device(&f));
+    let by_label = json!({"range": "A1:1-2", "scope": "room"});
+    let served = tool(&mut server, "event_expand", by_label);
+    assert_eq!(contents(&envelope_of(&served)).len(), 2);
+    f.sql("UPDATE events SET content = 'not json' WHERE kind = 'writer_label'");
+
+    let cause = labels_failed(&mut server);
+
+    let event = format!("the stored event {}:", device(&f));
+    assert!(cause.starts_with(&event), "{cause}");
+    assert!(cause.contains("is corrupt: content"), "{cause}");
 }
 
 #[test]

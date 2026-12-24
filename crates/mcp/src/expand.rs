@@ -133,7 +133,7 @@ impl Server {
             return Err(OTHER_ROOM.to_owned());
         }
         self.note_extended(TOOL, &scope);
-        let envelope = self.read_listed(&scope, &seat, seqs, from)?;
+        let envelope = self.read_listed(&scope, &seat, seqs, from, TOOL)?;
         if envelope.truncated {
             self.notes.borrow_mut().push(Note::Truncated(TOOL));
         }
@@ -154,8 +154,9 @@ impl Server {
         seat: &StoredSeat,
         seqs: &[Seq],
         from: Option<Cursor>,
+        tool: &'static str,
     ) -> Result<Envelope, String> {
-        let label = self.labels()?.get(&seat.writer).copied();
+        let label = self.labels(tool)?.get(&seat.writer).copied();
         let mut reading = Reading::new(self, scope, seat, label)?;
         let mut listed = seqs.to_vec();
         listed.sort_unstable();
@@ -265,7 +266,7 @@ impl Server {
             Writer::Label(label) => label,
         };
         let find = |server: &Server| -> Result<Option<WriterId>, String> {
-            let labels = server.labels()?;
+            let labels = server.labels(tool)?;
 
             Ok(labels
                 .into_iter()
@@ -290,7 +291,7 @@ impl Server {
         asked: &Asked,
         tool: &'static str,
     ) -> Result<(Envelope, bool), String> {
-        let label = self.labels()?.get(&seat.writer).copied();
+        let label = self.labels(tool)?.get(&seat.writer).copied();
         let mut reading = Reading::new(self, scope, seat, label)?;
         let (mut seq, mut offset) = (asked.from, asked.offset);
         let mut next = None;
