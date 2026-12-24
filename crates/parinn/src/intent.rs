@@ -90,8 +90,9 @@ fn set(ctx: &Context, asked: &Set, stderr: &mut dyn Write) -> Result<Address, u8
         text: asked.text.clone(),
     };
 
-    // Until joins ship, a room in which this node's device seat has the
-    // pin capability `place` checks is one its principal owns (LANE-23).
+    // Until a device seat can join a room, a room in which this node's
+    // device seat has the pin capability `place` checks is one its
+    // principal owns (LANE-23).
     place_intent(&mut taking, ctx, OP, intent, stderr)?.ok_or(EXIT_FAILURE)
 }
 

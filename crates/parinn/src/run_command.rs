@@ -232,9 +232,9 @@ fn ask(ctx: &Context, asked: &Join, wait: &Wait, stderr: &mut dyn Write) -> Resu
     Ok(Outcome::Asked { act, seat: None })
 }
 
-/// What `asked` names: a room this node holds, other than the personal
-/// one, and a main agent's run a running MCP server holds a run seat of,
-/// as only that server can record the join.
+/// What `asked` names: a room this node has a device seat in, other than
+/// the personal one, and a main agent's run a running MCP server holds a
+/// run seat of, as only that server can record the join.
 fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
     let (room, device_seat) = room(taking, &asked.room)?;
     let mut rows = taking.store.ingested_runs().map_err(AdminError::from)?;
@@ -273,7 +273,7 @@ fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
 fn room(taking: &Taking, id: &str) -> Result<(RoomId, WriterId), No> {
     if id == taking.node.personal_room().to_string() {
         return Err(No::Refused {
-            detail: "refused: every run is in the personal room already",
+            detail: "refused: every run has a seat in the personal room already",
             why: "every run has a seat in your personal room from its first event; name another \
                   room"
                 .to_owned(),
@@ -283,8 +283,8 @@ fn room(taking: &Taking, id: &str) -> Result<(RoomId, WriterId), No> {
     let held = seats.into_iter().find(|(room, _)| room.to_string() == id);
 
     held.ok_or_else(|| No::Refused {
-        detail: "refused: no such room on this node",
-        why: format!("this node holds no room {id:?}"),
+        detail: "refused: this node has no device seat in that room",
+        why: format!("this node has no device seat in room {id:?}"),
     })
 }
 
@@ -297,7 +297,7 @@ fn served_run_seat(taking: &Taking, rows: &[IngestedRun]) -> Result<Option<SeatI
     let mut writers: Vec<WriterId> = rows.iter().map(|row| row.writer).collect();
     writers.retain(|writer| held.contains(writer));
 
-    join::last_run_seat(&taking.store, taking.node.this(), &writers)
+    join::newest_personal_room_seat(&taking.store, taking.node.this(), &writers)
 }
 
 #[cfg(test)]

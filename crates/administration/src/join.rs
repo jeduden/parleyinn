@@ -8,7 +8,7 @@
 //!
 //! No table maps a run to its seats: a seat outside the personal room is
 //! a run's when its writer begins with a join naming that run's seat in
-//! the personal room (I10). The join adds the room only when it names
+//! the personal room (I10). The join adds the seat only when it names
 //! such an ask of this node's principal, for that run seat and that room
 //! (I8).
 
@@ -114,9 +114,9 @@ fn takes_asks(node: ThisNode, seat: &StoredSeat) -> bool {
 }
 
 /// The ask the record holds at `address`, a purged one included: none
-/// when no ask is there, or when its writer is not the one of a device
-/// seat this node holds in the room it names, so no act of this node's
-/// principal. An ask to join the personal room is none either.
+/// when no ask is there, or when its writer is not the one of this node's
+/// device seat in the room it names, so it is no principal act of this
+/// node's principal. An ask to join the personal room is none either.
 ///
 /// # Errors
 ///
@@ -136,7 +136,7 @@ pub fn asks_at(
     addresses: &[Address],
 ) -> Result<BTreeMap<Address, Ask>, AdminError> {
     let mut found = BTreeMap::new();
-    for (address, content) in kept::acts_at(store, node.personal_room, addresses)? {
+    for (address, content) in kept::principal_acts_at(store, node.personal_room, addresses)? {
         let seat = store.seat(address.writer)?;
         let ask = seat
             .zip(Ask::read(address, &content))
@@ -178,7 +178,8 @@ pub fn is_asked(
 }
 
 /// The seats in this node's personal room of the writers `writers`: a run's
-/// own there, one for each MCP server that recorded it.
+/// own there, one for each MCP server that recorded it (REC-02), and the
+/// seat ingest starts (REC-19).
 ///
 /// # Errors
 ///
@@ -249,12 +250,13 @@ pub fn joined_seat(
 
 /// The newest run seat in the personal room of a run's `writers`, given
 /// in the order they were kept: the one an ask names, as the run's MCP
-/// server holds its key while it runs (SEC-10). An ingest seat is none.
+/// server holds its key while it runs (SEC-10). An ingest seat is passed
+/// over.
 ///
 /// # Errors
 ///
 /// Fails when the store does.
-pub fn last_run_seat(
+pub fn newest_personal_room_seat(
     store: &Store,
     node: ThisNode,
     writers: &[WriterId],
@@ -273,9 +275,9 @@ pub fn last_run_seat(
 
 /// Records the join `ask` asks for, with the seat key `key`, which its
 /// caller keeps in memory alone (SEC-10): in one transaction the join
-/// request, in `run`, the writer of the run's run seat in the personal
-/// room; the join, the first event of the joining seat's writer; and that
-/// seat's certificate record, in this node's device seat.
+/// request, in `run_writer`, the writer of the run's run seat in the
+/// personal room; the join, the first event of the joining seat's writer;
+/// and that seat's certificate record, in this node's device seat.
 ///
 /// # Errors
 ///
@@ -284,7 +286,7 @@ pub fn record(
     store: &mut Store,
     node: &Node,
     key: &SeatKey,
-    run: WriterId,
+    run_writer: WriterId,
     ask: &Ask,
     entropy: &mut dyn Entropy,
 ) -> Result<JoinedSeat, AdminError> {
@@ -310,7 +312,7 @@ pub fn record(
         certificate_record(&cert),
     )];
     let appends = [
-        (run, &request[..]),
+        (run_writer, &request[..]),
         (seat.writer, &join[..]),
         (node.device_writer(), &certificate[..]),
     ];

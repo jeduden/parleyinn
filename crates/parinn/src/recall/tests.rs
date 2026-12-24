@@ -126,7 +126,7 @@ fn a_pin_candidate_refused_or_unrecorded_is_counted_under_its_own_counter() {
 }
 
 #[test]
-fn a_request_to_join_a_room_that_gets_no_seat_is_counted_as_a_refused_join() {
+fn a_join_request_that_gets_no_seat_is_counted_as_a_refused_join() {
     let p = Process::new();
 
     let got = entries(
@@ -134,7 +134,7 @@ fn a_request_to_join_a_room_that_gets_no_seat_is_counted_as_a_refused_join() {
         &[
             Note::JoinRefused("no ask by its principal covers it"),
             Note::JoinNotYet,
-            Note::JoinUnread,
+            Note::JoinUnread("disk I/O error".to_owned()),
         ],
     );
 

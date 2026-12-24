@@ -909,8 +909,9 @@ fn the_principal_acts_at_some_addresses_are_read_purged_or_held() {
     let held = take(&mut f, &pin_add("r"));
     let room_act = Address::new(seat.writer, Seq::FIRST);
     let unrecorded = Address::new(held.writer, seq(99));
-    let at =
-        |addresses: &[Address]| kept::acts_at(&f.store, f.node.personal_room(), addresses).unwrap();
+    let at = |addresses: &[Address]| {
+        kept::principal_acts_at(&f.store, f.node.personal_room(), addresses).unwrap()
+    };
 
     let found = at(&[held, purged, room_act, unrecorded]);
 

@@ -67,15 +67,15 @@ pub enum Note {
     PinCandidateRefused(&'static str),
     /// A pin candidate's event could not be appended (PIN-02, I6).
     PinCandidateNotRecorded,
-    /// A run's request to join a room was refused for the reason given
-    /// (LANE-23, I6).
+    /// A run's join request was refused for the reason given (LANE-23,
+    /// I6).
     JoinRefused(&'static str),
     /// A join its principal asked for had not taken effect while the
-    /// run's request waited (LANE-23, I6).
+    /// run's join request waited (LANE-23, I6).
     JoinNotYet,
-    /// The record could not be read for a run's request to join a room
-    /// (LANE-23, I6).
-    JoinUnread,
+    /// The record could not be read for a run's join request (LANE-23,
+    /// I6). The cause is kept for the log.
+    JoinUnread(String),
     /// A secret was redacted from the call's arguments before they were
     /// recorded, by the rule named (SEC-08).
     Redacted(String),

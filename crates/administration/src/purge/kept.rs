@@ -185,7 +185,7 @@ impl KeptActs {
 /// # Errors
 ///
 /// Fails when the store does.
-pub fn acts_at(
+pub fn principal_acts_at(
     store: &Store,
     room: RoomId,
     addresses: &[Address],

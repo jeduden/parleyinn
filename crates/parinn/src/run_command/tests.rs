@@ -317,18 +317,18 @@ fn an_ask_naming_no_run_or_room_it_can_join_is_refused_audited_and_counted() {
         ),
         (
             [SESSION, &absent],
-            "this node holds no room \"0000",
-            "refused: no such room on this node",
+            "this node has no device seat in room \"0000",
+            "refused: this node has no device seat in that room",
         ),
         (
             [SESSION, "release"],
-            "this node holds no room \"release\"",
-            "refused: no such room on this node",
+            "this node has no device seat in room \"release\"",
+            "refused: this node has no device seat in that room",
         ),
         (
             [SESSION, &personal],
             "every run has a seat in your personal room from its first event; name another room",
-            "refused: every run is in the personal room already",
+            "refused: every run has a seat in the personal room already",
         ),
     ];
 

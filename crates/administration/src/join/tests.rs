@@ -221,7 +221,7 @@ fn the_seat_a_run_joined_a_room_with_is_the_one_its_join_there_names() {
 }
 
 #[test]
-fn a_runs_last_run_seat_is_the_newest_that_is_no_ingest_seat() {
+fn a_runs_newest_personal_room_seat_passes_an_ingest_seat_over() {
     let mut f = fixture();
     let key = SeatKey::mint(&mut OsEntropy).unwrap();
     let newer = f
@@ -233,13 +233,14 @@ fn a_runs_last_run_seat_is_the_newest_that_is_no_ingest_seat() {
         .certify_ingest_seat(&f.home, &mut f.store, &mut OsEntropy)
         .unwrap();
     let nobody = WriterId::derive(&[9; 32]);
-    let last = |writers: &[WriterId]| last_run_seat(&f.store, f.node.this(), writers).unwrap();
+    let newest_of =
+        |writers: &[WriterId]| newest_personal_room_seat(&f.store, f.node.this(), writers).unwrap();
 
     let (run, newest) = (f.run.writer, newer.writer);
-    assert_eq!(last(&[run, newest, ingest.writer]), Some(newer.seat));
-    assert_eq!(last(&[newest, run, nobody]), Some(f.run.seat));
-    assert_eq!(last(&[ingest.writer, f.created.writer]), None);
-    assert_eq!(last(&[]), None);
+    assert_eq!(newest_of(&[run, newest, ingest.writer]), Some(newer.seat));
+    assert_eq!(newest_of(&[newest, run, nobody]), Some(f.run.seat));
+    assert_eq!(newest_of(&[ingest.writer, f.created.writer]), None);
+    assert_eq!(newest_of(&[]), None);
 }
 
 #[test]

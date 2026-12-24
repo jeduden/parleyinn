@@ -59,12 +59,12 @@ impl RunSeats {
     /// `seat`, its key held here.
     #[must_use]
     pub fn holds(&self, personal_room: RoomId, seat: SeatId) -> bool {
-        self.holder(personal_room, seat).is_some()
+        self.run_of(personal_room, seat).is_some()
     }
 
     /// The run whose seat in the personal room `personal_room` is `seat`,
     /// if its key is held here.
-    fn holder(&self, personal_room: RoomId, seat: SeatId) -> Option<&RunKey> {
+    fn run_of(&self, personal_room: RoomId, seat: SeatId) -> Option<&RunKey> {
         self.seats
             .iter()
             .find(|(_, key)| SeatId::derive(&personal_room, key.public().as_bytes()) == seat)
@@ -74,8 +74,8 @@ impl RunSeats {
     /// Joins the run whose run seat `ask` names to the room it names
     /// (LANE-23): with a new seat key, held here alone from then on, whose
     /// seat certificate, join request and join `store` records at once.
-    /// None when no run holds that run seat here, or when the run joined
-    /// the room already.
+    /// None when this server holds the key of no such run seat, or when
+    /// the run joined the room already.
     ///
     /// # Errors
     ///
@@ -88,9 +88,8 @@ impl RunSeats {
         ask: &Ask,
         entropy: &mut dyn Entropy,
     ) -> Result<Option<JoinedSeat>, IngestError> {
-        let holder = self.holder(node.personal_room(), ask.personal_room_seat);
-        let Some((run, writer)) = holder.and_then(|run| Some((run.clone(), self.writer(run)?)))
-        else {
+        let run = self.run_of(node.personal_room(), ask.personal_room_seat);
+        let Some((run, writer)) = run.and_then(|run| Some((run.clone(), self.writer(run)?))) else {
             return Ok(None);
         };
         let place = (run, ask.room);

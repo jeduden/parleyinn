@@ -4,7 +4,7 @@
 //! recall event with its arguments redacted, and the audit entries for a
 //! call cut at its cap, one whose scope extends past its run, one
 //! refused for its scope or a gap, and one that went unrecorded; and
-//! those for a refused pin candidate or request to join a room.
+//! those for a refused pin candidate or join request.
 
 use std::io::Write;
 
@@ -83,7 +83,7 @@ pub(crate) fn verb_server(
 /// PIN-02, LANE-23, I6): a recall cut at its cap, one whose scope extends
 /// past its run, one whose recall event went unwritten, each secret
 /// redacted from the arguments it recorded, and a refused pin candidate
-/// or request to join a room.
+/// or join request.
 pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
     for note in notes {
         let occurrence = match note {
@@ -148,7 +148,10 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
                 Kind::TimedOut,
                 "the join its principal asked for had not taken effect within 2 s",
             ),
-            mcp::Note::JoinUnread => refused_join(Kind::Failed, "the record could not be read"),
+            mcp::Note::JoinUnread(cause) => {
+                tracing::warn!(cause = cause.as_str(), "read the record for a join request");
+                refused_join(Kind::Failed, "the record could not be read")
+            }
             mcp::Note::RedactionLimited => crate::scan_limited_occurrence("mcp"),
             mcp::Note::Redacted(rule) => Occurrence::Keyed {
                 kind: Kind::Redacted,
@@ -162,8 +165,7 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
     }
 }
 
-/// A run's request to join a room that got no seat, for `detail`
-/// (LANE-23).
+/// A run's join request that got no seat, for `detail` (LANE-23).
 fn refused_join(kind: Kind, detail: &'static str) -> Occurrence<'static> {
     Occurrence::Degraded {
         kind,

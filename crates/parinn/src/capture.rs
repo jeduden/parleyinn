@@ -9,8 +9,9 @@
 //! - Every [`POLL`] it ingests what each transcript gained into its
 //!   runs' run seats, whose keys it holds in memory alone (SEC-10), and
 //!   reads the tool-use ids of the lines ingest read, by run, for the
-//!   server to find each tool call's run by (PRV-14). It then joins each
-//!   of its runs its principal asked to join a room (LANE-23, [`join`]).
+//!   server to find each tool call's run by (PRV-14). The server then
+//!   joins each of its runs whose join its principal asked for (LANE-23,
+//!   [`join`]).
 //! - When it stops, it audits each transcript it left short of its end
 //!   under `ingest_remainder_left`, closes its run seats' open segments
 //!   (REC-19) and clears its start marker. A server killed first leaves

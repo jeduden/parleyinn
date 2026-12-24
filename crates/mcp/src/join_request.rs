@@ -1,10 +1,11 @@
-//! `room_join_request` (§9.2, LANE-23): the calling run asks to join a
-//! room. A run joins only when its own principal asked for it at a
-//! terminal, and the server's live ingest, which holds the run's run-seat
-//! key, records that join. So this tool reads the record and writes
-//! nothing: it answers with the run's seat id in the room once the join
-//! has taken effect, and refuses a request no ask covers. A refusal is
-//! fixed text, noted for the caller to count and audit (I6).
+//! `room_join_request` (§9.2, LANE-23): the calling run's join request to
+//! a room. A run joins only when its own principal asked for it at a
+//! terminal, and the MCP server, which holds the run's run-seat key,
+//! records that join once it takes up the ask. So this tool reads the
+//! record and writes nothing: it answers with the run's seat id in the
+//! room once the join has taken effect, and refuses a join request without
+//! that ask. A refusal is fixed text, noted for the caller to count and
+//! audit (I6).
 //!
 //! An ask covers only the run seat the run's MCP server then held, so one
 //! taken before this server started covers the run no more.
@@ -18,9 +19,9 @@ use serde_json::{Value, json};
 
 use crate::{Note, Server, scope};
 
-/// How many looks at the record a request takes for the join its
-/// principal asked for, and the pause between two: live ingest looks for
-/// asks ten times a second.
+/// How many looks at the record a call takes for the join its principal
+/// asked for, and the pause between two: the MCP server looks for asks ten
+/// times a second.
 const LOOKS: u32 = 21;
 const PAUSE: Duration = Duration::from_millis(100);
 
@@ -30,22 +31,21 @@ const NOT_ASKED: &str = "room_join_request: no ask by your principal lets this r
 const NOT_YET: &str = "room_join_request: your principal asked for this run to join that room, but the join has not taken effect yet; call again";
 const UNREADABLE: &str = "room_join_request: the record cannot be read: run parinn verify";
 
-/// What a request no ask covers is noted as.
+/// What a join request without its principal's ask is noted as.
 const NOT_ASKED_FOR: Note = Note::JoinRefused("no ask by its principal covers it");
 
-/// Why a request is refused: the text the agent gets, and the note.
+/// Why a join request is refused: the text the agent gets, and the note.
 struct Refused(&'static str, Note);
 
 impl From<AdminError> for Refused {
-    fn from(_: AdminError) -> Self {
-        Self(UNREADABLE, Note::JoinUnread)
+    fn from(e: AdminError) -> Self {
+        Self(UNREADABLE, Note::JoinUnread(e.to_string()))
     }
 }
 
 impl Server {
-    /// Answers the request `arguments` make for the run `run` with the
-    /// room and the run's seat id there; the answer is an error when the
-    /// run has no seat there.
+    /// Answers the run `run`'s call with `arguments`: the room and the
+    /// run's seat id there, or an error when the run has no seat there.
     pub(crate) fn room_join_request(&self, arguments: &Value, run: Option<&str>) -> (String, bool) {
         self.join_request(arguments, run, &|| thread::sleep(PAUSE))
     }
@@ -82,8 +82,8 @@ impl Server {
         pause: &dyn Fn(),
     ) -> Result<SeatId, Refused> {
         let run = run.ok_or(Refused(NO_RUN, Note::JoinRefused("no run served")))?;
-        let writers = scope::ingested_writers(&self.store, run).map_err(AdminError::from)?;
-        let own = join::last_run_seat(&self.store, self.node, &writers)?
+        let writers = scope::personal_room_writers(&self.store, run).map_err(AdminError::from)?;
+        let own = join::newest_personal_room_seat(&self.store, self.node, &writers)?
             .ok_or(Refused(NOT_ASKED, NOT_ASKED_FOR))?;
         if room == self.node.personal_room {
             return Ok(own);

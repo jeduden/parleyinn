@@ -3,7 +3,7 @@ use std::cell::Cell;
 use super::*;
 use crate::tests::joined::{Joining, RUN};
 
-/// What the request for the created room of `j` answers the run `run`,
+/// What a join request to the created room of `j` answers the run `run`,
 /// `pause` run between two looks: the text, whether it is an error, and
 /// what it noted.
 fn request(j: &Joining, run: Option<&str>, pause: &dyn Fn()) -> (String, bool, Vec<Note>) {
@@ -14,12 +14,12 @@ fn request(j: &Joining, run: Option<&str>, pause: &dyn Fn()) -> (String, bool, V
     (text, is_error, server.take_notes())
 }
 
-/// A pause no request may take.
+/// A pause no join request may take.
 fn no_pause() {
-    panic!("the request waited");
+    panic!("the join request waited");
 }
 
-/// What a request refused in `text` leaves, noted as `note`.
+/// What a join request refused in `text` leaves, noted as `note`.
 fn refused(text: &str, note: Note) -> (String, bool, Vec<Note>) {
     (text.to_owned(), true, vec![note])
 }
@@ -68,7 +68,7 @@ fn an_ask_naming_the_seat_of_a_server_that_stopped_does_not_cover_the_run_now() 
 }
 
 #[test]
-fn a_request_waits_for_the_join_its_principal_asked_for() {
+fn a_join_request_waits_for_the_join_its_principal_asked_for() {
     let mut j = Joining::new();
     let run = j.run.clone();
     let ask = j.ask(run.seat);
@@ -88,7 +88,7 @@ fn a_request_waits_for_the_join_its_principal_asked_for() {
 }
 
 #[test]
-fn a_request_whose_join_never_takes_effect_ends_after_its_looks_and_is_noted() {
+fn a_join_request_whose_join_never_takes_effect_ends_after_its_looks_and_is_noted() {
     let mut j = Joining::new();
     j.ask(j.run.seat);
     let paused = Cell::new(0);
@@ -117,7 +117,7 @@ fn a_run_has_a_seat_in_the_personal_room_without_asking() {
 }
 
 #[test]
-fn a_request_without_a_room_id_or_a_run_is_refused() {
+fn a_join_request_without_a_room_id_or_a_run_is_refused() {
     let j = Joining::new();
     let server = j.server(RUN);
     for arguments in [json!({}), json!({"room": 3}), json!({"room": "release"})] {
@@ -136,12 +136,16 @@ fn a_request_without_a_room_id_or_a_run_is_refused() {
 }
 
 #[test]
-fn a_record_that_cannot_be_read_refuses_the_request_in_fixed_text() {
+fn a_record_that_cannot_be_read_refuses_a_join_request_and_keeps_the_cause_for_the_log() {
     let mut j = Joining::new();
     j.joined();
     j.sql("ALTER TABLE ingested_runs RENAME TO moved");
 
-    let answer = request(&j, Some(RUN), &no_pause);
+    let (text, is_error, notes) = request(&j, Some(RUN), &no_pause);
 
-    assert_eq!(answer, refused(UNREADABLE, Note::JoinUnread));
+    assert_eq!((text.as_str(), is_error), (UNREADABLE, true));
+    let [Note::JoinUnread(cause)] = &notes[..] else {
+        panic!("{notes:?}");
+    };
+    assert!(cause.contains("no such table: ingested_runs"), "{cause}");
 }

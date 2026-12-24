@@ -48,7 +48,7 @@ const REFUSED: Occurrence = Occurrence::Degraded {
     kind: Kind::Rejected,
     counter: Counter::JoinRefused,
     operation: "mcp",
-    detail: "refused: an ask for a run's join is no act of this node's principal in the room",
+    detail: "refused: an ask for a run's join is no principal act of this node's principal in the room",
 };
 
 impl Running {
@@ -120,8 +120,8 @@ impl Running {
         }
     }
 
-    /// Joins the run the ask at `address` names, unless that is no act of
-    /// this node's principal in the room, which is refused.
+    /// Joins the run the ask at `address` names, unless it is no principal
+    /// act of this node's principal in the room, which is refused.
     fn take_up(&mut self, store: &mut Store, node: &Node, address: Address) -> Result<(), String> {
         let Some(ask) = join::ask_at(store, node.this(), address).map_err(|e| e.to_string())?
         else {

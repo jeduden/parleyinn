@@ -12,7 +12,7 @@ pub struct RecordedTo(i64);
 /// An event's address and its content, none once a purge erased it.
 pub type AddressedContent = (Address, Option<Value>);
 
-/// The events of one kind recorded past one mark and up to another. A
+/// The events of one kind recorded past one position and up to another. A
 /// writer's row takes the next row id and none is ever deleted, so a
 /// later transaction's rows lie past every earlier one's.
 const RECORDED: &str = "SELECT writer, seq, content FROM events
@@ -26,8 +26,8 @@ const JOINED: &str = "SELECT s.writer, s.seat, s.room, s.certificate, e.content
     WHERE s.room IS NOT ?1 AND e.kind = ?2 ORDER BY s.writer";
 
 impl Store {
-    /// The ingested runs of the harness session `harness_session`, its
-    /// main run's and its subagents', in the order they were kept: one
+    /// The runs ingest recorded of the harness session `harness_session`,
+    /// its main run's and its subagents', in the order they were kept: one
     /// for each writer a run has.
     ///
     /// # Errors
@@ -72,7 +72,7 @@ impl Store {
         .collect()
     }
 
-    /// The mark past every event recorded so far.
+    /// The position past every event recorded so far.
     ///
     /// # Errors
     ///
@@ -83,9 +83,9 @@ impl Store {
         Ok(RecordedTo(self.conn.query_row(newest, [], |r| r.get(0))?))
     }
 
-    /// The events of kind `kind` recorded past `mark`, in the order the
+    /// The events of kind `kind` recorded past `from`, in the order the
     /// store recorded them, each with its content, none once a purge
-    /// erased it, and the mark past all it looked at. An event whose
+    /// erased it, and the position past all it looked at. An event whose
     /// content does not parse is left out.
     ///
     /// # Errors
@@ -93,12 +93,12 @@ impl Store {
     /// Fails when SQLite does or an event's address does not parse.
     pub fn recorded_past(
         &self,
-        mark: RecordedTo,
+        from: RecordedTo,
         kind: EventKind,
     ) -> Result<(Vec<AddressedContent>, RecordedTo), StoreError> {
         let to = self.recorded_to()?;
         let mut statement = self.conn.prepare(RECORDED)?;
-        let rows = statement.query_map(params![mark.0, to.0, kind.as_str()], |r| {
+        let rows = statement.query_map(params![from.0, to.0, kind.as_str()], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,

@@ -82,10 +82,10 @@ pub struct Call<'a> {
 }
 
 impl Call<'_> {
-    /// The writers of the run `name`'s seats: those ingest recorded it in
-    /// (REC-02), and those of the seats it joined a room with (LANE-23).
+    /// The writers of the run `name`'s seats: those in the personal room,
+    /// and those it joined a room with (LANE-23).
     fn run_writers(&self, name: &str) -> Result<BTreeSet<WriterId>, AdminError> {
-        let mut writers = ingested_writers(self.store, name)?;
+        let mut writers = personal_room_writers(self.store, name)?;
         let own = join::personal_room_seats(self.store, self.node, &writers)?;
         let joined = join::joined_seats(self.store, self.node, &own)?;
         writers.extend(joined.iter().map(|j| j.writer));
@@ -108,9 +108,10 @@ impl Call<'_> {
     }
 }
 
-/// The writers ingest recorded the run `name` in, in the order they were
-/// kept: one for each MCP server that recorded it (REC-02).
-pub(crate) fn ingested_writers(
+/// The writers of the run `name`'s seats in the personal room, in the
+/// order ingest kept them: a run seat for each MCP server that recorded
+/// the run (REC-02), and the seat ingest starts (REC-19).
+pub(crate) fn personal_room_writers(
     store: &Store,
     name: &str,
 ) -> Result<Vec<WriterId>, store::StoreError> {

@@ -642,7 +642,7 @@ pub fn record_in(
     let seat = store.seat(writer)?;
     if !seat.is_some_and(|s| node.this().certified(&s, SeatKind::Device)) {
         return Err(AdminError::Node(
-            "no act is recorded in a writer that is not one of this node's device seats",
+            "a principal act is recorded only in the writer of one of this node's device seats",
         ));
     }
     let event = event(act, entropy)?;

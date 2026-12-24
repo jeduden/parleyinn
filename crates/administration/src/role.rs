@@ -3,7 +3,8 @@
 //! owner's device seat has every capability but writing a room summary.
 //! Each run's seat in the personal room, the seat ingest starts included,
 //! has the contributor role, and so has each seat a run joined another
-//! room with, which its principal's ask assigns that role (LANE-23).
+//! room with, which the owner's ask for its own run assigns that role
+//! (LANE-16).
 //! Every other seat is a viewer.
 //!
 //! A seat's capabilities are a deterministic function of its seat

@@ -42,8 +42,8 @@ Only your principal can confirm it, at a terminal. The text is kept as given, at
 text holding a secret or a restore block delimiter is refused.";
 
 /// `room_join_request`'s description.
-const ROOM_JOIN_REQUEST: &str = "Returns this run's seat id in a room your principal asked it to join, once the join takes effect. \
-A run joins a room only when its principal asked for that, at a terminal: any other request is refused and counted. \
+const ROOM_JOIN_REQUEST: &str = "Returns this run's seat id in a room whose join your principal asked for, once the join takes effect. \
+A run joins a room only when its principal asked for that, at a terminal: a join request without that ask is refused and counted. \
 Once this run has joined, recall by scope \"room\" or \"rooms\" reaches the room, and restore blocks hold or name its pins.";
 
 /// `stat_list`'s description.
@@ -96,8 +96,8 @@ fn pin_candidate_propose() -> Value {
     })
 }
 
-/// `room_join_request`: it returns a seat id and writes nothing, as live
-/// ingest records the join (LANE-23).
+/// `room_join_request`: it returns a seat id and writes nothing, as the
+/// MCP server records the join once it takes up the ask (LANE-23).
 fn room_join_request() -> Value {
     json!({
         "name": "room_join_request",
