@@ -814,19 +814,14 @@ pub const RECORD: &str = "docs/adr/ADR-2610260751-invariants-one-section-each.md
 /// The file of the invariants, which the record check changes.
 pub(crate) const INVARIANTS: &str = "docs/srs/invariants.md";
 
-/// A stakeholder comment that consents, as the record check hands it
-/// to the bundle.
-const CONSENT: &str =
-    r#"[{"author": "stakeholder", "at": "2026-01-01T00:00:00Z", "body": "I consent."}]"#;
-
 /// What is wrong with the context of the specialist [`CONTEXT`] names
 /// that the review bundle wrote, run on `checkout` as both trees with a
-/// change to the invariants, to [`RECORD`] and a consenting comment,
-/// into `out`: it does not name the ENG-29 record the change lands
+/// change to the invariants and to [`RECORD`], and no comment, into
+/// `out`: it does not name the ENG-29 record the change lands
 /// with.
 #[must_use]
 pub fn record_problems(checkout: &Checkout, out: &Path) -> Vec<String> {
-    record_problems_of(out, |diff| bundle(checkout, out, diff, CONSENT))
+    record_problems_of(out, |diff| bundle(checkout, out, diff, "[]"))
 }
 
 /// [`record_problems`] of the files `bundle` wrote into `out` when

@@ -288,6 +288,7 @@ fn recorded(reason: &str) -> Recorded {
         reason: reason.to_owned(),
         policy: None,
         commitments: record::digest::RecordDigest::ZERO,
+        acts: Vec::new(),
     }
 }
 
