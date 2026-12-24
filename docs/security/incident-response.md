@@ -150,26 +150,28 @@ then look for its use.
 Ask the node's principal to do this at a terminal, on each node that
 holds the writer's log.
 
-`parinn purge`, `parinn uninstall` and unpinning a pin that restores are
-widening acts. ParleyInn refuses them while a run on the node leaves a
-[residual risk](../srs/06a-threat-model.md) open that no risk acceptance
-covers, and today every recorded run leaves them all open (OWN-22). The
-principal decides whether to accept them with `parinn risk-acceptance
-record`, and takes that back afterwards with `parinn risk-acceptance
-withdraw`.
+`parinn purge` and `parinn uninstall` are widening acts, and so is
+quarantining or unpinning a pin that restores. ParleyInn refuses them
+while a run on the node leaves a [residual
+risk](../srs/06a-threat-model.md) open that no risk acceptance covers.
+Today every recorded run leaves them all open (OWN-22). The principal
+decides whether to accept them with `parinn risk-acceptance record`, and
+takes that back afterwards with `parinn risk-acceptance withdraw`.
 
 1. `parinn verify` comes first. When it exits 3, an integrity check
    failed. Stop there, keep the home as it is, and ask for the output in
    the advisory, never in public: it can name transcript paths.
 2. `parinn quarantine add <selector> --reason <text>` takes the events
-   out of recall and keeps the record (SEC-12). The command takes one
-   selector: `--run <run>`, `--range <range>`, `--writer <writer>`,
-   `--author <seat>`, `--room <room>`, `--provenance <class>`, `--flag
-   <flag>` or `--since <time>`, a time such as `2026-01-01T00:00:00Z`
-   (test:
-   `the_command_line_names_a_verb_one_selector_and_a_reason`).
-   A pin among them still restores today, so also run
-   `parinn pin unpin <pin>`.
+   out of recall and restore blocks and keeps the record (SEC-12). The
+   command takes one selector: `--run <run>`, `--range <range>`,
+   `--writer <writer>`, `--author <seat>`, `--room <room>`,
+   `--provenance <class>`, `--flag <flag>` or `--since <time>`, a time
+   such as `2026-01-01T00:00:00Z` (test:
+   `the_command_line_names_a_verb_one_selector_and_a_reason`). A pin
+   whose newest version is quarantined restores by an earlier one, if it
+   has one. The command names that version and its address, so quarantine
+   it too when it is bad (test:
+   `a_quarantined_pin_leaves_the_restore_block_until_its_release`).
 3. To stop capture while the cause is open, take ParleyInn out of the
    harness the way it came in: `parinn uninstall` after `parinn install`,
    the harness's own plugin removal for the plugin, or an administrator
