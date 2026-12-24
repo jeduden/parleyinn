@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use record::commitment::Commitment;
+use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, Seq, WriterId};
 use record::range::Label;
@@ -104,6 +105,9 @@ const RANGE: &str = "SELECT seq, kind, provenance, commitment,
 type RangeRow = (i64, String, String, String, bool);
 const CITATIONS: &str = "SELECT seq, other_seq FROM event_heads
     WHERE writer = ?1 AND other_writer = ?2 ORDER BY seq";
+const HASHES: &str = "SELECT seq, hash, kind,
+        content IS NULL AND commitment_key IS NULL AND payload IS NULL
+    FROM events WHERE writer = ?1 ORDER BY seq";
 
 /// What a range of one writer's log shows without its content: each
 /// event's kind, provenance class, commitment and whether a purge erased
@@ -142,6 +146,54 @@ pub(crate) fn range_events(
             kind: EventKind::parse(&kind).ok_or_else(|| corrupt("kind"))?,
             provenance: Provenance::parse(&provenance).ok_or_else(|| corrupt("provenance"))?,
             commitment: Commitment::from_text(&commitment).map_err(|_| corrupt("commitment"))?,
+            erased,
+        })
+    })
+    .collect()
+}
+
+/// What one event of a writer's log is told apart by, without its
+/// content: its seq and record hash, its kind and whether a purge erased
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeldHash {
+    pub seq: Seq,
+    /// Its record hash, which covers its header and every event before it.
+    pub hash: RecordDigest,
+    pub kind: EventKind,
+    /// Its content, commitment key and payload are all gone.
+    pub erased: bool,
+}
+
+/// Each event of `writer`'s log, in seq order, by its record hash: none
+/// of their content is read.
+pub(crate) fn hashes(conn: &Connection, writer: WriterId) -> Result<Vec<HeldHash>, StoreError> {
+    let mut statement = conn.prepare(HASHES)?;
+    let rows = statement.query_map([writer.to_string()], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, bool>(3)?,
+        ))
+    })?;
+    rows.map(|row| {
+        let (seq, hash, kind, erased) = row?;
+        let seq = crate::seq_of(seq).ok_or_else(|| StoreError::Corrupt {
+            address: None,
+            what: format!("seq {seq} of writer {writer}"),
+        })?;
+        let address = Some(Address::new(writer, seq));
+        Ok(HeldHash {
+            seq,
+            hash: RecordDigest::from_text(&hash).map_err(|error| StoreError::Digest {
+                address,
+                error: Box::new(error),
+            })?,
+            kind: EventKind::parse(&kind).ok_or_else(|| StoreError::Corrupt {
+                address,
+                what: "kind".to_owned(),
+            })?,
             erased,
         })
     })

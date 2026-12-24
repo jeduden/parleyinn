@@ -151,6 +151,19 @@ impl Store {
         recall::range_events(&self.conn, writer, first, last)
     }
 
+    /// Each event of `writer`'s log, in seq order: its seq, its record
+    /// hash, its kind and whether a purge erased it, none of its content
+    /// read. Two nodes hold the same event at an address when the hashes
+    /// are the same (REC-10), which is how a backup restore tells what of
+    /// a copy this node holds (ADM-06).
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a row does not parse.
+    pub fn hashes(&self, writer: WriterId) -> Result<Vec<HeldHash>, StoreError> {
+        recall::hashes(&self.conn, writer)
+    }
+
     /// The heads of `writer` that events of `device` cited, as pairs of
     /// the citing event's seq and the seq of the cited event of `writer`,
     /// in the order they were cited.

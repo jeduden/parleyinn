@@ -541,3 +541,81 @@ fn a_range_with_a_row_that_does_not_parse_is_corrupt() {
         .unwrap();
     assert!(store.range_events(writer(1), seq, seq).is_err());
 }
+
+#[test]
+fn the_hashes_of_a_writer_come_in_seq_order_with_no_content_read() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    seat(&mut store, writer(1), room(1));
+    store
+        .append(
+            writer(1),
+            &[
+                line("a", Provenance::Web),
+                assign(None),
+                line("c", Provenance::Web),
+            ],
+        )
+        .unwrap();
+    let held = store.log(writer(1)).unwrap();
+    // The second event is erased, and the third's content does not read.
+    store
+        .conn
+        .execute_batch(
+            "UPDATE events SET content = NULL, commitment_key = NULL WHERE seq = 2;
+             UPDATE events SET content = 'not json' WHERE seq = 3",
+        )
+        .unwrap();
+
+    let found = store.hashes(writer(1)).unwrap();
+
+    let want = |n: usize, kind, erased| HeldHash {
+        seq: Seq::new(n as u64).unwrap(),
+        hash: held[n - 1].link.hash,
+        kind,
+        erased,
+    };
+    assert_eq!(
+        found,
+        [
+            want(1, EventKind::TranscriptLine, false),
+            want(2, EventKind::WriterLabel, true),
+            want(3, EventKind::TranscriptLine, false),
+        ]
+    );
+    assert!(store.hashes(writer(2)).unwrap().is_empty());
+}
+
+#[test]
+fn a_hash_whose_row_does_not_parse_names_its_event_and_what() {
+    let at = Address::new(writer(1), Seq::FIRST);
+    for (column, value, says) in [
+        ("seq", "-1", format!("seq -1 of writer {}", writer(1))),
+        ("kind", "'nonsense'", format!("the stored event {at}")),
+        (
+            "hash",
+            "'x'",
+            format!("the stored event {at} holds a digest"),
+        ),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let mut store = open(&dir);
+        seat(&mut store, writer(1), room(1));
+        store
+            .append(writer(1), &[line("a", Provenance::Web)])
+            .unwrap();
+        store
+            .conn
+            .execute(&format!("UPDATE events SET {column} = {value}"), [])
+            .unwrap();
+
+        let err = store.hashes(writer(1)).unwrap_err();
+
+        assert!(err.to_string().contains(&says), "{column}: {err}");
+        assert_eq!(
+            matches!(err, StoreError::Digest { .. }),
+            column == "hash",
+            "{err}"
+        );
+    }
+}

@@ -63,7 +63,7 @@ pub use hook::{
 pub use long_line::{HeldContent, HeldLine, LongText};
 pub use payload::{Disk, OsDisk, PayloadReference, Payloads};
 pub use purge::{Erase, Finished, Purged};
-pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};
+pub use recall::{EventFacts, HeldHash, RangeEvent, RecallReach, Stats};
 pub use search::rank::Hit;
 pub use search_index::{GapClass, IndexGap, Search};
 pub use segment::{SEGMENT_VERSION, Segment, cut_unsupported};
