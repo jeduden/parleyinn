@@ -126,47 +126,55 @@ impl KeptAct {
 }
 
 /// The structural fields of every purged act, by its address, that the
-/// tombstones in the logs of `devices` keep.
-fn kept_acts(store: &Store, devices: &[WriterId]) -> Result<BTreeMap<Address, Value>, AdminError> {
-    let mut out = BTreeMap::new();
-    for device in devices {
-        for (_, content) in store.contents(*device, EventKind::Tombstone)? {
-            let Some(tombstone) = Tombstone::from_value(&content) else {
-                continue;
-            };
-            for act in tombstone.acts {
-                out.insert(Address::new(tombstone.writer, act.seq), act.fields);
+/// tombstones of some device seats keep. It is read once for all the
+/// writers whose acts are then read, so their number never multiplies
+/// the tombstones' (NFR-05).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptActs(BTreeMap<Address, Value>);
+
+impl KeptActs {
+    /// What the tombstones in the logs of `devices` keep.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
+    pub fn read(store: &Store, devices: &[WriterId]) -> Result<Self, AdminError> {
+        let mut out = BTreeMap::new();
+        for device in devices {
+            for (_, content) in store.contents(*device, EventKind::Tombstone)? {
+                let Some(tombstone) = Tombstone::from_value(&content) else {
+                    continue;
+                };
+                for act in tombstone.acts {
+                    out.insert(Address::new(tombstone.writer, act.seq), act.fields);
+                }
             }
         }
+
+        Ok(Self(out))
     }
 
-    Ok(out)
-}
+    /// The content of each principal act of `writer`, in seq order, a
+    /// purged one holding what is kept of it, and no create room act. A
+    /// purged act's kind, which its chained header still holds, tells the
+    /// two apart, whatever a tombstone keeps of it. One read of the
+    /// writer's log gives the acts and the kinds, however many acts were
+    /// purged (NFR-01).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
+    pub fn acts(&self, store: &Store, writer: WriterId) -> Result<Vec<(Seq, Value)>, AdminError> {
+        let acts = store.contents_and_erased(writer, EventKind::PrincipalAct)?;
 
-/// The content of each principal act of `writer`, in seq order, a
-/// purged one holding what the tombstones of `devices` keep of it, and
-/// no create room act. A purged act's kind, which its chained header
-/// still holds, tells the two apart, whatever a tombstone keeps of it.
-/// It reads the acts, the tombstones and the kind of each purged act
-/// alone, as every recall does.
-///
-/// # Errors
-///
-/// Fails when the store does.
-pub fn acts(
-    store: &Store,
-    devices: &[WriterId],
-    writer: WriterId,
-) -> Result<Vec<(Seq, Value)>, AdminError> {
-    let mut acts = BTreeMap::new();
-    for (address, fields) in kept_acts(store, devices)? {
-        if address.writer == writer && is_principal_act(store, address)? {
-            acts.insert(address.seq, fields);
-        }
+        Ok(acts
+            .into_iter()
+            .filter_map(|(seq, content)| {
+                let kept = || self.0.get(&Address::new(writer, seq)).cloned();
+                Some((seq, content.or_else(kept)?))
+            })
+            .collect())
     }
-    acts.extend(store.contents(writer, EventKind::PrincipalAct)?);
-
-    Ok(acts.into_iter().collect())
 }
 
 /// The content of the principal act at `address`, a purged one holding
@@ -188,14 +196,7 @@ pub fn act(store: &Store, room: RoomId, address: Address) -> Result<Option<Value
     }
     let devices = quarantine::device_writers(store, room)?;
 
-    Ok(kept_acts(store, &devices)?.remove(&address))
-}
-
-/// Whether the event at `address` is a principal act, by its kind.
-fn is_principal_act(store: &Store, address: Address) -> Result<bool, AdminError> {
-    let facts = store.event_facts(address)?;
-
-    Ok(facts.is_some_and(|f| f.kind == EventKind::PrincipalAct))
+    Ok(KeptActs::read(store, &devices)?.0.remove(&address))
 }
 
 /// `writer`'s log, each purged principal act holding the structural
@@ -210,7 +211,7 @@ pub fn log(
     devices: &[WriterId],
     writer: WriterId,
 ) -> Result<Vec<Stored>, AdminError> {
-    let kept = kept_acts(store, devices)?;
+    let kept = KeptActs::read(store, devices)?.0;
     let mut log = store.log(writer)?;
     for stored in &mut log {
         if stored.content.is_none() && stored.link.header.kind == EventKind::PrincipalAct {

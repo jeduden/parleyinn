@@ -2,6 +2,7 @@ use super::*;
 use crate::act::{Act, event};
 use crate::home::Home;
 use crate::node_identity::IdentitySource;
+use crate::purge::kept::KeptActs;
 use key::random::OsEntropy;
 use serde_json::json;
 use store::{Position, StoredSeat};
@@ -871,6 +872,11 @@ fn a_room_and_an_author_scope_are_named_in_words() {
     );
 }
 
+/// What the tombstones in `device`'s log keep.
+fn kept_by(store: &Store, device: WriterId) -> KeptActs {
+    KeptActs::read(store, &[device]).unwrap()
+}
+
 #[test]
 fn purged_and_held_acts_are_read_together_in_seq_order() {
     let mut f = fixture();
@@ -885,7 +891,7 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
     };
     f.store.append(device, &[damaged]).unwrap();
 
-    let acts = kept::acts(&f.store, &[device], device).unwrap();
+    let acts = kept_by(&f.store, device).acts(&f.store, device).unwrap();
 
     let seqs: Vec<Seq> = acts.iter().map(|(seq, _)| *seq).collect();
     assert_eq!(seqs, [first.seq, second.seq]);
@@ -905,7 +911,8 @@ fn a_purged_create_room_act_is_read_as_no_principal_act() {
     assert_eq!(got.plans[0].tombstone.acts.len(), 2);
     carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
 
-    let acts = kept::acts(&f.store, &[f.node.device_writer()], seat.writer).unwrap();
+    let kept = kept_by(&f.store, f.node.device_writer());
+    let acts = kept.acts(&f.store, seat.writer).unwrap();
 
     let seqs: Vec<Seq> = acts.iter().map(|(seq, _)| *seq).collect();
     assert_eq!(seqs, [pin.seq]);
@@ -921,7 +928,8 @@ fn a_kept_act_field_makes_a_create_room_act_no_principal_act() {
     got.plans[0].tombstone.acts[0].fields["act"] = json!("pin_add");
     carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
 
-    let acts = kept::acts(&f.store, &[f.node.device_writer()], seat.writer).unwrap();
+    let kept = kept_by(&f.store, f.node.device_writer());
+    let acts = kept.acts(&f.store, seat.writer).unwrap();
 
     assert!(acts.is_empty(), "{acts:?}");
 }

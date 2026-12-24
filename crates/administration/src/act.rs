@@ -29,7 +29,7 @@ use serde_json::{Map, Value, json};
 use store::{NewEvent, Store};
 
 use crate::node::Node;
-use crate::purge::kept;
+use crate::purge::kept::KeptActs;
 use crate::quarantine::{self, Selector};
 use crate::role::Role;
 use crate::{AdminError, join};
@@ -359,21 +359,26 @@ pub struct Recorded {
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
     let devices = quarantine::device_writers(store, node.personal_room())?;
 
-    acts_in(store, &devices, node.device_writer())
+    acts_in(
+        store,
+        &KeptActs::read(store, &devices)?,
+        node.device_writer(),
+    )
 }
 
 /// The principal acts in `writer`, in seq order, a purged one holding
-/// what the tombstones of `devices` keep of it (ADM-07).
+/// what `kept` holds of it (ADM-07).
 ///
 /// # Errors
 ///
 /// Fails when the store does.
 pub fn acts_in(
     store: &Store,
-    devices: &[WriterId],
+    kept: &KeptActs,
     writer: WriterId,
 ) -> Result<Vec<Recorded>, AdminError> {
-    Ok(kept::acts(store, devices, writer)?
+    Ok(kept
+        .acts(store, writer)?
         .into_iter()
         .filter_map(|(seq, content)| {
             let name = content.get("act")?.as_str()?.to_owned();

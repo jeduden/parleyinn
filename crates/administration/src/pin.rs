@@ -15,6 +15,7 @@ use store::Store;
 use crate::AdminError;
 use crate::act::{self, Recorded};
 use crate::node::Node;
+use crate::purge::kept::KeptActs;
 use crate::quarantine;
 
 /// The act's name in the record.
@@ -262,10 +263,11 @@ fn acts_where(
     // A purge records its tombstones in this node's device seat in its
     // personal room, whatever room it purges.
     let devices = quarantine::device_writers(store, node.personal_room())?;
+    let kept = KeptActs::read(store, &devices)?;
     let mut found = Vec::new();
     for (room, writer) in node.device_seats(store)? {
         if wanted(room) {
-            found.extend(act::acts_in(store, &devices, writer)?);
+            found.extend(act::acts_in(store, &kept, writer)?);
         }
     }
 
