@@ -621,6 +621,14 @@ fn selecting(scope: &str) -> String {
     format!(", selected by {scope}")
 }
 
+/// What a purge entry says of the range `scope`, purged for `reason` by
+/// `by`, and of what chose it.
+fn purge_detail(scope: &str, reason: &str, by: &str, selected: Option<&str>) -> String {
+    let selected = selected.map(selecting).unwrap_or_default();
+
+    format!("purge of {} ({reason}) by {by}{selected}", shown(scope))
+}
+
 /// Whether a backup entry holds the destination `path` as it is: a line
 /// of at most 4096 bytes. An entry shows a fixed phrase in place of any
 /// other, which names no backup a person could find.
@@ -811,12 +819,7 @@ impl Entry {
                 PURGE,
                 counter.map(Counter::as_str),
                 "purge",
-                format!(
-                    "purge of {} ({reason}) by {by} {}{}",
-                    shown(scope),
-                    shown(behind),
-                    selected.map(selecting).unwrap_or_default()
-                ),
+                purge_detail(scope, reason, &format!("{by} {}", shown(behind)), selected),
             ),
             Occurrence::Unfinished { entries } => unfinished_fields(entries),
         };

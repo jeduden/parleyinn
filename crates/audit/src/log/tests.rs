@@ -7,6 +7,8 @@ use testkit::TempDir;
 use super::*;
 use crate::entry::{Counter, Kind, Occurrence};
 
+mod unfinished;
+
 const FAILED: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
     counter: Counter::HookPanicked,
@@ -201,7 +203,7 @@ fn verify_refuses_entries_out_of_order_or_off_the_chain() {
 }
 
 #[test]
-fn verify_refuses_a_missing_file_an_empty_one_and_a_torn_entry() {
+fn verify_refuses_a_missing_file_and_an_empty_one_before_the_last() {
     let dir = TempDir::new().unwrap();
     let log = log(&dir);
     log.append(&FAILED, 0).unwrap();
@@ -215,21 +217,9 @@ fn verify_refuses_a_missing_file_an_empty_one_and_a_torn_entry() {
         log.verify().unwrap_err().to_string(),
         "audit log audit-000002.jsonl: empty but not the last file"
     );
-    fs::remove_file(log.file(3)).unwrap();
-    fs::remove_file(log.file(2)).unwrap();
-    let mut file = fs::OpenOptions::new()
-        .append(true)
-        .open(log.file(1))
-        .unwrap();
-    file.write_all(b"{\"entry\":").unwrap();
     assert_eq!(
-        log.verify().unwrap_err().to_string(),
-        "audit log audit-000001.jsonl line 2: torn entry"
-    );
-    let append = log.append(&FAILED, 1).unwrap_err();
-    assert_eq!(
-        append.to_string(),
-        "audit log audit-000001.jsonl line 2: torn entry"
+        log.append(&FAILED, 1).unwrap_err().to_string(),
+        "audit log audit-000002.jsonl: empty but not the last file"
     );
 }
 
@@ -420,7 +410,7 @@ fn an_act_s_entry_is_appended_once_wherever_the_log_holds_it() {
     let first = fs::read_to_string(log.file(1)).unwrap();
     while fs::metadata(log.file(1)).unwrap().len() < ROTATE_AT {
         let entries: String = std::iter::repeat_n((), 200)
-            .scan(log.tail().unwrap().1.unwrap(), |last, ()| {
+            .scan(log.tail().unwrap().last.unwrap(), |last, ()| {
                 *last = Entry::next(&FAILED, last.number + 1, 0, last.hash).unwrap();
                 Some(format!("{}\n", last.line().unwrap()))
             })
