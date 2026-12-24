@@ -3,12 +3,13 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use administration::act::Recorded;
+use administration::home::Home;
 use administration::join::JoinedSeat;
 use administration::node::Node;
 use administration::pin;
 use ingest::live::{RunSeats, ingest_live};
 use key::random::OsEntropy;
-use record::id::Seq;
+use record::id::{SeatId, Seq};
 use redaction::Redactor;
 use serde_json::{Value, json};
 use store::Store;
@@ -18,7 +19,7 @@ use super::*;
 use crate::tests::{DEV, Process, audited};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
-const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000e1";
+pub(super) const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000e1";
 
 /// A line of a transcript.
 const LINE: &str = "{\"type\":\"atis-latch\",\"atis\":\"\"}\n";
@@ -26,21 +27,21 @@ const LINE: &str = "{\"type\":\"atis-latch\",\"atis\":\"\"}\n";
 /// A run whose MCP server is the test itself: it holds the key of the
 /// run's run seat and of its subagents' it serves, and the lock of the
 /// start marker naming the run's transcript and those run seats.
-struct Served {
-    p: Process,
-    seats: RefCell<RunSeats>,
-    room: String,
+pub(super) struct Served {
+    pub(super) p: Process,
+    pub(super) seats: RefCell<RunSeats>,
+    pub(super) room: String,
     marker: RefCell<File>,
 }
 
 /// The transcript of the main run of [`SESSION`], or of its subagent.
-fn transcript(dir: &TempDir, subagent: Option<&str>) -> PathBuf {
+pub(super) fn transcript(dir: &TempDir, subagent: Option<&str>) -> PathBuf {
     transcript_in(dir, SESSION, subagent)
 }
 
 /// The transcript of the main run of the harness session `session`, or of
 /// its subagent, one [`LINE`] longer at each call.
-fn transcript_in(dir: &TempDir, session: &str, subagent: Option<&str>) -> PathBuf {
+pub(super) fn transcript_in(dir: &TempDir, session: &str, subagent: Option<&str>) -> PathBuf {
     let project = dir.path().join(".claude/projects/-w-my-app");
     let path = match subagent {
         None => project.join(format!("{session}.jsonl")),
@@ -58,7 +59,7 @@ fn transcript_in(dir: &TempDir, session: &str, subagent: Option<&str>) -> PathBu
 
 /// Ingests the transcript at `path` as the MCP server does that holds the
 /// keys of `seats`.
-fn ingest_into(p: &Process, path: &Path, seats: &mut RunSeats) {
+pub(super) fn ingest_into(p: &Process, path: &Path, seats: &mut RunSeats) {
     ingest_live(
         &home(p),
         path,
@@ -72,7 +73,7 @@ fn ingest_into(p: &Process, path: &Path, seats: &mut RunSeats) {
     .unwrap();
 }
 
-fn home(p: &Process) -> Home {
+pub(super) fn home(p: &Process) -> Home {
     Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap()
 }
 
@@ -81,7 +82,7 @@ fn marker_of(p: &Process) -> PathBuf {
     marker_named(p, "00")
 }
 
-fn marker_named(p: &Process, name: &str) -> PathBuf {
+pub(super) fn marker_named(p: &Process, name: &str) -> PathBuf {
     p.parinn_home().join("mcp").join(format!("{name}.marker"))
 }
 
@@ -93,7 +94,7 @@ fn leave_marker(p: &Process, path: &Path, seats: &RunSeats) -> File {
 }
 
 /// [`leave_marker`], the start marker lying at `marker`.
-fn leave_marker_at(marker: PathBuf, path: &Path, seats: &RunSeats) -> File {
+pub(super) fn leave_marker_at(marker: PathBuf, path: &Path, seats: &RunSeats) -> File {
     let markers = marker.parent().unwrap();
     std::fs::create_dir_all(markers).unwrap();
     crate::tests::set_mode(markers, 0o700);
@@ -112,7 +113,7 @@ fn leave_marker_at(marker: PathBuf, path: &Path, seats: &RunSeats) -> File {
 
 /// A [`Served`] run, `subagent`'s when given, its principal having
 /// accepted the open residual risks and created a room.
-fn served_run(subagent: Option<&str>) -> Served {
+pub(super) fn served_run(subagent: Option<&str>) -> Served {
     let p = Process::new();
     let path = transcript(&p.dir, subagent);
     let mut seats = RunSeats::default();
@@ -135,16 +136,16 @@ fn served_run(subagent: Option<&str>) -> Served {
 }
 
 impl Served {
-    fn store(&self) -> Store {
+    pub(super) fn store(&self) -> Store {
         Store::open(&home(&self.p).store()).unwrap()
     }
 
-    fn node(&self) -> Node {
+    pub(super) fn node(&self) -> Node {
         Node::find(&home(&self.p), &self.store()).unwrap()
     }
 
     /// The asks the record holds.
-    fn asks(&self) -> Vec<Recorded> {
+    pub(super) fn asks(&self) -> Vec<Recorded> {
         let acts = pin::acts(&self.store(), &self.node()).unwrap();
 
         acts.into_iter().filter(|a| a.name == join::ASK).collect()
@@ -152,7 +153,7 @@ impl Served {
 
     /// Has the server ingest a new line of the subagent `agent`, so it
     /// holds the key of a run seat of it, which its start marker names.
-    fn serve_subagent(&self, agent: &str) {
+    pub(super) fn serve_subagent(&self, agent: &str) {
         let path = transcript(&self.p.dir, Some(agent));
         let mut seats = self.seats.borrow_mut();
         ingest_into(&self.p, &path, &mut seats);
@@ -161,7 +162,7 @@ impl Served {
 
     /// Puts a new server in place of the one that ran, which holds the key
     /// of a new run seat of the main run alone.
-    fn restart(&self) {
+    pub(super) fn restart(&self) {
         let path = transcript(&self.p.dir, None);
         let mut seats = RunSeats::default();
         ingest_into(&self.p, &path, &mut seats);
@@ -171,12 +172,12 @@ impl Served {
 
     /// Takes up every ask, and joins the subagents under their main run's
     /// join, as the run's MCP server does.
-    fn take_up(&self) {
+    pub(super) fn take_up(&self) {
         self.take_up_but(None);
     }
 
     /// [`take_up`](Self::take_up), the subagent `left` not joined yet.
-    fn take_up_but(&self, left: Option<&str>) {
+    pub(super) fn take_up_but(&self, left: Option<&str>) {
         self.take_up_asks();
         let (mut store, node) = (self.store(), self.node());
         let mut seats = self.seats.borrow_mut();
@@ -189,7 +190,7 @@ impl Served {
         }
     }
 
-    fn take_up_asks(&self) {
+    pub(super) fn take_up_asks(&self) {
         let (mut store, node) = (self.store(), self.node());
         for act in self.asks() {
             let address = Address::new(act.writer, act.seq);
@@ -201,7 +202,7 @@ impl Served {
 
     /// Runs `parinn run join` with `args`, its server taking up the ask
     /// at the first pause when `answers`.
-    fn join(&self, args: &[&str], answers: bool) -> (u8, String, String) {
+    pub(super) fn join(&self, args: &[&str], answers: bool) -> (u8, String, String) {
         let pause = || {
             if answers {
                 self.take_up();
@@ -213,7 +214,7 @@ impl Served {
 
     /// Runs `parinn run join` with `args`, `pause` run between its two
     /// looks.
-    fn join_pausing(&self, args: &[&str], pause: &dyn Fn()) -> (u8, String, String) {
+    pub(super) fn join_pausing(&self, args: &[&str], pause: &dyn Fn()) -> (u8, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let wait = Wait { looks: 2, pause };
         let args = ["join"].iter().chain(args).map(|a| (*a).to_owned());
@@ -230,20 +231,20 @@ impl Served {
 
     /// The seats the run joined with, and the run seat in the personal
     /// room its server holds.
-    fn joined(&self) -> (Vec<JoinedSeat>, SeatId) {
+    pub(super) fn joined(&self) -> (Vec<JoinedSeat>, SeatId) {
         self.joined_by(None)
     }
 
     /// The seat the subagent `agent` joined with, by the run seat its
     /// server holds.
-    fn subagents_seat(&self, agent: &str) -> SeatId {
+    pub(super) fn subagents_seat(&self, agent: &str) -> SeatId {
         let (joined, _) = self.joined_by(Some(agent));
         assert_eq!(joined.len(), 1, "{agent}");
 
         joined[0].seat
     }
 
-    fn joined_by(&self, agent: Option<&str>) -> (Vec<JoinedSeat>, SeatId) {
+    pub(super) fn joined_by(&self, agent: Option<&str>) -> (Vec<JoinedSeat>, SeatId) {
         let store = self.store();
         let runs = self.seats.borrow().runs().into_iter();
         let mut of_run = runs.filter(|(run, _)| run.agent_id.as_deref() == agent);
@@ -256,12 +257,12 @@ impl Served {
 }
 
 /// The last line of an ask that was taken.
-const COVERED: &str = "this ask covers every subagent of the run's harness session, later ones \
+pub(super) const COVERED: &str = "this ask covers every subagent of the run's harness session, later ones \
                        included, and the branches the room names later by branch links: their \
                        events on those branches then go to that room";
 
 /// What a wait that ended with a join missing is audited as.
-const WAITED: [&str; 3] = [
+pub(super) const WAITED: [&str; 3] = [
     "timed-out",
     "run join",
     "the run's MCP server did not record the join of the run and of each subagent whose run-seat \
@@ -279,7 +280,7 @@ fn refused_details(p: &Process) -> Vec<String> {
 
 /// The kind, operation and detail of each entry counted under
 /// `join_refused`.
-fn joins_refused(p: &Process) -> Vec<[String; 3]> {
+pub(super) fn joins_refused(p: &Process) -> Vec<[String; 3]> {
     audited(p)
         .into_iter()
         .filter(|e| e.counter.as_deref() == Some("join_refused"))
@@ -392,199 +393,6 @@ fn a_run_with_a_seat_in_the_room_takes_no_second_ask() {
         json!({"run": SESSION, "room": s.room, "seat": seat, "act": null, "subagents": []})
     );
     assert_eq!(s.joined().0.len(), 1);
-}
-
-/// The line of a subagent the server holds no run-seat key of, and that
-/// has no seat in the room.
-fn not_held(agent: &str) -> String {
-    format!(
-        "  subagent {SESSION}/{agent} has no seat there: the run's MCP server does not hold its \
-         run-seat key, so it joins once the harness continues it"
-    )
-}
-
-/// An entry of the listing as JSON.
-fn entry(agent: &str, seat: Option<SeatId>, held: bool) -> Value {
-    json!({
-        "run": format!("{SESSION}/{agent}"),
-        "seat": seat.map(|s| s.to_string()),
-        "run_seat_key_held": held,
-    })
-}
-
-/// What the command printed with `--json`.
-fn as_json(out: &str) -> Value {
-    serde_json::from_str(out).unwrap()
-}
-
-#[test]
-fn an_ask_lists_each_subagent_with_its_seat_or_why_it_has_none() {
-    let s = served_run(None);
-    s.serve_subagent("c3");
-    s.restart();
-    s.serve_subagent("b2");
-    s.serve_subagent("a1");
-
-    let (code, out, err) = s.join_pausing(&[SESSION, &s.room], &|| s.take_up_but(Some("b2")));
-
-    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
-    let (seat, a1) = (s.joined().0[0].seat, s.subagents_seat("a1"));
-    let (room, c3) = (&s.room, not_held("c3"));
-    assert_eq!(
-        out,
-        format!(
-            "run {SESSION} joined room {room} as run seat {seat}, with the contributor role\n  \
-             subagent {SESSION}/a1 has a seat there, run seat {a1}\n  \
-             subagent {SESSION}/b2 joins with it, but has not yet\n\
-             {c3}\n\
-             {COVERED}\n"
-        )
-    );
-    assert_eq!(joins_refused(&s.p), [WAITED], "audited once");
-}
-
-#[test]
-fn an_ask_as_json_lists_each_subagent_and_whether_its_key_is_held() {
-    let s = served_run(None);
-    s.serve_subagent("c3");
-    s.restart();
-    s.serve_subagent("b2");
-    s.serve_subagent("a1");
-    let args = [SESSION, &s.room, "--json"];
-
-    let (code, out, _) = s.join_pausing(&args, &|| s.take_up_but(Some("b2")));
-
-    assert_eq!(code, EXIT_OK);
-    let v = as_json(&out);
-    let a1 = s.subagents_seat("a1");
-    let want = [
-        entry("a1", Some(a1), true),
-        entry("b2", None, true),
-        entry("c3", None, false),
-    ];
-    assert_eq!(v["subagents"], json!(want));
-    assert_eq!(v["seat"], json!(s.joined().0[0].seat.to_string()));
-}
-
-#[test]
-fn an_ask_not_taken_up_yet_lists_the_subagents_that_join_with_the_run() {
-    let s = served_run(None);
-    s.serve_subagent("a1");
-
-    let (_, out, _) = s.join(&[SESSION, &s.room], false);
-
-    let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(lines.len(), 3, "{out}");
-    assert!(lines[0].starts_with("your ask is recorded, but run "));
-    let waits = format!("  subagent {SESSION}/a1 joins with it, but has not yet");
-    assert_eq!(lines[1..], [waits.as_str(), COVERED]);
-}
-
-#[test]
-fn an_ask_waits_for_no_subagent_whose_key_the_server_does_not_hold() {
-    let s = served_run(None);
-    s.serve_subagent("c3");
-    s.restart();
-
-    let (code, _, _) = s.join(&[SESSION, &s.room], true);
-
-    assert_eq!(code, EXIT_OK);
-    assert!(joins_refused(&s.p).is_empty(), "nothing timed out");
-}
-
-#[test]
-fn an_ask_lists_a_subagent_that_started_while_it_waited() {
-    let s = served_run(None);
-    let pause = || {
-        s.serve_subagent("a1");
-        s.take_up();
-    };
-
-    let (_, out, _) = s.join_pausing(&[SESSION, &s.room, "--json"], &pause);
-
-    let want = [entry("a1", Some(s.subagents_seat("a1")), true)];
-    assert_eq!(as_json(&out)["subagents"], json!(want));
-}
-
-#[test]
-fn a_run_with_a_seat_in_the_room_lists_its_subagents_without_waiting() {
-    let s = served_run(None);
-    s.serve_subagent("a1");
-    s.join(&[SESSION, &s.room], true);
-    s.serve_subagent("b2");
-    let (seat, a1) = (s.joined().0[0].seat, s.subagents_seat("a1"));
-    let no_pause = || panic!("the command waited");
-
-    let (code, out, _) = s.join_pausing(&[SESSION, &s.room], &no_pause);
-    let (_, json, _) = s.join_pausing(&[SESSION, &s.room, "--json"], &no_pause);
-
-    assert_eq!(code, EXIT_OK);
-    let room = &s.room;
-    assert_eq!(
-        out,
-        format!(
-            "run {SESSION} already has a seat in room {room}, run seat {seat}\n  \
-             subagent {SESSION}/a1 has a seat there, run seat {a1}\n  \
-             subagent {SESSION}/b2 joins with it, but has not yet\n"
-        )
-    );
-    let want = [entry("a1", Some(a1), true), entry("b2", None, true)];
-    assert_eq!(as_json(&json)["subagents"], json!(want));
-    assert_eq!(s.asks().len(), 1);
-    assert!(joins_refused(&s.p).is_empty(), "nothing timed out");
-}
-
-#[test]
-fn a_subagents_newest_seat_counts_until_a_server_holds_a_new_run_seat_of_it() {
-    let s = served_run(None);
-    let args = [SESSION, &s.room, "--json"];
-    s.serve_subagent("a1");
-    s.join(&args, true);
-    let first = s.subagents_seat("a1");
-    s.restart();
-
-    let (_, out, _) = s.join(&args, true);
-
-    let earlier = [entry("a1", Some(first), false)];
-    assert_eq!(as_json(&out)["subagents"], json!(earlier));
-
-    s.serve_subagent("a1");
-    let (_, out, _) = s.join(&args, true);
-    let waits = [entry("a1", None, true)];
-    assert_eq!(as_json(&out)["subagents"], json!(waits), "its new one");
-
-    s.take_up();
-    let second = s.subagents_seat("a1");
-    s.restart();
-    let (_, out, _) = s.join(&args, true);
-    let newest = [entry("a1", Some(second), false)];
-    assert_eq!(as_json(&out)["subagents"], json!(newest));
-}
-
-#[test]
-fn a_subagent_of_another_harness_session_is_not_listed() {
-    let s = served_run(None);
-    let path = transcript_in(&s.p.dir, "other", Some("a1"));
-    ingest_into(&s.p, &path, &mut s.seats.borrow_mut());
-
-    let (_, out, _) = s.join(&[SESSION, &s.room, "--json"], true);
-
-    assert_eq!(s.store().ingested_runs().unwrap().len(), 2);
-    assert_eq!(as_json(&out)["subagents"], json!([]));
-}
-
-#[test]
-fn a_subagent_another_running_server_holds_counts_as_not_held() {
-    let s = served_run(None);
-    let path = transcript(&s.p.dir, Some("a1"));
-    let mut elsewhere = RunSeats::default();
-    ingest_into(&s.p, &path, &mut elsewhere);
-    let _held = leave_marker_at(marker_named(&s.p, "01"), &path, &elsewhere);
-
-    let (_, out, _) = s.join(&[SESSION, &s.room], true);
-
-    assert!(out.contains(&format!("\n{}\n", not_held("a1"))), "{out}");
-    assert!(joins_refused(&s.p).is_empty(), "nothing timed out");
 }
 
 #[test]
@@ -713,40 +521,8 @@ fn an_ask_for_a_subagents_run_is_refused() {
 }
 
 /// A name a terminal would act on, and as a person reads it (SEC-06).
-const HOSTILE: &str = "a\u{1b}[2J\nb\u{202e}";
-const SHOWN: &str = "a<U+001B>[2J<U+000A>b<U+202E>";
-
-#[test]
-fn an_ask_shows_what_a_terminal_acts_on_in_a_subagents_name_as_placeholders() {
-    let s = served_run(None);
-    s.serve_subagent(HOSTILE);
-    s.restart();
-
-    let (_, out, _) = s.join(&[SESSION, &s.room], true);
-    let (_, json, _) = s.join(&[SESSION, &s.room, "--json"], true);
-
-    let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(lines[1..], [not_held(SHOWN).as_str(), COVERED]);
-    let want = [entry(HOSTILE, None, false)];
-    assert_eq!(as_json(&json)["subagents"], json!(want), "as recorded");
-}
-
-#[test]
-fn a_subagents_line_shows_its_name_with_placeholders_whatever_it_says() {
-    let seat = SeatId::derive(&RoomId::parse(&"0".repeat(64)).unwrap(), &[1; 32]);
-    for (seat, key_held) in [(Some(seat), true), (None, true), (None, false)] {
-        let run = HOSTILE.to_owned();
-        let text = Subagent {
-            run,
-            seat,
-            key_held,
-        }
-        .text();
-
-        let start = format!("  subagent {SHOWN} ");
-        assert!(text.starts_with(&start), "{text:?}");
-    }
-}
+pub(super) const HOSTILE: &str = "a\u{1b}[2J\nb\u{202e}";
+pub(super) const SHOWN: &str = "a<U+001B>[2J<U+000A>b<U+202E>";
 
 #[test]
 fn an_ask_shows_a_run_it_refuses_with_placeholders() {
