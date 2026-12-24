@@ -43,7 +43,7 @@ const VALUES: usize = 1 << 18;
 /// The most bytes a skeleton takes.
 const LENGTH: usize = 16 << 20;
 /// How many bytes one read asks for.
-const READ: usize = 64 << 10;
+pub(crate) const READ: usize = 64 << 10;
 
 /// What a long line was read as.
 #[derive(Debug, Clone, PartialEq, Eq)]
