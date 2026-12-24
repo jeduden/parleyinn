@@ -51,6 +51,7 @@ fn the_first_start_mints_the_device_key_and_records_the_personal_room() {
     let minted = KeyEvent::from_value(log[0].content.as_ref().unwrap()).unwrap();
     assert!(minted.check_minted(&device.public()).is_ok());
     let seat = store.seat(node.device_writer()).unwrap().unwrap();
+    assert_eq!(node.device_seat(), seat.seat);
     let cert = SeatCertificate::from_value(&seat.certificate).unwrap();
     assert_eq!(
         (cert.seat_kind, cert.ingest_seat, cert.room),

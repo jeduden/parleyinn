@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::tests::set_mode;
 
 /// Puts a directory where the payload file of `writer`'s first event
 /// lay, which no purge can remove; its path.
