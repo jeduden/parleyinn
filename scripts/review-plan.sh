@@ -10,5 +10,5 @@
 set -e
 
 cargo run --locked --quiet -p review-eval -- plan --base . --head pr-head \
-  --consent stakeholder-comments.json --out review/eval-plan.json
+  --consent stakeholder-comments.json --diff pr.diff --out review/eval-plan.json
 echo "eval_plan=$(jq -c . review/eval-plan.json)" >> "$GITHUB_OUTPUT"

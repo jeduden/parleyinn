@@ -53,7 +53,7 @@ fn the_command_line_wants_a_range_and_knows_only_a_reason_and_json() {
     for (args, why) in [
         (
             &["purge"][..],
-            "parinn purge: want one of --range, --run, --writer, --before or --provenance\n",
+            "parinn purge: want one of --range, --run, --writer, --room, --author, --before or --provenance\n",
         ),
         (
             &["purge", "--range"],
@@ -64,8 +64,8 @@ fn the_command_line_wants_a_range_and_knows_only_a_reason_and_json() {
             "parinn purge: --reason wants a value\n",
         ),
         (
-            &["purge", "--room", "r"],
-            "parinn purge: unknown flag \"--room\"; want --range, --run, --writer, --before or --provenance\n",
+            &["purge", "--seat", "r"],
+            "parinn purge: unknown flag \"--seat\"; want --range, --run, --writer, --room, --author, --before or --provenance\n",
         ),
         (
             &["purge", "--run", "r-1", "--writer", "A1"],

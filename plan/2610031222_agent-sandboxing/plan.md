@@ -98,7 +98,8 @@ Invariants touched:
 2. Write the capability contract: one property per residual risk, a
    way to test each, and where the record writer and its key sit in
    each sandbox shape; in a whole-harness sandbox the agent's tools
-   must not reach the writer key, or the writer moves outside
+   must not reach the writer key, or the writer moves outside. Done:
+   [contract](contract.md)
 3. Proving slice: a conformance probe that attempts each residual
    attack from inside a sandbox and reports which are blocked, run
    against at least two technologies
@@ -159,7 +160,7 @@ footer: |
 
 ## Acceptance Criteria
 
-- [ ] A capability contract names one testable property per residual
+- [x] A capability contract names one testable property per residual
   risk R1–R8, and where the record writer sits in each sandbox shape
 - [ ] The conformance probe reports, for each supported technology,
   which residual risks it blocks, reproducibly

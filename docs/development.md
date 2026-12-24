@@ -169,9 +169,9 @@ it once `CI` and the `review-gate` check pass. The agents run on the
 stakeholder's Claude subscription, not a per-token API key. It triggers on
 `workflow_run` and `issue_comment`, so GitHub runs it as `main` defines it,
 never as the pull request does; a code owner's comment on a pull request whose
-CI passed reviews it again. Consent to a stakeholder path is such a comment, so
-its review follows at once. The review job runs main's `review-bundle` over
-main's tree and the pull request's: it writes the review bundle the agents read,
+CI passed reviews it again, `/consent` (ENG-21) among them. The review job runs
+main's `review-bundle` over main's tree and the pull request's: it writes the
+review bundle the agents read,
 sets the review's class, dispatches the agents and makes the deterministic
 findings (see Review). `review-run` then runs each agent, read-only, on the pull
 request's tree and writes the review outcome from their answers. The post job
