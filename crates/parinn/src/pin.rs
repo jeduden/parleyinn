@@ -741,19 +741,17 @@ impl Listed {
             writeln!(out, "{line}")?;
         }
         let left = self.under_replaced_keys;
-        if left > 0 {
-            let (pins, do_not) = match left {
-                1 => ("pin", "does not"),
-                _ => ("pins", "do not"),
-            };
-            writeln!(
-                out,
-                "not listed: {left} {pins} recorded under a device key a node identity change \
-                 replaced, which {do_not} restore on this node"
-            )?;
-        }
+        let (pins, do_not) = match left {
+            0 => return Ok(()),
+            1 => ("pin", "does not"),
+            _ => ("pins", "do not"),
+        };
 
-        Ok(())
+        writeln!(
+            out,
+            "not listed: {left} {pins} recorded under a device key a node identity change \
+             replaced, which {do_not} restore on this node"
+        )
     }
 
     /// The line of `pin`: its address, its newest version, pin type and
