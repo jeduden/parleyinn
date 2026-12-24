@@ -315,6 +315,31 @@ fn a_payload_written_and_read_a_piece_at_a_time_takes_the_same_steps() {
     );
 }
 
+/// No purge finds a temporary file, so a write that fails leaves none.
+#[test]
+fn a_payload_half_written_when_its_write_fails_is_removed() {
+    let dir = TempDir::new().unwrap();
+    let payloads = Payloads::new(dir.path().join("payloads"), Box::new(OsDisk));
+    let half = |file: &mut dyn Write| {
+        file.write_all(&vec![b'x'; 1 << 20])?;
+        Err(io::Error::other("no"))
+    };
+
+    let failed = payloads
+        .write_with(&name(&key(1)), &mut { half })
+        .unwrap_err();
+    let left = std::fs::read_dir(dir.path().join("payloads")).unwrap();
+
+    assert_eq!(failed.to_string(), "no");
+    assert_eq!(left.count(), 0);
+    let failing = Payloads::new(dir.path().join("payloads"), Box::new(Failing));
+    let stays = failing.write(&name(&key(1)), b"content").unwrap_err();
+    assert!(
+        stays.to_string().contains("; its temporary file stays: "),
+        "{stays}"
+    );
+}
+
 #[test]
 fn the_payloads_held_are_listed_by_name_without_temporary_files() {
     let dir = TempDir::new().unwrap();

@@ -219,7 +219,8 @@ impl Payloads {
         })
     }
 
-    /// Writes the payload `name` as `write` writes the temporary file.
+    /// Writes the payload `name` as `write` writes the temporary file,
+    /// which is removed when that fails: no purge finds one.
     fn put(&self, name: &str, write: &mut dyn FnMut(&Path) -> io::Result<()>) -> io::Result<()> {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
@@ -227,7 +228,15 @@ impl Payloads {
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
         builder.create(&self.dir)?;
         let temporary = self.dir.join(format!("{TEMPORARY}{name}"));
-        write(&temporary)?;
+        if let Err(failed) = write(&temporary) {
+            return Err(match self.disk.remove(&temporary) {
+                Ok(()) => failed,
+                Err(stays) => io::Error::new(
+                    failed.kind(),
+                    format!("{failed}; its temporary file stays: {stays}"),
+                ),
+            });
+        }
         self.disk.rename(&temporary, &self.dir.join(name))?;
 
         self.disk.sync_dir(&self.dir)
