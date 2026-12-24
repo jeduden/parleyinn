@@ -22,6 +22,7 @@
 
 mod prompts;
 mod scan;
+mod unnamed;
 
 use record::id::{Address, Seq, WriterId};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -133,6 +134,7 @@ impl Store {
         scan: Option<&Scan>,
     ) -> Result<Purged, StoreError> {
         let (carried, unread) = self.carried_prompts(ranges)?;
+        let unnamed = self.unnamed_payloads()?;
         let to = Out {
             payloads: &self.payloads,
             threshold: self.threshold,
@@ -157,6 +159,7 @@ impl Store {
         } else {
             to.append_chunk(&tx, device, record, true)?
         };
+        unnamed.journal(&tx)?;
         journal(&tx, VACUUM, "")?;
         journal_unconfirmed(&tx, unconfirmed)?;
         let prompts = prompts::forget(&tx, &carried, ranges, prompts)?;

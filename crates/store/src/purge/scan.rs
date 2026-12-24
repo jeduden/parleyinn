@@ -68,6 +68,13 @@ impl Scan {
     }
 }
 
+/// The row id of the newest event; 0 for none.
+pub(super) fn newest(conn: &Connection) -> Result<i64, StoreError> {
+    let query = "SELECT coalesce(max(rowid), 0) FROM events";
+
+    Ok(conn.query_row(query, [], |r| r.get(0))?)
+}
+
 /// What a scan makes of one row.
 enum Found {
     Holds(Address, Value),
@@ -92,11 +99,7 @@ impl Store {
         scan: &mut Scan,
         visit: &mut dyn FnMut(Address, &Value),
     ) -> Result<u64, StoreError> {
-        let newest = self
-            .conn
-            .query_row("SELECT coalesce(max(rowid), 0) FROM events", [], |r| {
-                r.get(0)
-            })?;
+        let newest = newest(&self.conn)?;
         let (sql, bound) = scan.query("SELECT writer, seq, content, payload");
         let mut statement = self.conn.prepare(&format!("{sql} ORDER BY rowid"))?;
         let mut rows = statement.query(rusqlite::params_from_iter(bound))?;

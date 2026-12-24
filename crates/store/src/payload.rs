@@ -10,6 +10,7 @@
 //! synced, renamed into place and the directory synced (REC-09), through
 //! a [`Disk`] a test fakes.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
@@ -196,13 +197,34 @@ impl Payloads {
         self.disk.remove(&self.path_of(name)?)
     }
 
+    /// The name of each payload there is a file of, whole or the
+    /// temporary one a crash left; a file that is neither is not named.
+    /// None before the first payload is written.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the payload store cannot be listed.
+    pub fn names(&self) -> io::Result<BTreeSet<String>> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+            Err(e) => return Err(e),
+        };
+        let mut names = BTreeSet::new();
+        for entry in entries {
+            let file = entry?.file_name().to_string_lossy().into_owned();
+            let name = file.strip_prefix(TEMPORARY).unwrap_or(&file);
+            if is_name(name) {
+                names.insert(name.to_owned());
+            }
+        }
+
+        Ok(names)
+    }
+
     /// The path of the payload `name`, which must be one.
     fn path_of(&self, name: &str) -> io::Result<PathBuf> {
-        let named = name.len() == 64
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        if !named {
+        if !is_name(name) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "no payload name",
@@ -211,6 +233,14 @@ impl Payloads {
 
         Ok(self.dir.join(name))
     }
+}
+
+/// Whether `name` is one [`name`] gives.
+fn is_name(name: &str) -> bool {
+    name.len() == 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 #[cfg(test)]
