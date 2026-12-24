@@ -309,6 +309,26 @@ fn a_harness_session_not_asked_for_is_not_ended_from_part_of_its_logs() {
 }
 
 #[test]
+fn an_observation_parinn_ingest_recorded_in_the_device_seat_counts_too() {
+    // The run's own log says its harness session ended; `parinn ingest`
+    // took the observation of its resumption, and then of its next end.
+    let mut held = Held::new();
+    let main = held.ingest("s.jsonl", &[reply("s", None)]);
+    held.observe(main, "SessionStart", "s", 1);
+    held.observe(main, "SessionEnd", "s", 2);
+    let device = held.node.device_writer();
+    held.observe(device, "SessionStart", "s", 3);
+    let mut tracker = Tracker::default();
+
+    let resumed = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    held.observe(device, "SessionEnd", "s", 4);
+    let ended = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    assert_eq!((resumed, ended), (0, 1), "{:?}", held.ends());
+    assert_eq!(held.ends()[0].cause, Cause::HarnessSessionEnd);
+}
+
+#[test]
 fn a_run_seat_ingest_starts_later_is_read() {
     let mut held = Held::reported();
     let mut tracker = Tracker::default();

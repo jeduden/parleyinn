@@ -742,7 +742,7 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
             let got = index.due(&sessions, &ends).0;
 
             assert_eq!(got, due(&held, &recorded), "order {order}: {held:?}");
-            ends.add(&got);
+            got.iter().for_each(|end| ends.add(*end));
             recorded.extend(&got);
             index.settle(&sessions);
         }

@@ -153,6 +153,11 @@ struct Index {
 }
 
 impl Index {
+    /// The seq of the last event taken in of `writer`'s log, 0 for none.
+    fn read(&self, writer: WriterId) -> u64 {
+        self.writers.get(&writer).map_or(0, |log| log.read)
+    }
+
     /// Takes in the next event of `writer`'s log.
     fn take(&mut self, writer: WriterId, seq: Seq, marks: Marks) {
         let log = self.writers.entry(writer).or_default();
@@ -261,9 +266,9 @@ struct Ends {
 }
 
 impl Ends {
-    fn add(&mut self, ends: &[RunEnd]) {
-        self.closed.extend(ends.iter().map(|e| e.last));
-        self.used.extend(ends.iter().filter_map(|e| e.ended_by));
+    fn add(&mut self, end: RunEnd) {
+        self.closed.insert(end.last);
+        self.used.extend(end.ended_by);
     }
 }
 
@@ -278,7 +283,7 @@ pub fn due(logs: &[Log], recorded: &[RunEnd]) -> Vec<RunEnd> {
         }
     }
     let mut ends = Ends::default();
-    ends.add(recorded);
+    recorded.iter().for_each(|end| ends.add(*end));
     let all = index.sessions.keys().cloned().collect();
 
     index.due(&all, &ends).0
@@ -300,15 +305,26 @@ pub struct Recorded {
 /// Fails when the store cannot be read.
 pub fn recorded(store: &Store, device: WriterId) -> Result<Recorded, StoreError> {
     let mut held = Recorded::default();
-    store.visit_log(device, &|kind, _| kind == EventKind::RunEnd, &mut |event| {
-        let content = event.content.as_ref().ok_or(Unread("content"));
-        match content.and_then(RunEnd::parse) {
-            Ok(end) => held.ends.push(end),
-            Err(_) => held.unread += 1,
-        }
-    })?;
+    store.visit_log(
+        device,
+        &|kind, _| kind == EventKind::RunEnd,
+        &mut |event| match run_end(&event) {
+            Some(Ok(end)) => held.ends.push(end),
+            Some(Err(_)) => held.unread += 1,
+            None => {}
+        },
+    )?;
 
     Ok(held)
+}
+
+/// The run end the stored event records, if it records one.
+fn run_end(event: &Stored) -> Option<Result<RunEnd, Unread>> {
+    (event.link.header.kind == EventKind::RunEnd).then(|| {
+        let content = event.content.as_ref().ok_or(Unread("content"));
+
+        content.and_then(RunEnd::parse)
+    })
 }
 
 /// What a read of the record's spans found.
@@ -409,12 +425,14 @@ fn marked(event: &Stored) -> (Seq, Marks) {
 }
 
 /// What the MCP server keeps of the record to record run ends, so each
-/// event of its harness sessions' runs is read once, no other run's is
-/// read, and only the runs a gain can end are looked at again.
+/// event of its harness sessions' runs and of the device seat is read
+/// once, no other run's is read, and only the runs a gain can end are
+/// looked at again.
 #[derive(Debug, Default)]
 pub struct Tracker {
     index: Index,
-    recorded: Option<Ends>,
+    /// What the run ends of the device seat name.
+    recorded: Ends,
     /// The recorded run ends that did not read, until taken.
     unread: usize,
     cost: Cost,
@@ -431,30 +449,46 @@ pub struct Cost {
 }
 
 impl Tracker {
-    /// Takes in what each writer of the runs of `harness_sessions`
-    /// gained, and reads no other log; a read that fails part way keeps
-    /// what it took. The writers come from [`Store::ingested_runs`],
-    /// which ingest keeps before a writer's first event and which names
-    /// no peer's (I8): a run end is recorded, not derived, so they need
-    /// not come from the record, as those of [`own_runs`] must (I10).
+    /// Takes in what each writer of the runs of `harness_sessions` and
+    /// the device seat `device` gained, and reads no other log; a read
+    /// that fails part way keeps what it took. The writers come from
+    /// [`Store::ingested_runs`], which ingest keeps before a writer's
+    /// first event and which names no peer's (I8): a run end is recorded,
+    /// not derived, so they need not come from the record, as those of
+    /// [`own_runs`] must (I10).
     fn read(
         &mut self,
         store: &Store,
+        device: WriterId,
         harness_sessions: &BTreeSet<String>,
     ) -> Result<(), StoreError> {
         for run in store.ingested_runs()? {
             if !harness_sessions.contains(&run.harness_session) {
                 continue;
             }
-            let read = self.index.writers.get(&run.writer).map_or(0, |l| l.read);
-            visit(store, run.writer, read, &mut |event| {
-                let (seq, marks) = marked(event);
-                self.cost.events_read += 1;
-                self.index.take(run.writer, seq, marks);
-            })?;
+            visit(
+                store,
+                run.writer,
+                self.index.read(run.writer),
+                &mut |event| {
+                    let (seq, marks) = marked(event);
+                    self.cost.events_read += 1;
+                    self.index.take(run.writer, seq, marks);
+                },
+            )?;
         }
 
-        Ok(())
+        // It holds the run ends, and the start and end observations that
+        // `parinn ingest` recorded (REC-19).
+        visit(store, device, self.index.read(device), &mut |event| {
+            let (seq, marks) = marked(event);
+            self.index.take(device, seq, marks);
+            match run_end(event) {
+                Some(Ok(end)) => self.recorded.add(end),
+                Some(Err(_)) => self.unread += 1,
+                None => {}
+            }
+        })
     }
 
     /// What the tracker has done so far.
@@ -484,22 +518,11 @@ impl Tracker {
         entropy: &mut dyn Entropy,
     ) -> Result<usize, IngestError> {
         let device = node.device_writer();
-        self.read(store, harness_sessions)?;
-        let held = match self.recorded.take() {
-            Some(held) => held,
-            None => {
-                let held = recorded(store, device)?;
-                self.unread += held.unread;
-                let mut ends = Ends::default();
-                ends.add(&held.ends);
-                ends
-            }
-        };
-        let held = self.recorded.insert(held);
-        let (ends, weighed) = self.index.due(harness_sessions, held);
+        self.read(store, device, harness_sessions)?;
+        let (ends, weighed) = self.index.due(harness_sessions, &self.recorded);
         self.cost.runs_weighed += weighed;
-        // The store appends a hundred events to a transaction, so each
-        // hundred is taken as recorded once it is in.
+        // The store appends a hundred events to a transaction; the next
+        // read takes in those that are in.
         for ends in ends.chunks(100) {
             let events = ends
                 .iter()
@@ -516,7 +539,6 @@ impl Tracker {
                 })
                 .collect::<Result<Vec<_>, IngestError>>()?;
             store.append(device, &events)?;
-            held.add(ends);
         }
         // Only now, so a failed record looks at them again.
         self.index.settle(harness_sessions);
