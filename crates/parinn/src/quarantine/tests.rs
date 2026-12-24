@@ -199,6 +199,55 @@ fn a_quarantine_is_widening_when_it_removes_a_pin_version_from_a_restore_block()
     assert_eq!(classes(&p), ["cut", "widening", "cut"], "nothing is left");
 }
 
+/// Runs `parinn quarantine` with `args` in `p` and returns what it said
+/// after the line that names the act.
+fn said_of_pins(p: &Process, args: &[&str]) -> Vec<String> {
+    let out = done_in(p, &[&["quarantine"], args].concat());
+
+    out.lines().skip(1).map(str::to_owned).collect()
+}
+
+/// PIN-10: `parinn pin list` names a pin by its first version's address
+/// alone, so these lines are where a principal finds another version's.
+#[test]
+fn an_add_or_release_says_by_which_version_each_pin_it_holds_restores_now() {
+    let p = Process::new();
+    let pin = pinned(&p, "first words");
+    done_in(&p, &["pin", "edit", &pin, "second words"]);
+
+    let by_second = said_of_pins(&p, &["add", "--range", &pin]);
+    let second = by_second[0]
+        .strip_prefix(&format!("pin {pin} restores by version 2, "))
+        .unwrap();
+    assert_eq!(by_second.len(), 1);
+
+    assert_eq!(
+        said_of_pins(&p, &["add", "--range", second]),
+        [format!("pin {pin} no longer restores")]
+    );
+    assert_eq!(
+        said_of_pins(&p, &["release", "--range", &pin]),
+        [format!("pin {pin} restores by version 1, {pin}")]
+    );
+    assert_eq!(said_of_pins(&p, &["release", "--range", second]), by_second);
+}
+
+#[test]
+fn an_add_says_nothing_of_a_pin_it_does_not_hold_or_that_did_not_restore() {
+    let p = Process::new();
+    let (first, second) = (pinned(&p, "one"), pinned(&p, "two"));
+    done_in(&p, &["pin", "add", "--type", "fact", "three"]);
+
+    assert_eq!(
+        said_of_pins(&p, &["add", "--range", &first]),
+        [format!("pin {first} no longer restores")]
+    );
+    assert_eq!(
+        said_of_pins(&p, &["add", "--provenance", "operator"]),
+        [format!("pin {second} no longer restores")]
+    );
+}
+
 /// OWN-22, SEC-12: the refusal says why the act is widening, by the pins
 /// and versions it would remove, and records nothing.
 #[test]
@@ -380,8 +429,9 @@ fn a_list_and_an_act_in_a_home_of_a_newer_store_fail_saying_why() {
 }
 
 #[test]
-fn a_failure_to_audit_a_recorded_act_is_told() {
-    let Failure::Plain(why) = unnoted("the disk is full") else {
+fn a_failure_after_the_act_is_recorded_says_that_it_is() {
+    let failed = recorded_but("the audit log took no note of it", "the disk is full");
+    let Failure::Plain(why) = failed else {
         panic!("a plain failure");
     };
 

@@ -10,6 +10,7 @@
 
 use std::io::Write;
 
+use administration::AdminError;
 use administration::act::{self, Act};
 use administration::pin::{self, Candidate, Pin};
 use audit::entry::{Counter, Kind, Occurrence};
@@ -21,6 +22,34 @@ use crate::act::{Taking, at_terminal};
 use crate::event::inline;
 use crate::intent::place_intent;
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, recall, written};
+
+/// A node's pins, as the acts recorded so far leave them.
+pub(crate) struct Pins {
+    /// The pin list, each pin at its newest version.
+    pub(crate) listed: Vec<Pin>,
+    /// The pins that qualify, each at the version it restores by.
+    pub(crate) qualifying: Vec<Pin>,
+}
+
+impl Pins {
+    /// The pins of the node `taking` holds open.
+    pub(crate) fn of(taking: &Taking) -> Result<Self, AdminError> {
+        let acts = act::acts(&taking.store, &taking.node)?;
+
+        Ok(Self {
+            listed: pin::pins(&acts),
+            qualifying: pin::qualifying(&taking.store, &taking.node, &acts)?,
+        })
+    }
+
+    /// `listed`, a pin of the pin list, at the version it restores by;
+    /// none when it does not restore.
+    pub(crate) fn restoring(&self, listed: &Pin) -> Option<&Pin> {
+        let address = Address::new(listed.writer, listed.seq);
+
+        pin::find(&self.qualifying, listed.writer, address)
+    }
+}
 
 /// The pin type and priority a pin takes when the person names none.
 const DEFAULT_TYPE: &str = "constraint";

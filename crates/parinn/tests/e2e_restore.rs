@@ -428,32 +428,48 @@ fn at_terminal(home: &Path, args: &[&str]) -> (bool, String) {
     )
 }
 
-/// PIN-10, SEC-12: phase 17's gate.
+/// PIN-10, SEC-12: a principal quarantines a pin by the address
+/// `parinn pin add` gave them, and each later version by the address the
+/// verb names.
 #[test]
 fn a_quarantined_pin_leaves_the_restore_block_until_its_release() {
     let home = TempDir::new().unwrap();
     let home = home.path();
     let pin = pinned(home, "constraint", PIN);
-    let quarantine = |verb: &str| at_terminal(home, &["quarantine", verb, "--range", &pin]);
-    let restored = || context(&session_start(home, "compact"));
-    let line = format!("- [constraint] {PIN}");
+    let edited = "Never push to main; ask first.";
+    let done = |args: &[&str]| {
+        let (succeeded, shown) = at_terminal(home, args);
+        assert!(succeeded, "{args:?}: {shown}");
+        shown
+    };
+    let restores = |text: Option<&str>| {
+        let block = context(&session_start(home, "compact"));
+        for each in [PIN, edited] {
+            let line = format!("- [constraint] {each}");
+            assert_eq!(block.contains(&line), text == Some(each), "{block}");
+        }
+    };
 
-    let (added, shown) = quarantine("add");
-    assert!(added, "{shown}");
-    let block = restored();
-    assert!(!block.contains(PIN), "{block}");
-    let (released, shown) = quarantine("release");
-    assert!(released, "{shown}");
-    let block = restored();
-    assert!(block.contains(&line), "{block}");
+    done(&["pin", "edit", &pin, edited]);
+    let shown = done(&["quarantine", "add", "--range", &pin]);
+    restores(Some(edited));
+    let (_, named) = shown
+        .split_once(&format!("pin {pin} restores by version 2, "))
+        .unwrap_or_else(|| panic!("{shown}"));
+    let second = named.trim();
+    done(&["quarantine", "add", "--range", second]);
+    restores(None);
+    done(&["quarantine", "release", "--range", &pin]);
+    restores(Some(PIN));
+    done(&["quarantine", "release", "--range", second]);
+    restores(Some(edited));
 
     // A run leaves residual risks open, and nothing accepts them.
     ingest_history(home);
-    let (added, shown) = quarantine("add");
-    assert!(!added, "{shown}");
+    let (succeeded, shown) = at_terminal(home, &["quarantine", "add", "--range", second]);
+    assert!(!succeeded, "{shown}");
     assert!(shown.contains("these residual risks are open"), "{shown}");
-    let removes = format!("it would remove version 1 of pin {pin} from restore blocks");
+    let removes = format!("it would remove version 2 of pin {pin} from restore blocks");
     assert!(shown.contains(&removes), "{shown}");
-    let block = restored();
-    assert!(block.contains(&line), "{block}");
+    restores(Some(edited));
 }

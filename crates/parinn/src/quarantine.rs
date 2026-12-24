@@ -14,7 +14,7 @@
 use std::io::Write;
 
 use administration::AdminError;
-use administration::act::{self, Act, Class};
+use administration::act::{Act, Class};
 use administration::pin::{self, Pin};
 use administration::quarantine::{QuarantineSet, Selector, WriterFacts, device_writers};
 use audit::entry::Occurrence;
@@ -23,6 +23,7 @@ use serde_json::json;
 
 use crate::act::{Taking, at_terminal};
 use crate::event::safe;
+use crate::pin::Pins;
 use crate::purge::resolve;
 use crate::{Context, EXIT_USAGE, failed, start_node, written};
 
@@ -180,7 +181,7 @@ fn change(
     }
 }
 
-/// Takes the act and says what it did.
+/// Takes the act and says what it did, to the pins it holds included.
 fn changed(
     ctx: &Context,
     op: &'static str,
@@ -195,10 +196,10 @@ fn changed(
         return Err(plain("no quarantine holds that selector"));
     }
     let seat = WriterFacts::of_device_seat(&taking.node);
-    let before = qualifying(&taking).map_err(plain)?;
+    let before = Pins::of(&taking).map_err(plain)?;
     // A release removes nothing from a restore block.
     let removed = if add {
-        pin::removed(&before, &selector, &seat)
+        pin::removed(&before.qualifying, &selector, &seat)
     } else {
         Vec::new()
     };
@@ -231,17 +232,42 @@ fn changed(
         operation: op,
         detail,
     };
-    ctx.audit(&noted).map_err(unnoted)?;
+    ctx.audit(&noted)
+        .map_err(|e| recorded_but("the audit log took no note of it", e))?;
+    let now = Pins::of(&taking).map_err(|e| recorded_but("the pins cannot be read", e))?;
     let said = if add { "quarantined" } else { "released" };
+    let mut lines = vec![format!("{said} {}; act {address}", selector.describe())];
+    lines.extend(effects(&before, &now, &selector, &seat));
 
-    Ok(format!("{said} {}; act {address}", selector.describe()))
+    Ok(lines.join("\n"))
 }
 
-/// The pins that qualify now, each at the version it restores by.
-fn qualifying(taking: &Taking) -> Result<Vec<Pin>, AdminError> {
-    let acts = act::acts(&taking.store, &taking.node)?;
+/// A line for each pin on the pin list with a version `selector` holds:
+/// by which version it restores `now`, with the address of that version's
+/// act, or that it no longer restores. A pin that did not restore `before`
+/// the act either, one of a type that does not restore included, gets none.
+fn effects(before: &Pins, now: &Pins, selector: &Selector, seat: &WriterFacts) -> Vec<String> {
+    let line = |listed: &Pin| {
+        let address = Address::new(listed.writer, listed.seq);
+        let gone = || format!("pin {address} no longer restores");
 
-    pin::qualifying(&taking.store, &taking.node, &acts)
+        match now.restoring(listed) {
+            Some(by) => {
+                let act = Address::new(by.writer, by.current);
+                let version = by.version();
+                Some(format!(
+                    "pin {address} restores by version {version}, {act}"
+                ))
+            }
+            None => before.restoring(listed).map(|_| gone()),
+        }
+    };
+
+    now.listed
+        .iter()
+        .filter(|p| p.seqs().any(|v| selector.holds_act(seat, v)))
+        .filter_map(line)
+        .collect()
 }
 
 /// Why a quarantine that removes the version each of `pins` restores by
@@ -262,11 +288,9 @@ fn why_widening(pins: &[&Pin]) -> String {
     )
 }
 
-/// The failure to note a recorded act in the audit log.
-fn unnoted(e: impl std::fmt::Display) -> Failure {
-    plain(format!(
-        "the act is recorded, but the audit log took no note of it: {e}"
-    ))
+/// A failure that came after the act was recorded, which `what` says.
+fn recorded_but(what: &str, e: impl std::fmt::Display) -> Failure {
+    plain(format!("the act is recorded, but {what}: {e}"))
 }
 
 /// Whether the quarantine set `taking` holds has `selector` in force; an

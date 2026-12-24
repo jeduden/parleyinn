@@ -600,6 +600,34 @@ fn listed(p: &Process) -> serde_json::Value {
     serde_json::from_str::<serde_json::Value>(&out).unwrap()["pins"].clone()
 }
 
+/// The address of the act recorded right after the one at `address`.
+fn next(address: &str) -> String {
+    let (at, _) = Address::parse(address).unwrap();
+
+    Address::new(at.writer, at.seq.next().unwrap()).to_string()
+}
+
+/// PIN-10: what is on the pin list and what restores are two questions.
+#[test]
+fn a_node_s_pins_are_its_pin_list_and_the_version_each_restores_by() {
+    let p = Process::new();
+    let pin = added(&p, "first");
+    p.invoke(&["pin", "edit", &pin, "second"], &DEV);
+    p.invoke(&["pin", "add", "--type", "fact", "a fact"], &DEV);
+    p.invoke(&["quarantine", "add", "--range", &next(&pin)], &DEV);
+
+    let pins = p
+        .with_context(&DEV, |ctx| Pins::of(&Taking::open(ctx).unwrap()))
+        .unwrap();
+
+    let by = |p: &Pin| pins.restoring(p).map(|by| by.text.clone());
+    let found: Vec<_> = pins.listed.iter().map(|p| (&*p.text, by(p))).collect();
+    assert_eq!(
+        found,
+        [("second", Some("first".to_owned())), ("a fact", None)]
+    );
+}
+
 #[test]
 fn an_edit_is_listed_at_its_version_and_an_unpin_takes_the_pin_off() {
     let p = Process::new();
