@@ -28,6 +28,16 @@ pub const PREVIEW_BYTES: usize = 512;
 /// The prefix of a temporary file in the payload store.
 const TEMPORARY: &str = ".tmp-";
 
+/// What an event keeps of content it put in the payload store: the
+/// payload's name and size, and the content's preview (REC-09).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PayloadReference {
+    pub name: String,
+    /// The payload's length in bytes: its content's canonical encoding.
+    pub size: u64,
+    pub preview: String,
+}
+
 /// The name of the payload of the event whose commitment key is `key`.
 #[must_use]
 pub fn name(key: &CommitmentKey) -> String {

@@ -61,7 +61,7 @@ pub use hook::{
     Held, Observation, PromptCommitment, Side, WorktreeDigest, WorktreeMatch, WorktreeMatchState,
 };
 pub use long_line::{HeldContent, HeldLine, LongText};
-pub use payload::{Disk, OsDisk, Payloads};
+pub use payload::{Disk, OsDisk, PayloadReference, Payloads};
 pub use purge::{Erase, Finished, Purged};
 pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};
 pub use search::rank::Hit;
@@ -308,16 +308,6 @@ pub struct Stored {
     /// Where its content went when above the payload threshold.
     pub payload: Option<PayloadReference>,
     pub transcript_timestamp: Option<String>,
-}
-
-/// What an event keeps of content it put in the payload store: the
-/// payload's name and size, and the content's preview (REC-09).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PayloadReference {
-    pub name: String,
-    /// The payload's length in bytes: its content's canonical encoding.
-    pub size: u64,
-    pub preview: String,
 }
 
 /// A seat that writes in this store: its writer, id, room and seat
