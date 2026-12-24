@@ -3,13 +3,16 @@
 //! every writer of its seats whatever room each lies in; `room`, one of
 //! its principal's rooms the run has a seat in; or `rooms`, every such
 //! room. Only an explicit `scope` widens it, and each widened call is
-//! noted for the caller to log. No foreign room is reached by any of
-//! them (RCL-10 names it).
+//! noted for the caller to log. No agent's call reaches a foreign room
+//! by any of them (RCL-10 names it).
 //!
 //! A run is found through the tool-use id of its call (PRV-14); a
 //! server that holds no session binding serves no run, so it takes only
 //! `room`, and only for the personal room: with no run there is no seat
-//! to say which other rooms the caller has.
+//! to say which other rooms the caller has. The principal reading at a
+//! terminal is no agent, and picks the scope of its own search
+//! (VIEW-09): there `room` is any room this node holds that the call
+//! names.
 
 use std::collections::BTreeSet;
 
@@ -25,6 +28,7 @@ const NO_SEAT_IN_ROOM: &str = "the run has no seat in that room";
 const ROOM_NEEDS_A_RUN: &str =
     "this server serves no run yet, so scope \"room\" serves only the personal room";
 const ROOMS_NEED_A_RUN: &str = "scope \"rooms\" needs a run, and this server serves none yet";
+const ROOM_NOT_HELD: &str = "this node holds no such room";
 
 /// How far a call reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +80,9 @@ pub struct Call<'a> {
     pub personal_room: RoomId,
     /// The calling run's name, once the server serves runs.
     pub run: Option<&'a str>,
+    /// Whether a call with no run may read any room this node holds, as
+    /// the principal's at a terminal may (VIEW-09).
+    pub any_held_room: bool,
 }
 
 impl Call<'_> {
@@ -102,6 +109,11 @@ impl Call<'_> {
         }
 
         Ok(rooms)
+    }
+
+    /// Whether this node holds `room`: a seat it holds lies in it.
+    fn holds(&self, room: RoomId) -> Result<bool, store::StoreError> {
+        Ok(self.store.seats()?.iter().any(|seat| seat.room == room))
     }
 }
 
@@ -158,6 +170,10 @@ pub fn resolve(
         (RecallScope::Run, None) => return Err(no_run.into()),
         (RecallScope::Run, Some(_)) => BTreeSet::new(),
         (RecallScope::Room, None) if room == call.personal_room => BTreeSet::from([room]),
+        (RecallScope::Room, None) if call.any_held_room => call
+            .holds(room)?
+            .then_some(BTreeSet::from([room]))
+            .ok_or(ROOM_NOT_HELD)?,
         (RecallScope::Room, None) => return Err(ROOM_NEEDS_A_RUN.into()),
         (RecallScope::Room, Some(_)) => {
             let mine = call.run_rooms(&current)?;

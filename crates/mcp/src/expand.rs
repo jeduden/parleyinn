@@ -22,7 +22,7 @@ use serde_json::Value;
 use store::{Stored, StoredSeat};
 
 use crate::cursor::Cursor;
-use crate::scope::{self, Call, RecallScope};
+use crate::scope::{self, RecallScope};
 use crate::{Note, Served, Server, UNREADABLE};
 
 /// The most estimated model tokens one call returns (RCL-03).
@@ -116,13 +116,7 @@ impl Server {
         if let Some(cursor) = cursor {
             arguments["cursor"] = serde_json::json!(cursor);
         }
-        let call = Call {
-            store: &self.store,
-            personal_room: self.personal_room,
-            run: None,
-        };
-        let scope = scope::resolve(&call, &arguments, None, self.no_run(TOOL))
-            .map_err(|r| self.refusal(TOOL, r))?;
+        let scope = self.scope_of(&arguments, None, TOOL)?;
         let seat = self
             .store
             .seat(writer)
@@ -224,21 +218,14 @@ impl Server {
         asked: Asked,
     ) -> Result<Served, String> {
         let writer = self.resolve_writer(asked.writer, tool)?;
-        let (scope, seat) = {
-            let call = Call {
-                store: &self.store,
-                personal_room: self.personal_room,
-                run,
-            };
-            let scope = scope::resolve(&call, arguments, asked.named, self.no_run(tool))
-                .map_err(|r| self.refusal(tool, r))?;
-            let seat = self
-                .store
-                .seat(writer)
-                .map_err(|_| UNREADABLE)?
-                .ok_or(NO_SEAT)?;
-            (scope, seat)
-        };
+        let no_run = self.no_run(tool);
+        let scope = scope::resolve(&self.calling(run), arguments, asked.named, no_run)
+            .map_err(|r| self.refusal(tool, r))?;
+        let seat = self
+            .store
+            .seat(writer)
+            .map_err(|_| UNREADABLE)?
+            .ok_or(NO_SEAT)?;
         if !scope.covers(writer, seat.room) {
             self.notes.borrow_mut().push(Note::ScopeRefused(tool));
             return Err(match scope.name {

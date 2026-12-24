@@ -13,7 +13,10 @@
 //! lies outside the current run: a call takes only the explicit scope
 //! `room`, for the personal room alone, and shows its run as `other`. A
 //! call refused for its scope, or for a gap in the range it asked for,
-//! is noted for the caller to count and audit (RCL-04, I6).
+//! is noted for the caller to count and audit (RCL-04, I6). The
+//! principal's own search and expand at a terminal are read through a
+//! server too, one that serves any room this node holds
+//! ([`Server::with_any_held_room`], VIEW-09).
 //!
 //! An event is served only once it checks against the record: its
 //! content opens its commitment, its header hashes to its stored hash,
@@ -111,6 +114,9 @@ pub struct Server {
     /// The device seat's writer, which assigns the writer labels a range
     /// names its writer by (RCL-08), when this server may assign them.
     labeller: Option<WriterId>,
+    /// Whether a call with no run may read any room this node holds, as
+    /// only the principal at a terminal may (VIEW-09).
+    any_held_room: bool,
     /// What the calls since `take_notes` came to, for the caller to log.
     notes: RefCell<Vec<Note>>,
 }
@@ -142,6 +148,7 @@ impl Server {
             timed_out: Cell::new(0),
             recall_writer: None,
             labeller: None,
+            any_held_room: false,
             notes: RefCell::new(Vec::new()),
         }
     }
@@ -168,6 +175,18 @@ impl Server {
     #[must_use]
     pub fn with_labeller(mut self, device: WriterId) -> Self {
         self.labeller = Some(device);
+        self
+    }
+
+    /// This server for the principal reading at a terminal, who picks
+    /// the scope of its own search (VIEW-09): with no run, the scope
+    /// `room` serves any room this node holds that the call names. An
+    /// event it serves there is in the envelope, with its trust level
+    /// derived and this node's quarantines applied, as any other is. No
+    /// server an agent calls is built so (RCL-05, OQ-45).
+    #[must_use]
+    pub fn with_any_held_room(mut self) -> Self {
+        self.any_held_room = true;
         self
     }
 
@@ -401,6 +420,16 @@ impl Server {
         })
     }
 
+    /// Where a call of the run `run` is served from.
+    fn calling<'a>(&'a self, run: Option<&'a str>) -> scope::Call<'a> {
+        scope::Call {
+            store: &self.store,
+            personal_room: self.personal_room,
+            run,
+            any_held_room: self.any_held_room,
+        }
+    }
+
     /// The scope a call for `tool` names.
     fn scope_of(
         &self,
@@ -408,13 +437,8 @@ impl Server {
         run: Option<&str>,
         tool: &'static str,
     ) -> Result<scope::Scope, String> {
-        let call = scope::Call {
-            store: &self.store,
-            personal_room: self.personal_room,
-            run,
-        };
-
-        scope::resolve(&call, arguments, None, self.no_run(tool)).map_err(|r| self.refusal(tool, r))
+        scope::resolve(&self.calling(run), arguments, None, self.no_run(tool))
+            .map_err(|r| self.refusal(tool, r))
     }
 }
 
