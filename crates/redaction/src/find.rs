@@ -256,7 +256,8 @@ impl<'r> Finder<'r> {
         }
     }
 
-    /// Halts when what was found and `more` matches are too many to hold.
+    /// Halts when what was found and `more` matches are too many to hold,
+    /// each rule's counted, though another's overlaps it.
     fn holds(&self, more: usize) -> Result<(), Halt> {
         if self.found.len() + more > self.most {
             return Err(Halt::Limited);

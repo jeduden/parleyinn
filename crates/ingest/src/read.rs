@@ -2,9 +2,10 @@
 //! without blocking on a FIFO and refused unless it is the regular file
 //! the path resolved to (SEC-18), then split into the lines ingest may
 //! consume, each with the byte offsets it spans (REC-03). Ingest reads it
-//! in [`Windows`] of whole lines, so it holds at most [`WINDOW_BYTES`] of
-//! a source at a time. A longer line comes as the [`Long`] range it
-//! spans, read a chunk at a time by each pass (SEC-05).
+//! in [`Windows`] of whole lines, so of a source it holds at most a window
+//! and the line that did not fit in it, each [`WINDOW_BYTES`] at most. A
+//! longer line comes as the [`Long`] range it spans, read a chunk at a time
+//! by each pass (SEC-05).
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Take};
@@ -15,8 +16,8 @@ use store::source::{Span, Zeroed};
 
 use crate::skeleton::Skeleton;
 
-/// The most bytes of a source ingest holds at a time: a line longer than
-/// this is never held whole (SEC-05).
+/// The most bytes of a source one window holds: a line longer than this is
+/// never held whole (SEC-05).
 pub const WINDOW_BYTES: usize = 8 << 20;
 
 /// How many bytes of a source one read asks the file system for.
