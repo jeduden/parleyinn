@@ -1,6 +1,7 @@
 //! Pins in a room the principal created, which this node's device seat in
 //! that room records (LANE-35, OWN-02).
 
+use super::noted::{note, noted};
 use super::*;
 
 /// Creates a room of `p` and returns its id.
@@ -136,6 +137,23 @@ fn an_edit_and_an_unpin_of_a_room_s_pin_are_that_room_s_acts() {
     let shown = listed(&p);
     assert_eq!(shown.as_array().unwrap().len(), 1);
     assert_eq!(shown[0]["address"], personal.as_str());
+}
+
+/// OPS-07: an act on a pin of a created room is a principal act too.
+#[test]
+fn an_added_edited_and_unpinned_pin_of_a_created_room_is_noted_in_the_audit_log() {
+    let p = Process::new();
+    let room = created(&p);
+    let at = added_in(&p, &room, "room pin");
+    quiet(&p, &["pin", "edit", &at, "edited"]);
+    quiet(&p, &["pin", "unpin", &at]);
+
+    let expected = [
+        note("pin add", "pin added"),
+        note("pin edit", "pin edited"),
+        note("pin unpin", "pin unpinned"),
+    ];
+    assert_eq!(noted(&p), expected);
 }
 
 #[test]
