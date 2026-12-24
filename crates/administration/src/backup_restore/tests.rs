@@ -307,24 +307,32 @@ pub(super) fn refused(planned: Planned) -> Vec<Refusal> {
 
 #[test]
 fn a_copy_checks_against_the_key_of_the_node_it_was_taken_of() {
-    let b = fixture("b");
+    let (a, b) = (fixture("a"), fixture("b"));
+    let copy = b.copy().store;
 
-    let report = verify_copy(&b.copy().store).unwrap();
+    let report = verify_copy(&copy).unwrap();
+    let under_another = verify(&copy, &a.node.device().public()).unwrap_err();
 
     assert_eq!((report.writers, report.events), (2, 7));
+    assert_eq!(
+        under_another.to_string(),
+        "no device seat of this node's device key holds its inception"
+    );
 }
 
 #[test]
 fn a_broken_copy_is_refused_at_its_first_failure() {
     let b = fixture("b");
     let copy = b.copy().changed(&format!(
-        "UPDATE events SET content = '{{\"text\":\"other\"}}' WHERE seq = 2 AND writer = '{}'",
+        "UPDATE events SET content = '{{\"text\":\"other\"}}' WHERE seq > 1 AND writer = '{}'",
         b.ingest.writer
     ));
 
     let e = verify_copy(&copy.store).unwrap_err();
 
     assert_eq!(e.class(), "content", "{e}");
+    let first = format!("/w/{}/2 does not open its commitment", b.ingest.writer);
+    assert!(e.to_string().ends_with(&first), "{e}");
 }
 
 #[test]

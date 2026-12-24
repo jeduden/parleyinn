@@ -246,7 +246,12 @@ fn rows_of(store: &Store, table: &str, writer: WriterId) -> Vec<Vec<Sql>> {
 /// The name and bytes of each file of the payload store beside `store`.
 fn payload_files(store: &Store) -> Vec<(PathBuf, Vec<u8>)> {
     let dir = Path::new(store.conn.path().unwrap()).with_file_name("payloads");
-    let mut files: Vec<_> = fs::read_dir(dir)
+    let held = match fs::read_dir(dir) {
+        Ok(held) => Some(held),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => panic!("the payload store does not read: {e}"),
+    };
+    let mut files: Vec<_> = held
         .into_iter()
         .flatten()
         .map(|e| e.unwrap().path())
@@ -554,7 +559,12 @@ fn a_check_reads_the_store_with_all_of_it_in_before_any_other_does() {
 
     home.reinstate(&copy, &taken, device(), &[recorded(91)], &[], |store| {
         // A read that begins a transaction of its own cannot run here.
-        assert!(store.search_index_is_derived(&|| true).is_err());
+        let nested = store.search_index_is_derived(&|| true).unwrap_err();
+        assert!(matches!(nested, StoreError::Sqlite(_)), "{nested:?}");
+        assert_eq!(
+            nested.to_string(),
+            "the store: cannot start a transaction within a transaction"
+        );
         assert_eq!(other.log(writer(1))?, []);
         seen = Some(store.snapshot(|s| Ok((s.log(writer(1))?, s.head(device())?)))?);
         Ok::<_, StoreError>(())

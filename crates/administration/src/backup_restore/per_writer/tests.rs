@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use super::super::plan;
 use super::super::tests::{Copy, Fixture, fixture, range, ready, refused};
 use super::*;
 
@@ -98,6 +99,20 @@ fn a_seat_with_no_event_is_reinstated_as_it_is() {
     let device = b.node.device_writer();
     assert_eq!(plan.reinstated.seats, [seat]);
     assert_eq!(plan.reinstated.ranges, [range(device, 5, 5)]);
+}
+
+/// Whose seat it is cannot be told, so it is not read as another node's.
+#[test]
+fn a_writer_whose_seat_certificate_does_not_read_stops_the_plan() {
+    let (a, b) = (fixture("a"), fixture("b"));
+    let writer = b.ingest.writer;
+    let copy = b.copy().changed(&format!(
+        "UPDATE seats SET certificate = '{{}}' WHERE writer = '{writer}'"
+    ));
+
+    let e = plan(&a.store, &a.node, &copy.store).unwrap_err();
+
+    assert_eq!(e.to_string(), "malformed seat certificate: no room");
 }
 
 #[test]

@@ -27,6 +27,19 @@ pub struct Done {
     pub arrivals: Vec<Address>,
 }
 
+impl Done {
+    /// What `recorded`, the addresses of what [`to_record`] made, names.
+    fn of(recorded: Vec<Address>) -> Result<Self, AdminError> {
+        let mut recorded = recorded.into_iter();
+        let no_act = AdminError::Node("the store recorded no principal act");
+
+        Ok(Self {
+            act: recorded.next().ok_or(no_act)?,
+            arrivals: recorded.collect(),
+        })
+    }
+}
+
 /// Why a plan was not carried out, and what stayed of it all the same:
 /// nothing of it is in the record.
 #[derive(Debug)]
@@ -153,16 +166,8 @@ pub fn carry_out(
             why: e.why,
             payloads_left: e.left.map(Box::new),
         })?;
-    let mut recorded = recorded.into_iter();
-    let no_act = AdminError::Node("the store recorded no principal act");
-    let act = recorded
-        .next()
-        .ok_or_else(|| wrote_nothing(no_act.into()))?;
 
-    Ok(Done {
-        act,
-        arrivals: recorded.collect(),
-    })
+    Done::of(recorded).map_err(|e| wrote_nothing(e.into()))
 }
 
 /// What carrying out `plan` records: the principal act, then the arrival

@@ -314,6 +314,18 @@ fn a_node_whose_identity_changed_is_reinstated_under_both_its_keys() {
     assert_eq!(origins[&a.ingest.writer], Origin::Ingested);
 }
 
+#[test]
+fn what_was_recorded_is_the_act_and_then_the_arrival_events_and_never_nothing() {
+    let writer = WriterId::derive(&[1; 32]);
+    let [act, first, second] = [1, 2, 3].map(|seq| Address::new(writer, Seq::new(seq).unwrap()));
+
+    let done = Done::of(vec![act, first, second]).unwrap();
+    let nothing = Done::of(Vec::new()).unwrap_err();
+
+    assert_eq!((done.act, done.arrivals), (act, vec![first, second]));
+    assert_eq!(nothing.to_string(), "the store recorded no principal act");
+}
+
 /// An audit entry an act may owe.
 fn owing() -> Owing {
     Owing {
@@ -343,7 +355,12 @@ fn the_act_owes_its_audit_entry_once_it_is_recorded_and_none_when_it_is_not() {
     let act = done.unwrap().act;
     let owed_by: Vec<_> = owed.iter().map(|o| (o.act, &o.entry)).collect();
     assert_eq!(owed_by, [(act, &owing())]);
-    assert!(again.is_err(), "the store holds those events already");
+    let why = again.unwrap_err().why;
+    assert!(matches!(&why, Stopped::Failed(_)), "{why:?}");
+    assert_eq!(
+        why.to_string(),
+        "the store: UNIQUE constraint failed: seats.seat"
+    );
     assert_eq!(still, owed);
 }
 
