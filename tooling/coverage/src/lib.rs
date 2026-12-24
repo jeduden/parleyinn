@@ -3,8 +3,9 @@
 //! the floors in `[workspace.metadata.coverage]` (ENG-11). It runs
 //! cargo-llvm-cov once per test layer over one instrumented build, so
 //! each layer's number counts only what that layer's tests ran, and
-//! adds the layers up for the whole. It is repository tooling and never
-//! links into a shipped executable.
+//! adds the layers up for the whole. With `--crate` it holds one crate
+//! to its unit floor, by that crate's own unit tests alone. It is
+//! repository tooling and never links into a shipped executable.
 
 pub mod cli;
 mod host;

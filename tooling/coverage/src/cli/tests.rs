@@ -229,6 +229,10 @@ fn run_refuses_the_others_it_cannot_use() {
         ),
         (&["--merge", "--others"], "--others goes with --layer e2e"),
         (
+            &["--crate", "srs", "--others"],
+            "--others goes with --layer e2e",
+        ),
+        (
             &["--layer", "e2e", "--others", "--shard", "1/2"],
             "--shard and --others are one or the other",
         ),
@@ -261,6 +265,10 @@ fn run_refuses_a_shard_it_cannot_use() {
         ),
         (
             &["--merge", "--shard", "1/2"],
+            "--shard goes with --layer e2e",
+        ),
+        (
+            &["--shard", "1/2", "--crate=srs"],
             "--shard goes with --layer e2e",
         ),
     ] {
@@ -303,6 +311,210 @@ fn run_merges_the_layers_written_and_holds_the_floors() {
     );
 }
 
+/// A workspace of two crates whose policy reads as the real one does:
+/// entry points are left out of the unit measure, and every test layer
+/// together has a floor above the unit one. `gate` has a unit floor of
+/// its own.
+const TWO_CRATES: &str = r#"{
+  "workspace_root": "/w",
+  "packages": [
+    {"name": "srs", "manifest_path": "/w/tooling/srs/Cargo.toml", "targets": []},
+    {"name": "gate", "manifest_path": "/w/tooling/gate/Cargo.toml", "targets": []}
+  ],
+  "metadata": {"coverage": {
+    "exclude": "tests.rs$",
+    "entry-points": ["src/main.rs"],
+    "floors": {"all": 100, "unit": 99},
+    "crates": {"gate": {"floors": {"unit": 50}}}
+  }}
+}"#;
+
+fn host_of_two_crates(report: &str) -> FakeHost {
+    FakeHost {
+        metadata: TWO_CRATES.into(),
+        ..host(report)
+    }
+}
+
+#[test]
+fn run_measures_one_crate_by_its_own_unit_tests_alone() {
+    let report = "SF:/w/tooling/srs/src/lib.rs\nFN:1,f\nDA:1,1\nDA:2,3\nend_of_record\n";
+    let host = host_of_two_crates(report);
+
+    let (code, out, err) = invoke(
+        &["--crate", "srs", "--out", "cov"],
+        &host,
+        Some(Path::new("summary.md")),
+    );
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert_eq!(
+        out,
+        "srs: 100.0% of its lines (2/2) run by its unit tests\n"
+    );
+    assert_eq!(
+        *host.calls.borrow(),
+        [
+            "cargo metadata --format-version 1 --no-deps --locked",
+            "cargo llvm-cov clean --workspace",
+            "cargo llvm-cov --no-report -p srs --locked --lib --bins",
+            "cargo llvm-cov report --lcov --ignore-filename-regex tests.rs$ -p srs",
+            "write cov/unit-srs.lcov",
+        ],
+        "no other command runs, no test is counted and no summary is written"
+    );
+    assert_eq!(
+        host.files.borrow()[Path::new("cov/unit-srs.lcov")],
+        report,
+        "the report is written as it came"
+    );
+}
+
+#[test]
+fn run_names_the_lines_a_crate_s_unit_tests_miss_and_holds_its_unit_floor() {
+    let host = host_of_two_crates(concat!(
+        "SF:/w/tooling/srs/src/purge.rs\nDA:1,1\nDA:12,0\nDA:40,0\nDA:41,0\nDA:42,0\nDA:50,1\n",
+        "SF:/w/tooling/srs/src/lib.rs\nDA:3,0\nDA:4,1\n",
+        "SF:/w/tooling/srs/src/main.rs\nDA:1,0\n",
+        "SF:/w/tooling/gate/src/lib.rs\nDA:1,0\n",
+    ));
+
+    let (code, out, err) = invoke(&["--crate=srs"], &host, None);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert_eq!(
+        out,
+        concat!(
+            "srs: 37.5% of its lines (3/8) run by its unit tests\n",
+            "  tooling/srs/src/lib.rs: 3\n",
+            "  tooling/srs/src/purge.rs: 12, 40-42\n",
+        )
+    );
+    assert_eq!(
+        err,
+        "coverage: srs is at 37.5% of its lines (3/8) in the unit test layer, want 99%\n"
+    );
+    assert!(
+        host.files
+            .borrow()
+            .contains_key(Path::new("target/coverage/unit-srs.lcov"))
+    );
+}
+
+#[test]
+fn run_holds_one_crate_to_no_floor_but_its_own_unit_one() {
+    let host = host_of_two_crates("SF:/w/tooling/gate/src/lib.rs\nDA:1,1\nDA:2,0\n");
+
+    let (code, out, err) = invoke(&["--crate", "gate"], &host, None);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert_eq!(
+        out,
+        "gate: 50.0% of its lines (1/2) run by its unit tests\n  tooling/gate/src/lib.rs: 2\n"
+    );
+}
+
+#[test]
+fn run_counts_a_crate_without_lines_as_covered() {
+    let host = host_of_two_crates("SF:/w/tooling/gate/src/lib.rs\nDA:1,0\n");
+
+    let (code, out, err) = invoke(&["--crate", "srs"], &host, None);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert_eq!(
+        out,
+        "srs: 100.0% of its lines (0/0) run by its unit tests\n"
+    );
+}
+
+#[test]
+fn run_refuses_a_name_that_is_no_workspace_crate() {
+    let host = host_of_two_crates("");
+
+    let (code, out, err) = invoke(&["--crate", "x"], &host, None);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert_eq!(err, "coverage: no workspace crate \"x\"\n");
+    assert_eq!(
+        *host.calls.borrow(),
+        ["cargo metadata --format-version 1 --no-deps --locked"],
+        "it is refused before any llvm-cov command"
+    );
+}
+
+#[test]
+fn run_fails_when_a_crate_s_unit_tests_do() {
+    let host = FakeHost {
+        fail_on: Some("--lib"),
+        ..host_of_two_crates("")
+    };
+
+    let (code, out, err) = invoke(&["--crate", "srs"], &host, None);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert_eq!(
+        err,
+        "coverage: cargo llvm-cov --no-report -p srs --locked --lib --bins: exit status: 1\n"
+    );
+}
+
+#[test]
+fn report_crate_gives_what_to_print_and_the_unit_floor_missed() {
+    let plan = Plan::from_metadata(TWO_CRATES).unwrap();
+    let report = |name, lcov| {
+        let host = host_of_two_crates(lcov);
+        report_crate(&host, &plan, name, Path::new("cov"))
+    };
+
+    assert_eq!(
+        report("srs", "SF:/w/tooling/srs/src/lib.rs\nDA:1,1\nDA:2,0\n").unwrap(),
+        (
+            "srs: 50.0% of its lines (1/2) run by its unit tests\n  tooling/srs/src/lib.rs: 2\n"
+                .to_owned(),
+            vec![
+                "coverage: srs is at 50.0% of its lines (1/2) in the unit test layer, want 99%"
+                    .to_owned()
+            ],
+        )
+    );
+    assert_eq!(
+        report("srs", "SF:/w/tooling/srs/src/lib.rs\nDA:1,1\n").unwrap(),
+        (
+            "srs: 100.0% of its lines (1/1) run by its unit tests\n".to_owned(),
+            Vec::new()
+        )
+    );
+    assert_eq!(report("x", "").unwrap_err(), r#"no workspace crate "x""#);
+}
+
+#[test]
+fn run_explains_the_crate_mode() {
+    let (code, out, _) = invoke(&["--help"], &host(""), None);
+
+    assert_eq!(code, EXIT_OK);
+    assert_eq!(
+        out.lines().next(),
+        Some(
+            "usage: coverage [--out DIR] [--layer NAME [--shard K/N | --others] | --crate NAME | --merge]"
+        )
+    );
+    let paragraph = out
+        .split("\n\n")
+        .find(|p| p.starts_with("--crate NAME "))
+        .unwrap_or_default();
+    for fact in [
+        "DIR/unit-NAME.lcov",
+        "--merge",
+        "another crate's unit tests",
+        "scripts/ci-local.sh",
+    ] {
+        assert!(paragraph.contains(fact), "{fact}: {paragraph}");
+    }
+}
+
+/// What a second mode on the command line is refused with.
+const ONE_MODE: &str = "coverage: --layer, --crate and --merge are one or the other, once\n";
+
 #[test]
 fn run_explains_its_command_line() {
     let host = host("");
@@ -316,12 +528,19 @@ fn run_explains_its_command_line() {
         (&["--out"], "--out needs a directory"),
         (&["--layer"], "--layer needs a name"),
         (&["--layer", "end-to-end"], r#"no test layer "end-to-end""#),
-        (&["--layer", "unit", "--merge"], "one or the other, once"),
-        (&["--merge", "--merge"], "one or the other, once"),
+        (
+            &["--crate"],
+            "coverage: --crate needs the name of a workspace crate\n",
+        ),
+        (&["--layer", "unit", "--merge"], ONE_MODE),
+        (&["--merge", "--merge"], ONE_MODE),
+        (&["--crate", "srs", "--merge"], ONE_MODE),
+        (&["--layer", "unit", "--crate", "srs"], ONE_MODE),
+        (&["--crate=srs", "--crate", "srs"], ONE_MODE),
     ] {
         let (code, _, err) = invoke(args, &host, None);
-        assert_eq!(code, EXIT_USAGE);
-        assert!(err.contains(want), "{err}");
+        assert_eq!(code, EXIT_USAGE, "{args:?}");
+        assert!(err.contains(want), "{args:?}: {err}");
     }
     assert!(
         host.calls.borrow().is_empty(),

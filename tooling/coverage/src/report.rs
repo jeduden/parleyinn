@@ -1,5 +1,6 @@
-//! Line coverage per crate and per test layer, as a table, and the
-//! floors it falls short of.
+//! Line coverage per crate and per test layer, as a table, that of one
+//! crate's unit tests with the lines they miss, and the floors a crate
+//! falls short of.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -55,6 +56,18 @@ pub fn tally(plan: &Plan, layers: &[(TestLayer, Lines)], all: &Lines) -> Vec<Row
     }
 
     rows.into_values().collect()
+}
+
+/// The row of the crate `name`: an empty one when [`tally`] counted no
+/// line of it.
+#[must_use]
+pub fn row_of(rows: Vec<Row>, name: &str) -> Row {
+    rows.into_iter()
+        .find(|row| row.name == name)
+        .unwrap_or_else(|| Row {
+            name: name.to_owned(),
+            ..Row::default()
+        })
 }
 
 /// `covered` of `lines` as a percentage; no lines counts as all of them.
@@ -122,43 +135,115 @@ impl Row {
     }
 }
 
+/// One crate's lines run by its own unit tests, in the form
+/// `scripts/ci-local.sh` parses:
+/// `store: 99.6% of its lines (3451/3464) run by its unit tests`.
+#[must_use]
+pub fn unit_line(row: &Row) -> String {
+    let covered = row.by_layer[TestLayer::Unit as usize];
+    let lines = row.measured(TestLayer::Unit);
+    format!(
+        "{}: {:.1}% of its lines ({covered}/{lines}) run by its unit tests",
+        row.name,
+        percent(covered, lines)
+    )
+}
+
+/// The lines of the crate `name` that its unit tests, measured in
+/// `unit`, never ran. Each file with one has a line, sorted by path and
+/// named from the workspace root, such as
+/// `  crates/store/src/purge.rs: 12, 40-44`. Entry points are left out,
+/// as [`tally`] leaves them out of the unit measure.
+#[must_use]
+pub fn missed_lines(plan: &Plan, name: &str, unit: &Lines) -> String {
+    let mut out = String::new();
+    let counted = unit.iter().filter(|(file, _)| {
+        !plan.is_entry_point(file) && plan.crate_of(file).is_some_and(|c| c.name == name)
+    });
+    for (file, hits) in counted {
+        let missed = ranges(hits);
+        if !missed.is_empty() {
+            let path = file.strip_prefix(&plan.root).unwrap_or(file);
+            let _ = writeln!(out, "  {}: {missed}", path.display());
+        }
+    }
+
+    out
+}
+
+/// The lines in `hits` that never ran, consecutive ones joined into a
+/// range: `12, 40-44`.
+fn ranges(hits: &BTreeMap<u32, u64>) -> String {
+    let mut joined: Vec<(u32, u32)> = Vec::new();
+    for (line, _) in hits.iter().filter(|(_, n)| **n == 0) {
+        match joined.last_mut() {
+            Some((_, last)) if *last + 1 == *line => *last = *line,
+            _ => joined.push((*line, *line)),
+        }
+    }
+    let words = joined.into_iter().map(|(first, last)| {
+        if first == last {
+            first.to_string()
+        } else {
+            format!("{first}-{last}")
+        }
+    });
+
+    words.collect::<Vec<_>>().join(", ")
+}
+
 /// Every floor of `plan` a row falls short of, one line each.
 #[must_use]
 pub fn shortfalls(plan: &Plan, rows: &[Row]) -> Vec<String> {
     let mut out = Vec::new();
     for row in rows {
-        let floors = plan.floors_of(&row.name);
-        let measures = TestLayer::ALL
-            .iter()
-            .map(|l| {
-                (
-                    format!("the {l} test layer"),
-                    floors.of(*l),
-                    row.by_layer[*l as usize],
-                    row.measured(*l),
-                )
-            })
-            .chain([(
-                "every test layer together".to_owned(),
-                floors.all,
-                row.all,
-                row.lines,
-            )]);
-        for (what, floor, covered, lines) in measures {
-            let Some(floor) = floor else {
-                continue;
-            };
-            let got = percent(covered, lines);
-            if got < floor {
-                out.push(format!(
-                    "coverage: {} is at {got:.1}% of its lines ({covered}/{lines}) in {what}, want {floor}%",
-                    row.name
-                ));
-            }
-        }
+        out.extend(
+            TestLayer::ALL
+                .iter()
+                .filter_map(|l| layer_shortfall(plan, row, *l)),
+        );
+        out.extend(shortfall(
+            &row.name,
+            "every test layer together",
+            plan.floors_of(&row.name).all,
+            row.all,
+            row.lines,
+        ));
     }
 
     out
+}
+
+/// How a row falls short of its floor for `layer`: `None` when it meets
+/// it, or has none.
+#[must_use]
+pub fn layer_shortfall(plan: &Plan, row: &Row, layer: TestLayer) -> Option<String> {
+    shortfall(
+        &row.name,
+        &format!("the {layer} test layer"),
+        plan.floors_of(&row.name).of(layer),
+        row.by_layer[layer as usize],
+        row.measured(layer),
+    )
+}
+
+/// How the crate `name`, with `covered` of its `lines` run in `what`,
+/// falls short of `floor`: `None` when it meets it, or there is none.
+fn shortfall(
+    name: &str,
+    what: &str,
+    floor: Option<f64>,
+    covered: usize,
+    lines: usize,
+) -> Option<String> {
+    let floor = floor?;
+    let got = percent(covered, lines);
+
+    (got < floor).then(|| {
+        format!(
+            "coverage: {name} is at {got:.1}% of its lines ({covered}/{lines}) in {what}, want {floor}%"
+        )
+    })
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! One measurement: per test layer, run its tests on the instrumented
 //! build, export what they ran, and clear the profiles for the next
-//! layer.
+//! layer. One crate is measured by its own unit tests alone.
 
 use std::path::Path;
 
@@ -56,10 +56,17 @@ fn others_file_name(layer: TestLayer) -> String {
     format!("{layer}-others.lcov")
 }
 
+/// The file one crate's lcov is written to, such as `unit-store.lcov`:
+/// no layer's file, so [`merge_layers`] passes it by.
+fn crate_file_name(name: &str) -> String {
+    format!("{}-{name}.lcov", TestLayer::Unit)
+}
+
 /// The scenario runner, the one end-to-end target that shards.
 const BDD: &str = "bdd";
 
-/// The start of every cargo command that runs tests without a report.
+/// The start of every cargo command that runs a test layer without a
+/// report.
 fn base_args() -> Vec<String> {
     words(&["llvm-cov", "--no-report", "--workspace", "--locked"])
 }
@@ -136,21 +143,31 @@ fn with_targets(targets: &[String]) -> Vec<String> {
     args
 }
 
+/// `args` with the targets that hold the unit tests: the libraries and
+/// the executables.
+fn with_unit_tests(mut args: Vec<String>) -> Vec<String> {
+    args.extend(["--lib", "--bins"].map(str::to_owned));
+
+    args
+}
+
 /// The cargo arguments that run `layer`'s tests without a report, or
 /// `None` when the layer has no tests.
 #[must_use]
 pub fn test_args(plan: &Plan, layer: TestLayer) -> Option<Vec<String>> {
     match layer {
-        TestLayer::Unit => {
-            let mut args = base_args();
-            args.extend(["--lib", "--bins"].map(str::to_owned));
-            Some(args)
-        }
+        TestLayer::Unit => Some(with_unit_tests(base_args())),
         layer => {
             let targets = plan.targets.get(&layer).filter(|t| !t.is_empty())?;
             Some(with_targets(targets))
         }
     }
+}
+
+/// The cargo arguments that run the unit tests of the crate `name`
+/// alone, without a report.
+fn crate_test_args(name: &str) -> Vec<String> {
+    with_unit_tests(words(&["llvm-cov", "--no-report", "-p", name, "--locked"]))
 }
 
 /// The cargo arguments that export the profiles gathered so far as
@@ -161,6 +178,14 @@ pub fn report_args(plan: &Plan) -> Vec<String> {
     if !plan.exclude.is_empty() {
         args.extend(["--ignore-filename-regex".to_owned(), plan.exclude.clone()]);
     }
+
+    args
+}
+
+/// [`report_args`] for the crate `name` alone.
+fn crate_report_args(plan: &Plan, name: &str) -> Vec<String> {
+    let mut args = report_args(plan);
+    args.extend(["-p", name].map(str::to_owned));
 
     args
 }
@@ -211,6 +236,36 @@ pub fn measure_layer(
 ) -> Result<Option<Lines>, String> {
     host.cargo(&words(&["llvm-cov", "clean", "--workspace"]))?;
     run_layer(host, plan, layer, part, out)
+}
+
+/// Measures the crate `name` by its own unit tests alone, on a fresh
+/// build, writing its lcov to `out/unit-<name>.lcov`. The unit layer
+/// measured whole can count more of its lines, those another crate's
+/// unit tests run. The build is fresh because the report reads every
+/// test executable there: another crate's, built before a change to this
+/// one, would count its lines where they used to be.
+///
+/// # Errors
+///
+/// Fails when the workspace has no crate `name`, before any command
+/// runs, and as [`measure`] does.
+pub fn measure_crate(
+    host: &dyn Host,
+    plan: &Plan,
+    name: &str,
+    out: &Path,
+) -> Result<Lines, String> {
+    if !plan.crates.iter().any(|c| c.name == name) {
+        return Err(format!("no workspace crate {name:?}"));
+    }
+    host.cargo(&words(&["llvm-cov", "clean", "--workspace"]))?;
+    host.cargo(&crate_test_args(name))?;
+
+    export(
+        host,
+        &crate_report_args(plan, name),
+        &out.join(crate_file_name(name)),
+    )
 }
 
 /// Reads the layers [`measure_layer`] wrote under `out`, leaving out a
@@ -314,10 +369,18 @@ fn run_layer(
     for args in &runs {
         host.cargo(args)?;
     }
-    let text = host.cargo_output(&report_args(plan))?;
-    host.write(&out.join(part_file_name(layer, part)), &text)?;
+    let path = out.join(part_file_name(layer, part));
 
-    Ok(Some(lcov::parse(&text)?))
+    export(host, &report_args(plan), &path).map(Some)
+}
+
+/// Writes the lcov the cargo command `args` exports to `path`, as it
+/// came, and returns what it parsed.
+fn export(host: &dyn Host, args: &[String], path: &Path) -> Result<Lines, String> {
+    let text = host.cargo_output(args)?;
+    host.write(path, &text)?;
+
+    lcov::parse(&text)
 }
 
 /// Writes every layer together to `out/all.lcov`.
