@@ -74,7 +74,7 @@ summary: >-
 - **Subagent**: An agent the harness started for another agent. It has its own
   run, tied to its parent's run by a parent link, with its own seats and
   writers. Beside its personal-room seat, it joins each room its harness
-  session's main run has a seat in, under that run's join, with that seat's role
+  session's main run joined, under that run's join, with that seat's role
   and no appointment, as soon as one MCP server holds that seat's key and the
   subagent's run-seat key; its join names that seat (LANE-23). It takes a
   delegated task without a delegation grant. Its run records that task as

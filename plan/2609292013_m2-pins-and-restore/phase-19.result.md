@@ -40,5 +40,7 @@ summary: >-
   seat a join names.
 - LANE-35's `room_create` gives a run a room with no ask. A subagent's join
   there needs a rule before that tool ships.
+- Live ingest reads every `.jsonl` file among a harness session's subagents.
+  One not named `agent-*` counts as another main run's transcript.
 - M7 rules what a subagent's seat becomes when its main run's seat leaves or is
   kicked.

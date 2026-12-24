@@ -181,8 +181,8 @@ ParleyInn MAY suggest joining a run to a room that names its worktree's branch,
 and MUST NOT join it without that acceptance.
 A subagent MUST join only under its harness session's main run's join, with the
 role of that run's seat, no appointment and no join request of its own: each
-room but the personal room where its MCP server holds the key of that run's
-member seat, as soon as that server holds the subagent's run-seat key too.
+room that run joined where its MCP server holds the key of that run's member
+seat, as soon as that server holds the subagent's run-seat key too.
 A refused join MUST be audited and counted.
 A join MUST be recorded as a room act signed by the seat key the seat joins
 with, certified by a seat certificate that chains to its principal key, and a
