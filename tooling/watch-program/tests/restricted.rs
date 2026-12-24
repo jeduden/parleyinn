@@ -12,7 +12,7 @@ mod support;
 use std::fs;
 
 use serde_json::Value;
-use support::{Watched, World, listed};
+use support::{Watched, World, ended, listed};
 
 /// Leaves the opened file `name` out of the `watched` report to restrict to.
 fn leave_out(world: &World, watched: &Value, name: &str) {
@@ -174,17 +174,17 @@ fn a_process_left_behind_is_stopped_and_not_stored() {
     // An input list that can start `sleep`.
     listed(&world, "sleep 0");
 
-    leaves_behind(&world, "sleep 60");
+    leaves_behind(&world, "sleep 300");
 }
 
 /// Names itself with a byte that is not UTF-8. Given an argument, it then
-/// waits, for a minute at most.
+/// waits, for five minutes at most.
 const NAMES_ITSELF: &str = r#"
 #include <sys/prctl.h>
 #include <unistd.h>
 int main(int c,char**v){
   prctl(PR_SET_NAME,"\377");
-  if(c>1){alarm(60);pause();}
+  if(c>1){alarm(300);pause();}
   return 0;}
 "#;
 
@@ -208,19 +208,6 @@ fn leaves_behind(world: &World, start: &str) {
     assert_eq!(report.reasons(), ["process-left-behind"]);
     let pid = fs::read_to_string(world.checkout().join("data/pid")).unwrap();
     assert!(ended(pid.trim()), "{pid} still runs");
-}
-
-/// Whether the process `pid` ends within a few seconds: the kill that
-/// stopped it is not waited for.
-fn ended(pid: &str) -> bool {
-    (0..300).any(|_| {
-        let stat = fs::read(format!("/proc/{pid}/stat")).unwrap_or_default();
-        let gone = stat.is_empty() || String::from_utf8_lossy(&stat).contains(") Z ");
-        if !gone {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        gone
-    })
 }
 
 #[test]

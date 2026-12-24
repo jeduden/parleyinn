@@ -12,6 +12,7 @@ use std::ffi::OsString;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use testkit::TempDir;
@@ -176,6 +177,23 @@ pub fn listed(world: &World, script: &str) -> Value {
     std::fs::write(world.path("earlier.json"), watched.report.to_string()).unwrap();
     std::fs::remove_file(world.path("report.json")).unwrap();
     watched.report
+}
+
+/// Whether the process `pid` ends within a minute. The kill that stopped
+/// it is not waited for, and a CI machine can stall. Left alone, it must
+/// run for longer, or this would show no kill.
+pub fn ended(pid: &str) -> bool {
+    let started = Instant::now();
+    loop {
+        let stat = std::fs::read(format!("/proc/{pid}/stat")).unwrap_or_default();
+        if stat.is_empty() || String::from_utf8_lossy(&stat).contains(") Z ") {
+            return true;
+        }
+        if started.elapsed() > Duration::from_secs(60) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 impl Watched {
