@@ -82,6 +82,14 @@ fn ingest_says_when_it_cannot_audit_a_path_outside_the_roots() {
     );
 }
 
+/// Breaks the chain of `p`'s audit log at its first entry; a log with
+/// more of them still takes an append.
+pub(crate) fn break_audit_chain(p: &Process) {
+    let file = p.parinn_home().join("audit/audit-000001.jsonl");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replacen("\"entry\":1", "\"entry\":7", 1)).unwrap();
+}
+
 /// Every audit entry the home at `p` holds, as text.
 pub(crate) fn audit_text(p: &Process) -> String {
     let dir = p.parinn_home().join("audit");

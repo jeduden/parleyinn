@@ -142,6 +142,33 @@ fn a_store_of_a_newer_version_is_refused_and_named() {
 }
 
 #[test]
+fn a_store_of_an_older_version_is_refused_named_and_left_unchanged() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("store.db");
+    let store = open(&dir);
+    store
+        .conn
+        .execute_batch(
+            "PRAGMA journal_mode = DELETE; UPDATE meta SET value = '0' WHERE key = 'schema_version'",
+        )
+        .unwrap();
+    drop(store);
+    let before = std::fs::read(&path).unwrap();
+
+    let writing = Store::open(&path).unwrap_err();
+    let reading = Store::open_read_only(&path).unwrap_err();
+
+    for err in [writing, reading] {
+        assert!(matches!(err, StoreError::Older { found: 0 }), "{err}");
+        assert_eq!(
+            err.to_string(),
+            "the store is schema version 0, older than this parinn's 1: no store is migrated before 1.0.0, so move the parinn home aside and regenerate it"
+        );
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
 fn a_store_whose_version_does_not_parse_is_refused() {
     let dir = TempDir::new().unwrap();
     let store = open(&dir);

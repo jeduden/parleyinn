@@ -4,8 +4,10 @@
 //! time, which alone assigns their seq and chains them (REC-06,
 //! REC-10). The store records its schema version, the header's field
 //! set and its encoding in `meta` (§8.3), and refuses a store of a
-//! newer version before anything in it changes (ADM-05).
+//! newer or older version before anything in it changes (ADM-05).
 //!
+//! - [`Store::copy_to`]: a consistent copy of the store for a backup
+//!   (ADM-06).
 //! - [`payload`]: content above the payload threshold, kept in the
 //!   payload store beside `store.db` (REC-09).
 //! - [`hook`]: the hook observations and prompt commitments the hook
@@ -18,6 +20,7 @@
 //! - [`index`]: the search index over event text, kept in the append
 //!   transaction and searched under a deadline (REC-11, RCL-02).
 
+mod copy;
 pub mod hook;
 mod index_and_seats;
 mod integrity;
@@ -148,6 +151,9 @@ pub enum StoreError {
     Permissions { mode: u32 },
     /// The store is of a newer schema version than this parinn's.
     Newer { found: u32 },
+    /// The store is of an older schema version than this parinn's: no
+    /// migration covers one before 1.0.0.
+    Older { found: u32 },
     /// The store records a header field set or encoding this parinn does
     /// not write, so its hashes would not check here.
     Format { key: String, found: String },
@@ -179,6 +185,9 @@ pub enum StoreError {
     /// are recorded already: the append is refused whole, for the caller
     /// to read the source again (REC-06, REC-13).
     PositionMoved { source: i64 },
+    /// A purge has steps still to finish, so a copy made now could hold
+    /// what it erases (SEC-31).
+    PurgePending,
     /// The store has no search index: one a parinn that never wrote to
     /// it made.
     NoIndex,
@@ -206,6 +215,10 @@ impl fmt::Display for StoreError {
             Self::Newer { found } => write!(
                 f,
                 "the store is schema version {found}, newer than this parinn's {SCHEMA_VERSION}"
+            ),
+            Self::Older { found } => write!(
+                f,
+                "the store is schema version {found}, older than this parinn's {SCHEMA_VERSION}: no store is migrated before 1.0.0, so move the parinn home aside and regenerate it"
             ),
             Self::Format { key, found } => write!(
                 f,
@@ -241,6 +254,9 @@ impl fmt::Display for StoreError {
                 f,
                 "another ingest moved the ingest position of transcript source {source} first"
             ),
+            Self::PurgePending => {
+                f.write_str("a purge is pending: run parinn rebuild to finish it")
+            }
             Self::NoIndex => f.write_str("the store has no search index: open it for writing once"),
             Self::Cancelled => f.write_str("the search ran past its deadline and was cancelled"),
         }
@@ -350,12 +366,12 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails when SQLite cannot open it, when it is of a newer format
+    /// Fails when SQLite cannot open it, when it is of another schema
     /// version, or when its version does not parse.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         create_owner_only(path)?;
         let mut store = Self::over(Connection::open(path)?, path)?;
-        // A store of a newer version is refused before anything in it
+        // A store of another version is refused before anything in it
         // changes, its journal mode included (ADM-05).
         if store.has_meta()? {
             store.check_format()?;
@@ -375,7 +391,7 @@ impl Store {
     /// # Errors
     ///
     /// Fails when there is no store, when SQLite cannot open it, when it
-    /// holds no schema, or when it is of a newer schema version.
+    /// holds no schema, or when it is of another schema version.
     pub fn open_read_only(path: &Path) -> Result<Self, StoreError> {
         Self::open_read_only_made(path)?.ok_or_else(|| StoreError::Corrupt {
             address: None,
@@ -391,7 +407,7 @@ impl Store {
     /// # Errors
     ///
     /// Fails when there is no store, when SQLite cannot open it, or when
-    /// it is of a newer schema version.
+    /// it is of another schema version.
     pub fn open_read_only_made(path: &Path) -> Result<Option<Self>, StoreError> {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let store = Self::over(Connection::open_with_flags(path, flags)?, path)?;

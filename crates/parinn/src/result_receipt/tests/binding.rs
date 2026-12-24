@@ -306,6 +306,24 @@ fn make_refuses_a_store_of_a_newer_schema() {
 }
 
 #[test]
+fn make_refuses_a_store_of_an_older_schema_or_another_header_encoding_counted_once() {
+    for (key, value) in [("schema_version", "0"), ("header_encoding", "other")] {
+        let w = World::new();
+        rusqlite::Connection::open(w.p.parinn_home().join("store.db"))
+            .unwrap()
+            .execute("UPDATE meta SET value = ?2 WHERE key = ?1", [key, value])
+            .unwrap();
+
+        let (code, receipt, err) = w.make(&[]);
+
+        assert_ne!(code, EXIT_OK, "{key}: {err}");
+        assert_eq!(receipt, "", "{key}: no receipt is signed");
+        assert!(err.contains("parinn result-receipt make: "), "{err}");
+        assert_eq!(counted(&w.p, "store_format_refused").len(), 1, "{key}");
+    }
+}
+
+#[test]
 fn each_part_of_the_record_make_could_not_read_is_audited_and_counted() {
     let w = World::new();
     let why = "a worktree match names no run or tool call";

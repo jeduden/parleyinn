@@ -26,7 +26,8 @@
 //!   void and shown, never a failure (LANE-35);
 //! - every origin the store keeps against a fresh derivation (PRV-13);
 //! - every writer's segments, which tile its log, only its newest open,
-//!   none of a newer format version (REC-19, ADM-05); every payload.
+//!   none of an unsupported format version (REC-19, ADM-05); every
+//!   payload.
 //!
 //! The report names each seat with the seat kind and the ingest flag
 //! its seat certificate names, read from that certificate alone, and
