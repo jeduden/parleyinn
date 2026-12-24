@@ -258,11 +258,20 @@ fn outcome(events: &[Event], report: &mut FileAccessReport) -> Option<u8> {
 struct Scratch(PathBuf);
 
 impl Scratch {
+    /// Makes one under a name nothing holds yet. Another run may have the
+    /// same id, because each PID namespace counts its own, and a killed
+    /// one leaves its folder behind.
     fn new(temp: &Path) -> io::Result<Self> {
-        let path = temp.join(format!("watch-program-{}", std::process::id()));
-        // The trace holds what the check sent and read.
-        fs::DirBuilder::new().mode(0o700).create(&path)?;
-        Ok(Self(path))
+        let mut number: u64 = 0;
+        loop {
+            let path = temp.join(format!("watch-program-{}-{number}", std::process::id()));
+            // The trace holds what the check sent and read.
+            match fs::DirBuilder::new().mode(0o700).create(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => number += 1,
+                Err(e) => return Err(e),
+            }
+        }
     }
 
     /// Removes the folder, so that a failure to is told.
