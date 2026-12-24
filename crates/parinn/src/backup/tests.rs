@@ -362,6 +362,29 @@ fn a_failed_backup_that_cannot_be_removed_is_not_recorded_as_removed() {
     assert!(kept.iter().all(|e| e.kind != BACKUP), "{kept:?}");
 }
 
+/// SEC-31: a purge names a backup, and the copy of a backup restore, by
+/// the path an entry holds.
+#[test]
+fn the_audit_log_holds_a_path_only_whole_and_as_it_is() {
+    let p = recorded();
+    let secret = format!("/ghp_{}", "a1B2c3D4e5".repeat(4));
+    let held = |path: &str| {
+        p.with_context(&DEV, |ctx| {
+            holdable_path(ctx, &ctx.home().unwrap(), Path::new(path)).map(|p| p.map(str::to_owned))
+        })
+    };
+
+    assert_eq!(held("/copy"), Ok(Some("/copy".to_owned())));
+    assert_eq!(held("/two\nlines"), Ok(None));
+    assert_eq!(held(&secret), Ok(None));
+    p.configure("not toml [");
+    let unknown = held("/copy").unwrap_err();
+    assert!(
+        unknown.contains("redaction patterns are unknown"),
+        "{unknown}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_path_that_is_not_text_is_refused_and_not_recorded() {

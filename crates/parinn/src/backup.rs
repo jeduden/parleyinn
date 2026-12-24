@@ -233,18 +233,34 @@ fn copy(home: &Home, store: &Store, dest: &Path) -> Result<(), Failure> {
     Ok(log.copy_to(&dest.join("audit"), &extent)?)
 }
 
-/// Records in the audit log that `dest` is to hold a backup, by its
-/// whole path as it is, and returns that path; one the log cannot hold,
-/// or redaction would change (SEC-08), is refused.
-fn noted<'a>(ctx: &Context, home: &Home, dest: &'a Path) -> Result<&'a str, Failure> {
+/// `path` as the audit log can hold it, whole and as it is, so that a
+/// purge can name the copy there (SEC-31): none for a path that is not
+/// text, that no entry holds or that redaction would change (SEC-08).
+///
+/// # Errors
+///
+/// Fails, saying why, while the redaction patterns are unknown.
+pub(crate) fn holdable_path<'a>(
+    ctx: &Context,
+    home: &Home,
+    path: &'a Path,
+) -> Result<Option<&'a str>, String> {
     let settings = LogSettings {
         managed: ctx.managed_policy.clone(),
         os_user: ctx.os_user,
     };
-    let redactor = log_redactor(home, &settings).map_err(Failure::Patterns)?;
-    let destination = dest
-        .to_str()
-        .filter(|path| holds_path(path) && redactor.redact_text(path).text == **path)
+    let redactor = log_redactor(home, &settings)?;
+    let held = |path: &&str| holds_path(path) && redactor.redact_text(path).text == **path;
+
+    Ok(path.to_str().filter(held))
+}
+
+/// Records in the audit log that `dest` is to hold a backup, by its
+/// whole path as it is, and returns that path; one the log cannot hold
+/// so is refused.
+fn noted<'a>(ctx: &Context, home: &Home, dest: &'a Path) -> Result<&'a str, Failure> {
+    let destination = holdable_path(ctx, home, dest)
+        .map_err(Failure::Patterns)?
         .ok_or(Failure::Unnameable)?;
     ctx.audit(&Occurrence::BackupStarted { destination })
         .map_err(Failure::Unrecorded)?;
