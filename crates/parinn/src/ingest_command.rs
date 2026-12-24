@@ -407,6 +407,7 @@ pub(crate) fn open_node(
         Err(administration::AdminError::Key(e)) if e.is_algorithm_refusal() => {
             Some(algorithm_refused("start"))
         }
+        Err(administration::AdminError::Store(e)) => refused_store::refusal("start", e),
         Err(_) => None,
     };
     if let Some(occurrence) = occurrence

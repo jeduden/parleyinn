@@ -974,6 +974,7 @@ fn ingest_all_with_no_transcript_ingests_nothing() {
     );
 }
 
+mod failed_starts;
 mod part2;
 mod part3;
 mod part4;
