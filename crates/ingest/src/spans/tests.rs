@@ -854,7 +854,7 @@ fn a_subagent_s_end_keeps_its_span_once_another_run_continued_a_subagent_of_its_
 }
 
 #[test]
-fn a_line_naming_a_call_starts_a_span_only_at_rest_where_no_claim_is_told_to_be_the_last() {
+fn a_line_naming_a_call_starts_a_span_once_the_run_is_over_where_no_claim_is_told_to_be_the_last() {
     let two_runs_continued = [
         calls(1, &["c"]),
         result(starts(None, 2, "c", "a")),
@@ -876,12 +876,12 @@ fn a_line_naming_a_call_starts_a_span_only_at_rest_where_no_claim_is_told_to_be_
         reply(Some("a"), 3),
     ];
 
-    for (main, b, at_rest) in [
+    for (main, b, over) in [
         (&two_runs_continued, &b[..], [3, 5]),
         (&two_calls_started, &[], [4, 5]),
     ] {
         assert!(subagent_end_spans(main, &a[..2], b).is_empty(), "{main:?}");
-        assert_eq!(subagent_end_spans(main, &a, b), at_rest, "{main:?}");
+        assert_eq!(subagent_end_spans(main, &a, b), over, "{main:?}");
     }
 }
 

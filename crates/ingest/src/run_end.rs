@@ -6,19 +6,20 @@
 //! at the last background-end line naming that result's call. Where the
 //! run, or a run below it that no other run continued since, holds a call
 //! run in the background (REC-29), that line may be an interim one, which
-//! ends nothing (ASM-25), so the run ends only at rest: a background-end
-//! line names each such call, and the last turn of each of these runs is
-//! over. The end of a subagent that another run continued is reported to
-//! that run, so none above waits for it.
+//! ends nothing (ASM-25), so the run ends only once no call of these runs
+//! still runs in the background, a background-end line naming each, and
+//! the last turn of each is over. The end of a subagent that another run
+//! continued is reported to that run, so none above waits for it.
 //!
 //! The record's structure alone tells which is last. A call continues a
 //! subagent by naming its agent id again (ASM-24), so its report or start
 //! comes before each continuation, whichever run's log holds the two. The
 //! lines of one run's transcript follow each other by their transcript
 //! generation and then their number, whichever of the run's writers holds
-//! them, and nothing orders the lines of two runs (REC-12). So a run that two runs each continued ends
-//! only with its harness session, as does one that two calls report or
-//! start and none continued: which of them ran it cannot be told.
+//! them, and nothing orders the lines of two runs (REC-12). So a run that
+//! two runs each continued ends only with its harness session, as does one
+//! that two calls report or start and none continued: which of them ran it
+//! cannot be told.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -44,7 +45,8 @@ use crate::spans::{Span, Spans, WriterSpans};
 pub enum Cause {
     /// A subagent's report reached its parent's transcript.
     SubagentResult,
-    /// The background-end line naming it did.
+    /// The background-end line naming it reached the transcript of the run
+    /// that started or continued it.
     BackgroundEnd,
     /// Its harness session ended.
     HarnessSessionEnd,
@@ -78,7 +80,7 @@ pub struct RunEnd {
     /// The run's last event.
     pub last: Address,
     pub cause: Cause,
-    /// The line of its parent that ended it.
+    /// The line that ended it.
     pub ended_by: Option<Address>,
 }
 

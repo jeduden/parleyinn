@@ -88,7 +88,7 @@ fn an_interim_line_ends_nothing_once_that_call_ended_while_the_last_turn_runs() 
 }
 
 #[test]
-fn the_second_line_ends_the_run_once_it_is_at_rest() {
+fn the_second_line_ends_the_run_once_its_call_ended_and_its_last_turn_is_over() {
     let a = vec![
         background(A, 1, "bash"),
         reply(A, 2),
@@ -133,7 +133,7 @@ fn a_run_stopped_within_a_turn_ends_at_its_line_where_no_call_ran_in_the_backgro
 }
 
 #[test]
-fn a_run_below_that_is_not_at_rest_keeps_the_run_open() {
+fn a_run_below_whose_last_turn_or_call_runs_keeps_the_run_open() {
     let a = vec![
         starts(A, 1, "g", "b"),
         reply(A, 2),
@@ -150,8 +150,8 @@ fn a_run_below_that_is_not_at_rest_keeps_the_run_open() {
     ] {
         assert!(!a_ends(&with(b.clone())), "{b:?}");
     }
-    let at_rest = vec![background(B, 1, "bash"), ends(B, 2, "bash"), reply(B, 3)];
-    assert!(a_ends(&with(at_rest)));
+    let over = vec![background(B, 1, "bash"), ends(B, 2, "bash"), reply(B, 3)];
+    assert!(a_ends(&with(over)));
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn a_call_that_started_a_subagent_keeps_the_run_open_until_a_line_names_it() {
 }
 
 #[test]
-fn a_run_that_continued_another_is_open_until_that_one_is_at_rest() {
+fn a_run_that_continued_another_is_open_until_the_last_turn_of_that_one_is_over() {
     let a = [
         reports(A, 1, "r", "b"),
         continues(A, 2, "m", "b"),
@@ -181,8 +181,8 @@ fn a_run_that_continued_another_is_open_until_that_one_is_at_rest() {
     }
 }
 
-/// The log of the run of `a`, which started `b` in the background and is
-/// at rest once `b` is.
+/// The log of the run of `a`, which started `b` in the background and
+/// may run on no longer than `b` does.
 fn started_b() -> Vec<Marks> {
     vec![
         starts(A, 1, "g", "b"),

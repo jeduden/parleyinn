@@ -92,8 +92,8 @@ pub(crate) struct Graph {
 
 impl Graph {
     /// Takes in what the log of `writer`, which ends in `run`, now ends
-    /// with: a new turn end may bring the run, and each run above it, to
-    /// rest.
+    /// with: a new turn end bears on whether the run, and each run above
+    /// it, may run on.
     pub(crate) fn hold(&mut self, run: &RunKey, writer: WriterId, end: LogEnd) {
         self.changed.insert(run.clone());
         let was = self
@@ -152,8 +152,8 @@ impl Graph {
     }
 
     /// Takes in a background-end line of `run` naming `call`: the last
-    /// one may end the run that the call claims, and brings those that
-    /// hold the call, and each run above them, nearer to rest.
+    /// one may end the run that the call claims, and bears on whether
+    /// those that hold the call, and each run above them, may run on.
     fn call_ended(&mut self, run: &RunKey, place: Place, call: &str) {
         let named = self.call_ends.entry(call.to_owned()).or_default();
         let last = named.entry(run.clone()).or_insert(place);
@@ -212,7 +212,7 @@ impl Graph {
     }
 
     /// Takes in `claim` on the run `subagent`, a subagent run of the one
-    /// whose log holds it. It may bring a run above to rest: one that
+    /// whose log holds it. A run above may run on no more by it: one that
     /// waited for the subagent until another run continued it.
     fn claimed(&mut self, subagent: RunKey, claim: Claim) {
         self.subagent_runs
@@ -234,7 +234,7 @@ impl Graph {
         self.claims.entry(subagent).or_default().push(claim);
     }
 
-    /// Notes `run` and each run above it, as whether it is at rest bears
+    /// Notes `run` and each run above it, as whether it may run on bears
     /// on their ends. A run is seen once, however the record links them.
     fn change_up(&mut self, run: &RunKey) {
         let mut seen = BTreeSet::new();
@@ -283,16 +283,16 @@ impl Graph {
 
     /// Whether a background-end line naming `run` may be interim (ASM-25):
     /// it or a run it waits for holds a call run in the background, as a
-    /// continued run counts as doing (REC-29), and not every one of them
-    /// is at rest, each such call named by a background-end line and its
-    /// last turn over. A run waits for each subagent whose last claim its
-    /// log holds, or may hold, and for each run that one waits for. It
-    /// waits for none that another run continued since: that subagent had
-    /// stopped, and its end is now reported to the run that continued it.
-    /// A run is seen once, however the record links them, and no depth of
-    /// runs grows the stack.
+    /// continued run counts as doing (REC-29), and a call of one of them
+    /// still runs in the background, no background-end line naming it, or
+    /// the last turn of one is not over. A run waits for each subagent
+    /// whose last claim its log holds, or may hold, and for each run that
+    /// one waits for. It waits for none that another run continued since:
+    /// that subagent had stopped, and its end is now reported to the run
+    /// that continued it. A run is seen once, however the record links
+    /// them, and no depth of runs grows the stack.
     fn may_run_on(&self, run: &RunKey) -> bool {
-        let (mut holds, mut at_rest) = (false, true);
+        let (mut holds, mut over) = (false, true);
         let mut seen = BTreeSet::new();
         let mut next = vec![run];
         while let Some(run) = next.pop() {
@@ -302,8 +302,8 @@ impl Graph {
             let calls = self.background.get(run);
             holds |= calls.is_some() || self.continued.contains(run);
             let mut calls = calls.into_iter().flatten();
-            at_rest &= self.turn_over(run) && calls.all(|c| self.call_ends.contains_key(c));
-            if holds && !at_rest {
+            over &= self.turn_over(run) && calls.all(|c| self.call_ends.contains_key(c));
+            if holds && !over {
                 return true;
             }
             let below = self.subagent_runs.get(run).into_iter().flatten();
