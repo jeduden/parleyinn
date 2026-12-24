@@ -10,6 +10,7 @@ use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use crate::pin::tests::{add, edit_of, intent_in, recorded, unpin_of};
 use crate::pin::{ADD, pins};
+use crate::purge::{Scope, Selected, carry_out, select};
 use crate::quarantine;
 use crate::tests::{CountingFrom, STARTS};
 
@@ -370,6 +371,17 @@ impl Fixture {
         self.act(&Act::QuarantineRelease { selector });
     }
 
+    /// Purges the personal room: the principal acts of each of its device
+    /// seats lose their text (ADM-07).
+    fn purge_the_room(&mut self) {
+        let scope = Scope::Room(self.node.personal_room());
+        let Selected::Ready(chosen) = select(&self.store, &scope).unwrap() else {
+            panic!("the room holds nothing to purge");
+        };
+        let plans = &chosen.plans;
+        carry_out(&mut self.store, &self.node, plans, None, &mut OsEntropy).unwrap();
+    }
+
     /// The texts of the pins that qualify now.
     fn texts(&self) -> Vec<String> {
         let acts = acts(&self.store, &self.node).unwrap();
@@ -423,6 +435,44 @@ fn a_quarantine_a_later_replaced_device_seat_added_again_is_in_force() {
     f.pin("Run the tests first");
 
     assert!(f.texts().is_empty());
+}
+
+/// ADM-07: a purge keeps what an act did in a tombstone, which lies in the
+/// log of the device seat that purged, not of the one it replaced.
+#[test]
+fn a_purged_widening_quarantine_from_a_device_seat_since_replaced_stays_in_force() {
+    let mut f = fixture();
+    let replaced = f.node.device_writer();
+    f.quarantine_the_room(Class::Widening);
+    f.move_to_another_machine();
+    f.purge_the_room();
+    let quarantine = f.store.log(replaced).unwrap().pop().unwrap();
+    assert!(quarantine.content.is_none(), "purged");
+
+    f.pin("Run the tests first");
+
+    assert!(f.texts().is_empty());
+}
+
+/// What a replaced device seat quarantined is not known when its acts do
+/// not read, so no pin is said to qualify.
+#[test]
+fn no_pin_qualifies_when_the_acts_of_a_replaced_device_seat_do_not_read() {
+    let mut f = fixture();
+    let replaced = f.node.device_writer();
+    f.quarantine_the_room(Class::Widening);
+    f.move_to_another_machine();
+    f.pin("Run the tests first");
+    let conn = rusqlite::Connection::open(f.home.store()).unwrap();
+    let damage = "UPDATE events SET content = CAST(x'FF' AS TEXT) \
+                  WHERE writer = ?1 AND kind = 'principal_act'";
+    assert_eq!(conn.execute(damage, [replaced.to_string()]).unwrap(), 1);
+    let acts = acts(&f.store, &f.node).unwrap();
+    assert_eq!(pins(&acts).len(), 1, "the node's own acts read");
+
+    let failed = qualifying(&f.store, &f.node, &acts).unwrap_err();
+
+    assert!(matches!(failed, AdminError::Store(_)), "{failed}");
 }
 
 #[test]
