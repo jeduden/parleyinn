@@ -40,7 +40,7 @@ use record::chain::SeenHead;
 use record::commitment::CommitmentKey;
 use record::digest::{Digest, hex, unhex};
 use record::event::{EventKind, Provenance};
-use record::id::{Address, RoomId, Seq, WriterId};
+use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
 use store::{NewEvent, Store, Stored, StoredSeat};
 
@@ -56,11 +56,12 @@ pub struct IdentityChange {
     pub key: Digest,
 }
 
-/// The node: its device key, its device seat's writer and its personal
-/// room.
+/// The node: its device key, its device seat with that seat's writer,
+/// and its personal room.
 #[derive(Debug)]
 pub struct Node {
     device: DeviceKey,
+    device_seat: SeatId,
     device_writer: WriterId,
     room: RoomId,
     change: Option<IdentityChange>,
@@ -150,6 +151,7 @@ impl Node {
             if holds_inception(first.as_ref(), second.as_ref(), &key) {
                 return Ok(Self {
                     device,
+                    device_seat: seat.seat,
                     device_writer: seat.writer,
                     room: seat.room,
                     change: None,
@@ -170,6 +172,12 @@ impl Node {
     #[must_use]
     pub fn device(&self) -> &DeviceKey {
         &self.device
+    }
+
+    /// The device seat.
+    #[must_use]
+    pub fn device_seat(&self) -> SeatId {
+        self.device_seat
     }
 
     /// The device seat's writer.

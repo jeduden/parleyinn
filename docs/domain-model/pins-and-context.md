@@ -69,8 +69,9 @@ summary: >-
 - **Intent**: A room's lead pin, of type `intent`: a goal, its criteria and
   optionally the paths it is meant to change. Only the owner's principal act
   changes it (LANE-20, LANE-26). But for a stamped version, it restores only by
-  its newest version (PIN-10); after a change of ownership, until the new owner
-  revises it, it restores only to its stampers' agents (LANE-11).
+  its newest version that PIN-10 does not count as absent; after a change of
+  ownership, until the new owner revises it, it restores only to its stampers'
+  agents (LANE-11).
 - **Criterion**: One acceptance condition of an intent, with a stable id.
 - **Stake**: A pin of type `stake` stating what its author works on (LANE-26).
 - **Title, labels**: Room state the owner's device seat or a moderator sets: a

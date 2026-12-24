@@ -8,7 +8,7 @@ use serde_json::Value;
 use store::{Position, Store};
 
 use super::*;
-use crate::tests::{DEV, Process, audit_text, audited, set_mode, transcript_in};
+use crate::tests::{DEV, Process, audit_text, audited, break_the_audit_log, transcript_in};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 /// Four lines the parser leaves unread, so each is an unparsed line.
@@ -314,15 +314,6 @@ fn a_purge_whose_transcript_is_gone_leaves_a_hash_that_confirms_nothing() {
     assert_eq!(counted(&p, "transcript_prefix_unconfirmed").len(), 1);
     assert_eq!(open(&p).1.unconfirmed().unwrap(), 0, "audited, so cleared");
     assert_eq!(p.invoke(&["verify"], &DEV).0, EXIT_OK);
-}
-
-/// Puts a file where `p`'s audit log is, so it takes no entry; the log
-/// itself is kept beside it.
-fn break_the_audit_log(p: &Process) {
-    let (audit, kept) = (p.parinn_home().join("audit"), p.parinn_home().join("kept"));
-    std::fs::rename(&audit, kept).unwrap();
-    std::fs::write(&audit, "").unwrap();
-    set_mode(&audit, 0o600);
 }
 
 /// Puts `p`'s audit log back.
