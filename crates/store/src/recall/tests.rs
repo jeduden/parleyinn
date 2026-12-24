@@ -1,8 +1,7 @@
-use std::path::PathBuf;
-
 use super::*;
 use crate::{NewEvent, SeatId, Store, StoredSeat};
 use record::commitment::CommitmentKey;
+use record::digest::Digest;
 use record::event::Provenance;
 use serde_json::json;
 use testkit::TempDir;
@@ -30,12 +29,16 @@ fn seat(store: &mut Store, writer: WriterId, room: RoomId) {
         .unwrap();
 }
 
+/// A new event under a commitment key of its content's own, as a payload
+/// is named by that key.
 fn event(kind: EventKind, provenance: Provenance, content: Value) -> NewEvent {
+    let key = Digest::of(&[content.to_string().as_bytes()]);
+
     NewEvent {
         kind,
         provenance,
         content,
-        commitment_key: CommitmentKey::from_bytes([9; 32]),
+        commitment_key: CommitmentKey::from_bytes(*key.as_bytes()),
         transcript_timestamp: None,
     }
 }
@@ -54,98 +57,111 @@ fn line(text: &str, provenance: Provenance) -> NewEvent {
     )
 }
 
+/// The payload thresholds that hold every content inline and every
+/// content in the payload store: what is derived is the same (REC-09).
+const THRESHOLDS: [usize; 2] = [crate::DEFAULT_PAYLOAD_THRESHOLD, 1];
+
 #[test]
 fn a_label_is_the_rank_of_its_assignment() {
-    let dir = TempDir::new().unwrap();
-    let mut store = open(&dir);
-    seat(&mut store, writer(9), room(1));
-    store
-        .append(
-            writer(9),
-            &[
-                assign(Some(writer(1))),
-                assign(Some(writer(2))),
-                assign(Some(writer(1))),
-                assign(None),
-                assign(Some(writer(3))),
-            ],
-        )
-        .unwrap();
+    for threshold in THRESHOLDS {
+        let dir = TempDir::new().unwrap();
+        let mut store = open(&dir).with_payload_threshold(threshold);
+        seat(&mut store, writer(9), room(1));
+        store
+            .append(
+                writer(9),
+                &[
+                    assign(Some(writer(1))),
+                    assign(Some(writer(2))),
+                    assign(Some(writer(1))),
+                    assign(None),
+                    assign(Some(writer(4))),
+                    assign(Some(writer(3))),
+                ],
+            )
+            .unwrap();
+        let erase = "UPDATE events SET content = NULL, payload = NULL WHERE seq = 5";
+        store.conn.execute(erase, []).unwrap();
 
-    let labels = store.writer_labels(writer(9)).unwrap();
+        let labels = store.writer_labels(writer(9)).unwrap();
 
-    let label = |n| Label::new(n).unwrap();
-    assert_eq!(
-        labels,
-        BTreeMap::from([
-            (writer(1), label(1)),
-            (writer(2), label(2)),
-            (writer(3), label(5)),
-        ])
-    );
-    assert!(store.writer_labels(writer(8)).unwrap().is_empty());
+        let label = |n| Label::new(n).unwrap();
+        assert_eq!(
+            labels,
+            BTreeMap::from([
+                (writer(1), label(1)),
+                (writer(2), label(2)),
+                (writer(3), label(6)),
+            ]),
+            "threshold {threshold}"
+        );
+        assert!(store.writer_labels(writer(8)).unwrap().is_empty());
+    }
 }
 
 #[test]
 fn counts_cover_the_events_of_the_writers_or_the_rooms_reached() {
-    let dir = TempDir::new().unwrap();
-    let mut store = open(&dir);
-    seat(&mut store, writer(1), room(1));
-    seat(&mut store, writer(2), room(2));
-    let boundary = json!({"type": "system", "subtype": "compact_boundary"}).to_string();
-    let aside = json!({"type": "system", "subtype": "other"}).to_string();
-    store
-        .append(
-            writer(1),
-            &[
-                line("a", Provenance::User),
-                event(
-                    EventKind::Recall,
-                    Provenance::Assistant,
-                    json!({"tool": "t"}),
-                ),
-                line(&boundary, Provenance::HarnessText),
-                line(&aside, Provenance::HarnessText),
-                line(&boundary, Provenance::Web),
-                line("not json compact_boundary", Provenance::HarnessText),
-                line("{\"compact_boundary\":1}", Provenance::HarnessText),
-            ],
-        )
-        .unwrap();
-    store
-        .append(writer(2), &[line("b", Provenance::User)])
-        .unwrap();
+    for threshold in THRESHOLDS {
+        let dir = TempDir::new().unwrap();
+        let mut store = open(&dir).with_payload_threshold(threshold);
+        seat(&mut store, writer(1), room(1));
+        seat(&mut store, writer(2), room(2));
+        let boundary = json!({"type": "system", "subtype": "compact_boundary"}).to_string();
+        let aside = json!({"type": "system", "subtype": "other"}).to_string();
+        store
+            .append(
+                writer(1),
+                &[
+                    line("a", Provenance::User),
+                    event(
+                        EventKind::Recall,
+                        Provenance::Assistant,
+                        json!({"tool": "t"}),
+                    ),
+                    line(&boundary, Provenance::HarnessText),
+                    line(&aside, Provenance::HarnessText),
+                    line(&boundary, Provenance::Web),
+                    line("not json compact_boundary", Provenance::HarnessText),
+                    line("{\"compact_boundary\":1}", Provenance::HarnessText),
+                ],
+            )
+            .unwrap();
+        store
+            .append(writer(2), &[line("b", Provenance::User)])
+            .unwrap();
 
-    let first = store.stats(&RecallReach::Writers(vec![writer(1)])).unwrap();
-    let by_room = store.stats(&RecallReach::Rooms(vec![room(2)])).unwrap();
-    let both = store
-        .stats(&RecallReach::Rooms(vec![room(1), room(2)]))
-        .unwrap();
-    let none = store.stats(&RecallReach::Writers(vec![])).unwrap();
+        let first = store.stats(&RecallReach::Writers(vec![writer(1)])).unwrap();
+        let by_room = store.stats(&RecallReach::Rooms(vec![room(2)])).unwrap();
+        let both = store
+            .stats(&RecallReach::Rooms(vec![room(1), room(2)]))
+            .unwrap();
+        let none = store.stats(&RecallReach::Writers(vec![])).unwrap();
 
-    assert_eq!(
-        first,
-        Stats {
-            events: 7,
-            recalls: 1,
-            compactions: 1
-        }
-    );
-    assert_eq!(
-        by_room,
-        Stats {
-            events: 1,
-            recalls: 0,
-            compactions: 0
-        }
-    );
-    assert_eq!(both.events, 8);
-    assert_eq!(none, Stats::default());
+        assert_eq!(
+            first,
+            Stats {
+                events: 7,
+                recalls: 1,
+                compactions: 1
+            },
+            "threshold {threshold}"
+        );
+        assert_eq!(
+            by_room,
+            Stats {
+                events: 1,
+                recalls: 0,
+                compactions: 0
+            }
+        );
+        assert_eq!(both.events, 8);
+        assert_eq!(none, Stats::default());
+    }
 }
 
 #[test]
 fn a_boundary_line_is_a_system_line_of_that_subtype_only() {
-    let line = |l: &Value| json!({"line": 1, "text": l.to_string()}).to_string();
+    let line = |l: &Value| json!({"line": 1, "text": l.to_string()});
 
     assert!(is_compact_boundary(&line(
         &json!({"type": "system", "subtype": "compact_boundary"})
@@ -153,16 +169,12 @@ fn a_boundary_line_is_a_system_line_of_that_subtype_only() {
     assert!(!is_compact_boundary(&line(
         &json!({"type": "user", "subtype": "compact_boundary"})
     )));
-    assert!(!is_compact_boundary("not json"));
-    assert!(!is_compact_boundary(r#"{"line":1}"#));
-    assert!(!is_compact_boundary(r#"{"text":"not json"}"#));
+    assert!(!is_compact_boundary(&json!({"line": 1})));
+    assert!(!is_compact_boundary(&json!({"text": "not json"})));
 }
 
 #[test]
 fn certified_writers_come_in_the_order_the_device_seat_recorded_them() {
-    let dir = TempDir::new().unwrap();
-    let mut store = open(&dir);
-    seat(&mut store, writer(9), room(1));
     let record = |w: Option<WriterId>| {
         let content = w.map_or(json!({}), |w| json!({"writer": w.to_string()}));
         event(
@@ -171,23 +183,29 @@ fn certified_writers_come_in_the_order_the_device_seat_recorded_them() {
             content,
         )
     };
-    store
-        .append(
-            writer(9),
-            &[
-                record(Some(writer(3))),
-                record(None),
-                record(Some(writer(1))),
-                assign(Some(writer(2))),
-            ],
-        )
-        .unwrap();
+    for threshold in THRESHOLDS {
+        let dir = TempDir::new().unwrap();
+        let mut store = open(&dir).with_payload_threshold(threshold);
+        seat(&mut store, writer(9), room(1));
+        store
+            .append(
+                writer(9),
+                &[
+                    record(Some(writer(3))),
+                    record(None),
+                    record(Some(writer(1))),
+                    assign(Some(writer(2))),
+                ],
+            )
+            .unwrap();
 
-    assert_eq!(
-        store.certified_writers(writer(9)).unwrap(),
-        [writer(3), writer(1)]
-    );
-    assert!(store.certified_writers(writer(8)).unwrap().is_empty());
+        assert_eq!(
+            store.certified_writers(writer(9)).unwrap(),
+            [writer(3), writer(1)],
+            "threshold {threshold}"
+        );
+        assert!(store.certified_writers(writer(8)).unwrap().is_empty());
+    }
 }
 
 #[test]
@@ -279,71 +297,96 @@ fn the_contents_of_one_kind_include_those_in_the_payload_store() {
     );
 }
 
-/// A store holding one act whose content lies in the payload store, the
-/// act's address and its payload file.
-fn one_act_in_a_payload(dir: &TempDir) -> (Store, Address, PathBuf) {
-    let mut store = open(dir).with_payload_threshold(100);
+/// A store whose one writer holds, in the payload store, an event of each
+/// kind whose content is derived from here, and their addresses.
+fn one_of_each(dir: &TempDir) -> (Store, Vec<Address>) {
+    let mut store = open(dir).with_payload_threshold(1);
     seat(&mut store, writer(1), room(1));
-    let content = json!({"act": "x".repeat(200)});
-    let act = event(EventKind::PrincipalAct, Provenance::Operator, content);
-    let at = store.append(writer(1), &[act]).unwrap()[0];
-    let name = store.event(at).unwrap().unwrap().payload.unwrap().name;
+    let certificate = json!({"writer": writer(3).to_string()});
+    let act = json!({"act": "quarantine"});
+    let boundary = json!({"type": "system", "subtype": "compact_boundary"}).to_string();
+    let events = [
+        assign(Some(writer(2))),
+        event(
+            EventKind::CertificateRecord,
+            Provenance::Structural,
+            certificate,
+        ),
+        event(EventKind::PrincipalAct, Provenance::Operator, act),
+        line(&boundary, Provenance::HarnessText),
+    ];
+    let at = store.append(writer(1), &events).unwrap();
 
-    (store, at, dir.path().join("payloads").join(name))
+    (store, at)
 }
 
-/// Why the acts of `store`'s one writer cannot be read.
-fn acts_unread(store: &Store) -> StoreError {
-    store
-        .contents(writer(1), EventKind::PrincipalAct)
-        .unwrap_err()
+/// Why what is derived from each event of [`one_of_each`] cannot be, in
+/// their order.
+fn unread(store: &Store) -> [StoreError; 4] {
+    let writers = RecallReach::Writers(vec![writer(1)]);
+
+    [
+        store.writer_labels(writer(1)).unwrap_err(),
+        store.certified_writers(writer(1)).unwrap_err(),
+        store
+            .contents(writer(1), EventKind::PrincipalAct)
+            .unwrap_err(),
+        store.stats(&writers).unwrap_err(),
+    ]
 }
 
-/// I6: a quarantine in force may derive from an act that cannot be read
-/// back, so its event is named and never left out.
+/// I6: what derives from a content that cannot be read back, as a
+/// quarantine in force may, names its event and never leaves it out.
 #[test]
 fn contents_that_do_not_parse_are_corruption_naming_their_event() {
     let dir = TempDir::new().unwrap();
-    let (store, at, payload) = one_act_in_a_payload(&dir);
+    let (store, at) = one_of_each(&dir);
 
-    std::fs::write(&payload, "not json").unwrap();
-    let in_payload = acts_unread(&store);
-    let inline = "UPDATE events SET payload = NULL, content = 'not json'";
+    for payload in std::fs::read_dir(dir.path().join("payloads")).unwrap() {
+        std::fs::write(payload.unwrap().path(), "not json").unwrap();
+    }
+    let in_payload = unread(&store);
+    let inline = "UPDATE events SET payload = NULL, content = 'not json compact_boundary'";
     store.conn.execute(inline, []).unwrap();
-    let inline = acts_unread(&store);
+    let inline = unread(&store);
 
-    for unread in [in_payload, inline] {
+    for (unread, at) in in_payload.iter().zip(&at).chain(inline.iter().zip(&at)) {
         assert!(
-            matches!(&unread, StoreError::Corrupt { address: Some(a), .. } if *a == at),
+            matches!(unread, StoreError::Corrupt { address: Some(a), .. } if a == at),
             "{unread}"
         );
     }
 }
 
 #[test]
-fn a_payload_that_is_gone_fails_the_contents_naming_its_event() {
+fn a_payload_that_is_gone_fails_what_derives_from_it_naming_its_event() {
     let dir = TempDir::new().unwrap();
-    let (store, at, payload) = one_act_in_a_payload(&dir);
-    std::fs::remove_file(&payload).unwrap();
+    let (store, at) = one_of_each(&dir);
+    std::fs::remove_dir_all(dir.path().join("payloads")).unwrap();
 
-    let unread = acts_unread(&store);
-
-    assert!(
-        matches!(&unread, StoreError::Payload { address, .. } if *address == at),
-        "{unread}"
-    );
+    for (unread, at) in unread(&store).iter().zip(&at) {
+        assert!(
+            matches!(unread, StoreError::Payload { address, .. } if address == at),
+            "{unread}"
+        );
+    }
 }
 
 #[test]
-fn a_seq_of_0_fails_the_contents_naming_its_writer() {
+fn a_seq_that_is_none_fails_what_derives_from_its_event_naming_its_writer() {
     let dir = TempDir::new().unwrap();
-    let (store, ..) = one_act_in_a_payload(&dir);
-    store.conn.execute("UPDATE events SET seq = 0", []).unwrap();
+    let (store, _) = one_of_each(&dir);
+    store
+        .conn
+        .execute("UPDATE events SET seq = -seq", [])
+        .unwrap();
 
-    let unread = acts_unread(&store);
-
-    let said = format!("the store is corrupt: seq 0 of writer {}", writer(1));
-    assert_eq!(unread.to_string(), said);
+    for (unread, seq) in unread(&store).iter().zip(1..) {
+        let said = unread.to_string();
+        assert!(said.starts_with("the store is corrupt: "), "{said}");
+        assert!(said.contains(&format!("seq -{seq}")), "{said}");
+        assert!(said.contains(&writer(1).to_string()), "{said}");
+    }
 }
 
 #[test]
