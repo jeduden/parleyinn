@@ -4,6 +4,7 @@ use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use key::random::OsEntropy;
 use serde_json::json;
+use std::mem::MaybeUninit;
 use store::{Position, Reinstate, StoredSeat};
 use testkit::TempDir;
 
@@ -13,6 +14,7 @@ fn seq(n: u64) -> Seq {
 
 struct Fixture {
     _dir: TempDir,
+    home: Home,
     store: Store,
     node: Node,
     ingest: StoredSeat,
@@ -56,6 +58,7 @@ fn fixture() -> Fixture {
 
     Fixture {
         _dir: dir,
+        home,
         store,
         node,
         ingest,
@@ -422,7 +425,10 @@ fn a_retention_purge_records_a_tombstone_and_no_act() {
 fn a_purge_that_cannot_draw_a_key_changes_nothing() {
     struct Dry;
     impl Entropy for Dry {
-        fn fill(&mut self, _: &mut [u8]) -> Result<(), key::KeyError> {
+        fn fill<'b>(
+            &mut self,
+            _: &'b mut [MaybeUninit<u8>],
+        ) -> Result<&'b mut [u8], key::KeyError> {
             Err(key::KeyError::Malformed("entropy".into()))
         }
     }
@@ -971,3 +977,5 @@ fn a_scope_takes_a_range_only_where_it_would_erase_something_of_it() {
         "erased already"
     );
 }
+
+mod created_rooms;

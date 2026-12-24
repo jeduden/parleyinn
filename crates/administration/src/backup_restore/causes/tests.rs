@@ -181,6 +181,30 @@ fn a_principal_act_the_copy_purged_names_its_author_to_purge_here() {
     ready(a.plan(&copy));
 }
 
+/// LANE-35: only a purge of its room or author erases a create room act.
+#[test]
+fn a_create_room_act_the_copy_purged_names_its_author_to_purge_here() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    let created = b.room("release");
+    a.reinstate(&b.copy());
+    b.purge(&Scope::Room(created.room));
+    let copy = b.copy();
+
+    let named = refused(a.plan(&copy));
+
+    assert_eq!(
+        named,
+        [Refusal::PurgedInTheCopy {
+            writer: created.writer,
+            first: Seq::FIRST,
+            last: Seq::FIRST,
+            author: Some(created.seat),
+        }]
+    );
+    a.purge(&Scope::Author(created.seat));
+    ready(a.plan(&copy));
+}
+
 #[test]
 fn a_tombstone_over_another_event_than_the_one_held_here_advises_no_purge() {
     let (mut a, mut b) = (fixture("a"), fixture("b"));

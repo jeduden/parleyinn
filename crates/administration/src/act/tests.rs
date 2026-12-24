@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::mem::MaybeUninit;
 
 use key::KeyError;
 use key::key_event::KeyEvent;
@@ -56,7 +57,7 @@ fn gate() -> Gate {
 struct Dry;
 
 impl Entropy for Dry {
-    fn fill(&mut self, _buf: &mut [u8]) -> Result<(), KeyError> {
+    fn fill<'b>(&mut self, _buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
         Err(KeyError::Entropy("no entropy".to_owned()))
     }
 }

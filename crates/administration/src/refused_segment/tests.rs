@@ -1,3 +1,5 @@
+use std::mem::MaybeUninit;
+
 use key::random::OsEntropy;
 use record::id::WriterId;
 use testkit::TempDir;
@@ -110,7 +112,10 @@ fn a_writer_refused_for_two_reasons_has_one_event_for_each() {
 fn a_refusal_with_no_commitment_key_records_nothing() {
     struct Dry;
     impl Entropy for Dry {
-        fn fill(&mut self, _: &mut [u8]) -> Result<(), key::KeyError> {
+        fn fill<'b>(
+            &mut self,
+            _: &'b mut [MaybeUninit<u8>],
+        ) -> Result<&'b mut [u8], key::KeyError> {
             Err(key::KeyError::Entropy("none".into()))
         }
     }

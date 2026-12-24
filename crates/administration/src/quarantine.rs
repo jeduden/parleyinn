@@ -16,11 +16,12 @@
 //! read beside them, never into them (PRV-13).
 //!
 //! The acts are read from the device seats of the node's personal room
-//! alone: every device seat the node ever had lies there, those of
-//! another node lie in rooms of their own, and an act of another node
-//! is a request its principal applies, not a quarantine (I8, PEER-11).
-//! Each node identity change gave the node a further device seat. The
-//! acts of the node's first device seat come first, and each other
+//! alone: this node records every quarantine there, whatever room it
+//! names, those of another node lie in rooms of their own, and an act of
+//! another node is a request its principal applies, not a quarantine
+//! (I8, PEER-11).
+//! Each node identity change gave the node a further device seat there.
+//! The acts of the node's first device seat come first, and each other
 //! seat's after those of the seat it replaced.
 //!
 //! The selectors M1 reaches are an address range, a run, an author
@@ -224,8 +225,8 @@ pub struct WriterFacts {
 }
 
 impl WriterFacts {
-    /// What a selector reads of the writer of `node`'s device seat, which
-    /// records no run.
+    /// What a selector reads of the writer of `node`'s device seat in its
+    /// personal room, which records no run.
     #[must_use]
     pub fn of_device_seat(node: &Node) -> Self {
         Self {

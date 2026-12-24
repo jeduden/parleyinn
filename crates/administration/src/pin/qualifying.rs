@@ -16,9 +16,10 @@
 //! (LANE-35).
 //!
 //! What qualifies is a function of principal acts alone (I10): those of
-//! this node's device seat, which hold its pins, and before them those of
-//! each device seat a node identity change replaced, whose quarantines
-//! stay in force.
+//! this node's device seat in its personal room, which hold that room's
+//! pins, and before them those of each device seat a node identity change
+//! replaced, whose quarantines stay in force. No pin of a room the
+//! principal created qualifies: no run has a seat in one yet (PIN-10).
 
 use std::collections::BTreeSet;
 use std::ops::Deref;
@@ -55,8 +56,10 @@ impl Deref for QualifyingPins {
 
 /// The pins of `node` that qualify, in the pin list's order, each as it
 /// stood at the version it restores by; its `earlier` ones may be
-/// quarantined. `acts` are the principal acts of `node`'s device seat
-/// ([`act::acts`](crate::act::acts)).
+/// quarantined. `acts` are the principal acts of `node`'s device seat in
+/// its personal room ([`act::acts`](crate::act::acts)); of those of its
+/// other device seats ([`pin::acts`](crate::pin::acts)), which may follow
+/// them, no pin qualifies.
 ///
 /// # Errors
 ///

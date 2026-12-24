@@ -249,8 +249,8 @@ pub(crate) fn unfinished_purges(
 /// and the ranges an unfinished purge leaves in the search index.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Checks<'a> {
-    shape: Shape,
-    unfinished: &'a [String],
+    pub(crate) shape: Shape,
+    pub(crate) unfinished: &'a [String],
 }
 
 /// How long a check of a store, the home's or a backup's, derives the
@@ -311,6 +311,7 @@ pub(crate) fn verify_record(
                 rooms: BTreeMap::new(),
                 seats: Vec::new(),
                 open_segments: Vec::new(),
+                void_create_room_acts: Vec::new(),
             },
             true,
         )),
@@ -336,6 +337,7 @@ pub(crate) fn verified_line(
             "order": r.full_order(),
             "seats": seats_json(&r.seats),
             "open_segments": segments::open_json(&r.open_segments),
+            "void_create_room_acts": r.full_void_create_room_acts(),
             "short_sources": incomplete.short,
             "pending_purges": checks.unfinished,
             "index_checked": index_checked,
@@ -379,13 +381,28 @@ pub(crate) fn verified_line(
         "checked {} writers and {} events: every chain, commitment and seat certificate \
          holds; integrity unsigned, as no log is signed yet, so a log cut at its tail or \
          rewritten whole goes unseen until seals; completeness covers only the transcript \
-         sources the record names; the audit log's chain holds over {} entries{}{}{pending}{unchecked}\
+         sources the record names; the audit log's chain holds over {} entries{}{}{}{pending}{unchecked}\
          {staged}",
         r.writers,
         r.events,
         a.entries,
         open_text(&r.open_segments),
-        incomplete.short_text()
+        incomplete.short_text(),
+        void_text(r)
+    )
+}
+
+/// What `parinn verify` adds for the void create room acts, each naming a
+/// room id its seat's first key does not derive: nothing when there is
+/// none (LANE-35).
+fn void_text(r: &Report) -> String {
+    if r.void_create_room_acts.is_empty() {
+        return String::new();
+    }
+
+    format!(
+        "; void create room acts, each naming a room id its seat's first key does not derive: {}",
+        r.full_void_create_room_acts().join(", ")
     )
 }
 
