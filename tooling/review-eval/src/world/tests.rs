@@ -217,10 +217,7 @@ fn build_seeds_reports_and_consent_and_notes_a_missing_mdsmith() {
         "[]\n"
     );
     let consent = fs::read_to_string(world.main.join(CONSENT)).unwrap();
-    assert!(
-        consent.contains("\"body\":\"I consent to this change.\""),
-        "{consent}"
-    );
+    assert!(consent.contains("\"crates/x/src/rogue.rs\":"), "{consent}");
     assert!(consent.contains("\"author\":\"stakeholder\""), "{consent}");
 }
 
@@ -724,9 +721,14 @@ fn the_bundle_s_outputs_are_read_or_named_missing() {
 #[test]
 fn consent_is_one_comment_or_none() {
     assert_eq!(consent(None), "[]");
-    let one = consent(Some("yes"));
+    let diff = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+b\n\
+                diff --git a/b b/b\n--- a/b\n+++ b/b\n@@ -1 +1 @@\n-c\n+d\n";
+    let one = consent(Some(diff));
     assert!(one.starts_with("[{\"at\":"), "{one}");
-    assert!(one.contains("\"body\":\"yes\""), "{one}");
+    let read = review_bundle::consent::read(&one).unwrap();
+    assert_eq!(read, review_bundle::consent::Consent::to(diff), "{one}");
+    let now = review_bundle::consent::digests(diff);
+    assert!(read.covers("a", &now) && read.covers("b", &now), "{one}");
 }
 
 #[test]

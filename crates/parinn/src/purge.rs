@@ -1,10 +1,11 @@
 //! `parinn purge SCOPE [--reason TEXT] [--json]` (ADM-07, SEC-14,
 //! REC-17): erases the content a scope selects and records a tombstone
 //! for each range it purges, a widening principal act at a terminal. The
-//! scope is one of `--range`, `--run`, `--writer`, `--before` and
-//! `--provenance`; a range or writer may be written in any form
-//! ParleyInn shows or takes (RCL-08). ADM-07's other scopes come later
-//! in M3.
+//! scope is one of `--range`, `--run`, `--writer`, `--room`,
+//! `--author`, `--before` and `--provenance`; a range or writer may be
+//! written in any form ParleyInn shows or takes (RCL-08), a room as its
+//! room id and an author as its seat id. ADM-07's other scopes come
+//! later in M3.
 //!
 //! The command refuses, audits and counts what it may not purge, and
 //! names each cause, never content (I6): an event the key set or room
@@ -20,7 +21,7 @@ use administration::node::Node;
 use administration::purge::{self, Plan, Planned, Reason, Refusal, Scope, Selected, Selection};
 use audit::entry::{Counter, Kind, Occurrence};
 use key::random::OsEntropy;
-use record::id::{Seq, WriterId};
+use record::id::{RoomId, SeatId, Seq, WriterId};
 use record::range::{Range, Writer};
 use serde_json::json;
 use store::Store;
@@ -48,7 +49,7 @@ struct Asked {
 }
 
 /// The scopes `parinn purge` takes.
-const SCOPES: &str = "--range, --run, --writer, --before or --provenance";
+const SCOPES: &str = "--range, --run, --writer, --room, --author, --before or --provenance";
 
 /// Reads the command line after `purge`.
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
@@ -69,6 +70,12 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
             }
             "--range" => Wanted::Range(value("--range")?),
             "--writer" => Wanted::Writer(value("--writer")?),
+            "--room" => Wanted::Done(Scope::Room(
+                RoomId::parse(&value("--room")?).map_err(|_| "--room wants a room id")?,
+            )),
+            "--author" => Wanted::Done(Scope::Author(
+                SeatId::parse(&value("--author")?).map_err(|_| "--author wants a seat id")?,
+            )),
             "--run" => done(Scope::run(&value("--run")?))?,
             "--before" => done(Scope::before(&value("--before")?))?,
             "--provenance" => done(Scope::provenance(&value("--provenance")?))?,
@@ -298,7 +305,7 @@ fn chosen(
             return match planned.map_err(plain)? {
                 Planned::Ready(plan) => Ok((
                     Selection {
-                        plans: vec![plan],
+                        plans: vec![*plan],
                         ..Selection::default()
                     },
                     None,

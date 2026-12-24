@@ -3,20 +3,16 @@
 //! findings written to a directory, and the review class printed for the
 //! workflow's step outputs.
 //!
-//! `--consent` names a JSON array of the comments the CODEOWNERS owners
-//! wrote on the pull request, each `{"author", "at", "body"}` and, for a
-//! review, its `state`, which the workflow filters before the command
-//! reads it. One with a non-blank body, other than a review that
-//! requests changes, consents: to each owned path it names (ENG-21),
-//! to a lengthened size list when it names the size list (ENG-34),
-//! and, whatever it names, to the change ENG-29 guards.
+//! `--consent` names a JSON array of the `/consent` comments the
+//! CODEOWNERS owners wrote on the pull request, each `{"author", "at",
+//! "files"}`, `files` mapping each path to the diff digest consented to
+//! ([`crate::consent`]), which the workflow collects before the command
+//! reads it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
-
-use serde_json::Value;
 
 use crate::{Snapshot, analyse, limits, render};
 
@@ -34,9 +30,6 @@ const USAGE: &str =
 /// The flags, in the order the usage names them, each required.
 const FLAGS: [&str; 5] = ["base", "head", "diff", "out", "consent"];
 
-/// The state of a review that requests changes, as GitHub names it.
-const CHANGES_REQUESTED: &str = "CHANGES_REQUESTED";
-
 /// The review bundle's file name under `--out`.
 pub const BUNDLE: &str = "bundle.md";
 /// The deterministic findings' file name under `--out`.
@@ -44,6 +37,9 @@ pub const CHECKED: &str = "checked.json";
 /// The agents the review runs, each generalist with its specialists,
 /// which the review gate holds the review to (ENG-28).
 pub const DISPATCH: &str = "dispatch.json";
+/// The diff digest of each file the change needs consent for, which the
+/// posted review carries for a `/consent` to name.
+pub const CONSENTABLE: &str = "consent.json";
 /// The directory under `--out` that holds each specialist's diff,
 /// `<its name>.diff`: only the changed files it reads, each line with
 /// its number in the pull request's file (`diff::numbered`).
@@ -105,7 +101,7 @@ fn build(
     let diff = fs::read(diff).map_err(failed("read", diff))?;
     let diff = String::from_utf8_lossy(&diff);
     let read = |path: &Path| fs::read_to_string(path).map_err(failed("read", path));
-    let consent = consents(&read(consent)?).map_err(failed("read", consent))?;
+    let consent = crate::consent::read(&read(consent)?).map_err(failed("read", consent))?;
     let mut a = analyse(&base_tree, &head_tree, &diff, &consent);
     let mut sizes = BTreeMap::new();
     for path in &a.paths {
@@ -124,6 +120,8 @@ fn build(
     write(CHECKED, &format!("{findings}\n"))?;
     let dispatch = serde_json::to_string_pretty(&a.dispatch).map_err(failed("encode", out))?;
     write(DISPATCH, &format!("{dispatch}\n"))?;
+    let consentable = serde_json::to_string(&a.consentable).map_err(failed("encode", out))?;
+    write(CONSENTABLE, &format!("{consentable}\n"))?;
     write(WHOLE, &crate::diff::numbered(&diff))?;
     let diffs = out.join(DIFFS);
     fs::create_dir_all(&diffs).map_err(failed("write", &diffs))?;
@@ -190,36 +188,6 @@ fn tree_lines(root: &Path, path: &str) -> Result<Option<usize>, String> {
 fn failed<E: std::fmt::Display>(verb: &'static str, path: &Path) -> impl FnOnce(E) -> String {
     let path = path.display().to_string();
     move |e| format!("review-bundle: {verb} {path}: {e}")
-}
-
-/// The bodies of the comments in `json`, the owners' comments, that
-/// consent: each non-blank one that is no review requesting changes.
-/// Each comment must carry a string `author`, `at` and `body`.
-///
-/// # Errors
-///
-/// Fails when `json` is no array of such comments.
-pub fn consents(json: &str) -> Result<Vec<String>, String> {
-    let value: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let comments = value.as_array().ok_or("not an array of comments")?;
-    let mut consent = Vec::new();
-    for comment in comments {
-        let field = |name: &str| {
-            comment
-                .get(name)
-                .and_then(Value::as_str)
-                .ok_or_else(|| format!("a comment without a string {name:?}"))
-        };
-        field("author")?;
-        field("at")?;
-        let objects = comment.get("state").and_then(Value::as_str) == Some(CHANGES_REQUESTED);
-        let body = field("body")?;
-        if !objects && !body.trim().is_empty() {
-            consent.push(body.to_owned());
-        }
-    }
-
-    Ok(consent)
 }
 
 /// Reads `--name value` and `--name=value` pairs into the values of
