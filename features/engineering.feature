@@ -335,7 +335,7 @@ Feature: Engineering quality (ENG)
       | request_changes | none     | none          | current | passed | passed      | all       | given     | none      | reported               | REQUEST_CHANGES |
       | approve         | none     | none          | moved   | passed | passed      | all       | given     | none      | reported               | nothing         |
       | approve         | none     | none          | current | failed | passed      | all       | given     | none      | reported               | an error        |
-      | approve         | none     | none          | current | passed | passed      | all       | given     | failed    | reported               | APPROVE         |
+      | approve         | none     | none          | current | passed | replaced    | all       | given     | failed    | reported               | APPROVE         |
 
   @ENG-29 @P0 @pending
   Scenario: a change ENG-29 guards lands only with an ADR recording a named security reviewer's approval

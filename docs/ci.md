@@ -215,18 +215,18 @@ A build step is refused, and reported skipped, below
 `PARINN_CI_MIN_FREE_GB` of free space. A heavy gate needs 8 GB, a fast one
 half that.
 
-`scripts/review-local.sh` is the other half of the loop. With
-`PARINN_REVIEW_CI_LOCAL=1` it runs `scripts/ci-local.sh` first. It stops
-when a gate failed.
+With `PARINN_REVIEW_CI_LOCAL=1`, `scripts/review-local.sh`, the other half of
+the loop, runs `scripts/ci-local.sh` first and stops when a gate failed.
 
-Main's ruleset refuses a commit without a verified signature. That shows only
-as a blocked merge, found late. `scripts/pr-blockers.sh --local` before a push
-names each commit not yet on `origin/main` that has no signature.
-`scripts/pr-blockers.sh <number>` names what blocks an open pull request: an
-unverified commit with GitHub's reason, a conflict, a branch behind main, a
-failing check. An agent that opened a pull request runs it before it reports
-the pull request as waiting only on review. If it finds an unsigned commit, it
-re-signs its own branch and pushes with `--force-with-lease`.
+Main's ruleset refuses a commit without a verified signature. Before a push,
+`scripts/pr-blockers.sh --local` names each commit not yet on `origin/main` that
+has none; re-sign your branch and push with `--force-with-lease`. Before a PR is
+called waiting only on review, `scripts/pr-blockers.sh <number>` names each
+unverified commit, conflict, failing check or missing `CI` result left on it.
+
+A newer CI run on a commit replaces the older once it has its `CI` check. The
+script and the review gate then leave out what the older one cancelled, such as
+a matrix that never expanded, and count the newest run of each other check.
 
 ## Result receipts
 
