@@ -10,14 +10,14 @@ fn plan(root: &Path, since: Option<&str>) -> (u8, String, String) {
 }
 
 #[test]
-fn a_full_run_takes_every_shard() {
+fn a_full_run_takes_every_shard_and_says_so() {
     let (code, out, log) = plan(&testkit::repo_root(), None);
     let total = crate::cases().len();
 
     assert_eq!(code, 0);
     assert_eq!(
         out,
-        "shards=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23]\n"
+        "shards=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23]\nfull=true\n"
     );
     assert_eq!(
         log,
@@ -26,13 +26,13 @@ fn a_full_run_takes_every_shard() {
 }
 
 #[test]
-fn a_change_that_affects_no_case_still_takes_one_shard() {
+fn a_change_that_affects_no_case_still_takes_one_shard_and_is_no_full_run() {
     let total = crate::cases().len();
 
     let (code, out, log) = plan(&testkit::repo_root(), Some("HEAD"));
 
     assert_eq!(code, 0);
-    assert_eq!(out, "shards=[0]\n");
+    assert_eq!(out, "shards=[0]\nfull=false\n");
     assert_eq!(
         log,
         format!("drift: 0 of {total} cases selected, 1 shards\n")

@@ -46,10 +46,8 @@ summary: >-
   and branch protection, and approves and lands; its **forge reports** count
   as `asserted` (LANE-08). A **forge import grant** is the credential owner's
   widening principal act authorizing one named room to receive observations
-  of one exact linked issue or branch. A branch is identified by repository
-  identity, remote URL and branch name; its grant includes the associated
-  pull request,
-  reviews, branch protection and checks for that branch. The principal sees
+  of one exact linked issue or branch. A branch's grant includes its pull
+  request, reviews, branch protection and checks. The principal sees
   the target, room, forge account and current and future member scope before
   granting it. The grant binds a nonsecret credential handle to that account,
   target and room; the bridge resolves it to the exact credential it uses.
@@ -98,6 +96,8 @@ summary: >-
   entry's digest, its **entry digest**, is the SHA-256 of that line's bytes
   without its line feed, so a result binds to the exact check entry it ran under
   and a changed command is another check entry (ENG-42).
+- **Device key list**: The default branch's list of the device keys that may
+  sign result receipts (ENG-42).
 - **Result**: What a room's seats established: a check passing or failing on a
   **tree** (git's snapshot of a commit's files), or a claim stated in text. It
   names the intent version and carries one evidence class; it is derived from
@@ -150,7 +150,7 @@ summary: >-
 - **Result receipt**: The receipt (Record) of the own-check results the editing
   run's node recorded for one commit, each bound by digest to its check entry in
   the default branch's list of checks and keeping its evidence class, at most
-  `own check` (ENG-42; the classes are LANE-05's), with the review outcome
+  `own check` (ENG-42, LANE-05), with the review outcome
   ENG-28 writes, unchanged, and the digest of the executable that signed it. The
   node's device key signs it or, on an ephemeral node, the token key its access
   token carries, with its token certificate, under a domain tag no principal

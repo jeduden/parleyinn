@@ -1,5 +1,5 @@
 use super::*;
-use crate::act::{Act, event};
+use crate::act::{Act, Class, event};
 use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use key::random::OsEntropy;
@@ -679,6 +679,7 @@ fn quarantine(f: &Fixture) -> Act {
     Act::QuarantineAdd {
         selector: crate::quarantine::Selector::Writer(f.ingest.writer),
         reason: "poisoned page".to_owned(),
+        class: Class::Cut,
     }
 }
 

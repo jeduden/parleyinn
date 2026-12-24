@@ -179,18 +179,18 @@ that fails on a statistically significant regression greater than
 the suite; `cargo run -p benchmark -- gate --base FILE --head FILE`
 decides from two samples files. CI's `benchmark` job runs both.
 
-The benchmark jobs (ENG-15) compare the head with its first parent:
-the `main` a pull request's merge commit sits on, or `main` before a
-push. A `benchmark suite` job a side builds its suite and core once,
-in release mode, side by side. Ten `benchmark (shard N)` jobs each
-sample both on one runner, three of the thirty rounds of ten samples a
-side. A shard interleaves them and keeps the alternation of which goes
-first, so a drift in a runner's speed lands on both. `benchmark` pools the
-shards' samples; the head's gate writes its report into the job summary
-and fails naming each benchmark that regressed more than 10% with
-significance. Each shard is one stratum: a sample is ranked only against
-its own runner's, so the runners' speed differences never blunt the
-test. A benchmark too slow for the budget runs nightly instead. Until
+The benchmark jobs (ENG-15) compare the head with its first parent: the
+`main` a pull request's merge commit sits on, or `main` before a push. A
+`benchmark suite` job a side builds its suite and core once, in release
+mode, side by side. Fifteen `benchmark (shard N)` jobs each sample both
+on one runner, two of the thirty rounds of ten samples a side. A shard
+interleaves them, each side first in one round, and the side that opens
+turns from shard to shard, so a drift in a runner's speed lands on both.
+`benchmark` pools the samples; the head's gate writes its report into the
+job summary and fails naming each benchmark that regressed more than 10%
+with significance. Each shard is one stratum: a sample is ranked only
+against its own runner's, so the runners' speed differences never blunt
+the test. A benchmark too slow for the budget runs nightly instead. Until
 the suite reaches `main`, the base has none; the gate reports the head's.
 
 ## Adding or writing a scenario
