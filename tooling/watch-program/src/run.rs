@@ -176,12 +176,15 @@ fn running_in(stat: &str, group: u32) -> bool {
 /// Kills every process of the group `group`. The standard library
 /// signals no group, so `kill` does.
 fn kill_group(group: u32) -> io::Result<()> {
-    Command::new("kill")
+    let kill = Command::new("kill")
         .args(["-s", "KILL", "--", &format!("-{group}")])
-        // A group that just ended is nothing to report.
-        .stderr(Stdio::null())
-        .status()
-        .map(drop)
+        .output()?;
+    if kill.status.success() {
+        return Ok(());
+    }
+    let why = String::from_utf8_lossy(&kill.stderr);
+    let why = format!("cannot kill process group {group}: {}", why.trim_end());
+    Err(io::Error::other(why))
 }
 
 /// Waits for `child`, the leader of its own process group, stopping
@@ -209,6 +212,17 @@ struct Group<'a, K> {
     kill: K,
 }
 
+impl<K: Fn(u32) -> io::Result<()>> Group<'_, K> {
+    /// Kills the group, or says why it still runs.
+    fn stop(&self) -> io::Result<()> {
+        match (self.kill)(self.id) {
+            // It ended in the meantime, so there was nothing to kill.
+            Err(_) if members(self.proc, self.id).is_ok_and(|left| left.is_empty()) => Ok(()),
+            killed => killed,
+        }
+    }
+}
+
 /// Waits for `child`, the leader of `group`. `clock` pauses between
 /// two looks and tells the time since the start.
 fn wait_on_group(
@@ -224,7 +238,7 @@ fn wait_on_group(
         }
         if now > timeout {
             // The leader is stopped even when its group could not be.
-            let killed = (group.kill)(group.id);
+            let killed = group.stop();
             let status = child.stop();
             killed?;
             return Ok(Ended {
@@ -237,7 +251,7 @@ fn wait_on_group(
     let ended_at = now;
     while !members(group.proc, group.id)?.is_empty() {
         if now.saturating_sub(ended_at) > GRACE {
-            (group.kill)(group.id)?;
+            group.stop()?;
             return Ok(Ended {
                 status,
                 stopped: Some(Reason::ProcessLeftBehind),

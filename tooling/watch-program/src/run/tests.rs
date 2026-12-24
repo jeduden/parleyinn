@@ -174,7 +174,11 @@ fn a_lingering_group(proc: &Path) {
 }
 
 /// Waits for a leader that ends on its `ends`th look, a second a look.
-fn waited(ends: u32, proc: &Path, kill: fn(u32) -> io::Result<()>) -> (io::Result<Ended>, bool) {
+fn waited(
+    ends: u32,
+    proc: &Path,
+    kill: impl Fn(u32) -> io::Result<()>,
+) -> (io::Result<Ended>, bool) {
     let mut child = Fake {
         ends,
         stopped: false,
@@ -192,15 +196,49 @@ fn waited(ends: u32, proc: &Path, kill: fn(u32) -> io::Result<()>) -> (io::Resul
 #[test]
 fn a_group_that_cannot_be_killed_or_read_is_an_error() {
     let dir = testkit::TempDir::new().unwrap();
+    let none = dir.path().join("none");
     let cannot: fn(u32) -> io::Result<()> = |_| Err(io::Error::other("no kill"));
-
-    let (slow, stopped) = waited(100, dir.path(), cannot);
-    assert_eq!(slow.err().unwrap().to_string(), "no kill");
-    assert!(stopped, "the leader is stopped all the same");
-    assert!(waited(1, &dir.path().join("none"), cannot).0.is_err());
     a_lingering_group(dir.path());
+
+    // A table that cannot be read does not show that the group is gone.
+    for proc in [dir.path(), &none] {
+        let (slow, stopped) = waited(100, proc, cannot);
+        assert_eq!(slow.err().unwrap().to_string(), "no kill");
+        assert!(stopped, "the leader is stopped all the same");
+    }
     let left = waited(1, dir.path(), cannot).0;
     assert_eq!(left.err().unwrap().to_string(), "no kill");
+    assert!(waited(1, &none, cannot).0.is_err());
+}
+
+#[test]
+fn a_kill_that_fails_for_a_group_with_nothing_left_is_no_error() {
+    let dir = testkit::TempDir::new().unwrap();
+    // The group's last process ends between the look and the kill.
+    let late = |_| {
+        std::fs::remove_dir_all(dir.path().join("1")).unwrap();
+        Err(io::Error::other("no kill"))
+    };
+    for (ends, stopped) in [(100, Reason::TimedOut), (1, Reason::ProcessLeftBehind)] {
+        a_lingering_group(dir.path());
+
+        let ended = waited(ends, dir.path(), late).0.unwrap();
+
+        assert_eq!(ended.stopped, Some(stopped));
+    }
+}
+
+#[test]
+fn a_kill_that_fails_says_what_kill_printed() {
+    // The kernel gives no process an id this high.
+    let error = kill_group(i32::MAX.unsigned_abs()).unwrap_err().to_string();
+
+    let printed = error.strip_prefix("cannot kill process group 2147483647: ");
+    // Its words follow the host's language; the id in them does not.
+    assert!(
+        printed.is_some_and(|p| p.contains("-2147483647")),
+        "{error}"
+    );
 }
 
 #[test]
