@@ -1,7 +1,7 @@
-//! A room created with `parinn room create` takes a pin from its device
-//! seat, and no restore block holds that pin, as no run has a seat in the
-//! room (LANE-35, PIN-10): the built core, in an isolated home, every start
-//! confined (ENG-12).
+//! A room created with `parinn room create` takes a pin from this node's
+//! device seat in it, and no restore block holds that pin, as no run has a
+//! seat in the room (LANE-35, PIN-10): the built core, in an isolated home,
+//! every start confined (ENG-12).
 
 #![allow(
     clippy::unwrap_used,
@@ -51,7 +51,8 @@ fn hook(home: &Path, name: &str, fields: &Value) -> Output {
         .unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// Runs the `SessionStart` hook for a session that began as `source`.
+/// Runs the `SessionStart` hook for a harness session that began as
+/// `source`.
 #[track_caller]
 fn session_start(home: &Path, source: &str) -> Output {
     hook(

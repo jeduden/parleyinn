@@ -1,8 +1,14 @@
+use key::certificate::{SeatCertificate, SeatKind};
+use key::random::OsEntropy;
+use key::signing::{DeviceKey, SeatKey};
 use record::id::Seq;
 use serde_json::json;
+use store::StoredSeat;
+use testkit::TempDir;
 
 use super::*;
-use crate::act::{Class, Recorded};
+use crate::act::{Act, Class, Recorded};
+use crate::home::Home;
 
 fn recorded(seq: u64, name: &str, content: serde_json::Value) -> Recorded {
     Recorded {
@@ -199,16 +205,19 @@ fn a_pin_is_found_by_its_address_in_the_writer_of_its_acts() {
     assert_eq!(find(&found, at(writer, 4)), None);
 }
 
+/// `act` in the writer of another room's device seat.
+fn elsewhere(act: Recorded) -> Recorded {
+    Recorded {
+        writer: record::id::WriterId::derive(&[2; 32]),
+        ..act
+    }
+}
+
 #[test]
 fn an_edit_or_unpin_takes_only_the_pin_of_the_writer_it_names() {
-    let elsewhere = record::id::WriterId::derive(&[2; 32]);
-    let in_other = |act: Recorded| Recorded {
-        writer: elsewhere,
-        ..act
-    };
     let acts = [
         add(1, "constraint"),
-        in_other(add(1, "constraint")),
+        elsewhere(add(1, "constraint")),
         edit_of(2, 1, "edited"),
     ];
 
@@ -221,8 +230,36 @@ fn an_edit_or_unpin_takes_only_the_pin_of_the_writer_it_names() {
     let left = pins(&[acts[0].clone(), acts[1].clone(), unpin_of(2, 1)]);
     assert_eq!(
         left.iter().map(|p| p.writer).collect::<Vec<_>>(),
-        [elsewhere]
+        [acts[1].writer]
     );
+}
+
+#[test]
+fn an_unpin_in_another_writer_leaves_the_pin_it_names() {
+    let pin = add(1, "constraint");
+
+    let left = pins(&[pin.clone(), elsewhere(unpin_of(2, 1))]);
+
+    assert_eq!(left, pins(&[pin]));
+}
+
+#[test]
+fn a_verdict_unpin_in_another_writer_leaves_the_verdict_it_names() {
+    let verdict = add(1, "verdict");
+    let unpin = recorded(2, UNPIN_VERDICT, json!({"pin": address(1)}));
+
+    let left = pins(&[verdict.clone(), elsewhere(unpin)]);
+
+    assert_eq!(left, pins(&[verdict]));
+}
+
+#[test]
+fn an_edit_in_another_writer_adds_no_version_to_the_pin_it_names() {
+    let pin = add(1, "constraint");
+
+    let left = pins(&[pin.clone(), elsewhere(edit_of(2, 1, "edited"))]);
+
+    assert_eq!(left, pins(&[pin]));
 }
 
 #[test]
@@ -262,4 +299,105 @@ fn the_most_recently_added_pin_with_a_text_decides_its_type_and_priority() {
 
     assert!(last_pinned_as(&acts, "Never push to main", "intent", 1));
     assert!(!last_pinned_as(&acts, "Never push to main", "fact", 1));
+}
+
+/// An intent of `room` that says `text`.
+fn intent_in(seq: u64, room: &str, text: &str) -> Recorded {
+    recorded(
+        seq,
+        ADD,
+        json!({"room": room, "pin_type": INTENT, "priority": 0, "text": text}),
+    )
+}
+
+#[test]
+fn a_room_s_intent_is_its_pin_of_type_intent() {
+    let found = pins(&[add(1, "constraint"), intent_in(2, "r", "Ship CSV export")]);
+
+    let intent = intent_of(&found, "r").unwrap();
+    assert_eq!(intent.text, "Ship CSV export");
+    assert!(intent.qualifies());
+    assert_eq!(intent_of(&found, "s"), None);
+    assert_eq!(intent_of(&pins(&[add(1, "constraint")]), "r"), None);
+}
+
+/// The texts of the pins `acts` leave on the pin list.
+fn texts(acts: &[Recorded]) -> Vec<String> {
+    pins(acts).into_iter().map(|p| p.text).collect()
+}
+
+#[test]
+fn a_room_that_has_an_intent_keeps_it_until_it_is_unpinned() {
+    let (first, second) = (intent_in(1, "r", "one"), intent_in(2, "r", "two"));
+
+    assert_eq!(texts(&[first.clone(), second.clone()]), ["one"]);
+    // The unpin leaves the room without an intent: a void act stays void.
+    let unpinned = [first.clone(), second, unpin_of(3, 1)];
+    assert!(texts(&unpinned).is_empty());
+    let later = [&unpinned[..], &[intent_in(4, "r", "three")]].concat();
+    assert_eq!(texts(&later), ["three"]);
+    assert_eq!(texts(&[first, intent_in(2, "s", "two")]), ["one", "two"]);
+}
+
+#[test]
+fn the_intent_is_first_on_the_pin_list() {
+    let acts = [
+        add(1, "constraint"),
+        add(2, "preference"),
+        intent_in(3, "r", "Ship CSV export"),
+    ];
+    let seqs: Vec<u64> = pins(&acts).iter().map(|p| p.seq.get()).collect();
+
+    assert_eq!(seqs, [3, 1, 2]);
+}
+
+#[test]
+fn acts_are_read_from_this_node_s_device_seats_alone_the_personal_room_s_first() {
+    let dir = TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    home.create().unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let created = node
+        .create_room(&home, &mut store, "release", &mut OsEntropy)
+        .unwrap();
+    // A device seat in it that another node's device key certified.
+    let stranger = DeviceKey::mint(&mut OsEntropy).unwrap();
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let cert =
+        SeatCertificate::issue(&stranger, &key, created.room, SeatKind::Device, false).unwrap();
+    let theirs = StoredSeat {
+        writer: cert.writer_id(),
+        seat: cert.seat_id(),
+        room: cert.room,
+        certificate: cert.to_value(),
+    };
+    store.add_seat(&theirs).unwrap();
+    for (writer, room, text) in [
+        (created.writer, created.room, "room pin"),
+        (theirs.writer, theirs.room, "their pin"),
+        (node.device_writer(), node.personal_room(), "personal pin"),
+    ] {
+        let pin = Act::PinAdd {
+            room: room.to_string(),
+            pin_type: "constraint".to_owned(),
+            priority: 1,
+            text: text.to_owned(),
+        };
+        act::record_in(&mut store, writer, &pin, &mut OsEntropy).unwrap();
+    }
+
+    let found = acts(&store, &node).unwrap();
+
+    let read: Vec<(WriterId, &str)> = found
+        .iter()
+        .map(|a| (a.writer, a.content["text"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (node.device_writer(), "personal pin"),
+            (created.writer, "room pin")
+        ]
+    );
 }

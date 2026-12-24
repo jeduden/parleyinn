@@ -2,7 +2,7 @@
 //! `parinn configuration accept` and `parinn risk-acceptance`. Each
 //! refuses without a terminal before any other check (OWN-12), audits
 //! and counts every refusal (OWN-02, I6), and records the act in this
-//! node's device seat in the room it acts on (OWN-02).
+//! node's device seat in its personal room (OWN-02).
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -111,8 +111,8 @@ impl Taking {
         self.take_in(ctx, operation, writer, act, stderr)
     }
 
-    /// [`take`](Self::take), recording the act in `writer`, this node's
-    /// device seat in the room the act acts on (OWN-02).
+    /// [`take`](Self::take), recording the act in `writer`, the writer of
+    /// this node's device seat in the room the act acts on (OWN-02).
     pub(crate) fn take_in(
         &mut self,
         ctx: &Context,

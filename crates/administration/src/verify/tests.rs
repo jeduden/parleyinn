@@ -5,7 +5,8 @@ use crate::node_identity::IdentitySource;
 use key::certificate::{SeatCertificate, SeatKind};
 use key::key_event::NodeIdentityChange;
 use key::random::OsEntropy;
-use key::signing::{DeviceKey, RecoveryKey, SeatKey};
+use key::recovery_key::RecoveryKey;
+use key::signing::{DeviceKey, SeatKey};
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use record::id::Seq;
@@ -516,8 +517,8 @@ fn a_create_room_act_whose_room_does_not_derive_is_named() {
 }
 
 /// Records another device seat of this node's key in `room`, whose log
-/// begins with a create room act naming `room` and `nonce`, with its
-/// certificate record; returns the act's address.
+/// begins with a create room act naming `room`, `nonce` and a title, with
+/// its certificate record; returns the act's address.
 fn create_room_act(f: &mut Fixture, seat: &SeatKey, room: RoomId, nonce: [u8; 16]) -> Address {
     let cert =
         SeatCertificate::issue(f.node.device(), seat, room, SeatKind::Device, false).unwrap();
@@ -531,7 +532,7 @@ fn create_room_act(f: &mut Fixture, seat: &SeatKey, room: RoomId, nonce: [u8; 16
     let act = [NewEvent {
         kind: EventKind::CreateRoom,
         provenance: Provenance::Operator,
-        content: json!({"room": room.to_string(), "nonce": nonce}),
+        content: json!({"room": room.to_string(), "nonce": nonce, "title": "release"}),
         commitment_key: CommitmentKey::from_bytes([4; 32]),
         transcript_timestamp: None,
     }];
@@ -879,7 +880,7 @@ fn forged_change_of(
         room: cert.room,
         certificate: cert.to_value(),
     };
-    let minted = key::key_event::KeyEvent::minted(&device, &recovery.public()).unwrap();
+    let minted = key::key_event::KeyEvent::minted(&device, recovery.public()).unwrap();
     let events = [
         NewEvent {
             kind: EventKind::NodeIdentityChange,

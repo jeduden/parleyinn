@@ -44,7 +44,7 @@ Phase 1 fixes the test approach. Phases 2 and 3 are declared up front
 and follow it in order. Phase 4 takes the last row of PIN-01. Phase 3
 builds the pin part of INJ-01's block and phase 8 its recall hint; the
 statement of other pins and the landmark index stay open. Task 3 (SEC-11)
-landed outside the phases and closes `@SEC-11`. Phase 14 takes the part of
+landed outside the phases and closes `@SEC-11`. Phase 15 takes the part of
 LANE-35 the own-principal join needs.
 
 | Phase | Model  | Gate                                                                         |
@@ -64,6 +64,7 @@ LANE-35 the own-principal join needs.
 | 13    | opus   | A named end-to-end test: pins over the budget are omitted, named and counted |
 | 14    | sonnet | A named end-to-end test: a block over its limit is audited and counted       |
 | 15    | sonnet | A named end-to-end test: a created room's pin reaches no restore block       |
+| 16    | opus   | `@PIN-06` passes under cucumber                                              |
 | 17    | opus   | Named end-to-end tests: a joined room's pin restores, or is named            |
 
 ## Phases
@@ -105,18 +106,18 @@ footer: |
 | 14  | ✅     | [A block over the restore block limit is audited and counted](phase-14.md)                                                                                                                      |
 | 15  | ✅     | [A principal creates a room and pins in it](phase-15.md)                                                                                                                                        |
 |     | ↳      | `parinn room create` creates a room through a new device seat, `parinn verify` shows a void create room act, and a pin in a created room reaches no restore block; `@LANE-35` stays `@pending`. |
+| 16  | ✅     | [The owner sets a room's intent, and it restores](phase-16.md)                                                                                                                                  |
 | 17  | 🔳     | [A run joins a room its principal asks for, and restores its pins](phase-17.md)                                                                                                                 |
 <?/catalog?>
 
 ## Still pending
 
-The phases above are done, and nine P0 scenarios of the scope are still
+The phases above are done, and eight P0 scenarios of the scope are still
 `@pending`. None can leave it until the work in its row lands.
 
 | Scenario | What blocks it                                                                                                                |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `PIN-03` | the join below, for a run in `L1`; OQ-56, for the size bound                                                                  |
-| `PIN-06` | `parinn intent set` (LANE-20); and `parinn pin add --type intent` takes an intent today, where the scenario exits 2           |
+| `PIN-03` | the join below, for a run with a seat in `L1`; OQ-56, for the size bound                                                      |
 | `PIN-08` | the join below and REC-02's last step: a room only an earlier run had a seat in                                               |
 | `PIN-10` | the join below, the statement of other pins, and the key states of PRV-10, PRV-16 and PRV-18                                  |
 | `INJ-01` | M3's landmark index (phase 7) and PIN-10's statement                                                                          |

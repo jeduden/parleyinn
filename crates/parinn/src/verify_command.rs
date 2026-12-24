@@ -369,15 +369,16 @@ fn full(r: &Report, addresses: &[record::id::Address]) -> Vec<String> {
         .collect()
 }
 
-/// What `parinn verify` adds for create room acts that name a room their
-/// seat does not derive: nothing when none does (LANE-35).
+/// What `parinn verify` adds for the void create room acts, each naming a
+/// room id its seat's first key does not derive: nothing when there is
+/// none (LANE-35).
 fn void_text(r: &Report) -> String {
     if r.void_create_room_acts.is_empty() {
         return String::new();
     }
 
     format!(
-        "; void create room acts, naming a room their seat does not derive: {}",
+        "; void create room acts, each naming a room id its seat's first key does not derive: {}",
         full(r, &r.void_create_room_acts).join(", ")
     )
 }

@@ -21,9 +21,9 @@
 //!   holding that inception holds its certificate record, as each
 //!   certificate record there names a seat that key certified;
 //! - trusted provenance only in device seats;
-//! - each create room act's room id, which derives from its seat's key
-//!   and the nonce it records, one that does not being shown void
-//!   (LANE-35);
+//! - each create room act that names a room id its seat's first key and
+//!   nonce do not derive, or one that is not its seat's room: the act is
+//!   void and shown, never a failure (LANE-35);
 //! - every origin the store keeps against a fresh derivation (PRV-13);
 //! - every writer's segments, which tile its log, only its newest open,
 //!   none of a newer format version (REC-19, ADM-05); every payload.
@@ -76,10 +76,11 @@ pub struct Report {
     /// Each writer's open segment: a writer chain that ended without a
     /// closed segment, unless its writer still appends (REC-19).
     pub open_segments: Vec<Segment>,
-    /// Each create room act whose room id does not derive from its
-    /// seat's key and the nonce it records, or is not its seat's room:
-    /// void and shown, never a failure (LANE-35). The personal room's
-    /// genesis act fails verification instead, as the node's own.
+    /// Each create room act that names a room id its seat's first key
+    /// and nonce do not derive, or one that is not its seat's room: the
+    /// act is void and shown, never a failure (LANE-35). The personal
+    /// room's create room act fails verification instead, as the node's
+    /// own.
     pub void_create_room_acts: Vec<Address>,
 }
 
@@ -499,7 +500,7 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
         rooms: certs.iter().map(|(w, c)| (*w, c.room)).collect(),
         seats: certs.iter().map(|(w, c)| seat_report(*w, c)).collect(),
         open_segments,
-        void_create_room_acts: void_create_room_acts(&certs, &held),
+        void_create_room_acts: void_create_room_acts(&certs, &held, &purged),
     })
 }
 

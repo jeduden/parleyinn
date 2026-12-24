@@ -95,6 +95,7 @@ commands:
   event expand RANGE [--room ID]         read an address range, as event_expand does; --cursor C continues one
   hook <hook>                            run the hook handler on the hook input on stdin
   ingest --all | --path P [--json]       record every transcript under the roots, or the one at P
+  intent set ROOM TEXT [--json]          set a room's intent, its lead pin (widening)
   licenses                               print the third-party license texts built in
   mcp                                    serve the MCP tools over stdio
   pin add [--room ID] [--type T] [--priority N] TEXT  add a pin (widening)
@@ -378,6 +379,7 @@ pub fn run(
         Some("ingest") => ingest(args, ctx, stdout, stderr),
         Some("install") => install::install(args, ctx, stdout, stderr),
         Some("uninstall") => install::uninstall(args, ctx, stdout, stderr),
+        Some("intent") => intent::intent(args, ctx, stdout, stderr),
         Some("licenses") => licenses::licenses(args, stdout, stderr),
         Some("mcp") => mcp(args, ctx, stdout, stderr),
         Some("pin") => pin::pin(args, ctx, stdout, stderr),
@@ -928,6 +930,7 @@ mod ingest_path;
 mod ingest_report;
 mod install;
 mod installed;
+mod intent;
 mod licenses;
 mod log_destination;
 pub use log_destination::command_structured_log;

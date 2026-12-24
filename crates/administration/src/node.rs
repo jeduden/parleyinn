@@ -37,7 +37,8 @@ use key::file::{read_secret, sync_directory, write_secret};
 use key::key_event::{KeyEvent, NodeIdentityChange};
 use key::key_store::{Entry, KeyStore};
 use key::random::{Entropy, draw};
-use key::signing::{DeviceKey, PublicKey, RecoveryKey, SeatKey};
+use key::recovery_key::RecoveryKey;
+use key::signing::{DeviceKey, PublicKey, SeatKey};
 use record::chain::SeenHead;
 use record::commitment::CommitmentKey;
 use record::digest::{Digest, hex, unhex};
@@ -58,8 +59,8 @@ pub struct IdentityChange {
     pub key: Digest,
 }
 
-/// The node: its device key, its device seat's writer and its personal
-/// room.
+/// The node: its device key, its personal room and the writer of its
+/// device seat there.
 #[derive(Debug)]
 pub struct Node {
     device: DeviceKey,
@@ -123,7 +124,9 @@ impl Node {
     /// # Errors
     ///
     /// Fails when the device key cannot be read, the store fails, or
-    /// the store holds no inception of the device key.
+    /// the store holds no inception of the device key; one refused for
+    /// its signature algorithms, as an older format's is, fails as that
+    /// refusal.
     pub fn find(home: &Home, store: &Store) -> Result<Self, AdminError> {
         Self::find_in(home.key_store().as_ref(), store)
     }
@@ -136,6 +139,7 @@ impl Node {
     pub fn find_in(keys: &dyn KeyStore, store: &Store) -> Result<Self, AdminError> {
         let device = DeviceKey::fetch(keys, &Entry::device())?;
         let key = device.public();
+        let mut refused = None;
         for seat in store.seats()? {
             let Ok(cert) = SeatCertificate::from_value(&seat.certificate) else {
                 continue;
@@ -154,10 +158,14 @@ impl Node {
                     change: None,
                 });
             }
+            refused = refused.or_else(|| refused_inception([first, second], &key));
         }
 
-        Err(AdminError::Node(
-            "the home holds a device key but the store no device seat it certified",
+        Err(refused.map_or(
+            AdminError::Node(
+                "the home holds a device key but the store no device seat it certified",
+            ),
+            AdminError::Key,
         ))
     }
 
@@ -167,7 +175,7 @@ impl Node {
         &self.device
     }
 
-    /// The device seat's writer.
+    /// The writer of the device seat in the personal room.
     #[must_use]
     pub fn device_writer(&self) -> WriterId {
         self.device_writer
@@ -229,8 +237,8 @@ impl Node {
     /// the room id from both, keeps the key in the home's key store,
     /// certifies the seat with the device key, and records, in one
     /// transaction, the create room act as the first event of the seat's
-    /// writer and the certificate record in this node's device seat. The
-    /// seat returned names the room.
+    /// writer and the certificate record in this node's device seat in
+    /// its personal room. The seat returned names the room.
     ///
     /// # Errors
     ///
@@ -270,9 +278,9 @@ impl Node {
         Ok(record)
     }
 
-    /// Each room this node holds a device seat in that its device key
-    /// certified, with that seat's writer: the personal room first, then
-    /// the others by writer id.
+    /// Each room where this node's device key certified a device seat,
+    /// with that seat's writer: the personal room first, then the others
+    /// by writer id.
     ///
     /// # Errors
     ///
@@ -505,7 +513,7 @@ impl Staged {
         if store.seat(record.writer)?.is_some() {
             return Ok(record);
         }
-        let minted = KeyEvent::minted(&self.device, &self.recovery.public())?;
+        let minted = KeyEvent::minted(&self.device, self.recovery.public())?;
         let room_act = json!({"room": room.to_string(), "nonce": hex(&nonce)});
         let new_events = [
             new_event(
@@ -568,7 +576,7 @@ impl Staged {
         };
         let cert = self.certificate(old.room)?;
         let record = seat_record(&cert);
-        let minted = KeyEvent::minted(&self.device, &self.recovery.public())?;
+        let minted = KeyEvent::minted(&self.device, self.recovery.public())?;
         let new_events = [
             new_event(
                 draw(entropy)?,
@@ -605,8 +613,10 @@ impl Staged {
             Ok(_) => {}
         }
         let recovery = Entry::recovery();
-        if RecoveryKey::fetch(keys, &recovery).map(|k| k.public()).ok()
-            != Some(self.recovery.public())
+        let kept = RecoveryKey::fetch(keys, &recovery);
+        if kept
+            .ok()
+            .is_none_or(|k| k.public() != self.recovery.public())
         {
             replace(keys, &recovery, |e| self.recovery.keep(keys, e))?;
         }
@@ -674,6 +684,23 @@ pub(crate) fn begins_genesis(event: Option<&Stored>, key: &PublicKey) -> bool {
         .and_then(|s| s.content.as_ref())
         .and_then(|c| KeyEvent::from_value(c).ok())
         .is_some_and(|e| e.check_minted(key).is_ok())
+}
+
+/// Why the first key event among `events`, a device seat's first two, is
+/// refused as the inception of `key` for a signature algorithm it names
+/// or lacks, as an older format's is; none when it is not.
+fn refused_inception(events: [Option<Stored>; 2], key: &PublicKey) -> Option<KeyError> {
+    events
+        .iter()
+        .flatten()
+        .filter(|s| s.link.header.kind == EventKind::KeyEvent)
+        .filter_map(|s| s.content.as_ref())
+        .filter_map(|c| {
+            KeyEvent::from_value(c)
+                .and_then(|e| e.check_minted(key))
+                .err()
+        })
+        .find(KeyError::is_algorithm_refusal)
 }
 
 /// The store's record of the seat `cert` certifies.

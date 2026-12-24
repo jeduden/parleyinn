@@ -1,9 +1,10 @@
 //! `parinn pin add|edit|unpin|list` (§9.5): a pin is text a principal adds
 //! in a widening act at a terminal (PIN-01, OWN-12), recorded as an
-//! `operator` event in this node's device seat in the pin's room, one it
-//! created or its personal room; an edit adds a version and
+//! `operator` event in this node's device seat in the pin's room, the
+//! personal room or one the principal created; an edit adds a version and
 //! keeps every earlier one (PIN-04). No other verb, tool or file makes or
-//! changes a pin (I2). `pin list` whose output is not a terminal is a
+//! changes a pin but `parinn intent set`, for a room's intent, and an
+//! accepted configuration (I2). `pin list` whose output is not a terminal is a
 //! recall tool: it writes the events holding each pin's current version and
 //! the pin candidates inside the envelope and records the recall (OWN-12,
 //! RCL-07).
@@ -19,6 +20,7 @@ use serde_json::json;
 
 use crate::act::{Taking, at_terminal};
 use crate::event::inline;
+use crate::intent::place_intent;
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, recall, written};
 
 /// The pin type and priority a pin takes when the person names none.
@@ -52,6 +54,9 @@ fn parse_add(args: impl Iterator<Item = String>) -> Result<Add, String> {
                 add.pin_type = args.next().ok_or("--type wants a pin type")?;
                 if !pin::is_type(&add.pin_type) {
                     return Err(format!("{:?} is no pin type", add.pin_type));
+                }
+                if add.pin_type == pin::INTENT {
+                    return Err("an intent is set with parinn intent set".to_owned());
                 }
             }
             "--priority" => {
@@ -138,9 +143,9 @@ fn checked(
         ));
     }
     check_pin_text(taking, ctx, operation, &parsed.text, stderr)?;
-    // This node has a device seat, and so the pin capability, in its
-    // personal room and in each room it created, until a device seat can
-    // join another (LANE-23, LANE-26).
+    // Until a device seat can join a room, the principal has a device seat
+    // of this node, and so the pin capability, in the personal room and in
+    // each room they created here (LANE-23, LANE-26).
     let seats = taking
         .node
         .device_seats(&taking.store)
@@ -198,10 +203,10 @@ fn check_pin_text(
     Ok(())
 }
 
-/// Whether the redaction patterns in force would change `text`, which is
+/// Whether the redaction rules in force would change `text`, which is
 /// then stored neither verbatim with a secret nor altered (SEC-08,
 /// PIN-03). Errs, with the exit code reported, while the principal's
-/// configuration fails or the patterns do not compile.
+/// configuration fails or the redaction rule set does not compile.
 pub(crate) fn holds_secret(
     taking: &Taking,
     ctx: &Context,
@@ -252,8 +257,9 @@ fn parse_change(
 }
 
 /// The home opened for an act on the pin at `address`, and that pin's
-/// type and writer, the writer its acts are in. The pin must be pinned here: a pin of no such address, or
-/// unpinned, is refused, audited and counted.
+/// type and writer, the writer its acts are in. The pin must be pinned
+/// here: a pin of no such address, or unpinned, is refused, audited and
+/// counted.
 fn held(
     ctx: &Context,
     operation: &'static str,
@@ -396,7 +402,8 @@ pub(crate) fn vet_declared(
 /// most recently added pin that had a version with it has the declared pin
 /// type and pin priority. A pin held already with another pin type
 /// or pin priority is said so: a pin keeps both, and only an unpin then a
-/// new pin changes them (PIN-01, ADM-04, PIN-04).
+/// new pin changes them (PIN-01, ADM-04, PIN-04). So is an intent while
+/// the room has one, which it keeps (LANE-35).
 pub(crate) fn place_declared(
     taking: &mut Taking,
     ctx: &Context,
@@ -412,8 +419,11 @@ pub(crate) fn place_declared(
     let mut placed: Vec<String> = Vec::new();
     for (slot, add) in declared_adds(settings) {
         let declared_before = before.iter().any(|(s, b)| *s == slot && b.text == add.text);
-        match held.iter().find(|p| p.text == add.text) {
-            Some(p) if p.pin_type != add.pin_type || p.priority != add.priority => {
+        let differs = |p: &&Pin| p.pin_type != add.pin_type || p.priority != add.priority;
+        // Of the pins with its text, the declared pin itself comes first.
+        let same_text = held.iter().filter(|p| p.text == add.text);
+        match same_text.min_by_key(differs) {
+            Some(p) if differs(&p) => {
                 // Audited and counted: only an unpin then a new pin changes
                 // either (PIN-04).
                 rejected(
@@ -429,9 +439,16 @@ pub(crate) fn place_declared(
             None if declared_before
                 && pin::last_pinned_as(&acts, &add.text, &add.pin_type, add.priority) => {}
             None => {
-                placed.push(add.text.clone());
-                place(taking, ctx, operation, add, stderr)?;
-                added += 1;
+                let text = add.text.clone();
+                let address = if add.pin_type == pin::INTENT {
+                    place_intent(taking, ctx, operation, add, stderr)?
+                } else {
+                    Some(place(taking, ctx, operation, add, stderr)?)
+                };
+                if address.is_some() {
+                    placed.push(text);
+                    added += 1;
+                }
             }
         }
     }
@@ -484,8 +501,9 @@ fn list(
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
-    // A listing off a terminal is a recall, and recall reaches no room
-    // a run has no seat in (RCL-05): the personal room's pins alone.
+    // A listing off a terminal is a recall, which extends to none of the
+    // principal's rooms the agent has no seat in (RCL-05): the personal
+    // room's pins alone.
     let acts = match ctx.terminal {
         true => pin::acts(&taking.store, &taking.node),
         false => act::acts(&taking.store, &taking.node),
@@ -533,7 +551,7 @@ fn recall_listing(
 }
 
 /// Audits and counts a refused pin act as `detail` says, and exits `code`.
-fn rejected(
+pub(crate) fn rejected(
     ctx: &Context,
     operation: &'static str,
     detail: &'static str,
@@ -586,7 +604,7 @@ fn write_listing(
             format!(" in room {}", pin.room)
         };
         let line = format!(
-            "{address} v{version} {kind} {priority} {standing}{room}: {}",
+            "{address} v{version} {kind} {priority}{room} {standing}: {}",
             pin.text
         );
         writeln!(out, "{line}")?;

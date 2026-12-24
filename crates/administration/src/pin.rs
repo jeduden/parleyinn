@@ -50,6 +50,16 @@ pub fn is_type(pin_type: &str) -> bool {
     TYPES.contains(&pin_type)
 }
 
+/// The pin type of an intent, a room's lead pin (LANE-20).
+pub const INTENT: &str = "intent";
+
+/// The intent on `room`'s pin list, if the room has one; it has at most
+/// one (LANE-35).
+#[must_use]
+pub fn intent_of<'a>(pins: &'a [Pin], room: &str) -> Option<&'a Pin> {
+    pins.iter().find(|p| p.pin_type == INTENT && p.room == room)
+}
+
 /// The most characters a pin's text holds (PIN-03; frozen in M2 with its
 /// evidence).
 pub const MAX_CHARS: usize = 1_000;
@@ -211,15 +221,16 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
         .collect()
 }
 
-/// The principal acts of every device seat this node holds, each
-/// writer's in seq order, the personal room's first: a pin's acts are in
-/// the writer of its room's device seat.
+/// The principal acts of each of this node's device seats, each writer's
+/// in seq order, the personal room's first: a pin's acts are in the
+/// writer of this node's device seat in the pin's room.
 ///
 /// # Errors
 ///
 /// Fails when the store does.
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
-    // A purge records its tombstone in the personal room's device seat.
+    // A purge records its tombstones in this node's device seat in its
+    // personal room, whatever room it purges.
     let devices = quarantine::device_writers(store, node.personal_room())?;
     let mut found = Vec::new();
     for (_, writer) in node.device_seats(store)? {
@@ -231,22 +242,26 @@ pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
 
 /// The pins the acts `acts`, each writer's in seq order, add and do not
 /// unpin, each at the version its last edit made. A pin is named by the
-/// address of its adding act, so writers' seqs never mix. An act that does not read as a pin,
-/// an edit or an unpin is none, and so is one naming a pin that is not
-/// there; an unpin act names only a pin of its own kind, `verdict_unpin`
-/// a verdict and `pin_unpin` any other (OWN-11).
+/// address of its adding act, so writers' seqs never mix. An act that
+/// does not read as a pin, an edit or an unpin is none, and so is one
+/// naming a pin that is not there. An edit or unpin counts only in the
+/// pin's own writer, so one room's device seat never edits or unpins
+/// another room's pin; an unpin act names only a pin of its own kind,
+/// `verdict_unpin` a verdict and `pin_unpin` any other (OWN-11). A
+/// room's intent is before its other pins (LANE-20).
 #[must_use]
 pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
     let mut pins: Vec<Pin> = Vec::new();
     for act in acts {
         match act.name.as_str() {
-            ADD => pins.extend(read(act)),
+            ADD => add(&mut pins, act),
             EDIT => edit(&mut pins, act),
             UNPIN => unpin(&mut pins, act, false),
             UNPIN_VERDICT => unpin(&mut pins, act, true),
             _ => {}
         }
     }
+    pins.sort_by_key(|p| p.pin_type != INTENT);
 
     pins
 }
@@ -272,11 +287,13 @@ pub fn last_pinned_as(acts: &[Recorded], text: &str, pin_type: &str, priority: u
         .is_some_and(|p| p.pin_type == pin_type && p.priority == priority)
 }
 
-/// The address of the pin an edit or unpin names.
+/// The address of the pin an edit or unpin names; none when that pin is
+/// not in the act's own writer.
 fn named(act: &Recorded) -> Option<Address> {
     let text = act.content.get("pin")?.as_str()?;
+    let (address, _) = Address::parse(text).ok()?;
 
-    Address::parse(text).ok().map(|(address, _)| address)
+    (address.writer == act.writer).then_some(address)
 }
 
 /// Whether `pin` is the one the act at `address` made.
@@ -325,6 +342,13 @@ fn read(act: &Recorded) -> Option<Pin> {
         text: field("text")?.to_owned(),
         earlier: Vec::new(),
     })
+}
+
+/// Adds the pin `act` holds. A second intent for a room whose pin list
+/// holds one is void: the room keeps the one it has (LANE-35).
+fn add(pins: &mut Vec<Pin>, act: &Recorded) {
+    let added = read(act);
+    pins.extend(added.filter(|p| p.pin_type != INTENT || intent_of(pins, &p.room).is_none()));
 }
 
 #[cfg(test)]

@@ -12,9 +12,10 @@
 //! read beside them, never into them (PRV-13).
 //!
 //! The acts are read from the device seats of the node's personal room
-//! alone: every device seat the node ever had lies there, those of
-//! another node lie in rooms of their own, and an act of another node
-//! is a request its principal applies, not a quarantine (I8, PEER-11).
+//! alone: this node records every quarantine there, whatever room it
+//! names, those of another node lie in rooms of their own, and an act of
+//! another node is a request its principal applies, not a quarantine
+//! (I8, PEER-11).
 //! Where a node identity change gave the node a second device seat, the
 //! genesis seat's acts come first.
 //!

@@ -154,7 +154,10 @@ structural fields and provenance; an accepted configuration keeps its
 settings but each configuration pin's text. The record keeps no
 recorder of an event, so no tombstone holds one. The other scopes and
 retention still keep principal acts; phase 11 settles that with the
-rest of ADM-07. A create room act holds no text and stays in place.
+rest of ADM-07. The personal room's create room act holds no text and
+stays in place, which phase 11 adds to what ADM-07 says no scope
+covers; a created room's loses its title and keeps its room id and
+nonce.
 `--author` takes a seat's own writer, not the ingest seat beside it,
 as quarantine's does.
 

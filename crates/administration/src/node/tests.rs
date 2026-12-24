@@ -88,8 +88,14 @@ fn no_key_reaches_the_store() {
     let keys = fs::read_dir(home.keys()).unwrap();
     for entry in keys {
         let secret = fs::read_to_string(entry.unwrap().path()).unwrap();
-        let found = bytes.windows(secret.len()).any(|w| w == secret.as_bytes());
-        assert!(!found, "a key's seed is in the store");
+        // A recovery key's entry holds two seeds, each after its tag.
+        for seed in secret.split(',').map(|s| s.split_once(':')) {
+            let (_, seed) = seed.expect("a key store entry's seed has no algorithm tag");
+            let seed = seed.as_bytes();
+            assert_eq!(seed.len(), 64);
+            let found = bytes.windows(seed.len()).any(|w| w == seed);
+            assert!(!found, "a key's seed is in the store");
+        }
     }
 }
 
@@ -586,7 +592,7 @@ fn a_changed_node_identity_mints_new_keys_and_a_new_device_seat_in_the_personal_
     let minted = holds_the_change(&store, &old, &node);
     let new_recovery = RecoveryKey::fetch(&keys, &Entry::recovery()).unwrap();
     assert_ne!(new_recovery.public(), old_recovery.public());
-    assert_eq!(minted.recovery, new_recovery.public().digest());
+    assert_eq!(minted.recovery_key, new_recovery.public().digest());
     // Nothing is appended under an old key.
     assert_eq!(
         lengths(&store, &[old.device_writer(), ingest.writer]),
@@ -827,105 +833,80 @@ fn a_device_key_that_cannot_be_read_has_no_verifying_key() {
     );
 }
 
-#[test]
-fn a_created_room_s_first_act_is_its_device_seat_s_and_its_id_derives_from_the_seat_key() {
-    let dir = TempDir::new().unwrap();
-    let home = home(&dir);
-    let mut store = Store::open(&home.store()).unwrap();
-    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
-    let before = store.log(node.device_writer()).unwrap().len();
-
-    let seat = node
-        .create_room(&home, &mut store, "release", &mut OsEntropy)
-        .unwrap();
-
-    assert_ne!(seat.room, node.personal_room());
-    let log = store.log(seat.writer).unwrap();
-    assert_eq!(kinds(&log), [(EventKind::CreateRoom, Provenance::Operator)]);
-    let act = log[0].content.clone().unwrap();
-    assert_eq!(act["room"], json!(seat.room.to_string()));
-    assert_eq!(act["title"], json!("release"));
-    let cert = SeatCertificate::from_value(&seat.certificate).unwrap();
-    assert_eq!(
-        (cert.seat_kind, cert.ingest_seat, cert.room),
-        (SeatKind::Device, false, seat.room)
-    );
-    let nonce = record::digest::unhex(act["nonce"].as_str().unwrap()).unwrap();
-    assert_eq!(seat.room, RoomId::derive(cert.seat_key.as_bytes(), &nonce));
-    let kept = SeatKey::fetch(&files(&home), &Entry::seat(cert.seat_id())).unwrap();
-    assert_eq!(kept.public(), cert.seat_key);
-    let device = store.log(node.device_writer()).unwrap();
-    assert_eq!(device.len(), before + 1);
-    let record = device[before].content.clone().unwrap();
-    assert_eq!(record["writer"], json!(seat.writer.to_string()));
-    let report = crate::verify::verify(&store, &node.device().public()).unwrap();
-    assert_eq!(report.void_create_room_acts, []);
+/// `minted` as an older format wrote it: its recovery key's digest is a
+/// bare SHA-256 in a field `recovery`, and names no algorithm set.
+fn of_an_older_format(minted: &KeyEvent) -> Value {
+    let mut content = minted.to_value();
+    content.as_object_mut().unwrap().remove("recovery_key");
+    content["recovery"] = json!("a".repeat(64));
+    content
 }
 
-#[test]
-fn each_room_created_has_its_own_seat_nonce_and_id() {
-    let dir = TempDir::new().unwrap();
-    let home = home(&dir);
-    let mut store = Store::open(&home.store()).unwrap();
-    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
-
-    let first = node
-        .create_room(&home, &mut store, "a", &mut OsEntropy)
-        .unwrap();
-    let second = node
-        .create_room(&home, &mut store, "a", &mut OsEntropy)
-        .unwrap();
-
-    assert_ne!(first.room, second.room);
-    assert_ne!(first.writer, second.writer);
-    // A later start still finds the personal room, not a created one.
-    let again = Node::find(&home, &store).unwrap();
-    assert_eq!(again.personal_room(), node.personal_room());
-}
-
-#[test]
-fn the_node_s_device_seat_in_a_room_is_one_its_device_key_certified() {
-    let dir = TempDir::new().unwrap();
-    let home = home(&dir);
-    let mut store = Store::open(&home.store()).unwrap();
-    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
-    let created = node
-        .create_room(&home, &mut store, "a", &mut OsEntropy)
-        .unwrap();
-    // A run seat, and a device seat another key certified, are not it.
-    let ingest = node
-        .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
-        .unwrap();
-    let stranger = DeviceKey::mint(&mut OsEntropy).unwrap();
-    let key = SeatKey::mint(&mut OsEntropy).unwrap();
-    let foreign = RoomId::derive(key.public().as_bytes(), &[1; 16]);
-    let cert = SeatCertificate::issue(&stranger, &key, foreign, SeatKind::Device, false).unwrap();
+/// Records a device seat that `home`'s device key certified and whose
+/// log is `events`, in a store of its own.
+fn store_of(dir: &TempDir, home: &Home, events: &[(EventKind, Value)]) -> Store {
+    let keys = files(home);
+    let device = DeviceKey::fetch(&keys, &Entry::device()).unwrap();
+    let seat = SeatKey::mint(&mut OsEntropy).unwrap();
+    let room = RoomId::derive(seat.public().as_bytes(), &[0; 16]);
+    let cert = SeatCertificate::issue(&device, &seat, room, SeatKind::Device, false).unwrap();
+    let record = seat_record(&cert);
+    let mut store = Store::open(&dir.path().join("older.db")).unwrap();
+    let events: Vec<NewEvent> = events
+        .iter()
+        .map(|(kind, content)| new_event([1; 32], *kind, Provenance::Structural, content.clone()))
+        .collect();
     store
-        .add_seat_and_append(&seat_record(&cert), cert.writer_id(), &[])
+        .add_seat_and_append(&record, record.writer, &events)
         .unwrap();
-
-    let seats = node.device_seats(&store).unwrap();
-
-    assert_eq!(
-        seats,
-        [
-            (node.personal_room(), node.device_writer()),
-            (created.room, created.writer)
-        ]
-    );
-    assert!(seats.iter().all(|(_, w)| *w != ingest.writer));
+    store
 }
 
 #[test]
-fn a_room_whose_random_source_fails_records_nothing() {
+fn a_start_on_a_minted_key_event_of_an_older_format_is_an_algorithm_refusal() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let mut store = Store::open(&home.store()).unwrap();
     let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
-    let seats = store.seats().unwrap();
+    let log = store.log(node.device_writer()).unwrap();
+    let minted = KeyEvent::from_value(log[0].content.as_ref().unwrap()).unwrap();
+    let older = (EventKind::KeyEvent, of_an_older_format(&minted));
+    let change = NodeIdentityChange {
+        replaces: minted.key,
+        key: minted.key,
+        chain_head: SeenHead::new(log[0].link.header.address, log[0].link.hash),
+    };
+    let change = (EventKind::NodeIdentityChange, change.to_value());
 
-    let err = node.create_room(&home, &mut store, "a", &mut Failing);
+    for events in [vec![older.clone()], vec![change, older]] {
+        let dir = TempDir::new().unwrap();
+        let mut store = store_of(&dir, &home, &events);
 
-    assert!(err.is_err());
-    assert_eq!(store.seats().unwrap(), seats);
+        let err = Node::open(&home, &mut store, &mut OsEntropy).unwrap_err();
+
+        assert!(
+            matches!(&err, AdminError::Key(e) if e.is_algorithm_refusal()),
+            "{err}"
+        );
+        assert_eq!(
+            err.to_string(),
+            "recovery_key: a recovery key digest names no algorithm set, as an older format's does \
+             not; move the parinn home aside and regenerate it"
+        );
+    }
 }
+
+#[test]
+fn a_device_seat_that_begins_with_no_key_event_is_no_algorithm_refusal() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let mut store = store_of(&dir, &home, &[(EventKind::CreateRoom, json!({}))]);
+
+    let err = Node::open(&home, &mut store, &mut OsEntropy).unwrap_err();
+
+    assert!(matches!(err, AdminError::Node(_)), "{err}");
+}
+
+mod rooms;

@@ -2,6 +2,7 @@ use administration::pin::{Candidate, Pin};
 use record::id::Seq;
 
 use super::*;
+use crate::intent::HAS_INTENT;
 use crate::tests::{DEV, Process};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 use administration::home::Home;
@@ -97,6 +98,7 @@ fn add_refuses_what_it_cannot_read() {
         &[][..],
         &["a", "b"],
         &["t", "--type", "note"],
+        &["t", "--type", "intent"],
         &["t", "--type"],
         &["t", "--priority", "x"],
         &["t", "--priority"],
@@ -172,6 +174,17 @@ fn the_verb_wants_a_known_word_and_a_readable_command_line() {
     ] {
         assert_eq!(p.invoke(args, &DEV).0, EXIT_USAGE, "{args:?}");
     }
+}
+
+#[test]
+fn an_intent_is_not_added_as_a_pin_and_the_error_names_its_command() {
+    let p = Process::new();
+
+    let said = p.invoke(&["pin", "add", "--type", "intent", "Ship it"], &DEV);
+
+    let why = "parinn pin add: an intent is set with parinn intent set\n";
+    assert_eq!(said, (EXIT_USAGE, String::new(), why.to_owned()));
+    assert_eq!(listed(&p), serde_json::json!([]));
 }
 
 #[test]
@@ -449,6 +462,66 @@ fn a_declared_pin_held_already_with_another_type_says_its_change_waits() {
 }
 
 #[test]
+fn a_second_declared_intent_is_refused_at_each_acceptance_and_the_rest_is_pinned() {
+    let p = Process::new();
+    p.configure(
+        "[configuration_pin.a]\ntext = \"Ship CSV export\"\ntype = \"intent\"\n\
+         [configuration_pin.b]\ntext = \"Ship PDF export\"\ntype = \"intent\"\n\
+         [configuration_pin.c]\ntext = \"Run the tests\"\n",
+    );
+
+    for pinned in [2, 0] {
+        let (code, out, err) = p.invoke(&["configuration", "accept", "--json"], &DEV);
+
+        assert_eq!(code, EXIT_OK, "{err}");
+        let shown: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(shown["pinned"], pinned, "{out}");
+        let why = format!("parinn configuration accept: refused: {HAS_INTENT}\n");
+        assert_eq!(err, why);
+    }
+    let shown = listed(&p);
+    let texts: Vec<_> = shown
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| &p["text"])
+        .collect();
+    assert_eq!(texts, ["Ship CSV export", "Run the tests"]);
+}
+
+#[test]
+fn a_declared_pin_held_beside_an_intent_of_its_text_is_not_refused() {
+    let p = Process::new();
+    p.configure(ONE_DECLARED);
+    accepted(&p);
+    let room = listed(&p)[0]["room"].as_str().unwrap().to_owned();
+    let (code, _, err) = p.invoke(&["intent", "set", &room, "Run the tests"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let before = listed(&p);
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert_eq!(listed(&p), before);
+}
+
+#[test]
+fn a_declared_intent_since_edited_is_not_refused_at_the_next_acceptance() {
+    let p = Process::new();
+    p.configure(&format!("{ONE_DECLARED}type = \"intent\"\n"));
+    accepted(&p);
+    let at = listed(&p)[0]["address"].as_str().unwrap().to_owned();
+    let (code, _, err) = p.invoke(&["pin", "edit", &at, "Run every test"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let before = listed(&p);
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert_eq!(listed(&p), before);
+}
+
+#[test]
 fn a_store_that_takes_no_pin_act_fails_the_acceptance_after_its_own_act() {
     let p = Process::new();
     p.configure("[configuration_pin.a]\ntext = \"Run the tests\"\n");
@@ -533,7 +606,7 @@ fn acts_beside(p: &Process, address: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_pin_in_a_created_room_is_recorded_by_that_room_s_device_seat() {
+fn a_pin_in_a_created_room_is_recorded_by_this_node_s_device_seat_in_it() {
     let p = Process::new();
     let personal = added(&p, "personal pin");
     let room = created(&p);
@@ -548,7 +621,7 @@ fn a_pin_in_a_created_room_is_recorded_by_that_room_s_device_seat() {
     assert_eq!(shown[1]["room"], room.as_str());
     let (_, text, _) = p.invoke(&["pin", "list"], &DEV);
     assert!(text.contains(&format!(
-        "{at} v1 constraint 1 qualifying in room {room}: room pin
+        "{at} v1 constraint 1 in room {room} qualifying: room pin
 "
     )));
     assert!(text.contains(&format!(
@@ -577,7 +650,7 @@ fn an_edit_and_an_unpin_of_a_room_s_pin_are_that_room_s_acts() {
 }
 
 #[test]
-fn a_pin_in_a_room_this_node_holds_no_device_seat_in_is_refused() {
+fn a_pin_in_a_room_where_this_node_has_no_device_seat_is_refused() {
     let p = Process::new();
     created(&p);
     let unknown = record::id::RoomId::derive(&[9; 32], &[9; 16]).to_string();
