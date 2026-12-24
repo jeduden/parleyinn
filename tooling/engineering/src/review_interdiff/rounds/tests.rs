@@ -102,14 +102,16 @@ fn an_interdiff_round_runs_the_changed_file_carries_the_rest_and_requests_change
         &inter(&good, out, &plain, Some(NEXT)),
         "does not say it is one and carry"
     ));
-    let unmarked = ReviewOutcome {
-        findings: vec![],
-        ..good_outcome()
-    };
-    assert!(mentions(
-        &inter(&good, out, &unmarked, Some(NEXT)),
-        "does not say it is one and carry"
-    ));
+    let mut bare = good_outcome();
+    bare.findings[0].body = format!("{CARRIED} x");
+    let mut lost = good_outcome();
+    lost.findings.clear();
+    for unmarked in [bare, lost] {
+        assert!(mentions(
+            &inter(&good, out, &unmarked, Some(NEXT)),
+            "does not say it is one and carry"
+        ));
+    }
     assert!(mentions(
         &inter(&good, out, &good_outcome(), None),
         "keeps no round of its own head"
@@ -308,14 +310,16 @@ fn a_dropped_file_s_open_finding_must_be_carried_and_its_path_named_in_the_summa
     };
 
     assert!(dropped(out, &outcome, said).is_empty());
-    let lost = ReviewOutcome {
-        findings: vec![],
-        ..outcome.clone()
-    };
-    assert!(mentions(
-        &dropped(out, &lost, said),
-        "loses the open finding"
-    ));
+    let mut bare = outcome.clone();
+    bare.findings[0].body = format!("{CARRIED} x");
+    let mut lost = outcome.clone();
+    lost.findings.clear();
+    for unmarked in [bare, lost] {
+        assert!(mentions(
+            &dropped(out, &unmarked, said),
+            "loses the open finding"
+        ));
+    }
     assert!(mentions(
         &dropped("verdict=approve\nround=interdiff\n", &outcome, said),
         "loses the open finding"
