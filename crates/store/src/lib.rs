@@ -24,6 +24,7 @@ mod copy;
 pub mod hook;
 mod index_and_seats;
 mod integrity;
+mod long_line;
 mod merge;
 mod origin;
 pub mod payload;
@@ -59,7 +60,8 @@ use serde_json::Value;
 pub use hook::{
     Held, Observation, PromptCommitment, Side, WorktreeDigest, WorktreeMatch, WorktreeMatchState,
 };
-pub use payload::{Disk, OsDisk, Payloads};
+pub use long_line::{HeldContent, HeldLine, LongText};
+pub use payload::{Disk, OsDisk, PayloadReference, Payloads};
 pub use purge::{Erase, Finished, Purged};
 pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};
 pub use search::rank::Hit;
@@ -306,16 +308,6 @@ pub struct Stored {
     /// Where its content went when above the payload threshold.
     pub payload: Option<PayloadReference>,
     pub transcript_timestamp: Option<String>,
-}
-
-/// What an event keeps of content it put in the payload store: the
-/// payload's name and size, and the content's preview (REC-09).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PayloadReference {
-    pub name: String,
-    /// The payload's length in bytes: its content's canonical encoding.
-    pub size: u64,
-    pub preview: String,
 }
 
 /// A seat that writes in this store: its writer, id, room and seat
@@ -616,6 +608,19 @@ impl Out<'_> {
         new_events: &[NewEvent],
         close: bool,
     ) -> Result<Vec<Address>, StoreError> {
+        self.append_with(tx, writer, new_events, None, close)
+    }
+
+    /// [`Self::append_chunk`], the text of the first of `new_events` read
+    /// from `long` when it is given.
+    fn append_with(
+        &self,
+        tx: &Transaction<'_>,
+        writer: WriterId,
+        new_events: &[NewEvent],
+        mut long: Option<&mut dyn LongText>,
+        close: bool,
+    ) -> Result<Vec<Address>, StoreError> {
         refuse_unsupported(tx, writer)?;
         let (mut next, mut prev_hash) = newest(tx, writer)?;
         let mut heads = advanced_heads(tx, writer)?;
@@ -630,17 +635,19 @@ impl Out<'_> {
         for new in new_events {
             let seq = Seq::new(next).ok_or(StoreError::Full(writer))?;
             let address = Address::new(writer, seq);
-            let canonical = canonical::encode(&new.content).map_err(StoreError::Encoding)?;
+            let (commitment, body) = match long.take() {
+                Some(text) => self.long_body(address, new, text)?,
+                None => self.body(address, new)?,
+            };
             let header = EventHeader {
                 address,
                 kind: new.kind,
                 provenance: new.provenance.clone(),
                 prev_hash,
                 heads: std::mem::take(&mut heads),
-                commitment: commit_encoded(&new.commitment_key, &canonical),
+                commitment,
             };
             let hash = header.hash();
-            let body = self.body(address, new, canonical)?;
             insert_event(&mut inserts, &header, hash, new, &body)?;
             let open = match indexing.as_mut() {
                 Some(open) => open,
@@ -661,18 +668,14 @@ impl Out<'_> {
         Ok(out)
     }
 
-    /// Where the event at `address` keeps the content whose canonical
-    /// encoding is `canonical`: inline, or, above the payload threshold,
-    /// in the payload store, written now, with the row keeping its
-    /// reference.
-    fn body(
-        &self,
-        address: Address,
-        new: &NewEvent,
-        canonical: String,
-    ) -> Result<Body, StoreError> {
+    /// The commitment to the content of the event at `address`, and where
+    /// that content goes: inline, or, above the payload threshold, in the
+    /// payload store, written now, with the row keeping its reference.
+    fn body(&self, address: Address, new: &NewEvent) -> Result<(Commitment, Body), StoreError> {
+        let canonical = canonical::encode(&new.content).map_err(StoreError::Encoding)?;
+        let commitment = commit_encoded(&new.commitment_key, &canonical);
         if canonical.len() <= self.threshold {
-            return Ok(Body::Inline(canonical));
+            return Ok((commitment, Body::Inline(canonical)));
         }
         let reference = PayloadReference {
             name: payload::name(&new.commitment_key),
@@ -683,7 +686,7 @@ impl Out<'_> {
             .write(&reference.name, canonical.as_bytes())
             .map_err(|source| StoreError::Payload { address, source })?;
 
-        Ok(Body::Payload(reference))
+        Ok((commitment, Body::Payload(reference)))
     }
 }
 

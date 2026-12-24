@@ -7,8 +7,10 @@ use serde_json::Value;
 use store::Store;
 
 use crate::tests::unread_acts::{lose_payloads, with_a_large_act};
-use crate::tests::{DEV, Process, audited, recorded, refuse_audit};
+use crate::tests::{DEV, Process, audited, recorded};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
+
+mod noted;
 
 fn json(out: &str) -> Value {
     serde_json::from_str(out).unwrap()
@@ -35,15 +37,6 @@ fn refusals(p: &Process) -> Vec<(String, String)> {
     audited(p)
         .into_iter()
         .filter(|e| e.counter.as_deref() == Some("principal_act_refused"))
-        .map(|e| (e.operation, e.detail))
-        .collect()
-}
-
-/// The operation and detail of each act `p`'s audit log notes, in order.
-fn notes(p: &Process) -> Vec<(String, String)> {
-    audited(p)
-        .into_iter()
-        .filter(|e| e.kind == audit::entry::PRINCIPAL_ACT)
         .map(|e| (e.operation, e.detail))
         .collect()
 }
@@ -550,7 +543,7 @@ fn a_store_that_takes_no_act_fails_the_verb() {
     let (code, out, err) = r.invoke(&["capture", "on"], &DEV);
     assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
     assert!(err.contains("refused by the test"), "{err}");
-    let noted: Vec<_> = notes(&r).into_iter().map(|(op, _)| op).collect();
+    let noted: Vec<_> = noted::notes(&r).into_iter().map(|(op, _)| op).collect();
     assert_eq!(
         noted,
         ["uninstall"],
@@ -623,39 +616,6 @@ fn capture_on_turns_capture_on_again_by_a_cut_act() {
             String::new()
         )
     );
-    assert_eq!(classes(&p), ["capture_off widening", "capture_on cut"]);
-}
-
-/// ADM-02: the audit log notes the act that turned capture off and the one
-/// that turned it on, so when this node recorded nothing shows there.
-#[test]
-fn the_audit_log_notes_each_act_that_turns_capture_off_or_on() {
-    let p = with_capture_off();
-
-    p.invoke(&["capture", "on"], &DEV);
-    p.invoke(&["capture", "on"], &DEV);
-
-    let noted = [
-        ("uninstall", "capture turned off"),
-        ("capture on", "capture turned on"),
-    ];
-    assert_eq!(
-        notes(&p),
-        noted.map(|(op, detail)| (op.to_owned(), detail.to_owned()))
-    );
-}
-
-/// I6: the act stands, so the command says which half failed.
-#[test]
-fn capture_on_fails_when_the_audit_log_takes_no_note_of_its_act() {
-    let p = with_capture_off();
-    refuse_audit(&p);
-
-    let (code, out, err) = p.invoke(&["capture", "on"], &DEV);
-
-    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
-    let said = "parinn capture on: the act is recorded, but the audit log took no note of it: ";
-    assert!(err.starts_with(said), "{err}");
     assert_eq!(classes(&p), ["capture_off widening", "capture_on cut"]);
 }
 

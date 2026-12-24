@@ -8,7 +8,7 @@ use store::StoreError;
 use testkit::TempDir;
 
 use super::*;
-use crate::act::{Act, ResidualRisk, record};
+use crate::act::{Act, Class, ResidualRisk, record};
 use crate::home::Home;
 use crate::node::Node;
 use crate::quarantine::Selector;
@@ -38,6 +38,7 @@ fn every_act() -> Vec<Act> {
         Act::QuarantineAdd {
             selector: selector.clone(),
             reason: "secret words".to_owned(),
+            class: Class::Cut,
         },
         Act::QuarantineRelease { selector },
         Act::Purge {
@@ -143,6 +144,7 @@ fn the_acts_in_the_log_read_where_the_content_of_a_large_one_is_lost() {
     let large = Act::QuarantineAdd {
         selector: Selector::Writer(writer),
         reason: "x".repeat(9000),
+        class: Class::Cut,
     };
     for act in [&large, &Act::CaptureOff] {
         record(&mut store, &node, act, &mut OsEntropy).unwrap();

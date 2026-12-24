@@ -1,0 +1,150 @@
+use std::io::{Read, Seek, SeekFrom};
+
+use record::digest::Digest;
+use testkit::TempDir;
+
+use super::*;
+
+const AWS: &str = "AKIAIOSFODNN7EXAMPLE";
+
+fn redactor() -> Redactor {
+    Redactor::new(&[]).unwrap().0
+}
+
+fn long(line: &str) -> Long {
+    Long {
+        offset: 0,
+        length: line.len() as u64 + 1,
+        digest: Digest::of(&[line.as_bytes(), b"\n"]),
+        terminated: true,
+    }
+}
+
+#[test]
+fn a_long_line_is_redacted_into_a_spool_that_leaves_no_file() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t.jsonl");
+    let line = format!("{{\"a\":\"{} {AWS}\"}}", "é".repeat(HEAD));
+    std::fs::write(&path, format!("{line}\n")).unwrap();
+    let spools = dir.path().join("spools");
+    std::fs::create_dir(&spools).unwrap();
+
+    let (mut text, head) = LongText::redact(&path, &spools, &long(&line), &redactor()).unwrap();
+
+    let whole = redactor().redact_line(&line);
+    assert_eq!(head.rules, whole.rules);
+    assert!(head.text.len() > DEFAULT_CAP && whole.text.starts_with(&head.text));
+    let mut spooled = String::new();
+    text.file().seek(SeekFrom::Start(0)).unwrap();
+    text.file().read_to_string(&mut spooled).unwrap();
+    assert_eq!(spooled, whole.text);
+    let comparable = text.comparable().unwrap();
+    assert_eq!(
+        comparable,
+        Skeleton::read(&mut spooled.as_bytes()).unwrap().text
+    );
+    assert!(comparable != spooled && comparable.contains("\\u0000cut:"));
+    assert_eq!(std::fs::read_dir(&spools).unwrap().count(), 0);
+}
+
+#[test]
+fn a_line_that_changed_or_a_spool_that_cannot_be_made_fails() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t.jsonl");
+    std::fs::write(&path, "abc\n").unwrap();
+
+    let changed = LongText::redact(&path, dir.path(), &long("abd"), &redactor());
+    let unspooled = LongText::redact(&path, &dir.path().join("none"), &long("abc"), &redactor());
+    let unread = LongText::redact(
+        &dir.path().join("none"),
+        dir.path(),
+        &long("a"),
+        &redactor(),
+    );
+
+    assert!(matches!(changed, Err(IngestError::Changed { .. })));
+    assert!(matches!(unspooled, Err(IngestError::Spool(_))));
+    assert!(matches!(unread, Err(IngestError::Read { .. })));
+}
+
+#[test]
+fn a_redaction_that_fails_is_said_as_a_change_only_when_the_line_changed() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t.jsonl");
+    // Cut short since it was surveyed.
+    std::fs::write(&path, "ab\n").unwrap();
+    let changed = LongText::redact(&path, dir.path(), &long("abcd"), &redactor());
+    // The bytes surveyed, which are no UTF-8.
+    let bytes = b"ab\xff\n";
+    std::fs::write(&path, bytes).unwrap();
+    let same = Long {
+        digest: Digest::of(&[bytes]),
+        ..long("abc")
+    };
+    let unread = LongText::redact(&path, dir.path(), &same, &redactor());
+
+    assert!(matches!(changed, Err(IngestError::Changed { .. })));
+    assert!(matches!(
+        unread,
+        Err(IngestError::Read { source, .. }) if source.kind() == io::ErrorKind::InvalidData
+    ));
+}
+
+#[test]
+fn a_head_that_would_cut_a_character_ends_before_it() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t.jsonl");
+    for pad in ["", "x"] {
+        let line = format!("{{\"a\":\"{pad}{}\"}}", "é".repeat(HEAD));
+        std::fs::write(&path, format!("{line}\n")).unwrap();
+
+        let (_, head) = LongText::redact(&path, dir.path(), &long(&line), &redactor()).unwrap();
+
+        assert!(line.starts_with(&head.text) && head.text.len() > DEFAULT_CAP);
+    }
+}
+
+#[test]
+fn a_spool_takes_a_name_no_file_holds_and_gives_up_past_its_names() {
+    let dir = TempDir::new().unwrap();
+    for n in 0..NAMES {
+        let name = format!(".spool-{}-{n}", std::process::id());
+        std::fs::write(dir.path().join(name), "").unwrap();
+    }
+
+    let err = spool(dir.path()).unwrap_err();
+
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+}
+
+#[test]
+fn a_spool_whose_first_name_is_taken_takes_the_next() {
+    let dir = TempDir::new().unwrap();
+    let taken = format!(".spool-{}-0", std::process::id());
+    std::fs::write(dir.path().join(&taken), "other").unwrap();
+
+    spool(dir.path()).unwrap();
+
+    let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+    assert_eq!(left.len(), 1, "its own name is gone, the other's stays");
+}
+
+#[test]
+fn a_line_not_redacted_is_said_as_the_change_read_or_spool_that_failed() {
+    let failed = || StreamError::Read(io::Error::other("no"));
+    let path = Path::new("t.jsonl");
+
+    assert!(matches!(
+        unread(path, true, failed()),
+        IngestError::Changed { .. }
+    ));
+    assert!(matches!(
+        unread(path, false, failed()),
+        IngestError::Read { .. }
+    ));
+    let full = StreamError::Write(io::Error::other("full"));
+    assert!(matches!(
+        unread(path, false, full),
+        IngestError::Spool(e) if e.to_string() == "full"
+    ));
+}

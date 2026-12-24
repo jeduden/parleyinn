@@ -14,6 +14,9 @@
 //! change replaced: after a node identity change (REC-24) the replaced
 //! key's writers read `peer`, and so do the new key's until a confirm
 //! counted under PRV-16 names its inception, which no M1 command makes.
+//! Only a change that begins a device seat of the personal room replaces
+//! a key, as REC-24 records it there. What a device seat in any other
+//! room says, such as another node's a copy brings, replaces none.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,7 +25,7 @@ use key::key_event::NodeIdentityChange;
 use key::signing::PublicKey;
 use record::digest::Digest;
 use record::event::EventKind;
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, RoomId, Seq, WriterId};
 use store::{Store, StoreError, Stored, StoredSeat};
 
 use crate::node::{begins_genesis, holds_inception};
@@ -64,9 +67,9 @@ pub struct KeySet {
 impl KeySet {
     /// The key set `store` holds for the node whose device key is
     /// `node_key`: that key alone, and only while its device seat begins
-    /// with its `minted` and no node identity change replaced it. A
-    /// device log of another node's, held in the store, is no key of
-    /// this one's.
+    /// with its `minted` and no node identity change that begins a device
+    /// seat of the same room, the personal room, replaced it. A device
+    /// log of another node's, held in the store, is no key of this one's.
     ///
     /// # Errors
     ///
@@ -74,7 +77,8 @@ impl KeySet {
     pub fn load(store: &Store, node_key: &PublicKey) -> Result<Self, StoreError> {
         let fingerprint = node_key.fingerprint();
         let mut device = None;
-        let mut replaced = false;
+        // The rooms whose device seats begin with a change from the key.
+        let mut replaced_in = BTreeSet::new();
         for seat in store.seats()? {
             let Some(cert) = SeatCertificate::from_value(&seat.certificate)
                 .ok()
@@ -84,13 +88,16 @@ impl KeySet {
             };
             let first = store.event(Address::new(seat.writer, Seq::FIRST))?;
             if cert.certifying_key == *node_key && begins_genesis(first.as_ref(), node_key) {
-                device = Some(seat.writer);
+                device = Some((seat.writer, cert.room));
             }
-            replaced |= identity_change(first.as_ref())
-                .is_some_and(|change| change.replaces == fingerprint);
+            if identity_change(first.as_ref()).is_some_and(|c| c.replaces == fingerprint) {
+                replaced_in.insert(cert.room);
+            }
         }
         let mut records = BTreeMap::new();
-        let device = device.filter(|_| !replaced);
+        let device = device
+            .filter(|(_, room)| !replaced_in.contains(room))
+            .map(|(writer, _)| writer);
         if let Some(writer) = device {
             records.insert(fingerprint, certificate_records(&store.log(writer)?));
         }
@@ -145,6 +152,7 @@ pub struct DeviceKeys {
 /// A device seat whose log holds its key's inception.
 struct DeviceSeat {
     writer: WriterId,
+    room: RoomId,
     key: Digest,
     /// The key its log's node identity change event says it replaced.
     replaces: Option<Digest>,
@@ -207,6 +215,52 @@ impl DeviceKeys {
     }
 }
 
+/// The fingerprints of the device keys `store` shows to be other nodes':
+/// each whose device seat, its log beginning with the key's inception,
+/// lies in a room other than the personal room of the node whose device
+/// key is `node_key`. The inception matters: a device seat of that node's
+/// may lie in any room it joined, but each whose log begins with a key's
+/// inception lies in the personal room, and so does a node clone's
+/// (REC-24), so no key of theirs is among these. The set is empty where
+/// that key's own device seat is not found: no room is then known to be
+/// another node's. It reads no whole log.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn device_keys_of_other_nodes(
+    store: &Store,
+    node_key: &PublicKey,
+) -> Result<BTreeSet<Digest>, StoreError> {
+    let fingerprint = node_key.fingerprint();
+    let seats = device_seats(store)?;
+    let Some(own) = seats.iter().find(|seat| seat.key == fingerprint) else {
+        return Ok(BTreeSet::new());
+    };
+
+    Ok(seats
+        .iter()
+        .filter(|seat| seat.room != own.room)
+        .map(|seat| seat.key)
+        .collect())
+}
+
+/// The personal room of the node whose device key is `node_key`: the one
+/// the key's device seat lies in, its log holding the key's inception.
+/// None where that seat is not found.
+pub(crate) fn personal_room(
+    store: &Store,
+    node_key: &PublicKey,
+) -> Result<Option<RoomId>, StoreError> {
+    let fingerprint = node_key.fingerprint();
+    let seats = device_seats(store)?;
+
+    Ok(seats
+        .iter()
+        .find(|seat| seat.key == fingerprint)
+        .map(|seat| seat.room))
+}
+
 /// The device seats in `store` whose logs hold their key's inception.
 fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
     let mut found = Vec::new();
@@ -225,6 +279,7 @@ fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
         }
         found.push(DeviceSeat {
             writer: seat.writer,
+            room: cert.room,
             key: cert.certifying_key.fingerprint(),
             replaces: identity_change(first.as_ref()).map(|c| c.replaces),
         });
@@ -234,7 +289,7 @@ fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
 }
 
 /// The node identity change event `event` holds, when it is one.
-fn identity_change(event: Option<&Stored>) -> Option<NodeIdentityChange> {
+pub(crate) fn identity_change(event: Option<&Stored>) -> Option<NodeIdentityChange> {
     event
         .filter(|s| s.link.header.kind == EventKind::NodeIdentityChange)
         .and_then(|s| s.content.as_ref())

@@ -889,10 +889,7 @@ fn a_kept_cause_is_redacted_and_held_to_what_an_audit_entry_shows() {
 fn ingest_says_which_prompt_match_it_cannot_audit() {
     let mut p = Process::new();
     let path = prompt_matched_twice(&mut p);
-    // Nothing was audited yet, so a file takes the audit log's place.
-    let audit_dir = p.parinn_home().join("audit");
-    fs::write(&audit_dir, "").unwrap();
-    crate::tests::set_mode(&audit_dir, 0o600);
+    crate::tests::break_the_audit_log(&p);
 
     let (_, _, err) = p.invoke(&["ingest", "--path", &path.display().to_string()], &DEV);
 

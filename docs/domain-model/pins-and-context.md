@@ -44,12 +44,13 @@ summary: >-
   its own name, such as the **restore block limit** (INJ-07), CMP-05's
   wall-clock and memory limits, SEC-04's query deadline, the output caps
   (RCL-03, CMP-06) and SEC-08's **redaction scan limit**: eight times a text's
-  length, the most one redaction reads of it (I9). A text that reaches it is
+  length, the most one redaction scans of it (I9). A text that reaches it is
   not written: a fixed marker, which names the limit and no rule, stands for
   it, and it is counted, as a dropped operation (I6), as
   `redaction_scan_limited`, not `redactions`. In a transcript line only the
-  string that reaches it is replaced. The count
-  covers each text written to the record, the audit log or the log; a text
+  string that reaches it is replaced; a string of a streamed line too long to
+  be held whole counts as reaching it in the further cases SEC-05 names. The
+  count covers each text written to the record, the audit log or the log; a text
   only hashed or compared is not counted. I9's defined
   budgets are these named budgets and limits;
   the latency targets of NFR-01, NFR-03 and NFR-15 are targets, not budgets,
@@ -69,8 +70,9 @@ summary: >-
 - **Intent**: A room's lead pin, of type `intent`: a goal, its criteria and
   optionally the paths it is meant to change. Only the owner's principal act
   changes it (LANE-20, LANE-26). But for a stamped version, it restores only by
-  its newest version (PIN-10); after a change of ownership, until the new owner
-  revises it, it restores only to its stampers' agents (LANE-11).
+  its newest version that PIN-10 does not count as absent; after a change of
+  ownership, until the new owner revises it, it restores only to its stampers'
+  agents (LANE-11).
 - **Criterion**: One acceptance condition of an intent, with a stable id.
 - **Stake**: A pin of type `stake` stating what its author works on (LANE-26).
 - **Title, labels**: Room state the owner's device seat or a moderator sets: a

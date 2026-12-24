@@ -5,7 +5,9 @@
 
 use cucumber::gherkin::Step;
 use cucumber::{then, when};
-use engineering::{outcome, review_evaluation, review_workflow, stability_measurement};
+use engineering::{
+    outcome, review_evaluation, review_kept_evaluation, review_workflow, stability_measurement,
+};
 
 use crate::World;
 use crate::engineering::eng;
@@ -40,10 +42,11 @@ fn every_component_has_its_cases(w: &mut World) -> Result<(), String> {
 )]
 fn every_case_applies_and_dispatches(w: &mut World) -> Result<(), String> {
     let dir = testkit::TempDir::new().map_err(|e| e.to_string())?;
-    outcome(review_evaluation::named_skill_loads(dir.path())?)?;
-    outcome(review_evaluation::cases_apply_and_dispatch(
+    let mut problems = review_evaluation::named_skill_loads(dir.path())?;
+    problems.extend(review_evaluation::cases_apply_and_dispatch(
         eng(w).checkout()?,
-    ))
+    ));
+    outcome(problems)
 }
 
 #[then(
@@ -87,10 +90,15 @@ fn a_generalist_s_other_severity_fails(_w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^a case that fails is a blocking finding at its component's file, naming the case, the model and the first failure$"
+    regex = r"^a case that fails is a blocking finding at its component's file, naming the case, the model and the first failure, and a review that reuses an earlier review's outcome runs the cases again unless the earlier review decided them all under an equal reviewer evaluation plan$"
 )]
-fn a_failed_case_is_a_blocking_finding(_w: &mut World) -> Result<(), String> {
-    outcome(review_evaluation::failed_case_is_a_blocking_finding())
+fn a_failed_case_is_a_blocking_finding(w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| e.to_string())?;
+    outcome(review_evaluation::failed_case_is_a_blocking_finding())?;
+    outcome(review_kept_evaluation::kept_evaluation_problems(
+        eng(w).checkout()?,
+        work.path(),
+    )?)
 }
 
 #[then(

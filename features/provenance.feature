@@ -454,3 +454,47 @@ Feature: Provenance and trust (PRV)
     When two "minted anew" inceptions wait, and the person runs "parinn device-key rotate" to record a "recovered"
     Then it is refused until the person names one "minted anew" by digest, after ParleyInn shows the seat that recorded each, whether the replaced key is in the key store, each certificate record after its chain head and each pin that would start restoring, with its text escaped
     And a recorded I2 security review of this requirement exists before it ships
+
+  @PRV-19 @P0 @I2 @I6 @I8 @I10 @pending
+  Scenario Outline: keys are composites, signatures are hybrid, and a node rejects an Ed25519-only object, counted and audited, whatever a setting says
+    Given an isolated ParleyInn home with no authenticator
+    And every setting and managed-policy listing ParleyInn reads is at its most permissive
+    When ParleyInn starts for the first time
+    Then the device key is a composite of an Ed25519 key and an ML-DSA-87 key, and its fingerprint covers both
+    And each principal key, token key, confirmation key, sandbox signer key and CI key the node accepts is such a composite too
+    And its seat certificates and key events carry both signatures over the same bytes, naming the algorithm set
+    And the seat certificate of a composite seat key, or a seat-key rotation carrying the replaced seat key's own Ed25519 and post-quantum signatures beside the new key's, covers both its public keys, and no declaration the seat key alone signs adds one
+    And a seat certificate or seat-key rotation that leaves either public key out is rejected, counted and audited
+    And a composite seat key whose post-quantum half is of an algorithm REC-30's registry does not name is rejected, counted and audited
+    When an "<object>" signed with Ed25519 alone reaches the node
+    Then the node rejects it, it takes no effect, and an audit entry and the failure count record the rejection
+    When the same object arrives naming only Ed25519 as its algorithm set, while its signing key declared Ed25519 and ML-DSA-87
+    Then it is rejected the same way
+    When the same object arrives signed by a key that declared Ed25519 alone
+    Then it is rejected the same way
+    When the same object arrives with one of its two signatures valid and the other not verifying under the declared public key
+    Then it is rejected the same way
+    When the same object arrives with a hybrid signature by a key that declared Ed25519 and ML-DSA-87
+    Then it is accepted
+    And a commit signature, an authenticator's presence proof and LANE-15's binding statement signed with a commit-signing identity are not rejected as Ed25519-only, and no rejection is counted or audited for them
+    And a short-term seal, one Ed25519 signature over this node's own writer, is accepted
+    And a seat key's Ed25519 countersignature of a seat certificate is accepted only beside both signatures of that certificate, and trust in the seat key rests on those two of the certifying device or token key, never on the countersignature
+    And a sealed range another node or a paired phone made whose head only a short-term seal covers is rejected, counted and audited
+    And "parinn result-receipt check" refuses a result receipt, a token certificate or a line of the device key list that is Ed25519-only, counted and named
+    And an accepted line of the device key list carries both public keys, each naming its algorithm
+    And a recorded I2 security review of this requirement exists before it ships
+
+    Examples:
+      | object                               |
+      | key event                            |
+      | seat certificate                     |
+      | device certificate                   |
+      | token certificate                    |
+      | service-account certificate          |
+      | principal act                        |
+      | room act                             |
+      | long-term seal                       |
+      | result receipt                       |
+      | confirm signed by a confirmation key |
+      | sandbox state                        |
+      | CI attestation                       |

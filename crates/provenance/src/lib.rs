@@ -53,7 +53,7 @@ const NOT_TYPED: [&str; 5] = [
 
 /// The markers of slash command output the harness writes as a `user`
 /// line.
-const COMMAND_OUTPUT: [&str; 2] = ["<local-command-stdout>", "<local-command-stderr>"];
+pub const COMMAND_OUTPUT: [&str; 2] = ["<local-command-stdout>", "<local-command-stderr>"];
 
 /// The longest tool or server name a header carries.
 const NAME_LIMIT: usize = 64;

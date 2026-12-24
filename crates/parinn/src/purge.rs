@@ -235,7 +235,7 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
         };
         ctx.audit(&said).map_err(|e| {
             backups::warn(ctx, stderr);
-            unnoted(e)
+            unnoted(&act_at, e)
         })?;
     }
     audit_refusals(ctx, &selection.kept);
@@ -342,10 +342,11 @@ fn chosen(
     }
 }
 
-/// The failure to note a recorded purge in the audit log.
-fn unnoted(e: impl std::fmt::Display) -> Failure {
+/// The failure to note the purge recorded at `act` in the audit log
+/// (OPS-07).
+fn unnoted(act: &str, e: impl std::fmt::Display) -> Failure {
     plain(format!(
-        "the purge is recorded, but the audit log took no note of it: {e}"
+        "the act is recorded at {act}, but the audit log took no note of it: {e}"
     ))
 }
 

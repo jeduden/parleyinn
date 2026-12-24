@@ -150,10 +150,11 @@ then look for its use.
 Ask the node's principal to do this at a terminal, on each node that
 holds the writer's log.
 
-`parinn purge`, `parinn uninstall` and unpinning a pin that restores are
-widening acts. ParleyInn refuses them while a run on the node leaves a
+`parinn purge`, `parinn uninstall` and a quarantine that removes a pin
+version from a restore block are widening acts. ParleyInn refuses them
+while a run on the node leaves a
 [residual risk](../srs/06a-threat-model.md) open that no risk acceptance
-covers, and today every recorded run leaves them all open (OWN-22). The
+covers. Today every recorded run leaves them all open (OWN-22). The
 principal decides whether to accept them with `parinn risk-acceptance
 record`, and takes that back afterwards with `parinn risk-acceptance
 withdraw`.
@@ -162,14 +163,19 @@ withdraw`.
    failed. Stop there, keep the home as it is, and ask for the output in
    the advisory, never in public: it can name transcript paths.
 2. `parinn quarantine add <selector> --reason <text>` takes the events
-   out of recall and keeps the record (SEC-12). The command takes one
-   selector: `--run <run>`, `--range <range>`, `--writer <writer>`,
-   `--author <seat>`, `--room <room>`, `--provenance <class>`, `--flag
-   <flag>` or `--since <time>`, a time such as `2026-01-01T00:00:00Z`
-   (test:
+   out of recall and restore blocks and keeps the record (SEC-12). The
+   command takes one selector: `--run <run>`, `--range <range>`,
+   `--writer <writer>`, `--author <seat>`, `--room <room>`,
+   `--provenance <class>`, `--flag <flag>` or `--since <time>`, a time
+   such as `2026-01-01T00:00:00Z` (test:
    `the_command_line_names_a_verb_one_selector_and_a_reason`).
-   A pin among them still restores today, so also run
-   `parinn pin unpin <pin>`.
+   A pin then restores by its newest version that is not quarantined, if
+   it has one. The command names that version and its address, so
+   quarantine it too when it is bad (test:
+   `a_quarantined_pin_leaves_the_restore_block_until_its_release`). A pin
+   version recorded later may still restore. When `parinn pin list` says
+   `quarantined but still restores`, run `parinn quarantine add` with that
+   selector again.
 3. To stop capture while the cause is open, run `parinn uninstall`,
    however ParleyInn was installed. From then on the node's hook handlers
    and MCP servers, those already running included, record none of its

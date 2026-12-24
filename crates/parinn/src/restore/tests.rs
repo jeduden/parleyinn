@@ -5,26 +5,13 @@ use administration::home::Home;
 use std::error::Error;
 
 use super::*;
+use crate::tests::unread_acts::{counted, with_an_unread_act_of_a_replaced_seat};
+use crate::tests::{DEV, Process};
 use administration::act;
 
 #[test]
 fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
-    let room = record::id::RoomId::derive(&[1; 32], &[0; 16]);
-    let pin = administration::pin::Pin {
-        writer: record::id::WriterId::derive(&[0; 32]),
-        earlier: Vec::new(),
-        current: record::id::Seq::new(1).unwrap(),
-        seq: record::id::Seq::new(1).unwrap(),
-        room: room.to_string(),
-        pin_type: "constraint".to_owned(),
-        priority: 1,
-        text: "b".to_owned(),
-    };
-    let budget = PinBudget {
-        seated: &[room],
-        max_model_tokens: 1_000,
-    };
-    let block = block(&pin_lines(&[pin], &budget).lines, &[]);
+    let block = block(&[], &[]);
     let answer: Value = serde_json::from_str(&answer(At::Compaction, &block)).unwrap();
 
     assert_eq!(
@@ -53,6 +40,25 @@ fn a_record_that_does_not_read_gives_no_block_and_is_audited_and_counted() {
     assert_eq!(entries[0].counter.as_deref(), Some("restore_failed"));
     assert_eq!(entries[0].operation, "hook SessionStart");
     assert_eq!(entries[0].detail, "node not found");
+}
+
+/// SEC-12, I6: a quarantine of a replaced device seat may exclude a pin
+/// version, so no block is built without reading it.
+#[test]
+fn an_act_of_a_replaced_device_seat_that_does_not_read_gives_no_block_and_is_audited() {
+    let (p, _) = with_an_unread_act_of_a_replaced_seat();
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = Store::open(&home.store()).unwrap();
+    let node = Node::find(&home, &store).unwrap();
+    let own = act::acts(&store, &node).unwrap();
+    assert_eq!(pin::pins(&own).len(), 1, "the node's own acts read");
+    drop(store);
+
+    let answer = of(&home, &sources(p.dir.path()), At::Compaction, 7);
+
+    assert_eq!(answer, "");
+    let failure = ("hook SessionStart".to_owned(), "acts not read".to_owned());
+    assert_eq!(counted(&p, "restore_failed"), [failure]);
 }
 
 /// Settings layers under `dir`, where no file is yet.
@@ -360,28 +366,24 @@ fn a_prompt_with_no_block_is_neither_audited_nor_counted() {
 
 #[test]
 fn a_block_holds_the_hint_only_with_history_and_is_none_with_neither() {
-    let pin = administration::pin::Pin {
-        writer: record::id::WriterId::derive(&[0; 32]),
-        earlier: Vec::new(),
-        current: record::id::Seq::new(1).unwrap(),
-        seq: record::id::Seq::new(1).unwrap(),
-        room: "r".to_owned(),
-        pin_type: "constraint".to_owned(),
-        priority: 1,
-        text: "b".to_owned(),
+    let p = Process::new();
+    pinned(&p, "b");
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let (store, node) = open(&home, At::Compaction).unwrap().unwrap();
+    let acts = act::acts(&store, &node).unwrap();
+    let qualifying = pin::qualifying(&store, &node, &acts).unwrap();
+    let of = |pins: &pin::QualifyingPins, max_model_tokens| {
+        let budget = PinBudget {
+            seated: &[],
+            max_model_tokens,
+        };
+        pin_lines(pins, &budget)
     };
-    let budget = PinBudget {
-        seated: &[],
-        max_model_tokens: 1_000,
-    };
-    let pins = pin_lines(std::slice::from_ref(&pin), &budget);
-    let none = pin_lines(&[], &budget);
-    let tight = PinBudget {
-        max_model_tokens: 1,
-        ..budget
-    };
-    let omitted = pin_lines(&[pin], &tight);
+    let pins = of(&qualifying, 1_000);
+    let none = of(&pin::QualifyingPins::default(), 1_000);
+    let omitted = of(&qualifying, 0);
     let (lines, named) = (&pins.lines, &omitted.omitted);
+    assert_eq!((lines.len(), omitted.omitted_count), (1, 1));
 
     assert_eq!(block_of(&pins, true), Some(block(lines, &[])));
     assert_eq!(block_of(&pins, false), Some(pins_block(lines, &[])));
@@ -475,29 +477,56 @@ fn a_build_counts_the_pins_the_budget_in_force_omits() {
     assert_eq!((built.omitted, built.refused), (1, 0));
 }
 
-#[test]
-fn a_restore_block_carries_a_pin_s_current_version_and_no_unpinned_pin() {
-    let p = crate::tests::Process::new();
-    let dev = crate::tests::DEV;
-    let add = |text: &str| {
-        let (_, out, _) = p.invoke(&["pin", "add", text], &dev);
-        out.trim().strip_prefix("pinned at ").unwrap().to_owned()
-    };
-    let (edited, gone) = (add("first words"), add("unpinned words"));
-    p.invoke(&["pin", "edit", &edited, "second words"], &dev);
-    p.invoke(&["pin", "unpin", &gone], &dev);
+/// Adds `text` as a pin of `p`'s node and returns the pin's address.
+fn pinned(p: &Process, text: &str) -> String {
+    let (_, out, _) = p.invoke(&["pin", "add", text], &DEV);
+
+    out.trim().strip_prefix("pinned at ").unwrap().to_owned()
+}
+
+/// The answer with the restore block `p`'s node returns after a
+/// compaction.
+fn restored(p: &Process) -> String {
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
     let (store, node) = open(&home, At::Compaction).unwrap().unwrap();
-
     let sources = sources(p.parinn_home().as_path());
 
-    let block = build(&store, &node, &sources, At::Compaction)
+    build(&store, &node, &sources, At::Compaction)
         .unwrap()
-        .answer;
+        .answer
+}
+
+#[test]
+fn a_restore_block_carries_a_pin_s_newest_version_and_no_unpinned_pin() {
+    let p = Process::new();
+    let (edited, gone) = (pinned(&p, "first words"), pinned(&p, "unpinned words"));
+    p.invoke(&["pin", "edit", &edited, "second words"], &DEV);
+    p.invoke(&["pin", "unpin", &gone], &DEV);
+
+    let block = restored(&p);
 
     assert!(block.contains("- [constraint] second words"), "{block}");
     assert!(!block.contains("first words"), "{block}");
     assert!(!block.contains("unpinned words"), "{block}");
+}
+
+/// PIN-10, SEC-12: the address of the edit is the one after the pin's.
+#[test]
+fn a_restore_block_carries_no_quarantined_version_of_a_pin() {
+    let p = Process::new();
+    let pin = pinned(&p, "first words");
+    p.invoke(&["pin", "edit", &pin, "second words"], &DEV);
+    let (first, _) = Address::parse(&pin).unwrap();
+    let edit = Address::new(first.writer, first.seq.next().unwrap()).to_string();
+
+    p.invoke(&["quarantine", "add", "--range", &edit], &DEV);
+    let block = restored(&p);
+    assert!(block.contains("- [constraint] first words"), "{block}");
+    assert!(!block.contains("second words"), "{block}");
+
+    p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
+    let block = restored(&p);
+    assert!(!block.contains("words"), "{block}");
 }
 
 #[test]

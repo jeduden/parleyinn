@@ -12,7 +12,7 @@ description: >-
 tools: Read, Grep, Glob
 model: haiku
 effort: low
-maxTurns: 20
+maxTurns: 40
 generalist: review-code
 ---
 # Performance specialist

@@ -1,6 +1,7 @@
 //! The `parinn doctor` and `parinn status` commands and the counts they show.
 
 use super::*;
+use administration::recovery_key::{self, KeptRecoveryKey};
 
 /// The counts the home's audit log gives, their rise counted after the
 /// entry the counters were last acknowledged through, and its number of
@@ -43,8 +44,9 @@ pub(crate) fn home_counts(
 /// which first makes a loose home owner-only, showing each change before
 /// it makes it (ADM-10). It reports the executable each installed
 /// command resolves to and exits 1 when one is not the installed one
-/// (ADM-17), and while a counter rose since the counters were last
-/// acknowledged, naming each (OPS-03). It exits 3 on a refused store
+/// (ADM-17), while a counter rose since the counters were last
+/// acknowledged, naming each, and while the recovery key the node keeps
+/// is not the one its device key's key event commits to (OPS-03). It exits 3 on a refused store
 /// (ADM-05).
 pub(crate) fn doctor(
     args: impl Iterator<Item = String>,
@@ -78,15 +80,16 @@ pub(crate) fn doctor(
     {
         return store_failed(ctx, "doctor", &e, stderr);
     }
-    let acts = match settings::recorded_acts(&home) {
-        Ok(acts) => acts,
+    let (_, acts, recovery_key) = match opened(&home) {
+        Ok(opened) => opened,
         Err(e) => return doctor_failed(&e, stderr),
     };
     let counts = match home_counts("doctor", &home, &acts, stderr) {
         Ok(c) => c.map(|(c, _)| c),
         Err(code) => return code,
     };
-    let failures = commands.failures();
+    let mut failures = commands.failures();
+    failures.extend(recovery_key.as_ref().and_then(recovery_key_status::finding));
     let code = if counts.as_ref().is_some_and(Counts::risen) || !failures.is_empty() {
         EXIT_FAILURE
     } else {
@@ -94,7 +97,12 @@ pub(crate) fn doctor(
     };
     let risen = counts.map(|c| c.since_ack);
     let text = if as_json {
-        json!({"risen": risen.unwrap_or_default(), "commands": commands.json()}).to_string()
+        json!({
+            "risen": risen.unwrap_or_default(),
+            "commands": commands.json(),
+            "recovery_key": recovery_key.as_ref().map(recovery_key_status::name),
+        })
+        .to_string()
     } else {
         let counted = match risen {
             None => format!(
@@ -124,6 +132,26 @@ pub(crate) fn doctor(
         EXIT_OK => code,
         other => other,
     }
+}
+
+/// A home's store, opened when it exists, the principal acts it holds
+/// and what the recovery key's entry holds (OPS-03).
+pub(crate) type Opened = (
+    Option<Store>,
+    Vec<act_record::Recorded>,
+    Option<KeptRecoveryKey>,
+);
+
+/// What `status` and `doctor` read of `home`'s record and key store; no
+/// act and no recovery key while no start of the node has finished.
+pub(crate) fn opened(home: &Home) -> Result<Opened, String> {
+    let (store, acts) = settings::opened_acts(home)?;
+    let kept = store
+        .as_ref()
+        .map_or(Ok(None), |store| recovery_key::check(home, store))
+        .map_err(|e| e.to_string())?;
+
+    Ok((store, acts, kept))
 }
 
 /// Reports why `doctor` failed, a file name in it escaped.
@@ -221,6 +249,9 @@ pub(crate) struct Status {
     managed_policy: Option<String>,
     /// The key store the home's keys are kept in (SEC-10).
     keys: KeyStoreKind,
+    /// What the recovery key's entry holds, once the node started
+    /// (OPS-03).
+    recovery_key: Option<KeptRecoveryKey>,
     /// Where the node identity is read from (REC-24).
     identity: IdentitySource,
     /// The store's open and refused segments, once there is a store.
@@ -255,6 +286,7 @@ impl Status {
                 "store": self.keys.as_str(),
                 "readable_by_agents": self.keys.readable_by_agents(),
                 "where": self.keys.describe(),
+                "recovery_key": self.recovery_key.as_ref().map(recovery_key_status::name),
             },
             "node_identity": identity_status::json(&self.identity),
             "fork_detection": identity_status::fork_detection_json(),
@@ -315,6 +347,7 @@ impl Status {
             lines.push(format!("managed policy refused: {why}"));
         }
         lines.push(format!("keys: {}", self.keys.describe()));
+        lines.extend(self.recovery_key.as_ref().map(recovery_key_status::line));
         lines.push(identity_status::node_identity_line(&self.identity));
         lines.push(identity_status::FORK_DETECTION_LINE.to_owned());
         lines.extend(
@@ -388,8 +421,8 @@ fn shown(
     // The store's version is read first, and nothing in a refused store
     // is opened for writing (ADM-05).
     let segments = segments::read(&home).map_err(|e| store_failed(ctx, "status", &e, stderr))?;
-    let (mut store, acts) =
-        settings::opened_acts(&home).map_err(|e| failed("status", &e, stderr))?;
+    let (mut store, acts, recovery_key) =
+        opened(&home).map_err(|e| failed("status", &e, stderr))?;
     let in_force = settings::in_force(ctx, &home, &acts);
     if in_force.loaded.principal_layer_failed() {
         return Err(invalid_layers("status", &in_force.loaded, stderr));
@@ -409,6 +442,7 @@ fn shown(
     let refused = segments.as_ref().is_some_and(|s| !s.unsupported.is_empty());
     let mut status = status_of(&home, counted, &in_force);
     status.capture_on = act_record::capture_is_on(&acts);
+    status.recovery_key = recovery_key;
     status.schema_version = segments.as_ref().map(|s| s.schema_version);
     status.segments = segments;
     status.bindings = store
@@ -458,6 +492,7 @@ pub(crate) fn status_of(
             .find(|f| f.layer == SettingsLayer::ManagedPolicy)
             .map(ToString::to_string),
         keys: home.key_store().kind(),
+        recovery_key: None,
         identity: home.identity().clone(),
         segments: None,
         sources: None,

@@ -639,26 +639,29 @@ fn a_second_history_of_one_writer_is_refused_and_the_first_head_stays() {
     let (_da, mut a, _db, b) = two_histories(2, 3, 2);
     let first = links(&a, writer(1));
 
-    let new = a.refuse_forks(&links(&b, writer(1))).unwrap();
+    let refused = a.refuse_forks(&links(&b, writer(1))).unwrap();
 
-    assert_eq!(new.len(), 1);
-    let fork = new[0];
+    assert_eq!(refused.len(), 1);
+    let fork = refused[0];
     assert_eq!(fork.writer, writer(1));
     assert_eq!((fork.first.get(), fork.last.get()), (3, 4));
     assert_eq!(fork.held, first[2].hash);
     assert_eq!(fork.offered, links(&b, writer(1))[2].hash);
     assert_eq!(links(&a, writer(1)), first);
-    assert_eq!(a.refused_forks().unwrap(), new);
+    assert_eq!(a.refused_forks().unwrap(), refused);
 }
 
 #[test]
-fn a_fork_refused_twice_is_new_once() {
+fn a_fork_refused_again_is_returned_again_and_recorded_once() {
     let (_da, mut a, _db, b) = two_histories(1, 2, 2);
     let offered = links(&b, writer(1));
 
-    assert_eq!(a.refuse_forks(&offered).unwrap().len(), 1);
-    assert_eq!(a.refuse_forks(&offered).unwrap(), vec![]);
-    assert_eq!(a.refused_forks().unwrap().len(), 1);
+    let first = a.refuse_forks(&offered).unwrap();
+    let again = a.refuse_forks(&offered).unwrap();
+
+    assert_eq!(first.len(), 1);
+    assert_eq!(again, first, "for the caller to audit and count");
+    assert_eq!(a.refused_forks().unwrap(), first);
 }
 
 #[test]

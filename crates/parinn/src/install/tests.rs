@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::*;
 use crate::EXIT_OK;
-use crate::tests::{Closed, DEV, Process, audited, recorded, refuse_audit, store_sql};
+use crate::tests::{Closed, DEV, Process, audited, break_the_audit_log, recorded, store_sql};
 
 /// What uninstall says before it changes anything.
 const TURNING_OFF: &str = "turning capture off: this node's hook handlers and MCP servers will \
@@ -475,7 +475,7 @@ fn an_install_says_when_it_cannot_count_that_whether_capture_is_on_does_not_read
     let p = installed();
     p.invoke(&["uninstall"], &DEV);
     store_sql(&p, "UPDATE seats SET certificate = '{'");
-    refuse_audit(&p);
+    break_the_audit_log(&p);
 
     let (code, applied, err) = p.invoke(&["install", "--yes"], &DEV);
 
@@ -623,27 +623,6 @@ fn an_uninstall_with_nothing_registered_shows_only_that_capture_is_turned_off() 
     );
     assert!(out.contains(&format!(": none installed\n{OFF}")), "{out}");
     assert_eq!(recorded(&p)[0]["act"], "capture_off");
-}
-
-/// I6: once the act is recorded uninstall goes on, and fails at its end for
-/// the note the audit log did not take.
-#[test]
-fn an_uninstall_the_audit_log_takes_no_note_of_still_removes_the_registrations() {
-    let p = installed();
-    refuse_audit(&p);
-
-    let (code, out, err) = p.invoke(&["uninstall"], &DEV);
-
-    assert_eq!(code, EXIT_FAILURE, "{out}");
-    let said = "parinn uninstall: the act is recorded, but the audit log took no note of it: ";
-    assert!(err.starts_with(said), "{err}");
-    assert_eq!(recorded(&p)[0]["act"], "capture_off");
-    assert!(out.contains(&format!(": removed\n{OFF}")), "{out}");
-    assert!(
-        !std::fs::read_to_string(settings(&p))
-            .unwrap()
-            .contains("parinn hook")
-    );
 }
 
 #[test]

@@ -22,7 +22,7 @@ summary: >-
   (ADM-09).
 - `parinn status` says whether capture is on. While it is off, `parinn
   install` says so too, as does a `parinn status` that fails. The audit log
-  notes each act that turns capture off or on.
+  notes the act that turns capture on too (OPS-07).
 - When ParleyInn cannot read whether capture is on, as when the content of a
   tombstone is lost, a hook handler holds nothing, an MCP server that starts
   then ingests nothing, and `parinn install` says so (ADM-02). The counter

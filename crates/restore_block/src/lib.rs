@@ -3,7 +3,7 @@
 //! stored event's text reaches it (I2). This crate is the only one that
 //! builds [`TrustedText`] (SEC-07, ENG-16).
 
-use administration::pin::{self, Pin};
+use administration::pin::{self, Pin, QualifyingPins};
 use envelope::tokens::estimate;
 use record::id::{Address, RoomId};
 
@@ -65,12 +65,12 @@ impl TrustedText {
         Self(text.to_owned())
     }
 
-    /// A pin's line: none unless the pin qualifies and its text passes
-    /// the pin bounds again as it is read, so no restore delimiter is in
-    /// it. The text is verbatim (I3).
+    /// A pin's line: none unless the pin's type restores and its text
+    /// passes the pin bounds again as it is read, so no restore delimiter
+    /// is in it. The text is verbatim (I3).
     #[must_use]
     fn pin(pin: &Pin) -> Option<Self> {
-        (pin.qualifies() && pin::check_text(&pin.text).is_ok())
+        (pin::restores(&pin.pin_type) && pin::check_text(&pin.text).is_ok())
             .then(|| Self(format!("- [{}] {}", pin.pin_type, pin.text)))
     }
 
@@ -157,16 +157,42 @@ pub struct PinLines {
     pub refused: usize,
 }
 
-/// The lines of the qualifying pins of `pins` within `budget` (PIN-08).
+/// The lines of `pins`, the node's qualifying pins, within `budget` (PIN-08).
 /// The pins of the rooms the run has had a seat in go first, then those
 /// of other rooms; within each, intents, then lower pin priority numbers, then creating
 /// addresses. A pin whose estimate does not fit what is left of the
 /// budget is omitted whole and named, and later smaller ones are still
 /// taken.
+///
+/// ```
+/// use administration::pin::QualifyingPins;
+/// use restore_block::{PinBudget, pin_lines};
+///
+/// let budget = PinBudget { seated: &[], max_model_tokens: 1 };
+/// assert!(pin_lines(&QualifyingPins::default(), &budget).lines.is_empty());
+/// ```
+///
+/// It takes no other pins, so a pin list, which may hold a quarantined
+/// version, is refused as the caller compiles (INJ-03):
+///
+/// ```compile_fail,E0308
+/// use administration::pin::Pin;
+/// use restore_block::{PinBudget, pin_lines};
+///
+/// let listed: Vec<Pin> = Vec::new();
+/// let budget = PinBudget { seated: &[], max_model_tokens: 1 };
+/// pin_lines(&listed, &budget);
+/// ```
 #[must_use]
-pub fn pin_lines(pins: &[Pin], budget: &PinBudget<'_>) -> PinLines {
+pub fn pin_lines(pins: &QualifyingPins, budget: &PinBudget<'_>) -> PinLines {
+    lines_within(pins, budget)
+}
+
+/// [`pin_lines`] of `pins`, which its one caller takes from qualifying
+/// pins.
+fn lines_within(pins: &[Pin], budget: &PinBudget<'_>) -> PinLines {
     let seated: Vec<String> = budget.seated.iter().map(ToString::to_string).collect();
-    let mut ordered: Vec<&Pin> = pins.iter().filter(|p| p.qualifies()).collect();
+    let mut ordered: Vec<&Pin> = pins.iter().filter(|p| pin::restores(&p.pin_type)).collect();
     ordered.sort_by_key(|p| {
         (
             !seated.contains(&p.room),

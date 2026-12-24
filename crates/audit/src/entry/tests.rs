@@ -77,6 +77,7 @@ fn each_counter_of_ingest_and_repeats_has_its_name() {
         (Counter::DeviceKeyMissing, "device_key_missing"),
         (Counter::KeyStoreUnavailable, "key_store_unavailable"),
         (Counter::AlgorithmRefused, "algorithm_refused"),
+        (Counter::KeyEventVoid, "key_event_void"),
         (
             Counter::NewTranscriptGeneration,
             "new_transcript_generation",
@@ -147,6 +148,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::RecallNotRecorded, "recall_not_recorded"),
         (Counter::RecallRefused, "recall_refused"),
         (Counter::PinCandidateRefused, "pin_candidate_refused"),
+        (Counter::PinsUnread, "pins_unread"),
         (Counter::InstallRefused, "install_refused"),
         (Counter::UninstallLeft, "uninstall_left"),
         (Counter::PurgeRefused, "purge_refused"),

@@ -95,6 +95,7 @@ commands:
   doctor [--fix] [--json]                fail on a risen counter, a loose home or another installed executable
   event search WORDS [--room ID] [--k N] find events by their text, as event_search does
   event expand RANGE [--room ID]         read an address range, as event_expand does; --cursor C continues one
+                                         (ID is the personal room or, at a terminal, any room this node holds)
   hook <hook>                            run the hook handler on the hook input on stdin
   ingest --all | --path P [--json]       record every transcript under the roots, or the one at P
   intent set ROOM TEXT [--json]          set a room's intent, its lead pin (widening)
@@ -105,7 +106,7 @@ commands:
   pin unpin PIN                          unpin a pin (widening; a verdict: neutral)
   pin list [--json] [--cursor C]         list the pins
   purge SCOPE [--reason TEXT] [--json]   erase content, SCOPE one of --range RANGE, --run RUN,\n                                         --writer WRITER, --room ROOM,\n                                         --author SEAT, --before TIME, --provenance CLASS (widening)
-  quarantine add SELECTOR [--reason T]   hold events out of recall (cut)
+  quarantine add SELECTOR [--reason T]   exclude events from recall and restore blocks (cut;\n                                         widening when it removes a pin version from a restore block)
   quarantine release SELECTOR            take a quarantine back (widening)
   quarantine list [--json]               show the quarantines in force
   repository show [DIR] [--json]         show the repository identity of DIR, the working directory by default
@@ -918,6 +919,7 @@ mod purge;
 mod quarantine;
 mod rebuild;
 mod recall;
+mod recovery_key_status;
 mod refused_store;
 mod repository_identity;
 mod restore;

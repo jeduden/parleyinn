@@ -194,6 +194,7 @@ fn take(ctx: &Context, resolved: PathBuf, stderr: &mut dyn Write) -> Result<Path
     };
     taking
         .take(ctx, OP, &act, stderr)
+        .and_then(|_| taking.all_noted())
         .map_err(|_| Declined::Said)?;
 
     Ok(resolved)
