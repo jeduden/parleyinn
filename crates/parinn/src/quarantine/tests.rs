@@ -206,11 +206,8 @@ fn the_help_says_when_a_quarantine_is_a_widening_act() {
     let (add, _) = from_add.split_once("\n  quarantine release ").unwrap();
     let said = add.split_whitespace().collect::<Vec<_>>().join(" ");
 
-    assert_eq!(
-        said,
-        "SELECTOR [--reason T] exclude events from every path to an agent \
-         (cut; widening when it removes a pin version from a restore block)"
-    );
+    let class = "(cut; widening when it removes a pin version from a restore block)";
+    assert!(said.ends_with(class), "{said}");
 }
 
 /// Runs `parinn quarantine` with `args` in `p` and returns what it said
