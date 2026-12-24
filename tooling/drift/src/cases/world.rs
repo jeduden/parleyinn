@@ -6,8 +6,8 @@
 //! linked directory copied, and a path among them that leaves the tree
 //! written where it points; an agent run without its skills' text, one
 //! that no longer names its skill, a skill that lost what moved into
-//! it, and a skill only agents load that a session may start or that no
-//! agent preloads.
+//! it, a skill only agents load that a session or a person may start or
+//! that no agent preloads, and a deny rule for a skill no agent names.
 
 use super::case;
 use crate::{Case, Check, Injection, cargo_lib_test, cargo_test};
@@ -23,6 +23,8 @@ pub(super) fn review_world_cases() -> Vec<Case> {
         a_skill_holds_what_moved(),
         no_session_starts_an_agent_s_skill(),
         an_agent_s_skill_preloads(),
+        a_person_s_menu_lists_no_agent_s_skill(),
+        a_denied_skill_is_an_agent_s(),
         case(
             "an evaluation world built without the files the evaluated tree adds",
             "ENG-32",
@@ -178,6 +180,36 @@ fn an_agent_s_skill_preloads() -> Case {
         ),
         only_agents_load_it(),
         "persona-procedure/SKILL.md: `disable-model-invocation` keeps it from its agents too",
+    )
+}
+
+/// A skill only agents load that a person's menu lists again.
+fn a_person_s_menu_lists_no_agent_s_skill() -> Case {
+    case(
+        "a skill only agents load that a person may invoke",
+        "ENG-32",
+        Injection::replace(
+            ".claude/skills/test-pyramid/SKILL.md",
+            "user-invocable: false\n",
+            "",
+        ),
+        only_agents_load_it(),
+        "test-pyramid/SKILL.md: only agents load it, so it needs `user-invocable: false`",
+    )
+}
+
+/// A deny rule left for a skill that no agent names.
+fn a_denied_skill_is_an_agent_s() -> Case {
+    case(
+        "a skill denied to the sessions that no agent names",
+        "ENG-32",
+        Injection::replace(
+            ".claude/settings.json",
+            "      \"Skill(specialist-findings)\",\n",
+            "      \"Skill(specialist-findings)\",\n      \"Skill(test-shape)\",\n",
+        ),
+        only_agents_load_it(),
+        "denies `Skill(test-shape)`, which no agent names",
     )
 }
 
