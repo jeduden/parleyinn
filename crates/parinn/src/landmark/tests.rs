@@ -202,6 +202,28 @@ fn a_quarantine_that_does_not_read_fails_the_list() {
 }
 
 #[test]
+fn a_span_s_event_the_quarantine_cannot_read_fails_its_count() {
+    let (process, device) = ingested(TYPED);
+    let (code, _, err) = process.invoke(&["quarantine", "add", "--run", "r"], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    let mut read = span(true);
+    read.writer = WriterId::parse(&run_writer(&process, &device)).unwrap();
+
+    process.with_context(&DEV, |ctx| {
+        let home = ctx.home().unwrap();
+        let store = Store::open(&home.store()).unwrap();
+        let node = Node::find(&home, &store).unwrap();
+        let quarantine = Quarantine::load(&store, node.personal_room()).unwrap();
+        assert_eq!(quarantined(&read, &quarantine).unwrap(), 0);
+
+        database(&process)
+            .execute("UPDATE events SET provenance = 'x'", [])
+            .unwrap();
+        assert!(quarantined(&read, &quarantine).is_err());
+    });
+}
+
+#[test]
 fn a_purged_line_s_lost_marks_are_said() {
     // One line that parses and one that does not: a purge erases both.
     let (process, device) = ingested(&format!("{TYPED}x\n"));

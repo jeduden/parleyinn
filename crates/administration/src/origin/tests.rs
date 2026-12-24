@@ -373,3 +373,31 @@ fn the_key_set_reads_of_the_device_seat_only_its_certificate_records() {
 
     assert_eq!(origin(&store, &node, ingest.writer), Origin::Ingested);
 }
+
+#[test]
+fn a_certificate_record_that_does_not_read_fails_each_read_of_the_device_keys() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    node.certify_ingest_seat(&home, &mut store, &mut OsEntropy)
+        .unwrap();
+    rusqlite::Connection::open(home.store())
+        .unwrap()
+        .execute(
+            "UPDATE events SET content = 'x' WHERE kind = 'certificate_record'",
+            [],
+        )
+        .unwrap();
+
+    let key = node.device().public();
+    let device_keys = DeviceKeys::load(&store, &key).err();
+    let origins = derive(&store, &key).err();
+
+    for failed in [device_keys, origins] {
+        assert!(
+            matches!(failed, Some(StoreError::Corrupt { .. })),
+            "{failed:?}"
+        );
+    }
+}
