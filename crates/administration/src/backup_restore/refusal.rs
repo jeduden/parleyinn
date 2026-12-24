@@ -18,7 +18,8 @@ pub enum Refusal {
     /// A tombstone of the copy names the events `first` to `last` of
     /// `writer`, whose content this node still holds: a purge is
     /// widening, so it takes effect here only once the principal takes it
-    /// here (ADM-07).
+    /// here (ADM-07). The tombstone is the copy's claim: nothing proves
+    /// that the principal took that purge.
     PurgedInTheCopy {
         writer: WriterId,
         first: Seq,
@@ -111,14 +112,19 @@ impl fmt::Display for Refusal {
                 author,
             } => {
                 let range = format!("{writer}:{first}-{last}");
-                let (holding, scope) = match author {
-                    None => ("", format!("--range {range}")),
-                    Some(seat) => (", a principal act in it", format!("--author {seat}")),
+                let asked = match author {
+                    None => format!("--range {range} first, which cannot be undone"),
+                    Some(seat) => format!(
+                        "--author {seat} first, as a principal act is in it, which cannot be \
+                         undone and erases everything that seat wrote here, pin texts included, \
+                         not {range} alone"
+                    ),
                 };
                 write!(
                     f,
-                    "a tombstone of the copy names {range}, whose content this node still \
-                     holds{holding}: run parinn purge {scope} first"
+                    "a tombstone of the copy claims a purge of {range}, whose content this \
+                     node still holds: that is the copy's word and no proof that you took that \
+                     purge, so only if you did, run parinn purge {asked}"
                 )
             }
             Self::OtherSeat { writer } => write!(

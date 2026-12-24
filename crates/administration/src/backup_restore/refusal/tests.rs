@@ -45,7 +45,7 @@ fn a_quarantine_in_force_is_named_by_its_act_and_no_release_is_advised() {
 }
 
 #[test]
-fn a_tombstone_names_the_range_to_purge_here_first() {
+fn a_tombstone_is_the_copys_claim_and_names_the_range_to_purge_here_first() {
     let range = format!("{}:2-5", writer(1));
 
     says(
@@ -53,8 +53,9 @@ fn a_tombstone_names_the_range_to_purge_here_first() {
         "refused: a tombstone of the copy names content this node still holds",
         &range,
         &format!(
-            "a tombstone of the copy names {range}, whose content this node still holds: run \
-             parinn purge --range {range} first"
+            "a tombstone of the copy claims a purge of {range}, whose content this node still \
+             holds: that is the copy's word and no proof that you took that purge, so only if \
+             you did, run parinn purge --range {range} first, which cannot be undone"
         ),
     );
 }
@@ -69,8 +70,11 @@ fn a_tombstone_over_a_principal_act_names_the_author_to_purge() {
         "refused: a tombstone of the copy names content this node still holds",
         &range,
         &format!(
-            "a tombstone of the copy names {range}, whose content this node still holds, a \
-             principal act in it: run parinn purge --author {author} first"
+            "a tombstone of the copy claims a purge of {range}, whose content this node still \
+             holds: that is the copy's word and no proof that you took that purge, so only if \
+             you did, run parinn purge --author {author} first, as a principal act is in it, \
+             which cannot be undone and erases everything that seat wrote here, pin texts \
+             included, not {range} alone"
         ),
     );
 }
