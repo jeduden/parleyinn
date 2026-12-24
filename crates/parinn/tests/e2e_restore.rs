@@ -413,3 +413,47 @@ fn a_block_its_pins_keep_over_the_restore_block_limit_is_kept_whole_audited_and_
         "{audited}"
     );
 }
+
+/// Runs `parinn` with `args` as the person does at a terminal: whether it
+/// succeeded, and what the terminal shows.
+#[track_caller]
+fn at_terminal(home: &Path, args: &[&str]) -> (bool, String) {
+    let out = core()
+        .run_at_terminal(Path::new(CORE), args, home, &[])
+        .unwrap_or_else(|e| panic!("{e}"));
+
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
+/// PIN-10, SEC-12: phase 17's gate.
+#[test]
+fn a_quarantined_pin_leaves_the_restore_block_until_its_release() {
+    let home = TempDir::new().unwrap();
+    let home = home.path();
+    let pin = pinned(home, "constraint", PIN);
+    let quarantine = |verb: &str| at_terminal(home, &["quarantine", verb, "--range", &pin]);
+    let restored = || context(&session_start(home, "compact"));
+    let line = format!("- [constraint] {PIN}");
+
+    let (added, shown) = quarantine("add");
+    assert!(added, "{shown}");
+    let block = restored();
+    assert!(!block.contains(PIN), "{block}");
+    let (released, shown) = quarantine("release");
+    assert!(released, "{shown}");
+    let block = restored();
+    assert!(block.contains(&line), "{block}");
+
+    // A run leaves residual risks open, and nothing accepts them.
+    ingest_history(home);
+    let (added, shown) = quarantine("add");
+    assert!(!added, "{shown}");
+    assert!(shown.contains("these residual risks are open"), "{shown}");
+    let removes = format!("it would remove version 1 of pin {pin} from restore blocks");
+    assert!(shown.contains(&removes), "{shown}");
+    let block = restored();
+    assert!(block.contains(&line), "{block}");
+}

@@ -1,10 +1,11 @@
-//! `parinn quarantine add|release|list` (SEC-12, RCL-06): holds events
-//! out of every path that carries content to an agent, keeping them (I5).
-//! `add` is a cut act while no pin, pin version or landmark can be
-//! removed from a restore block, and `release` a widening act, each at a
-//! terminal (OWN-11, OWN-12). Each is an `operator` event in the device
-//! seat that states the selector and the reason, and takes effect at
-//! once: recall reads the quarantine set from the record on every call.
+//! `parinn quarantine add|release|list` (SEC-12, RCL-06): excludes events
+//! from every path that carries content to an agent, keeping them (I5).
+//! `add` is a widening act when it removes a pin version from a restore
+//! block, else a cut one, and `release` a widening act, each at a terminal
+//! (OWN-11, OWN-12). Each is an `operator` event in the device seat that
+//! states the selector, and `add` the reason, and takes effect at once:
+//! each recall and each restore block reads the quarantines from the
+//! record.
 //!
 //! The selector is one of `--range`, `--run`, `--author`, `--room`,
 //! `--writer`, `--provenance`, `--flag` and `--since`. `show`, the
@@ -13,10 +14,11 @@
 use std::io::Write;
 
 use administration::AdminError;
-use administration::act::{Act, Class};
-use administration::quarantine::{QuarantineSet, Selector, device_writers};
+use administration::act::{self, Act, Class};
+use administration::pin::{self, Pin};
+use administration::quarantine::{QuarantineSet, Selector, WriterFacts, device_writers};
 use audit::entry::Occurrence;
-use record::id::{RoomId, SeatId};
+use record::id::{Address, RoomId, SeatId};
 use serde_json::json;
 
 use crate::act::{Taking, at_terminal};
@@ -192,17 +194,34 @@ fn changed(
     if !add && !holds(&taking, &selector).map_err(plain)? {
         return Err(plain("no quarantine holds that selector"));
     }
+    let seat = WriterFacts::of_device_seat(&taking.node);
+    let before = qualifying(&taking).map_err(plain)?;
+    // A release removes nothing from a restore block.
+    let removed = if add {
+        pin::removed(&before, &selector, &seat)
+    } else {
+        Vec::new()
+    };
     let chosen = selector.clone();
     let act = if add {
+        let class = if removed.is_empty() {
+            Class::Cut
+        } else {
+            Class::Widening
+        };
         Act::QuarantineAdd {
             selector: chosen,
             reason,
-            class: Class::Cut,
+            class,
         }
     } else {
         Act::QuarantineRelease { selector: chosen }
     };
-    let address = taking.take(ctx, op, &act, stderr).map_err(Failure::Code)?;
+    let taken = taking.take(ctx, op, &act, stderr);
+    if taken.is_err() && !removed.is_empty() {
+        let _ = writeln!(stderr, "parinn {op}: {}", why_widening(&removed));
+    }
+    let address = taken.map_err(Failure::Code)?;
     let detail = if add {
         "quarantine added"
     } else {
@@ -216,6 +235,31 @@ fn changed(
     let said = if add { "quarantined" } else { "released" };
 
     Ok(format!("{said} {}; act {address}", selector.describe()))
+}
+
+/// The pins that qualify now, each at the version it restores by.
+fn qualifying(taking: &Taking) -> Result<Vec<Pin>, AdminError> {
+    let acts = act::acts(&taking.store, &taking.node)?;
+
+    pin::qualifying(&taking.store, &taking.node, &acts)
+}
+
+/// Why a quarantine that removes the version each of `pins` restores by
+/// is a widening act: what a principal whose act was refused as one is
+/// told after the refusal.
+fn why_widening(pins: &[&Pin]) -> String {
+    let versions: Vec<String> = pins
+        .iter()
+        .map(|p| {
+            let address = Address::new(p.writer, p.seq);
+            format!("version {} of pin {address}", p.version())
+        })
+        .collect();
+
+    format!(
+        "it would remove {} from restore blocks, so it is a widening act (SEC-12)",
+        versions.join(", ")
+    )
 }
 
 /// The failure to note a recorded act in the audit log.

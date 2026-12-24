@@ -5,6 +5,7 @@ use administration::home::Home;
 use std::error::Error;
 
 use super::*;
+use crate::tests::{DEV, Process};
 use administration::act;
 
 #[test]
@@ -475,29 +476,56 @@ fn a_build_counts_the_pins_the_budget_in_force_omits() {
     assert_eq!((built.omitted, built.refused), (1, 0));
 }
 
-#[test]
-fn a_restore_block_carries_a_pin_s_current_version_and_no_unpinned_pin() {
-    let p = crate::tests::Process::new();
-    let dev = crate::tests::DEV;
-    let add = |text: &str| {
-        let (_, out, _) = p.invoke(&["pin", "add", text], &dev);
-        out.trim().strip_prefix("pinned at ").unwrap().to_owned()
-    };
-    let (edited, gone) = (add("first words"), add("unpinned words"));
-    p.invoke(&["pin", "edit", &edited, "second words"], &dev);
-    p.invoke(&["pin", "unpin", &gone], &dev);
+/// Adds `text` as a pin of `p`'s node and returns the pin's address.
+fn pinned(p: &Process, text: &str) -> String {
+    let (_, out, _) = p.invoke(&["pin", "add", text], &DEV);
+
+    out.trim().strip_prefix("pinned at ").unwrap().to_owned()
+}
+
+/// The answer with the restore block `p`'s node returns after a
+/// compaction.
+fn restored(p: &Process) -> String {
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
     let (store, node) = open(&home, At::Compaction).unwrap().unwrap();
-
     let sources = sources(p.parinn_home().as_path());
 
-    let block = build(&store, &node, &sources, At::Compaction)
+    build(&store, &node, &sources, At::Compaction)
         .unwrap()
-        .answer;
+        .answer
+}
+
+#[test]
+fn a_restore_block_carries_a_pin_s_newest_version_and_no_unpinned_pin() {
+    let p = Process::new();
+    let (edited, gone) = (pinned(&p, "first words"), pinned(&p, "unpinned words"));
+    p.invoke(&["pin", "edit", &edited, "second words"], &DEV);
+    p.invoke(&["pin", "unpin", &gone], &DEV);
+
+    let block = restored(&p);
 
     assert!(block.contains("- [constraint] second words"), "{block}");
     assert!(!block.contains("first words"), "{block}");
     assert!(!block.contains("unpinned words"), "{block}");
+}
+
+/// PIN-10, SEC-12: the address of the edit is the one after the pin's.
+#[test]
+fn a_restore_block_carries_no_quarantined_version_of_a_pin() {
+    let p = Process::new();
+    let pin = pinned(&p, "first words");
+    p.invoke(&["pin", "edit", &pin, "second words"], &DEV);
+    let (first, _) = Address::parse(&pin).unwrap();
+    let edit = Address::new(first.writer, first.seq.next().unwrap()).to_string();
+
+    p.invoke(&["quarantine", "add", "--range", &edit], &DEV);
+    let block = restored(&p);
+    assert!(block.contains("- [constraint] first words"), "{block}");
+    assert!(!block.contains("second words"), "{block}");
+
+    p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
+    let block = restored(&p);
+    assert!(!block.contains("words"), "{block}");
 }
 
 #[test]

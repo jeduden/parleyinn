@@ -157,6 +157,72 @@ fn a_quarantine_is_added_as_a_cut_act_that_states_its_selector_and_reason() {
     assert_eq!(added["reason"], "suspect\u{1b}[31m content");
 }
 
+/// Runs `parinn` with `args` in `p`, which must succeed, and returns what
+/// it printed.
+fn done_in(p: &Process, args: &[&str]) -> String {
+    let (code, out, err) = p.invoke(args, &DEV);
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""), "{args:?}");
+
+    out
+}
+
+/// Adds `text` as a pin of `p`'s node and returns the pin's address.
+fn pinned(p: &Process, text: &str) -> String {
+    let out = done_in(p, &["pin", "add", text]);
+
+    out.trim().strip_prefix("pinned at ").unwrap().to_owned()
+}
+
+/// The class each quarantine `p` recorded states, in order.
+fn classes(p: &Process) -> Vec<Value> {
+    crate::tests::recorded(p)
+        .into_iter()
+        .filter(|a| a["act"] == "quarantine_add")
+        .map(|a| a["class"].clone())
+        .collect()
+}
+
+/// SEC-12: the version a pin restores by decides, not that its selector
+/// holds a pin.
+#[test]
+fn a_quarantine_is_widening_when_it_removes_a_pin_version_from_a_restore_block() {
+    let p = Process::new();
+    let pin = pinned(&p, "first words");
+    done_in(&p, &["pin", "edit", &pin, "second words"]);
+
+    done_in(&p, &["quarantine", "add", "--range", &pin]);
+    assert_eq!(classes(&p), ["cut"], "a superseded version");
+    let every_act = ["quarantine", "add", "--provenance", "operator"];
+    done_in(&p, &every_act);
+    assert_eq!(classes(&p), ["cut", "widening"]);
+    done_in(&p, &every_act);
+    assert_eq!(classes(&p), ["cut", "widening", "cut"], "nothing is left");
+}
+
+/// OWN-22, SEC-12: the refusal says why the act is widening, by the pins
+/// and versions it would remove, and records nothing.
+#[test]
+fn a_widening_quarantine_is_refused_while_residual_risks_are_open_naming_what_it_removes() {
+    let (p, _) = with_a_run();
+    done_in(&p, &["risk-acceptance", "record"]);
+    let (one, two) = (pinned(&p, "one"), pinned(&p, "two"));
+    done_in(&p, &["pin", "edit", &two, "two, edited"]);
+    done_in(&p, &["risk-acceptance", "withdraw"]);
+
+    let (code, out, err) = p.invoke(&["quarantine", "add", "--provenance", "operator"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.contains("these residual risks are open"), "{err}");
+    let why = format!(
+        "\nparinn quarantine add: it would remove version 1 of pin {one}, version 2 of pin {two} \
+         from restore blocks, so it is a widening act (SEC-12)\n"
+    );
+    assert!(err.ends_with(&why), "{err}");
+    assert!(classes(&p).is_empty());
+    done_in(&p, &["quarantine", "add", "--run", "r-1"]);
+    assert_eq!(classes(&p), ["cut"], "a cut one needs a terminal alone");
+}
+
 #[test]
 fn the_list_shows_the_quarantines_in_force_safely_and_in_json() {
     let (p, writer) = with_a_run();
