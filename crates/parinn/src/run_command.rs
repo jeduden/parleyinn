@@ -14,12 +14,10 @@ use std::time::Duration;
 
 use administration::AdminError;
 use administration::act::Act;
-use administration::join::{self, JoinedSeat};
-use administration::node::Node;
-use key::certificate::SeatCertificate;
+use administration::join;
 use record::id::{Address, RoomId, SeatId, WriterId};
 use serde_json::json;
-use store::{IngestedRun, Store};
+use store::IngestedRun;
 
 use crate::act::{Taking, at_terminal, refused};
 use crate::{Context, EXIT_USAGE, capture, failed, written};
@@ -199,7 +197,10 @@ fn ask(ctx: &Context, asked: &Join, wait: &Wait, stderr: &mut dyn Write) -> Resu
         No::Refused { detail, why } => refused(ctx, OP, detail, &why, stderr),
         No::Failed(e) => failed(OP, &e, stderr),
     })?;
-    let look = |taking: &Taking| joined(&taking.store, &taking.node, &named);
+    let look = |taking: &Taking| {
+        let (room, seat) = (named.room, named.personal_room_seat);
+        join::joined_seat(&taking.store, taking.node.this(), room, seat)
+    };
     if let Some(seat) = look(&taking).map_err(|e| failed(OP, &e, stderr))? {
         return Ok(Outcome::Already(seat.seat));
     }
@@ -219,14 +220,6 @@ fn ask(ctx: &Context, asked: &Join, wait: &Wait, stderr: &mut dyn Write) -> Resu
     }
 
     Ok(Outcome::Asked { act, seat: None })
-}
-
-/// The seat the run's run seat `named` holds joined the room with, if it
-/// did.
-fn joined(store: &Store, node: &Node, named: &Named) -> Result<Option<JoinedSeat>, AdminError> {
-    let found = join::joined_seats(store, node.this(), &[named.personal_room_seat].into())?;
-
-    Ok(found.into_iter().find(|j| j.room == named.room))
 }
 
 /// What `asked` names: a room this node holds, other than the personal
@@ -285,26 +278,17 @@ fn room(taking: &Taking, id: &str) -> Result<(RoomId, WriterId), No> {
     })
 }
 
-/// The run seat whose key the MCP server that serves a run holds: the
-/// last the run, recorded in `rows`, was recorded in that is no ingest
-/// seat, whose key its server keeps in memory. None when no running
-/// server serves the run.
+/// The run seat whose key the MCP server that serves a run holds, the
+/// run recorded in `rows`: none when no running server serves the run.
 fn held_seat(taking: &Taking, rows: &[IngestedRun]) -> Result<Option<SeatId>, AdminError> {
     let served = capture::served(&taking.home);
-    let mut held = None;
-    for row in rows {
-        if !served.iter().any(|path| path == Path::new(&row.path)) {
-            continue;
-        }
-        let Some(seat) = taking.store.seat(row.writer)? else {
-            continue;
-        };
-        if !SeatCertificate::from_value(&seat.certificate)?.ingest_seat {
-            held = Some(seat.seat);
-        }
-    }
+    let writers: Vec<WriterId> = rows
+        .iter()
+        .filter(|row| served.iter().any(|path| path == Path::new(&row.path)))
+        .map(|row| row.writer)
+        .collect();
 
-    Ok(held)
+    join::last_run_seat(&taking.store, taking.node.this(), &writers)
 }
 
 #[cfg(test)]

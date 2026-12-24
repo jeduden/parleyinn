@@ -195,6 +195,48 @@ fn a_runs_joined_seats_derive_from_the_record_alone() {
 }
 
 #[test]
+fn the_seat_a_run_joined_a_room_with_is_the_one_its_join_there_names() {
+    let mut f = fixture();
+    let ask = f.ask();
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let (run, room) = (f.run.writer, f.created.room);
+    let other = SeatId::derive(&room, &[7; 32]);
+    let seat_in = |f: &Fixture, room, seat| {
+        let found = joined_seat(&f.store, f.node.this(), room, seat).unwrap();
+        found.map(|j| j.seat)
+    };
+    assert_eq!(seat_in(&f, room, f.run.seat), None);
+
+    let joined = record(&mut f.store, &f.node, &key, run, &ask, &mut OsEntropy).unwrap();
+
+    assert_eq!(seat_in(&f, room, f.run.seat), Some(joined.seat));
+    assert_eq!(seat_in(&f, room, other), None);
+    assert_eq!(seat_in(&f, f.node.personal_room(), f.run.seat), None);
+}
+
+#[test]
+fn a_runs_last_run_seat_is_the_newest_that_is_no_ingest_seat() {
+    let mut f = fixture();
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let newer = f
+        .node
+        .certify_run_seat(&mut f.store, &key, &mut OsEntropy)
+        .unwrap();
+    let ingest = f
+        .node
+        .certify_ingest_seat(&f.home, &mut f.store, &mut OsEntropy)
+        .unwrap();
+    let nobody = WriterId::derive(&[9; 32]);
+    let last = |writers: &[WriterId]| last_run_seat(&f.store, f.node.this(), writers).unwrap();
+
+    let (run, newest) = (f.run.writer, newer.writer);
+    assert_eq!(last(&[run, newest, ingest.writer]), Some(newer.seat));
+    assert_eq!(last(&[newest, run, nobody]), Some(f.run.seat));
+    assert_eq!(last(&[ingest.writer, f.created.writer]), None);
+    assert_eq!(last(&[]), None);
+}
+
+#[test]
 fn a_join_no_random_bytes_can_be_drawn_for_records_nothing() {
     let mut f = fixture();
     let ask = f.ask();

@@ -3,11 +3,14 @@ use std::fs::File;
 
 use administration::act::Recorded;
 use administration::home::Home;
+use administration::join::JoinedSeat;
+use administration::node::Node;
 use administration::pin;
 use ingest::live::{RunSeats, ingest_live};
 use key::random::OsEntropy;
 use redaction::Redactor;
 use serde_json::{Value, json};
+use store::Store;
 use testkit::TempDir;
 
 use super::*;

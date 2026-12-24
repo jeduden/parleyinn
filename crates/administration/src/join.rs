@@ -215,6 +215,47 @@ pub fn joined_seats(
     Ok(found)
 }
 
+/// The seat the run whose run seat in the personal room is `seat` joined
+/// `room` with, if it did.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn joined_seat(
+    store: &Store,
+    node: ThisNode,
+    room: RoomId,
+    seat: SeatId,
+) -> Result<Option<JoinedSeat>, AdminError> {
+    let found = joined_seats(store, node, &[seat].into())?;
+
+    Ok(found.into_iter().find(|j| j.room == room))
+}
+
+/// The newest run seat in the personal room of a run's `writers`, given
+/// in the order they were kept: the one an ask names, as the run's MCP
+/// server holds its key while it runs (SEC-10). An ingest seat is none.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn last_run_seat(
+    store: &Store,
+    node: ThisNode,
+    writers: &[WriterId],
+) -> Result<Option<SeatId>, AdminError> {
+    for writer in writers.iter().rev() {
+        let seat = store.seat(*writer)?;
+        let run_seat =
+            seat.filter(|s| s.room == node.personal_room && node.certified(s, SeatKind::Run));
+        if let Some(seat) = run_seat {
+            return Ok(Some(seat.seat));
+        }
+    }
+
+    Ok(None)
+}
+
 /// Records the join `ask` asks for, with the seat key `key`, which its
 /// caller keeps in memory alone (SEC-10): in one transaction the join
 /// request, in `run`, the writer of the run's run seat in the personal
