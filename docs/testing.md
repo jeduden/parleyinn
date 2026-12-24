@@ -69,8 +69,8 @@ carries `PARINN_COVERAGE_MEASURING`, and a run that finds it set refuses
 to start, so a test cannot set off a measurement inside a measurement.
 
 CI measures each test layer in its own job, the end-to-end scenarios in
-six shards and the layer's other targets apart ([ci.md](ci.md)). The
-`coverage` job adds the parts up, fails on a missing one, and writes the
+six shards on one build and the layer's other targets apart ([ci.md](ci.md)).
+The `coverage` job adds the parts up, fails on a missing one, and writes the
 table and test counts to its summary. It holds the floors and uploads a Codecov
 flag per layer. Codecov's [thresholds](../codecov.yml) are a soft ratchet.
 
@@ -98,9 +98,9 @@ They also check that Appendix C gives every requirement a persona, and that
 
 A scenario tagged `@pending` is declared, not written: skipped and
 counted, never a pass, but for an Examples block tagged `@runs`, whose
-rows run. The `bdd` target in
-[tooling/scenario](../tooling/scenario/tests/bdd/main.rs) runs the rest
-through cucumber-rs; a step no binding matches fails. It prints
+rows run. Without `@pending` every row runs, and `@runs` goes. The `bdd`
+target in [tooling/scenario](../tooling/scenario/tests/bdd/main.rs) runs the
+rest through cucumber-rs; a step no binding matches fails. It prints
 `scenarios: N bound, M pending`; CI's `scenarios` jobs summarize it.
 
 The runner reads features with the same gherkin parser as the gate.

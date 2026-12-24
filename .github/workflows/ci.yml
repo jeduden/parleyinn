@@ -115,27 +115,9 @@ jobs:
         with:
           tools: "rust"
           cache: true
-      # ENG-12: the end-to-end suite starts the core in a user and
-      # network namespace of its own, under strace, and fails on any
-      # socket. The runner's AppArmor refuses unprivileged user
-      # namespaces, and its image may lack strace. A runner that still
-      # cannot confine fails the end-to-end tests, never skips them.
       - name: Let the end-to-end suite confine the core
-        id: confine
-        timeout-minutes: 1
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          if command -v strace >/dev/null; then
-            echo "strace=found" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Install strace
-        if: steps.confine.outputs.strace != 'found'
         timeout-minutes: 3
-        uses: ./.github/actions/apt-install
-        with:
-          packages: strace
+        uses: ./.github/actions/confine-core
       # ENG-30: the license check reads only the sources cargo has
       # already fetched, for every release target.
       - run: cargo fetch --locked
@@ -176,6 +158,30 @@ jobs:
             exit 1
           fi
 
+  # The development build the scenario shards share, compiled once here
+  # beside release-core, which they wait for anyway. No debug information
+  # and no incremental cache: they are most of a build's size.
+  scenarios-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned tools with mise
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: "rust"
+          cache: true
+      - run: cargo build --locked -p parinn
+      - run: cargo test --locked -p scenario --no-run
+      - uses: ./.github/actions/pack-build
+        with:
+          name: shared-scenarios
+
   # Every scenario through cucumber-rs, and the scenario crate's own
   # tests. Pending scenarios are skipped and counted, so the backlog is
   # visible in every run: the runner's own count line goes to the
@@ -186,10 +192,10 @@ jobs:
   # one still runs every shard once. The scenario crate's own tests run
   # in every job; they take under a second. The shards run the 116
   # scenarios of a 4-core machine in 20 to 34 s each, against 86 s for
-  # all of them; the build and the setup each job repeats do not shrink.
+  # all of them, on the build scenarios-build makes once.
   scenarios:
     name: scenarios (shard ${{ matrix.shard }})
-    needs: release-core
+    needs: [release-core, scenarios-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -199,6 +205,9 @@ jobs:
     env:
       JOB_INDEX: ${{ strategy.job-index }}
       JOB_TOTAL: ${{ strategy.job-total }}
+      # As in the job that builds: another setting compiles again.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -208,24 +217,13 @@ jobs:
         with:
           tools: "rust"
           cache: true
-      # ENG-12: as in the test job, the runner must confine the core.
       - name: Let the end-to-end suite confine the core
-        id: confine
-        timeout-minutes: 1
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          if command -v strace >/dev/null; then
-            echo "strace=found" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Install strace
-        if: steps.confine.outputs.strace != 'found'
         timeout-minutes: 3
-        uses: ./.github/actions/apt-install
-        with:
-          packages: strace
+        uses: ./.github/actions/confine-core
       - run: cargo fetch --locked
+      - uses: ./.github/actions/take-build
+        with:
+          name: shared-scenarios
       - name: Take the release core the budget rows time
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -278,27 +276,9 @@ jobs:
         with:
           tools: "rust github:taiki-e/cargo-llvm-cov"
           cache: true
-      # ENG-12: the end-to-end suite starts the core in a user and
-      # network namespace of its own, under strace, and fails on any
-      # socket. The runner's AppArmor refuses unprivileged user
-      # namespaces, and its image may lack strace. A runner that still
-      # cannot confine fails the end-to-end tests, never skips them.
       - name: Let the end-to-end suite confine the core
-        id: confine
-        timeout-minutes: 1
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          if command -v strace >/dev/null; then
-            echo "strace=found" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Install strace
-        if: steps.confine.outputs.strace != 'found'
         timeout-minutes: 3
-        uses: ./.github/actions/apt-install
-        with:
-          packages: strace
+        uses: ./.github/actions/confine-core
       # ENG-30: the license check reads only the sources cargo has
       # already fetched, for every release target.
       - run: cargo fetch --locked
@@ -313,25 +293,15 @@ jobs:
           name: coverage-${{ matrix.part }}
           path: target/coverage/${{ matrix.part }}.lcov
 
-  # ENG-11: the scenarios of the end-to-end layer, divided over six
-  # jobs by the hash the scenarios job uses, each on its own
-  # instrumented build. Shard K of N is the job's position in the
-  # matrix, so every scenario runs in exactly one job; each builds the
-  # layer's other targets, which coverage-layer runs. The coverage job
-  # adds the shards' lcov and the others' up and fails when one is
-  # missing.
-  coverage-e2e:
-    name: coverage (e2e shard ${{ matrix.shard }})
-    needs: release-core
+  # ENG-11: the instrumented build the end-to-end coverage shards share,
+  # as scenarios-build does for the scenarios. Instrumented, it is a
+  # build of its own: the two cannot be one.
+  coverage-e2e-build:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6]
     env:
-      JOB_INDEX: ${{ strategy.job-index }}
-      JOB_TOTAL: ${{ strategy.job-total }}
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -341,30 +311,50 @@ jobs:
         with:
           tools: "rust github:taiki-e/cargo-llvm-cov"
           cache: true
-      # ENG-12: the end-to-end suite starts the core in a user and
-      # network namespace of its own, under strace, and fails on any
-      # socket. The runner's AppArmor refuses unprivileged user
-      # namespaces, and its image may lack strace. A runner that still
-      # cannot confine fails the end-to-end tests, never skips them.
-      - name: Let the end-to-end suite confine the core
-        id: confine
-        timeout-minutes: 1
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          if command -v strace >/dev/null; then
-            echo "strace=found" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Install strace
-        if: steps.confine.outputs.strace != 'found'
-        timeout-minutes: 3
-        uses: ./.github/actions/apt-install
+      - run: scripts/ci-gate.sh coverage-e2e-build
+      - uses: ./.github/actions/pack-build
         with:
-          packages: strace
+          name: shared-coverage-e2e
+
+  # ENG-11: the scenarios of the end-to-end layer, divided over six
+  # jobs by the hash the scenarios job uses, each on the build
+  # of coverage-e2e-build. Shard K of N is the job's position in the
+  # matrix, so every scenario runs in exactly one job. The coverage job
+  # adds the shards' lcov and the others' up and fails when one is
+  # missing.
+  coverage-e2e:
+    name: coverage (e2e shard ${{ matrix.shard }})
+    needs: [release-core, coverage-e2e-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    env:
+      JOB_INDEX: ${{ strategy.job-index }}
+      JOB_TOTAL: ${{ strategy.job-total }}
+      # As in the job that builds: another setting compiles again.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned tools with mise
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: "rust github:taiki-e/cargo-llvm-cov"
+          cache: true
+      - name: Let the end-to-end suite confine the core
+        timeout-minutes: 3
+        uses: ./.github/actions/confine-core
       # ENG-30: the license check reads only the sources cargo has
       # already fetched, for every release target.
       - run: cargo fetch --locked
+      - uses: ./.github/actions/take-build
+        with:
+          name: shared-coverage-e2e
       # NFR-02: the budget rows time the release core, which the
       # instrumented run does not build.
       - name: Take the release core the budget rows time
@@ -585,23 +575,9 @@ jobs:
         with:
           tools: "rust github:jeduden/mdsmith aqua:tamasfe/taplo"
           cache: true
-      # ENG-12: as in the test job, the runner must confine the core.
       - name: Let the end-to-end suite confine the core
-        id: confine
-        timeout-minutes: 1
-        run: |
-          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          if command -v strace >/dev/null; then
-            echo "strace=found" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Install strace
-        if: steps.confine.outputs.strace != 'found'
         timeout-minutes: 3
-        uses: ./.github/actions/apt-install
-        with:
-          packages: strace
+        uses: ./.github/actions/confine-core
       # ENG-30: the license check reads only the sources cargo has
       # already fetched, for every release target.
       - run: cargo fetch --locked
@@ -908,7 +884,7 @@ jobs:
   ci:
     name: CI
     if: ${{ always() }}
-    needs: [test, coverage, lint, supply-chain, drift-plan, drift, benchmark, build, markdown, toml, workflows, miri, scenarios, release-core, coverage-layer, coverage-e2e, benchmark-suites, benchmark-rounds, eval]
+    needs: [test, coverage, lint, supply-chain, drift-plan, drift, benchmark, build, markdown, toml, workflows, miri, scenarios, scenarios-build, release-core, coverage-layer, coverage-e2e-build, coverage-e2e, benchmark-suites, benchmark-rounds, eval]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # actions: read lets the timings step list this run's jobs.

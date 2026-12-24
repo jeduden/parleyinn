@@ -58,3 +58,16 @@ fn a_refused_number_inside_an_array_or_object_refuses_the_whole() {
     assert!(encode(&json!([1, 2.5])).is_err());
     assert!(encode(&json!({"a": 2.5})).is_err());
 }
+
+#[test]
+fn the_fragments_of_a_string_escape_as_the_string_does() {
+    let text = "a\"b\\c\n\u{1}é";
+    let (mut whole, mut pieces) = (String::new(), String::new());
+
+    write_string(text, &mut whole);
+    for c in text.chars() {
+        write_fragment(&c.to_string(), &mut pieces);
+    }
+
+    assert_eq!(whole, format!("\"{pieces}\""));
+}

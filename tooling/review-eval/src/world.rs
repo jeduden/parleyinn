@@ -93,7 +93,7 @@ pub fn build(
         .and_then(|()| fs::copy(tree.join(&component.file), &under_test))
         .map_err(|e| format!("copy {}: {e}", component.file))?;
     for skill in &component.skills {
-        place_skill(tree, &main, &skill.name)?;
+        skill::place(tree, &skill.name, &main)?;
     }
     let changes = case.apply(&pr_head)?;
     write(&main.join(DIFF), &diff::all(&changes))?;
@@ -177,27 +177,6 @@ fn worktree(host: &dyn Host, checkout: &Path, path: &Path) -> Result<(), String>
     } else {
         Err(format!("add worktree {at}: {}", out.stderr.trim()))
     }
-}
-
-/// Puts skill `name` of the tree at `tree` into `main`, in place of
-/// what main holds of it, so the agent reads the evaluated one.
-fn place_skill(tree: &Path, main: &Path, name: &str) -> Result<(), String> {
-    let dir = main.join(skill::dir_of(name));
-    match fs::remove_dir_all(&dir) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            return Err(format!("remove {}: {e}", dir.display()));
-        }
-        _ => {}
-    }
-    for (rel, bytes) in skill::files(tree, name)? {
-        let to = main.join(&rel);
-        to.parent()
-            .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| fs::write(&to, bytes))
-            .map_err(|e| format!("copy {rel} to {}: {e}", main.display()))?;
-    }
-
-    Ok(())
 }
 
 /// Writes `text` to `path`, making its directories.
