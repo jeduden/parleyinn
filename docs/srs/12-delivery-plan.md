@@ -79,11 +79,11 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
   a peer's for M8; for the others, the rows that need a signed sandbox state wait
   for the sandbox slice, those that need a room or the launcher for M7, and
   PRV-02's rows that need another node's
-  key for M8), RCL P0, MEM-01, SEC-01..08 (SEC-05 whole, its
-  transcript rows and windowed ingest included), SEC-10 in part (keys kept on the
+  key for M8), RCL P0, MEM-01, SEC-01..08, SEC-10 in part (keys kept on the
   node; the backup, at-rest key and launch clauses wait for M3, M5 and M7),
   SEC-08 in part (its `parinn purge --run` row waits for ADM-07's run scope in
-  M3), SEC-12 in part (quarantine by selector; its flag row
+  M3), SEC-05 whole (its transcript rows, with windowed ingest, included),
+  SEC-12 in part (quarantine by selector; its flag row
   waits for PRV-07 in M5), SEC-15..18 (SEC-17 in part: the recorded review and
   the release gate wait for M5), OPS-01..03, ADM-04, ADM-05 in part (versioned
   segments and store, an older or newer version refused; the migrations that
