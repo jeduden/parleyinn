@@ -53,6 +53,18 @@ pub fn dir_of(name: &str) -> String {
     format!("{DIR}/{name}")
 }
 
+/// Refuses a `name` that is no skill's, before it becomes a path: an
+/// agent file comes from the evaluated tree, and one naming `../x` would
+/// have a caller read, remove or write outside the skills.
+fn plain(name: &str) -> Result<(), String> {
+    let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    if name.is_empty() || !name.chars().all(allowed) {
+        return Err(format!("names the skill {name:?}, which is no skill name"));
+    }
+
+    Ok(())
+}
+
 /// Reads each of `names` from the tree at `tree`.
 ///
 /// # Errors
@@ -77,10 +89,7 @@ pub fn load(tree: &Path, names: &[String]) -> Result<Vec<Skill>, String> {
 /// Reads skill `name`. Its `SKILL.md` must be a regular file that no
 /// link leads to: a link could hand a run any file of the machine.
 fn one(tree: &Path, name: &str) -> Result<Skill, String> {
-    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
-    if !name.chars().all(plain) {
-        return Err(format!("names the skill {name:?}, which is no skill name"));
-    }
+    plain(name)?;
     let rel = format!("{}/SKILL.md", dir_of(name));
     if !crate::added::regular(tree, Path::new(&rel)) {
         return Err(format!(
@@ -131,8 +140,10 @@ pub fn prompt(skills: &[Skill]) -> Option<String> {
 ///
 /// # Errors
 ///
-/// Fails when a directory or a file of the skill cannot be read.
+/// Fails on a name that is no skill's, or when a directory or a file of
+/// the skill cannot be read.
 pub fn files(tree: &Path, name: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    plain(name)?;
     let mut out = Vec::new();
     let mut stack = vec![dir_of(name)];
     while let Some(dir) = stack.pop() {
@@ -164,9 +175,11 @@ pub fn files(tree: &Path, name: &str) -> Result<Vec<(String, Vec<u8>)>, String> 
 ///
 /// # Errors
 ///
-/// Fails when what is there cannot be removed, or a file of the skill
-/// cannot be read or copied.
+/// Fails on a name that is no skill's, before it removes anything, or
+/// when what is there cannot be removed, or a file of the skill cannot be
+/// read or copied.
 pub fn place(tree: &Path, name: &str, into: &Path) -> Result<(), String> {
+    plain(name)?;
     let dir = into.join(dir_of(name));
     match std::fs::remove_dir_all(&dir) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {

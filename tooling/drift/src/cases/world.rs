@@ -7,7 +7,8 @@
 //! written where it points; an agent run without its skills' text, one
 //! that no longer names its skill, a skill that lost what moved into
 //! it, a skill only agents load that a session or a person may start or
-//! that no agent preloads, and a deny rule for a skill no agent names.
+//! that no agent preloads, a deny rule for a skill no agent names, and a
+//! skill name that leaves the tree.
 
 use super::case;
 use crate::{Case, Check, Injection, cargo_lib_test, cargo_test};
@@ -25,6 +26,7 @@ pub(super) fn review_world_cases() -> Vec<Case> {
         an_agent_s_skill_preloads(),
         a_person_s_menu_lists_no_agent_s_skill(),
         a_denied_skill_is_an_agent_s(),
+        a_skill_s_name_leaves_no_tree(),
         case(
             "an evaluation world built without the files the evaluated tree adds",
             "ENG-32",
@@ -210,6 +212,24 @@ fn a_denied_skill_is_an_agent_s() -> Case {
         ),
         only_agents_load_it(),
         "denies `Skill(test-shape)`, which no agent names",
+    )
+}
+
+/// A skill named by a path, put where the path leads.
+fn a_skill_s_name_leaves_no_tree() -> Case {
+    case(
+        "a skill name that leaves the tree placed where it points",
+        "ENG-32",
+        Injection::replace(
+            "tooling/review-eval/src/skill.rs",
+            "into: &Path) -> Result<(), String> {\n    plain(name)?;\n",
+            "into: &Path) -> Result<(), String> {\n",
+        ),
+        cargo_lib_test(
+            "review-eval",
+            "skill::tests::place_named_removes_and_writes_nothing_outside_the_tree",
+        ),
+        "place_named_removes_and_writes_nothing_outside_the_tree",
     )
 }
 

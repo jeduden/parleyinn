@@ -229,3 +229,45 @@ fn place_named_fails_where_a_skill_it_places_does() {
         "{err}"
     );
 }
+
+#[test]
+fn place_named_removes_and_writes_nothing_outside_the_tree() {
+    let (dir, tree) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    write(dir.path(), "kept/file", "kept\n");
+    let into = dir.path().join("into");
+    fs::create_dir_all(into.join(DIR)).unwrap();
+
+    let placed = place_named(tree.path(), "---\nskills: ../../../kept\n---\n", &into);
+
+    let kept = fs::read_to_string(dir.path().join("kept/file"));
+    assert_eq!(kept.ok().as_deref(), Some("kept\n"), "removed {placed:?}");
+    assert_eq!(
+        placed.unwrap_err(),
+        "names the skill \"../../../kept\", which is no skill name"
+    );
+}
+
+#[test]
+fn files_read_nothing_outside_the_skills() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "secret/file", "token\n");
+    fs::create_dir_all(dir.path().join(DIR)).unwrap();
+
+    let err = files(dir.path(), "../../secret").unwrap_err();
+
+    assert_eq!(
+        err,
+        "names the skill \"../../secret\", which is no skill name"
+    );
+}
+
+#[test]
+fn an_empty_name_is_no_skill_name() {
+    let (tree, into) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    write(into.path(), ".claude/skills/a/SKILL.md", "a\n");
+
+    let err = place(tree.path(), "", into.path()).unwrap_err();
+
+    assert_eq!(err, "names the skill \"\", which is no skill name");
+    assert!(into.path().join(dir_of("a")).is_dir());
+}
