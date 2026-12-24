@@ -193,13 +193,22 @@ fn acknowledged(w: &mut World) -> Result<(), String> {
 }
 
 #[when(
-    regex = r"^the recovery key's entry in the key store (holds another node's recovery key|is emptied)$"
+    regex = r"^the recovery key's entry in the key store (holds another node's recovery key|is emptied|cannot be read)$"
 )]
 fn recovery_key_entry(w: &mut World, holds: String) -> Result<(), String> {
     let (keys, entry) = (home(w)?.key_store(), key::key_store::Entry::recovery());
     keys.remove(&entry).map_err(|e| e.to_string())?;
-    if holds == "is emptied" {
-        return Ok(());
+    match holds.as_str() {
+        "is emptied" => return Ok(()),
+        // An owner-only directory where the entry's file belongs: a
+        // read of it fails.
+        "cannot be read" => {
+            let file = home(w)?.keys().join(format!("{}.key", entry.name()));
+            let mut dir = fs::DirBuilder::new();
+            std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
+            return dir.create(file).map_err(|e| e.to_string());
+        }
+        _ => {}
     }
 
     key::recovery_key::RecoveryKey::mint(&mut key::random::OsEntropy)

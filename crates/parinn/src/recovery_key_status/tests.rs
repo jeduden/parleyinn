@@ -28,7 +28,7 @@ fn only_the_kept_recovery_key_is_no_failure() {
     assert!(failure(&KeptRecoveryKey::Mismatched).is_some());
     let why = failure(&unreadable()).unwrap();
     assert!(
-        why.starts_with("the recovery key cannot be read, so it is not checked: "),
+        why.starts_with("cannot be read, so it is not checked: "),
         "{why}"
     );
     assert!(!why.contains('\n'), "{why}");
@@ -42,7 +42,7 @@ fn the_line_says_it_is_kept_or_why_not() {
     );
     assert_eq!(
         line(&KeptRecoveryKey::Missing),
-        "recovery key: the recovery key is missing from the key store, so the device key cannot \
+        "recovery key: missing from the key store, so the device key cannot \
          be rotated"
     );
 }

@@ -31,7 +31,7 @@ Feature: Observability (OPS)
     And every entry is RFC 8785 canonical JSON whose SHA-256 chain verifies with "parinn verify"
 
   @OPS-03 @P0 @I6
-  Scenario: doctor fails while a failure counter has risen since the counters were last acknowledged
+  Scenario: doctor fails while a failure counter has risen since the counters were last acknowledged, or the device key's recovery key is not the one to keep
     Given an isolated ParleyInn home
     And the person has acknowledged the counters at a terminal with "parinn counter ack", a neutral principal act
     When the hook "UserPromptSubmit" runs with a malformed JSON object
@@ -53,6 +53,10 @@ Feature: Observability (OPS)
     And the person runs "parinn doctor"
     Then the command exits 1
     And "parinn status" shows the recovery key as "missing"
+    When the recovery key's entry in the key store cannot be read
+    And the person runs "parinn doctor"
+    Then the command exits 1
+    And "parinn status" shows the recovery key as "unreadable"
 
   @OPS-04 @P1 @I6 @pending
   Scenario: the canary writes through the hook path and recalls through MCP

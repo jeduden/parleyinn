@@ -69,17 +69,21 @@ pub fn check_in(
     }))
 }
 
-/// The digest the key event of `node`'s device key commits to: the one
-/// key event its device seat holds until a rotation ships.
+/// The digest the newest key event of `node`'s device key commits to. A
+/// key event that does not check as its `minted`, the one kind that has
+/// shipped, commits to nothing: `parinn verify` reports it.
 fn committed(node: &Node, store: &Store) -> Result<RecoveryKeyDigest, AdminError> {
-    let log = store.log(node.device_writer())?;
-    let content = log
+    let key = node.device().public();
+    store
+        .contents(node.device_writer(), EventKind::KeyEvent)?
         .iter()
-        .find(|s| s.link.header.kind == EventKind::KeyEvent)
-        .and_then(|s| s.content.as_ref())
-        .ok_or(AdminError::Node("the device seat holds no key event"))?;
-
-    Ok(KeyEvent::from_value(content)?.recovery_key)
+        .rev()
+        .filter_map(|(_, content)| KeyEvent::from_value(content).ok())
+        .find(|event| event.check_minted(&key).is_ok())
+        .map(|event| event.recovery_key)
+        .ok_or(AdminError::Node(
+            "the device seat holds no key event of the device key",
+        ))
 }
 
 #[cfg(test)]

@@ -93,7 +93,12 @@ pub(crate) fn doctor(
         Err(code) => return code,
     };
     let mut failures = commands.failures();
-    failures.extend(recovery_key.as_ref().and_then(recovery_key_status::failure));
+    failures.extend(
+        recovery_key
+            .as_ref()
+            .and_then(recovery_key_status::failure)
+            .map(|why| format!("recovery key: {why}")),
+    );
     let code = if counts.as_ref().is_some_and(Counts::risen) || !failures.is_empty() {
         EXIT_FAILURE
     } else {

@@ -121,6 +121,55 @@ fn a_locked_key_store_is_no_missing_key() {
 }
 
 #[test]
+fn an_entry_whose_file_cannot_be_read_is_unreadable() {
+    let dir = TempDir::new().unwrap();
+    let (home, store, keys) = started(&dir);
+    keys.remove(&Entry::recovery()).unwrap();
+    fs::create_dir(keys.path(&Entry::recovery())).unwrap();
+
+    let kept = check_in(&home, &keys, &store).unwrap();
+
+    assert!(
+        matches!(
+            kept,
+            Some(KeptRecoveryKey::Unreadable(KeyError::File { .. }))
+        ),
+        "{kept:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_entry_other_os_users_can_read_is_unreadable() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new().unwrap();
+    let (home, store, keys) = started(&dir);
+    let file = keys.path(&Entry::recovery());
+    fs::set_permissions(file, fs::Permissions::from_mode(0o644)).unwrap();
+
+    let kept = check_in(&home, &keys, &store).unwrap();
+
+    assert!(
+        matches!(
+            kept,
+            Some(KeptRecoveryKey::Unreadable(KeyError::Permissions { .. }))
+        ),
+        "{kept:?}"
+    );
+}
+
+#[test]
+fn a_missing_device_key_fails_the_check() {
+    let dir = TempDir::new().unwrap();
+    let (home, store, keys) = started(&dir);
+    keys.remove(&Entry::device()).unwrap();
+
+    let e = check_in(&home, &keys, &store).unwrap_err();
+
+    assert!(matches!(e, AdminError::Key(e) if e.is_missing()));
+}
+
+#[test]
 fn nothing_is_checked_before_a_start_finished() {
     let dir = TempDir::new().unwrap();
     let (fresh, store, _) = home(&dir);
@@ -136,12 +185,15 @@ fn nothing_is_checked_before_a_start_finished() {
 #[test]
 fn a_device_seat_without_a_key_event_commits_to_no_digest() {
     let dir = TempDir::new().unwrap();
-    let (home_at, mut store, keys) = home(&dir);
-    let node = Node::open_in(&home_at, &keys, &mut store, &mut OsEntropy).unwrap();
+    let (_, store, keys) = started(&dir);
+    let node = Node::find_in(&keys, &store).unwrap();
     let empty_dir = TempDir::new().unwrap();
     let empty = Store::open(&empty_dir.path().join("store.db")).unwrap();
 
     let e = committed(&node, &empty).unwrap_err();
 
-    assert_eq!(e.to_string(), "the device seat holds no key event");
+    assert_eq!(
+        e.to_string(),
+        "the device seat holds no key event of the device key"
+    );
 }

@@ -3,7 +3,7 @@
 
 use super::*;
 
-const MISMATCHED: &str = "the recovery key does not match the digest the device key's key event \
+const MISMATCHED: &str = "recovery key: does not match the digest the device key's key event \
      commits to, so it cannot sign that key's rotation";
 
 /// A home whose node has started, and the file its recovery key is in.
@@ -38,10 +38,7 @@ fn doctor_fails_on_a_mismatched_recovery_key_and_status_shows_it() {
     assert_eq!(err, format!("parinn doctor: {MISMATCHED}\n"));
     assert_eq!(shown(&p), "mismatched");
     let (_, out, _) = p.invoke(&["status"], &DEV);
-    assert!(
-        out.contains(&format!("\nrecovery key: {MISMATCHED}\n")),
-        "{out}"
-    );
+    assert!(out.contains(&format!("\n{MISMATCHED}\n")), "{out}");
 }
 
 /// Another started home, and the text of its recovery key's entry.
@@ -66,7 +63,7 @@ fn doctor_fails_on_a_missing_recovery_key_whatever_was_acknowledged() {
     );
     assert_eq!(
         err,
-        "parinn doctor: the recovery key is missing from the key store, so the device key cannot \
+        "parinn doctor: recovery key: missing from the key store, so the device key cannot \
          be rotated\n"
     );
     assert_eq!(shown(&p), "missing");
