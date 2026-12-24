@@ -124,7 +124,8 @@ fn a_harness_session_end_observed_with_no_new_line_ends_its_runs_at_stop() {
     let observed = store::NewEvent {
         kind: record::event::EventKind::HookObservation,
         provenance: record::event::Provenance::Structural,
-        content: json!({"hook": "SessionEnd", "harness_session": SESSION}),
+        // The session binding's start observation has the first hook order.
+        content: json!({"hook": "SessionEnd", "harness_session": SESSION, "hook_order": 2}),
         commitment_key: record::commitment::CommitmentKey::from_bytes([1; 32]),
         transcript_timestamp: None,
     };

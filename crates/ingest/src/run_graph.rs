@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use record::id::{Address, WriterId};
 
-use crate::event_marks::{Answer, Instant, Marks};
+use crate::event_marks::{Answer, Instant, Marks, Observation};
 use crate::run::RunKey;
 use crate::run_end::Cause;
 
@@ -47,8 +47,6 @@ pub(crate) struct Held {
     pub(crate) latest: u64,
     /// The writer's last event.
     pub(crate) last: Address,
-    /// Its latest session observation: a start (`true`) or an end.
-    pub(crate) observed: Option<bool>,
 }
 
 /// The runs of one harness session.
@@ -56,6 +54,13 @@ pub(crate) struct Held {
 pub(crate) struct Graph {
     /// The writers whose logs end in each run.
     held: BTreeMap<RunKey, BTreeMap<WriterId, Held>>,
+    /// The hook order of the latest start observation of the harness
+    /// session, the highest there is once one keeps none: nothing shows
+    /// which end that one comes before.
+    started: Option<u64>,
+    /// The hook order of its latest end observation; one that keeps none
+    /// ends nothing.
+    ended: Option<u64>,
     /// The calls that started or continued each subagent's run, and
     /// whether each continued it.
     calls_of: BTreeMap<RunKey, BTreeSet<(String, bool)>>,
@@ -95,27 +100,30 @@ impl Graph {
     /// of it.
     pub(crate) fn hold(&mut self, run: &RunKey, writer: WriterId, held: Held) {
         self.changed.insert(run.clone());
-        self.rehold(run, |writers| {
-            writers.insert(writer, held);
-        });
+        self.held
+            .entry(run.clone())
+            .or_default()
+            .insert(writer, held);
     }
 
     /// Drops what the log of `writer` held of `run`, which it no longer
     /// ends in.
     pub(crate) fn leave(&mut self, run: &RunKey, writer: WriterId) {
-        self.change_up(run);
-        self.rehold(run, |writers| {
-            writers.remove(&writer);
-        });
+        self.changed.insert(run.clone());
+        self.held.entry(run.clone()).or_default().remove(&writer);
     }
 
-    /// Changes which writers' logs end in `run`, and so its last event
-    /// and, for a main run, maybe whether its harness session ended,
-    /// which bears on each of its runs.
-    fn rehold(&mut self, run: &RunKey, change: impl FnOnce(&mut BTreeMap<WriterId, Held>)) {
-        let was_ended = run.agent_id.is_none() && self.ended(run);
-        change(self.held.entry(run.clone()).or_default());
-        if run.agent_id.is_none() && !was_ended && self.ended(run) {
+    /// Takes in a start or end observation of the harness session, which
+    /// bears on each of its runs where it is what ends it.
+    pub(crate) fn observed(&mut self, observed: &Observation) {
+        let was_ended = self.ended();
+        if observed.start {
+            let order = observed.hook_order.unwrap_or(u64::MAX);
+            self.started = self.started.max(Some(order));
+        } else {
+            self.ended = self.ended.max(observed.hook_order);
+        }
+        if !was_ended && self.ended() {
             self.changed.extend(self.held.keys().cloned());
         }
     }
@@ -275,26 +283,18 @@ impl Graph {
     }
 
     /// The run's last event: that of its writer holding its latest line.
-    fn holder(&self, run: &RunKey) -> Option<&Held> {
+    pub(crate) fn last(&self, run: &RunKey) -> Option<Address> {
         self.held
             .get(run)?
             .values()
             .max_by_key(|h| (h.latest, h.last))
+            .map(|h| h.last)
     }
 
-    /// The run's last event.
-    pub(crate) fn last(&self, run: &RunKey) -> Option<Address> {
-        self.holder(run).map(|h| h.last)
-    }
-
-    /// Whether the latest session observation of the harness session
-    /// `run` is of, which its main run holds, is an end observation.
-    pub(crate) fn ended(&self, run: &RunKey) -> bool {
-        let main = RunKey {
-            agent_id: None,
-            harness_session: run.harness_session.clone(),
-        };
-        self.holder(&main).and_then(|h| h.observed) == Some(false)
+    /// Whether the harness session has ended: its latest end observation
+    /// follows each start observation of it in hook order (REC-28).
+    pub(crate) fn ended(&self) -> bool {
+        self.ended > self.started
     }
 
     /// Whether `run`, or a run below it, ran a call in the background at

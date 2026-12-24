@@ -4,7 +4,7 @@ use serde_json::json;
 
 use super::*;
 use crate::event_marks::{Answer, Turn, instant};
-use crate::spans::tests::{log, run, writer};
+use crate::spans::tests::{log, observed, run, writer};
 use crate::spans::{Start, derive};
 
 mod tracker;
@@ -77,11 +77,13 @@ fn ends(agent: Option<&str>, number: u64, call: &str) -> Marks {
     }
 }
 
-fn observed(start: bool) -> Marks {
-    Marks {
-        harness_session_observed: Some(start),
-        ..Marks::default()
+/// `marks` of a start or end observation, of the harness session
+/// `session` instead.
+fn observed_of(session: &str, mut marks: Marks) -> Marks {
+    if let Some(observed) = &mut marks.harness_session_observed {
+        observed.harness_session = session.to_owned();
     }
+    marks
 }
 
 fn end(last: Address, cause: Cause, ended_by: Option<Address>) -> RunEnd {
@@ -417,33 +419,79 @@ fn a_line_that_ended_a_run_does_not_end_it_again_once_the_run_gains_a_line() {
 }
 
 #[test]
-fn a_writer_that_leaves_a_main_run_ended_elsewhere_ends_its_harness_session_s_runs() {
+fn a_writer_that_leaves_a_run_leaves_its_last_event_to_another() {
     let mut index = Index::default();
-    let feed = |index: &mut Index, log: Log| {
+    for log in [
+        log(1, vec![line(None, 1), observed(false, 2)]),
+        log(2, vec![line(None, 2)]),
+        log(3, vec![line(Some("r"), 1)]),
+    ] {
         for (seq, marks) in log.events {
             index.take(log.writer, seq, marks);
         }
-    };
-    feed(&mut index, log(1, vec![line(None, 1), observed(false)]));
-    feed(&mut index, log(2, vec![line(None, 2)]));
-    feed(&mut index, log(3, vec![line(Some("r"), 1)]));
+    }
     let session = BTreeSet::from(["s".to_owned()]);
-    assert_eq!(index.due(&session, &Ends::default()).0, []);
+    let lasts = |index: &Index| -> Vec<Address> {
+        let due = index.due(&session, &Ends::default()).0;
+        due.iter().map(|e| e.last).collect()
+    };
+    assert_eq!(lasts(&index), [at(2, 1), at(3, 1)]);
     index.settle(&session);
 
-    let elsewhere = Marks {
-        run: Some(run(Some("z"))),
-        ..line(None, 3)
-    };
-    index.take(writer(2), Seq::new(2).unwrap(), elsewhere);
+    index.take(writer(2), Seq::new(2).unwrap(), line(Some("z"), 3));
 
-    let ended: Vec<Address> = index
-        .due(&session, &Ends::default())
-        .0
-        .iter()
-        .map(|e| e.last)
-        .collect();
-    assert_eq!(ended, [at(1, 2), at(3, 1), at(2, 2)]);
+    assert_eq!(lasts(&index), [at(1, 2), at(2, 2)]);
+}
+
+#[test]
+fn a_harness_session_has_ended_once_its_latest_end_follows_each_start_in_hook_order() {
+    // The writer whose lines come first observes the later start and
+    // end, as one resumed with no line since does.
+    let first = |more: &[Marks]| {
+        let start = [observed(true, 1), line(None, 1), observed(true, 4)];
+        log(1, [&start, more].concat())
+    };
+    let second = || log(2, vec![line(None, 2), observed(false, 3)]);
+    let ended = [end(at(2, 2), Cause::HarnessSessionEnd, None)];
+
+    assert_eq!(due(&[first(&[]), second()], &[]), []);
+    let went_on = observed(false, 5);
+    assert_eq!(due(&[first(&[went_on]), second()], &[]), ended);
+}
+
+#[test]
+fn a_start_with_no_hook_order_follows_every_end_and_an_end_with_none_ends_nothing() {
+    let unordered = |start| {
+        let mut marks = observed(start, 0);
+        if let Some(observed) = &mut marks.harness_session_observed {
+            observed.hook_order = None;
+        }
+        marks
+    };
+    let logs = |observed: Vec<Marks>| [log(1, [vec![line(None, 1)], observed].concat())];
+
+    for open in [
+        vec![unordered(true), observed(false, 2)],
+        vec![observed(true, 1), unordered(false)],
+        vec![unordered(false)],
+    ] {
+        assert_eq!(due(&logs(open.clone()), &[]), [], "{open:?}");
+    }
+}
+
+#[test]
+fn an_observation_is_of_the_harness_session_it_names_whatever_log_holds_it() {
+    let end_of_s = observed(false, 2);
+    // No line of the first log names a run yet; the second is `t`'s.
+    for elsewhere in [
+        log(1, vec![end_of_s.clone()]),
+        log(1, vec![of("t", None, 1), end_of_s]),
+    ] {
+        let logs = [elsewhere, log(2, vec![line(None, 1)])];
+
+        let ended = [end(at(2, 1), Cause::HarnessSessionEnd, None)];
+        assert_eq!(due(&logs, &[]), ended, "{logs:?}");
+    }
 }
 
 #[test]
@@ -470,7 +518,7 @@ fn a_continuing_call_keeps_no_run_from_ending() {
 #[test]
 fn a_harness_session_s_end_ends_each_of_its_runs_still_open() {
     let logs = [
-        log(1, vec![line(None, 1), observed(false)]),
+        log(1, vec![line(None, 1), observed(false, 1)]),
         log(2, vec![line(Some("a"), 1)]),
     ];
 
@@ -485,7 +533,7 @@ fn a_harness_session_s_end_ends_each_of_its_runs_still_open() {
 
 #[test]
 fn a_recorded_harness_session_end_is_not_recorded_again() {
-    let logs = [log(1, vec![line(None, 1), observed(false)])];
+    let logs = [log(1, vec![line(None, 1), observed(false, 1)])];
 
     let due = due(&logs, &[]);
 
@@ -512,13 +560,13 @@ fn a_background_end_line_read_before_its_writer_names_a_run_still_ends_its_run()
 
 #[test]
 fn a_writer_whose_lines_name_no_run_ends_nothing() {
-    assert_eq!(due(&[log(1, vec![observed(false)])], &[]), []);
+    assert_eq!(due(&[log(1, vec![observed(false, 1)])], &[]), []);
 }
 
 #[test]
 fn a_run_ends_at_the_writer_holding_its_latest_line_whatever_the_writers_order() {
     let mut logs = [
-        log(1, vec![line(None, 2), observed(false)]),
+        log(1, vec![line(None, 2), observed(false, 1)]),
         log(2, vec![line(None, 1)]),
     ];
     let want = [end(at(1, 2), Cause::HarnessSessionEnd, None)];
@@ -600,8 +648,9 @@ fn every_way() -> Vec<Log> {
         }),
         ..line(None, number)
     };
+    let in_u = |start, order| observed_of("u", observed(start, order));
     let parent = vec![
-        observed(true),
+        observed(true, 1),
         report(2, "r", "f"),
         started(3, "c", "b", false),
         ends(None, 5, "c"),
@@ -611,7 +660,7 @@ fn every_way() -> Vec<Log> {
         ends(None, 15, "m"),
         report(16, "x", "d"),
         report(17, "y", "d"),
-        observed(false),
+        observed(false, 2),
         line(None, 30),
     ];
     let child = vec![
@@ -634,13 +683,16 @@ fn every_way() -> Vec<Log> {
         log(3, continued),
         log(4, grandchild),
         log(5, vec![line(Some("d"), 12)]),
-        log(6, vec![other(1), observed(false)]),
+        log(6, vec![other(1), observed_of("t", observed(false, 3))]),
         // A writer whose lines move from one run to another.
         log(7, vec![line(Some("m1"), 1), line(Some("m2"), 2), other(3)]),
-        // A main run whose ended writer is shadowed by one that moves
-        // away, which ends its harness session and each run of it.
-        log(8, vec![of("u", None, 1), observed(false)]),
-        log(9, vec![of("u", None, 2), of("u", Some("z"), 3)]),
+        // A harness session that ended twice, as the logs of two writers
+        // observe, one before its lines name a run and then move on.
+        log(8, vec![of("u", None, 1), in_u(true, 6), in_u(false, 7)]),
+        log(
+            9,
+            vec![in_u(false, 5), of("u", None, 2), of("u", Some("z"), 3)],
+        ),
         log(10, vec![of("u", Some("r"), 1)]),
     ]
 }

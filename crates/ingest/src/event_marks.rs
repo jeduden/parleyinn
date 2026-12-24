@@ -68,6 +68,37 @@ pub enum Answer {
     Background { call: String },
 }
 
+/// A start or end observation of a harness session (REC-28).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Observation {
+    pub harness_session: String,
+    /// Whether it is a start observation, else an end observation.
+    pub start: bool,
+    /// Its hook order; none where it keeps none that reads.
+    pub hook_order: Option<u64>,
+}
+
+impl Observation {
+    /// What the hook observation holding `content` says, when it is a
+    /// start or end observation that names its harness session.
+    fn of(content: &Value) -> Option<Self> {
+        let start = match content["hook"].as_str()? {
+            "SessionStart" => true,
+            "SessionEnd" => false,
+            _ => return None,
+        };
+        let harness_session = content["harness_session"]
+            .as_str()
+            .filter(|s| !s.is_empty())?;
+
+        Some(Self {
+            harness_session: harness_session.to_owned(),
+            start,
+            hook_order: content["hook_order"].as_u64(),
+        })
+    }
+}
+
 /// What one event says.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Marks {
@@ -86,8 +117,7 @@ pub struct Marks {
     pub answer: Option<Answer>,
     /// The call a background-end line ends.
     pub ended_call: Option<String>,
-    /// A start (`true`) or end observation of a harness session.
-    pub harness_session_observed: Option<bool>,
+    pub harness_session_observed: Option<Observation>,
 }
 
 impl Marks {
@@ -100,11 +130,7 @@ impl Marks {
         };
         match kind {
             EventKind::HookObservation => Self {
-                harness_session_observed: match content["hook"].as_str() {
-                    Some("SessionStart") => Some(true),
-                    Some("SessionEnd") => Some(false),
-                    _ => None,
-                },
+                harness_session_observed: Observation::of(content),
                 ..Self::default()
             },
             EventKind::TranscriptLine => Self::line(content),

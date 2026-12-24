@@ -193,6 +193,14 @@ impl Held {
         }
     }
 
+    /// Appends to `writer`'s log an observation, by `hook`, of the
+    /// harness session `session` whose hook order is `order`.
+    fn observe(&mut self, writer: WriterId, hook: &str, session: &str, order: u64) {
+        let observed = json!({"hook": hook, "harness_session": session, "hook_order": order});
+        let observed = event(EventKind::HookObservation, observed);
+        self.store.append(writer, &[observed]).unwrap();
+    }
+
     /// Runs `sql` on the store's database, past the store.
     fn sql(&self, sql: &str) {
         rusqlite::Connection::open(self.home.store())
@@ -282,15 +290,13 @@ fn a_harness_session_asked_for_later_is_read_then() {
 
 #[test]
 fn a_harness_session_not_asked_for_is_not_ended_from_part_of_its_logs() {
-    // The writer of `s` goes on into `t`, then observes an end; `t`'s own
-    // transcript goes on past that line, so `t` has not ended.
+    // The writer of `s` goes on into `t`, whose end it holds; `t`'s own
+    // writer holds a later start, so `t` has not ended.
     let mut held = Held::new();
     let writer = held.ingest("s.jsonl", &[reply("s", None), reply("t", None)]);
-    let end = json!({"hook": "SessionEnd", "harness_session": "t"});
-    held.store
-        .append(writer, &[event(EventKind::HookObservation, end)])
-        .unwrap();
-    held.ingest("t.jsonl", &vec![reply("t", None); 3]);
+    held.observe(writer, "SessionEnd", "t", 1);
+    let resumed = held.ingest("t.jsonl", &[reply("t", None)]);
+    held.observe(resumed, "SessionStart", "t", 2);
     let mut tracker = Tracker::default();
 
     let part = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
@@ -562,9 +568,9 @@ fn a_stored_typed_line_starts_a_user_turn_only_as_its_provenance_says() {
 #[test]
 fn a_resumed_harness_session_is_not_ended() {
     let logs = [
-        log(1, vec![line(None, 1), observed(false)]),
-        log(2, vec![observed(true), line(None, 2)]),
-        log(3, vec![observed(false)]),
+        log(1, vec![line(None, 1), observed(false, 2)]),
+        log(2, vec![observed(true, 3), line(None, 2)]),
+        log(3, vec![observed_of("t", observed(false, 4))]),
     ];
 
     assert_eq!(due(&logs, &[]), []);
@@ -578,7 +584,7 @@ fn a_writer_that_names_no_run_keeps_only_what_bears_on_an_end() {
         ..reports(2, "c")
     };
 
-    for (seq, marks) in [(1, observed(false)), (2, Marks::default()), (3, report)] {
+    for (seq, marks) in [(1, observed(false, 1)), (2, Marks::default()), (3, report)] {
         index.take(writer(1), Seq::new(seq).unwrap(), marks);
     }
 

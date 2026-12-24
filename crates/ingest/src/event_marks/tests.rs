@@ -193,14 +193,44 @@ fn a_background_end_line_names_the_call_it_ends() {
 }
 
 #[test]
-fn a_session_observation_says_start_or_end_and_other_events_say_nothing() {
-    let observed = |hook: &str| {
-        Marks::of(EventKind::HookObservation, Some(&json!({"hook": hook}))).harness_session_observed
+fn a_start_or_end_observation_says_its_harness_session_and_hook_order() {
+    let observed = |content: Value| {
+        Marks::of(EventKind::HookObservation, Some(&content)).harness_session_observed
+    };
+    let of_s = |start, hook_order| {
+        Some(Observation {
+            harness_session: "s".to_owned(),
+            start,
+            hook_order,
+        })
     };
 
-    assert_eq!(observed("SessionStart"), Some(true));
-    assert_eq!(observed("SessionEnd"), Some(false));
-    assert_eq!(observed("PreToolUse"), None);
+    for (hook, start) in [("SessionStart", true), ("SessionEnd", false)] {
+        for (order, read) in [
+            (json!(4), Some(4)),
+            (json!("4"), None),
+            (json!(-4), None),
+            (Value::Null, None),
+        ] {
+            let content = json!({"hook": hook, "harness_session": "s", "hook_order": order});
+            assert_eq!(observed(content.clone()), of_s(start, read), "{content}");
+        }
+        let unordered = json!({"hook": hook, "harness_session": "s"});
+        assert_eq!(observed(unordered), of_s(start, None));
+        // Of no harness session, it says nothing.
+        for unnamed in [
+            json!({"hook": hook}),
+            json!({"hook": hook, "harness_session": ""}),
+        ] {
+            assert_eq!(observed(unnamed), None);
+        }
+    }
+    let other = json!({"hook": "PreToolUse", "harness_session": "s", "hook_order": 4});
+    assert_eq!(observed(other), None);
+}
+
+#[test]
+fn other_events_say_at_most_their_line() {
     assert_eq!(Marks::of(EventKind::TranscriptLine, None), Marks::default());
     let repeat = Marks::of(EventKind::RepeatReference, Some(&json!({"line": 3})));
     assert_eq!(repeat.line, Some(3));

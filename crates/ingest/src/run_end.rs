@@ -141,9 +141,8 @@ struct ReadLog {
     /// Its events before the first line that names a run, which are that
     /// run's.
     unnamed: Vec<(Address, Marks)>,
-    /// Its latest line number and session observation.
+    /// Its latest line number.
     latest: u64,
-    observed: Option<bool>,
 }
 
 /// The runs of each harness session, and what each writer's log said.
@@ -160,7 +159,12 @@ impl Index {
         let address = Address::new(writer, seq);
         log.read = seq.get();
         log.latest = log.latest.max(marks.line.unwrap_or(0));
-        log.observed = marks.harness_session_observed.or(log.observed);
+        // It is of the harness session it names, whatever run the log's
+        // lines name.
+        if let Some(observed) = &marks.harness_session_observed {
+            let session = observed.harness_session.clone();
+            self.sessions.entry(session).or_default().observed(observed);
+        }
         let was = log.run.clone();
         let Some(run) = marks.run.clone().or_else(|| was.clone()) else {
             // Its line number and observation are kept above; the rest
@@ -191,7 +195,6 @@ impl Index {
         let held = Held {
             latest: log.latest,
             last: address,
-            observed: log.observed,
         };
         graph.hold(&run, writer, held);
         log.run = Some(run);
@@ -223,7 +226,7 @@ impl Index {
                 .filter(|(at, _)| !recorded.used.contains(at));
             let (cause, ended_by) = match ending {
                 Some((at, cause)) => (cause, Some(at)),
-                None if graph.ended(run) => (Cause::HarnessSessionEnd, None),
+                None if graph.ended() => (Cause::HarnessSessionEnd, None),
                 None => continue,
             };
             if !recorded.closed.contains(&last) && closed.insert(last) {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_marks::Observation;
 use crate::run_end::Cause;
 
 pub(crate) fn writer(n: u8) -> WriterId {
@@ -31,10 +32,15 @@ fn typed(number: u64) -> Marks {
     }
 }
 
-/// A start (`true`) or end observation of the harness session.
-fn observed(start: bool) -> Marks {
+/// The start (`true`) or end observation of the harness session `s`,
+/// whose hook order is `order`.
+pub(crate) fn observed(start: bool, order: u64) -> Marks {
     Marks {
-        harness_session_observed: Some(start),
+        harness_session_observed: Some(Observation {
+            harness_session: "s".to_owned(),
+            start,
+            hook_order: Some(order),
+        }),
         ..Marks::default()
     }
 }
@@ -69,7 +75,14 @@ fn a_span_starts_at_each_turn_and_compaction_and_the_last_stays_open() {
     };
     let logs = [log(
         1,
-        vec![observed(true), typed(1), line(2), tool, compaction, line(5)],
+        vec![
+            observed(true, 1),
+            typed(1),
+            line(2),
+            tool,
+            compaction,
+            line(5),
+        ],
     )];
 
     let spans = derive(&logs, &[]);
@@ -174,8 +187,13 @@ fn a_run_end_closes_the_last_span_and_what_follows_is_a_new_one() {
 fn a_run_end_closes_a_span_of_hook_observations_alone() {
     // Its harness session ends and resumes twice with no line in between,
     // under one MCP server, so in one run seat.
-    let (start, end) = (observed(true), observed(false));
-    let idle = vec![line(1), end.clone(), start.clone(), end, start];
+    let idle = vec![
+        line(1),
+        observed(false, 2),
+        observed(true, 3),
+        observed(false, 4),
+        observed(true, 5),
+    ];
     let went_on = [idle.clone(), vec![typed(2)]].concat();
     let ends = [2, 4].map(|seq| RunEnd {
         last: at(1, seq),
@@ -200,7 +218,12 @@ fn a_run_end_closes_a_span_of_hook_observations_alone() {
 
 #[test]
 fn a_new_writer_s_leading_hook_observations_join_the_span_of_its_first_line() {
-    let resumed = vec![observed(true), observed(false), observed(true), typed(2)];
+    let resumed = vec![
+        observed(true, 2),
+        observed(false, 3),
+        observed(true, 4),
+        typed(2),
+    ];
 
     let spans = derive(&[log(1, vec![line(1)]), log(2, resumed)], &[]);
 
@@ -290,7 +313,7 @@ fn a_writer_s_spans_keep_the_order_of_its_events_so_its_latest_is_the_open_one()
         ]
     );
     // The harness session ended and was resumed, with no line since.
-    let resumed = [before, vec![observed(false), observed(true)]].concat();
+    let resumed = [before, vec![observed(false, 2), observed(true, 3)]].concat();
     assert_eq!(
         shape(&derive(&[log(1, resumed)], &[end])),
         [
