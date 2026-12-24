@@ -529,15 +529,15 @@ applied erasure request (PEER-11), MUST erase or tombstone every stored copy of
 its content this node holds in any writer, found by address or commitment: the
 text an endorsement, steer or hand-back sent, recall results naming its address
 (RCL-07, RCL-11), worktree checkpoints and payloads that contain it, and search
-index entries.
-Only what ParleyInn's own MCP server returned is such a recall result, as the
-provenance class of the line recording it tells. Any other line naming a purged
-event in an envelope may quote or forge one, or hold a copy: purge and ingest
-MUST keep it (I1), audit and count it, and name its address to the principal.
-Purge MUST also erase, with their keys, every prompt commitment whose
-`prompt_id` a purged event's line carries, matched or not, and every one
-recorded inside the purged scope or time window, and the purge receipt MUST
-count them.
+index entries. Purge and ingest MUST take as such a recall result only what
+ParleyInn's own MCP server returned, as its event's provenance tells, in an
+envelope that itself names the purged event. Any other line naming the event in
+an envelope, a CLI verb's output (OWN-12) included, may quote or forge that
+envelope, or hold a copy: both MUST keep it (I1), audit and count it, and name
+its address to the principal. Purge MUST also erase, with their keys, every
+prompt commitment whose `prompt_id` a purged event's line carries, matched or
+not, and every one recorded inside the purged scope or time window, and the
+purge receipt MUST count them.
 However stored content is removed, by purge, under a retention policy, by an
 applied erasure request or by a backup restore that reapplies a purge, no file
 ParleyInn or its storage engine writes, temporary storage included (§8.1), MAY

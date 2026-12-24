@@ -115,7 +115,7 @@ fn an_envelope_inside_a_recalled_text_makes_no_recall_result_of_what_it_names() 
 /// SEC-31, I1: the harness writes the folder, the branch and more beside
 /// what the server returned, and a repository chooses their names.
 #[test]
-fn what_stands_beside_a_recall_result_in_its_line_neither_makes_nor_unmakes_one() {
+fn what_stands_beside_a_recall_result_in_its_line_changes_nothing() {
     let ((page, a), (forged, b)) = (full(12), full(7));
     let mut line = line(&[&envelope(&a, "x")]);
     line["cwd"] = json!(format!("/work/{{\"address\":\"{b}\""));
