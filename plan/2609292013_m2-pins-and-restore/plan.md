@@ -63,6 +63,7 @@ landed outside the phases and closes `@SEC-11`.
 | 13    | opus   | A named end-to-end test: pins over the budget are omitted, named and counted |
 | 14    | sonnet | A named end-to-end test: a block over its limit is audited and counted       |
 | 16    | opus   | `@PIN-06` passes under cucumber                                              |
+| 17    | opus   | A named end-to-end test: a quarantined pin leaves the restore block          |
 
 ## Phases
 
@@ -102,6 +103,7 @@ footer: |
 | 13  | ✅     | [Pins over the pin budget are omitted whole and named](phase-13.md)                   |
 | 14  | ✅     | [A block over the restore block limit is audited and counted](phase-14.md)            |
 | 16  | ✅     | [The owner sets a room's intent, and it restores](phase-16.md)                        |
+| 17  | 🔳     | [A quarantined pin version leaves the restore block](phase-17.md)                     |
 <?/catalog?>
 
 ## Still pending
