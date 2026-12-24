@@ -94,3 +94,6 @@ impl<'t> Inserts<'t> {
 fn sql_size(size: u64) -> i64 {
     i64::try_from(size).unwrap_or(i64::MAX)
 }
+
+#[cfg(test)]
+mod tests;
