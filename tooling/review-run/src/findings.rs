@@ -15,7 +15,7 @@
 
 pub mod identity;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Component, Path};
@@ -70,16 +70,6 @@ pub struct Tracked {
 }
 
 impl Tracked {
-    /// What it is beside the previous review.
-    #[must_use]
-    pub fn status(&self) -> String {
-        if self.seen_count <= 1 {
-            "new".to_owned()
-        } else {
-            format!("still open (seen {} times)", self.seen_count)
-        }
-    }
-
     /// The handle a ruling names it by, when a ruling can ([`handle_of`]).
     #[must_use]
     pub fn handle(&self) -> Option<String> {
@@ -96,6 +86,28 @@ pub struct Tracking {
     pub resolved: Vec<Tracked>,
     /// Whether there was a previous review.
     pub previous: bool,
+    /// Those of `kept` an interdiff round carried from the previous
+    /// review (ENG-47), as they stood: one that review saw first still
+    /// has a `seen_count` of one, and is not new.
+    pub carried: BTreeSet<Fid>,
+}
+
+impl Tracking {
+    /// Whether no review before this one kept `t`, one of `kept`.
+    fn is_new(&self, t: &Tracked) -> bool {
+        t.seen_count <= 1 && !self.carried.contains(&t.fid)
+    }
+
+    /// What `t`, one of `kept`, is beside the previous review.
+    #[must_use]
+    pub fn status(&self, t: &Tracked) -> String {
+        if self.is_new(t) {
+            return "new".to_owned();
+        }
+        let seen = usize::try_from(t.seen_count).unwrap_or(usize::MAX);
+
+        format!("still open (seen {})", outcome::counted(seen, "time"))
+    }
 }
 
 /// Each of `findings`, the outcome's, with the generalist of `plan`
@@ -212,6 +224,7 @@ pub fn track(
         kept,
         resolved,
         previous: previous.is_some(),
+        carried: BTreeSet::new(),
     }
 }
 
@@ -248,7 +261,7 @@ pub fn summary(tracking: &Tracking) -> String {
     if !tracking.previous {
         return String::new();
     }
-    let new = tracking.kept.iter().filter(|t| t.seen_count <= 1).count();
+    let new = tracking.kept.iter().filter(|t| tracking.is_new(t)).count();
     let mut s = format!(
         " Since the previous review: {new} new, {} kept and {} resolved",
         tracking.kept.len() - new,
@@ -293,9 +306,9 @@ pub fn markdown(tracking: &Tracking, rulings: &Rulings) -> String {
                 format!("settled, {} by a stakeholder ruling", kind.word()),
             ),
             None => (
-                usize::from(t.seen_count > 1),
+                usize::from(!tracking.is_new(t)),
                 t.severity.as_str(),
-                t.status(),
+                tracking.status(t),
             ),
         };
         lists[at].1.push(noted(t, severity, &status));

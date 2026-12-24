@@ -334,6 +334,9 @@ pub fn carry(
 ) {
     let carried = carried_findings(previous, interdiff);
     tracking.resolved.retain(|t| !carried.contains(&t));
+    tracking
+        .carried
+        .extend(carried.iter().map(|t| t.fid.clone()));
     tracking.kept.extend(carried.into_iter().cloned());
     outcome
         .findings

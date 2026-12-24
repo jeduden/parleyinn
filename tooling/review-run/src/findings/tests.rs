@@ -1,4 +1,7 @@
+use review_gate::ReviewOutcome;
+
 use super::*;
+use crate::interdiff::{self, Interdiff};
 
 fn finding(path: &str, severity: &str, body: &str) -> (Finding, String) {
     (
@@ -41,7 +44,7 @@ fn a_first_review_keeps_every_finding_new_once() {
         (a.seen_count, a.blocking_streak, a.first_seen_run.as_str()),
         (1, 1, "h1")
     );
-    assert_eq!(a.status(), "new");
+    assert_eq!(t.status(a), "new");
     assert_eq!(a.agent, "review-code");
     assert_eq!(a.file.as_deref(), Some("f"));
     assert_eq!(t.kept[1].blocking_streak, 0);
@@ -72,9 +75,9 @@ fn a_later_review_marks_each_finding_new_still_open_or_resolved() {
         &same("f"),
     );
 
-    assert_eq!(t.kept[0].status(), "still open (seen 2 times)");
+    assert_eq!(t.status(&t.kept[0]), "still open (seen 2 times)");
     assert_eq!(t.kept[0].first_seen_run, "h1");
-    assert_eq!(t.kept[1].status(), "new");
+    assert_eq!(t.status(&t.kept[1]), "new");
     assert_eq!(t.resolved.len(), 1);
     assert_eq!(
         summary(&t),
@@ -310,10 +313,31 @@ fn a_fixed_finding_that_returns_is_reopened_as_new() {
 
     let t = &back.kept[0];
     assert_eq!(
-        (t.status(), t.severity.as_str()),
+        (back.status(t), t.severity.as_str()),
         ("new".to_owned(), BLOCKING)
     );
     assert_eq!((t.blocking_streak, t.first_seen_run.as_str()), (1, "h4"));
     // Its handle is the one it had, so a ruling made then still names it.
     assert_eq!(t.fid.handle(), second[0].fid.handle());
+}
+
+#[test]
+fn a_finding_an_interdiff_round_carries_is_kept_and_never_new() {
+    let found = [finding("b.rs", BLOCKING, "x breaks I2 — lang-rust")];
+    let before = track(&found, None, "h1", &same("f")).kept;
+    let mut t = track(&[], Some(&before), "h2", &same("f"));
+    let round = Interdiff {
+        dispatch: ["a.rs".to_owned()].into(),
+        carried: ["b.rs".to_owned()].into(),
+    };
+
+    interdiff::carry(&mut t, &mut ReviewOutcome::default(), &before, &round);
+
+    assert_eq!(
+        summary(&t),
+        " Since the previous review: 0 new, 1 kept and 0 resolved."
+    );
+    let notes = markdown(&t, &Rulings::default());
+    assert!(notes.contains("## New\n\nNone.\n"), "{notes}");
+    assert!(notes.contains(" — still open (seen 1 time)\n"), "{notes}");
 }

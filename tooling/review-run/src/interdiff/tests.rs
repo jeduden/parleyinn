@@ -281,9 +281,9 @@ fn carrying_keeps_the_open_findings_of_the_files_not_dispatched_and_requests_cha
     let previous = [tracked("a", BLOCKING), tracked("b", "nit")];
     let i = changed(&["b"]).with_carried(&["a"]);
     let mut tracking = Tracking {
-        kept: vec![],
         resolved: previous.to_vec(),
         previous: true,
+        ..Tracking::default()
     };
     let mut outcome = ReviewOutcome {
         verdict: "approve".to_owned(),
@@ -295,6 +295,7 @@ fn carrying_keeps_the_open_findings_of_the_files_not_dispatched_and_requests_cha
 
     assert_eq!(tracking.kept, vec![previous[0].clone()]);
     assert_eq!(tracking.resolved, vec![previous[1].clone()]);
+    assert_eq!(tracking.carried, [previous[0].fid.clone()].into());
     assert_eq!(outcome.verdict, "request_changes");
     assert!(outcome.interdiff);
     assert_eq!(outcome.findings[0].body, "carried: x");
