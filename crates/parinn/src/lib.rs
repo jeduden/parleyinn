@@ -226,6 +226,15 @@ impl Context<'_> {
 
         Ok(Log::new(home.audit()).append(occurrence, (self.clock)())?)
     }
+
+    /// Appends the entry of a principal act unless the audit log holds it,
+    /// and flushes it to disk (OPS-07).
+    fn audit_once(&self, occurrence: &Occurrence) -> Result<(), Box<dyn std::error::Error>> {
+        let home = self.home()?;
+        home.create()?;
+
+        Ok(Log::new(home.audit()).append_once(occurrence, (self.clock)())?)
+    }
 }
 
 /// Where a run's managed policy is, beside the principal's
@@ -877,6 +886,7 @@ pub(crate) fn invalid_layers(command: &str, loaded: &Loaded, stderr: &mut dyn Wr
 }
 
 mod act;
+mod audit_outbox;
 mod backup;
 mod capture;
 mod event;
