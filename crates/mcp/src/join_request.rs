@@ -7,17 +7,23 @@
 //! that ask. A refusal is fixed text, noted for the caller to count and
 //! audit (I6).
 //!
+//! A subagent joins under its harness session's main run's join, with no
+//! ask of its own. So its join request waits for its join once its main
+//! run was asked for, and is refused without that ask.
+//!
 //! An ask covers only the run seat the run's MCP server then held, so one
-//! taken before this server started covers the run no more.
+//! taken before this server started covers the run, and its subagents, no
+//! more.
 
 use std::thread;
 use std::time::Duration;
 
 use administration::{AdminError, join};
-use record::id::{RoomId, SeatId};
+use record::id::{RoomId, SeatId, WriterId};
 use serde_json::{Value, json};
+use store::{IngestedRun, StoredSeat};
 
-use crate::{Note, Server, scope};
+use crate::{Note, Server};
 
 /// How many looks at the record a call takes for the join its principal
 /// asked for, and the pause between two: the MCP server looks for asks ten
@@ -28,7 +34,8 @@ const PAUSE: Duration = Duration::from_millis(100);
 const NO_ROOM: &str = "room_join_request: the room is not a room id";
 const NO_RUN: &str = "room_join_request: this server serves no run yet, so none can join a room";
 const NOT_ASKED: &str = "room_join_request: no ask by your principal lets this run join that room; only they can ask, at a terminal, with parinn run join";
-const NOT_YET: &str = "room_join_request: your principal asked for this run to join that room, but the join has not taken effect yet; call again";
+const SUBAGENT_NOT_ASKED: &str = "room_join_request: this run is a subagent's, which joins under its main run's join, and no ask by your principal lets its harness session's main run join that room; only they can ask, at a terminal, with parinn run join";
+const NOT_YET: &str = "room_join_request: your principal asked for that join, but it has not taken effect yet; call again";
 const UNREADABLE: &str = "room_join_request: the record cannot be read: run parinn verify";
 
 /// What a join request without its principal's ask is noted as.
@@ -74,7 +81,7 @@ impl Server {
 
     /// The run's seat in `room`: its run seat in the personal room, where
     /// every run has one from its first event, or the one it joined the
-    /// room with once its principal asked for it.
+    /// room with once its principal asked for it, or a subagent's main run.
     fn seat_in(
         &self,
         room: RoomId,
@@ -82,29 +89,67 @@ impl Server {
         pause: &dyn Fn(),
     ) -> Result<SeatId, Refused> {
         let run = run.ok_or(Refused(NO_RUN, Note::JoinRefused("no run served")))?;
-        let writers = scope::personal_room_writers(&self.store, run).map_err(AdminError::from)?;
-        let own = join::newest_personal_room_seat(&self.store, self.node, &writers)?
-            .ok_or(Refused(NOT_ASKED, NOT_ASKED_FOR))?
-            .seat;
+        let rows = self.store.ingested_runs().map_err(AdminError::from)?;
+        let main = main_run_of(&rows, run);
+        let not_asked = match main == run {
+            true => NOT_ASKED,
+            false => SUBAGENT_NOT_ASKED,
+        };
+        let not_asked = || Refused(not_asked, NOT_ASKED_FOR);
+        let own = self.newest_seat(&rows, run)?.ok_or_else(not_asked)?.seat;
         if room == self.node.personal_room {
             return Ok(own);
         }
-        let joined = || join::joined_seat(&self.store, self.node, room, own);
-        if let Some(found) = joined()? {
+        if let Some(found) = join::joined_seat(&self.store, self.node, room, own)? {
             return Ok(found.seat);
         }
-        if !join::is_asked(&self.store, self.node, room, own)? {
-            return Err(Refused(NOT_ASKED, NOT_ASKED_FOR));
+        let main = self.newest_seat(&rows, main)?.ok_or_else(not_asked)?.seat;
+        if !join::is_asked(&self.store, self.node, room, main)? {
+            return Err(not_asked());
         }
+
+        self.wait_for_join(room, own, pause)
+    }
+
+    /// The newest run seat in the personal room of the run `name` that
+    /// `rows` record.
+    fn newest_seat(
+        &self,
+        rows: &[IngestedRun],
+        name: &str,
+    ) -> Result<Option<StoredSeat>, AdminError> {
+        let of_run = rows.iter().filter(|row| row.run_name() == name);
+        let writers: Vec<WriterId> = of_run.map(|row| row.writer).collect();
+
+        join::newest_personal_room_seat(&self.store, self.node, &writers)
+    }
+
+    /// The seat the run whose run seat in the personal room is `own` joins
+    /// `room` with, once the MCP server recorded its join: refused after
+    /// [`LOOKS`] looks without it, the caller's own the first.
+    fn wait_for_join(
+        &self,
+        room: RoomId,
+        own: SeatId,
+        pause: &dyn Fn(),
+    ) -> Result<SeatId, Refused> {
         for _ in 1..LOOKS {
             pause();
-            if let Some(found) = joined()? {
+            if let Some(found) = join::joined_seat(&self.store, self.node, room, own)? {
                 return Ok(found.seat);
             }
         }
 
         Err(Refused(NOT_YET, Note::JoinNotYet))
     }
+}
+
+/// The name of the run whose ask lets the run `run` that `rows` record
+/// join a room: its harness session's main run, itself for that one.
+fn main_run_of<'a>(rows: &'a [IngestedRun], run: &'a str) -> &'a str {
+    let row = rows.iter().find(|row| row.run_name() == run);
+
+    row.map_or(run, |row| &row.harness_session)
 }
 
 /// The room `arguments` name.

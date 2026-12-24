@@ -21,6 +21,21 @@ fn the_counts_of_a_room_hold_the_run_that_joined_it() {
 }
 
 #[test]
+fn the_counts_of_a_room_hold_the_subagent_that_joined_it_under_its_main_run() {
+    let mut j = Joining::new();
+    let subagent = j.add_subagent(RUN, "a1");
+    j.add_subagent(RUN, "b2");
+    let main = j.joined();
+    j.join_under(&subagent, &main);
+    let mut server = j.server(RUN);
+
+    let room = json!({"scope": "room", "room": j.room().to_string()});
+    let result = bound(&mut server, "stat_list", room);
+
+    assert_eq!(envelope_of(&result)["structural"]["runs"], 2);
+}
+
+#[test]
 fn the_counts_of_a_room_leave_out_a_run_whose_writer_has_no_seat() {
     let mut j = Joining::new();
     let unseated = store::IngestedRun {

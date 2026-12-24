@@ -3,7 +3,7 @@
 
 use super::*;
 use administration::act::{Act, record_in};
-use administration::join::{Ask, JoinedSeat, ask_at, record};
+use administration::join::{Ask, JoinedSeat, ask_at, record, record_under};
 use administration::node::ThisNode;
 use key::signing::SeatKey;
 use record::id::SeatId;
@@ -94,6 +94,12 @@ impl Joining {
         self.reopened().join(run, ask)
     }
 
+    /// Records the join of the subagent whose run seat in the personal room
+    /// is `subagent` under `main`, its main run's seat in the created room.
+    pub(crate) fn join_under(&mut self, subagent: &StoredSeat, main: &JoinedSeat) -> JoinedSeat {
+        self.reopened().join_under(subagent, main)
+    }
+
     /// The run's ask and join, both recorded.
     pub(crate) fn joined(&mut self) -> JoinedSeat {
         let run = self.run.clone();
@@ -134,6 +140,15 @@ impl Reopened {
         let (store, node) = (&mut self.store, &self.node);
 
         record(store, node, &key, run.writer, ask, &mut OsEntropy).unwrap()
+    }
+
+    /// Records the join of the subagent whose run seat in the personal room
+    /// is `subagent` under `main`, as the server that holds its key does.
+    pub(crate) fn join_under(&mut self, subagent: &StoredSeat, main: &JoinedSeat) -> JoinedSeat {
+        let key = SeatKey::mint(&mut OsEntropy).unwrap();
+        let (store, node) = (&mut self.store, &self.node);
+
+        record_under(store, node, &key, main, subagent.seat, &mut OsEntropy).unwrap()
     }
 }
 

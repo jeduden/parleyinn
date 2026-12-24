@@ -111,10 +111,7 @@ impl Call<'_> {
 /// The writers of the run `name`'s seats in the personal room, in the
 /// order ingest kept them: a run seat for each MCP server that recorded
 /// the run (REC-02), and the seat ingest starts (REC-19).
-pub(crate) fn personal_room_writers(
-    store: &Store,
-    name: &str,
-) -> Result<Vec<WriterId>, store::StoreError> {
+fn personal_room_writers(store: &Store, name: &str) -> Result<Vec<WriterId>, store::StoreError> {
     let runs = store.ingested_runs()?.into_iter();
 
     Ok(runs

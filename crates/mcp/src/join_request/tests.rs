@@ -43,17 +43,85 @@ fn a_run_that_joined_the_room_is_told_the_seat_it_joined_with() {
 #[test]
 fn a_run_its_principal_did_not_ask_to_join_is_refused_at_once() {
     let mut j = Joining::new();
-    j.add_subagent(RUN, "a1");
     let other = j.add_run("s2");
     j.ask(other.seat);
     let want = refused(NOT_ASKED, NOT_ASKED_FOR);
 
     assert_eq!(request(&j, Some(RUN), &no_pause), want);
     assert_eq!(request(&j, Some("unknown"), &no_pause), want);
+}
 
+/// The name of the run's subagent.
+const SUBAGENT: &str = "s1/a1";
+
+#[test]
+fn a_subagent_that_joined_under_its_main_run_is_told_its_own_seat() {
+    let mut j = Joining::new();
+    let subagent = j.add_subagent(RUN, "a1");
+    let main = j.joined();
+    let joined = j.join_under(&subagent, &main);
+
+    let (text, is_error, notes) = request(&j, Some(SUBAGENT), &no_pause);
+
+    assert!(!is_error, "{text}");
+    let said: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(said["seat"], joined.seat.to_string());
+    assert_eq!(notes, []);
+}
+
+#[test]
+fn a_subagents_join_request_waits_for_its_join_once_its_main_run_was_asked_for() {
+    let mut j = Joining::new();
+    let subagent = j.add_subagent(RUN, "a1");
+    let main = j.run.clone();
+    let ask = j.ask(main.seat);
+    let other = std::cell::RefCell::new(j.reopened());
+    let joined = Cell::new(None);
+    let pause = || {
+        if joined.get().is_none() {
+            let main = other.borrow_mut().join(&main, &ask);
+            let seat = other.borrow_mut().join_under(&subagent, &main).seat;
+            joined.set(Some(seat));
+        }
+    };
+
+    let (text, is_error, notes) = request(&j, Some(SUBAGENT), &pause);
+
+    assert!(!is_error, "{text}");
+    assert!(text.contains(&joined.get().unwrap().to_string()), "{text}");
+    assert_eq!(notes, []);
+}
+
+#[test]
+fn a_subagents_join_that_never_takes_effect_ends_its_request_after_its_looks() {
+    let mut j = Joining::new();
+    j.add_subagent(RUN, "a1");
     j.joined();
-    let name = format!("{RUN}/a1");
-    assert_eq!(request(&j, Some(&name), &no_pause), want, "a subagent's");
+    let paused = Cell::new(0);
+
+    let answer = request(&j, Some(SUBAGENT), &|| paused.set(paused.get() + 1));
+
+    assert_eq!(answer, refused(NOT_YET, Note::JoinNotYet));
+    assert_eq!(paused.get(), LOOKS - 1);
+}
+
+#[test]
+fn a_subagent_whose_main_run_was_not_asked_for_is_refused_at_once() {
+    let mut j = Joining::new();
+    j.add_subagent(RUN, "a1");
+    let other = j.add_run("s2");
+    j.ask(other.seat);
+    j.add_subagent("s3", "a1");
+    let want = refused(SUBAGENT_NOT_ASKED, NOT_ASKED_FOR);
+
+    assert_eq!(request(&j, Some(SUBAGENT), &no_pause), want);
+    let unrecorded = request(&j, Some("s3/a1"), &no_pause);
+    assert_eq!(unrecorded, want, "its main run has no run seat");
+
+    // The ask named the main run's seat of a server that stopped since.
+    j.joined();
+    j.add_run(RUN);
+    assert_eq!(request(&j, Some(SUBAGENT), &no_pause), want);
 }
 
 #[test]

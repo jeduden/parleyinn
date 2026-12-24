@@ -200,6 +200,37 @@ fn a_runs_scopes_reach_the_seat_it_joined_a_room_with() {
 }
 
 #[test]
+fn a_subagents_scopes_reach_the_room_it_joined_under_its_main_run() {
+    let mut j = Joining::new();
+    let subagent = j.add_subagent(RUN, "a1");
+    let main = j.joined();
+    let name = format!("{RUN}/a1");
+    let (personal, created) = (j.node().personal_room, j.room());
+    let in_created = json!({"scope": "room", "room": created.to_string()});
+    let of =
+        |j: &Joining, arguments: &Value| resolved_at(j.node(), &j.store, Some(&name), arguments);
+    let alone = of(&j, &in_created).unwrap_err();
+    assert_eq!(
+        alone,
+        Refused::Text(NO_SEAT_IN_ROOM),
+        "its main run's is none"
+    );
+
+    let joined = j.join_under(&subagent, &main);
+
+    let run = of(&j, &json!({})).unwrap();
+    let rooms = of(&j, &json!({"scope": "rooms"})).unwrap();
+    let room = of(&j, &in_created).unwrap();
+    assert_eq!(
+        run.current,
+        BTreeSet::from([subagent.writer, joined.writer])
+    );
+    assert!(room.covers(joined.writer, created) && rooms.covers(main.writer, created));
+    assert_eq!(room.rooms, BTreeSet::from([created]));
+    assert_eq!(rooms.rooms, BTreeSet::from([personal, created]));
+}
+
+#[test]
 fn joins_that_cannot_be_read_refuse_the_call_as_unreadable() {
     let mut j = Joining::new();
     let joined = j.joined().writer;
