@@ -5,6 +5,7 @@ use testkit::TempDir;
 
 use super::*;
 use crate::observed::Observed;
+use crate::prompt::Outcome;
 use crate::reading::found::Found;
 use crate::reading::started;
 use crate::run::Defaults;
@@ -55,11 +56,12 @@ fn a_line_that_did_not_land_says_nothing_and_the_rest_by_their_address() {
 
     appending.keep(&mut plan, &landed, false);
 
+    let said = appending.said;
     assert_eq!(
-        appending.prompts,
+        said.prompts,
         [(landed[1], "p1".to_owned(), Outcome::Matched)]
     );
-    assert_eq!(appending.completions, [(landed[2], "toolu_2".to_owned())]);
+    assert_eq!(said.completions, [(landed[2], "toolu_2".to_owned())]);
     assert!(
         plan.prompts.is_empty() && plan.completions.is_empty(),
         "the next window says none of them again"
@@ -74,7 +76,7 @@ fn a_window_cut_short_counts_what_was_found_of_the_lines_that_landed() {
     let mut store = Store::open(&dir.path().join("store.db")).unwrap();
     let (resume, survey) = begun(&mut store, &dir, None);
     let mut appending = Appending::new(&resume, &survey);
-    let landed = landed(2);
+    let (two, three) = (landed(2), landed(3));
     // A copy and a repeat of each owner's line, then a line refused.
     let window = || {
         let mut plan = Plan::default();
@@ -87,18 +89,17 @@ fn a_window_cut_short_counts_what_was_found_of_the_lines_that_landed() {
         plan
     };
 
-    appending.keep(&mut window(), &landed, false);
+    appending.keep(&mut window(), &two, false);
 
     let chosen = |n: u8| (writer(n), writer(9));
-    assert_eq!(appending.possible_copies, landed);
+    assert_eq!(appending.possible_copies, two);
     assert_eq!(appending.tally.chosen, [chosen(0), chosen(1)].into());
     assert_eq!(appending.tally.refused, 0, "the next read refuses it");
 
-    let all = super::tests::landed(3);
     let mut whole = window();
-    appending.keep(&mut whole, &all, true);
+    appending.keep(&mut whole, &three, true);
 
-    assert_eq!(appending.possible_copies, [landed, all].concat());
+    assert_eq!(appending.possible_copies, [two, three].concat());
     assert_eq!(appending.tally.refused, 1);
     appending.keep(&mut whole, &[], true);
     assert_eq!(appending.tally.refused, 1, "a window is counted once");
@@ -131,19 +132,16 @@ fn a_hold_begins_or_ends_only_once_every_window_was_appended() {
             ..Plan::default()
         };
 
-        let mut followed = Followed::default();
-        let entropy = &mut OsEntropy;
-        appending
-            .say(
-                &mut store,
-                &node,
-                &seen,
-                &plan,
-                &inputs,
-                &mut followed,
-                entropy,
-            )
-            .unwrap();
+        let (mut followed, with) = (Followed::default(), (&seen, &inputs));
+        let said = appending.say(
+            &mut store,
+            &node,
+            with,
+            &plan,
+            &mut followed,
+            &mut OsEntropy,
+        );
+        said.unwrap();
 
         let source = store.source(&resume.source.path).unwrap().unwrap();
         assert_eq!(

@@ -16,10 +16,9 @@ use super::found::Tally;
 use super::plan::{Plan, Planner, Read};
 use super::resume::{Resume, as_index};
 use super::{
-    Observing, Recorded, Runs, Seen, choose_owners, hold, record_observed, refused_from,
+    Observing, Recorded, Runs, Said, Seen, choose_owners, hold, record_observed, refused_from,
     transactions,
 };
-use crate::prompt::Outcome;
 use crate::survey::{Chunk, Survey};
 use crate::{IngestError, Inputs};
 
@@ -57,10 +56,7 @@ pub(super) struct Appending<'s> {
     pub(super) possible_copies: Vec<Address>,
     /// The writers whose last line appended closed no segment.
     open: BTreeSet<WriterId>,
-    /// Each prompt line's address, with its `prompt_id` and outcome.
-    prompts: Vec<(Address, String, Outcome)>,
-    /// Each background-end line's address, with the tool-use id.
-    completions: Vec<(Address, String)>,
+    said: Said,
     /// Whether it came to a line to append or refuse, and whether it
     /// passed every one.
     pub(super) begun: bool,
@@ -93,8 +89,7 @@ impl<'s> Appending<'s> {
             tally: Tally::default(),
             possible_copies: Vec::new(),
             open: BTreeSet::new(),
-            prompts: Vec::new(),
-            completions: Vec::new(),
+            said: Said::default(),
             begun: false,
             whole: false,
         }
@@ -290,12 +285,12 @@ impl<'s> Appending<'s> {
     /// up to the last that landed.
     fn keep(&mut self, plan: &mut Plan, addresses: &[Address], whole: bool) {
         let at = |index: usize| addresses.get(index).copied();
-        self.prompts.extend(
+        self.said.prompts.extend(
             plan.prompts
                 .drain(..)
                 .filter_map(|(i, id, outcome)| Some((at(i)?, id, outcome))),
         );
-        self.completions.extend(
+        self.said.completions.extend(
             plan.completions
                 .drain(..)
                 .filter_map(|(i, id)| Some((at(i)?, id))),
@@ -314,9 +309,8 @@ impl<'s> Appending<'s> {
         &self,
         store: &mut Store,
         node: &Node,
-        seen: &Seen<'_>,
+        (seen, inputs): (&Seen<'_>, &Inputs),
         plan: &Plan,
-        inputs: &Inputs,
         followed: &mut Followed,
         entropy: &mut dyn Entropy,
     ) -> Result<(), IngestError> {
@@ -326,8 +320,7 @@ impl<'s> Appending<'s> {
             followed.hold_started = hold(store, self.source, plan.hold, inputs.now_ms)?;
         }
         followed.owners_chosen = choose_owners(store, node, &self.tally.chosen, entropy)?;
-        let said = (&self.prompts[..], &self.completions[..]);
-        followed.observed = record_observed(store, node, seen, said, self.whole, entropy)?;
+        followed.observed = record_observed(store, node, seen, &self.said, self.whole, entropy)?;
 
         Ok(())
     }

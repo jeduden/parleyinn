@@ -85,35 +85,20 @@ pub(crate) fn ingest(
         spools,
     };
     let mut appending = Appending::new(&resume, survey);
-    let into = (&mut runs, &mut appending);
-    let Recording {
-        plan,
-        followed,
-        observed_live,
-        mut failures,
-    } = record(
-        &mut store,
-        survey,
-        &named,
-        &read,
-        (&seen, inputs),
-        into,
-        entropy,
-    )?;
+    let (with, into) = ((&seen, inputs), (&mut runs, &mut appending));
+    let mut recorded = record(&mut store, survey, &named, &read, with, into, entropy)?;
 
-    let runs = reports(&store, own, &appending.by_writer, &runs);
-    let runs = runs.unwrap_or_else(|e| {
-        failures.push(e);
-        Vec::new()
-    });
+    let runs = reports(&store, own, &appending.by_writer, &runs)
+        .map_err(|e| recorded.failures.push(e))
+        .unwrap_or_default();
     let (index_gaps, index_gaps_unread) = gaps(store.unreported_search_index_gaps());
-    let found = appending.tally;
+    let (found, followed) = (appending.tally, recorded.followed);
 
     let report = Ingested {
         index_gaps,
         index_gaps_unread,
         witnessed_repeats: found.witnessed_repeats,
-        unread_sources: plan.unread,
+        unread_sources: recorded.plan.unread,
         refused: found.refused,
         recall_results_refused: found.recall_results_refused,
         possible_copies: appending.possible_copies,
@@ -121,7 +106,7 @@ pub(crate) fn ingest(
         matched: followed.observed.matched,
         prompt_conflicts: followed.observed.conflicts,
         not_attended: followed.observed.not_attended,
-        observations: followed.observed.appended + observed_live,
+        observations: followed.observed.appended + recorded.observed_live,
         writer: own,
         seat,
         room: node.personal_room(),
@@ -129,7 +114,7 @@ pub(crate) fn ingest(
         events: appending.landed,
         generation: resume.source.generation,
         new_generation: resume.new_generation,
-        held: appending.whole && plan.hold,
+        held: appending.whole && recorded.plan.hold,
         hold_started: followed.hold_started,
         released: found.released,
         references: found.references,
@@ -143,7 +128,7 @@ pub(crate) fn ingest(
         name: named.name,
     };
 
-    crate::report::ended(report, appending.lines, failures)
+    crate::report::ended(report, appending.lines, recorded.failures)
 }
 
 /// What [`record`] recorded.
@@ -197,15 +182,8 @@ fn record(
     // What the recorded lines say goes with them, though a later window
     // failed: no ingest reads them again.
     let mut followed = Followed::default();
-    let said = appending.say(
-        store,
-        read.node,
-        seen,
-        &plan,
-        inputs,
-        &mut followed,
-        entropy,
-    );
+    let with = (seen, inputs);
+    let said = appending.say(store, read.node, with, &plan, &mut followed, entropy);
 
     Ok(Recording {
         plan,
@@ -565,26 +543,36 @@ struct Recorded {
     not_attended: usize,
 }
 
-/// Records, in the device seat, a prompt match event for each of
-/// `prompts`, a completion event for each background-end line in
-/// `completions` (REC-28), and, once the `whole` source was read, a hook
-/// observation event for each hook observation the transcript's main
-/// run still held, using up the prompt commitments and marking the
-/// observations appended in the same transaction (REC-19, PRV-08). After
-/// an append another ingest got ahead of, that ingest may have recorded
-/// the hook observations too: the next read takes those still held.
+/// What the appended lines say in the device seat, each by the line's
+/// address.
+#[derive(Debug, Default)]
+struct Said {
+    /// Each prompt line's `prompt_id` and outcome.
+    prompts: Vec<(Address, String, Outcome)>,
+    /// Each background-end line's tool-use id.
+    completions: Vec<(Address, String)>,
+}
+
+/// Records, in the device seat, a prompt match event for each prompt
+/// `said` holds, a completion event for each background-end line in it
+/// (REC-28), and, once the `whole` source was read, a hook observation
+/// event for each hook observation the transcript's main run still held,
+/// using up the prompt commitments and marking the observations appended
+/// in the same transaction (REC-19, PRV-08). After an append another
+/// ingest got ahead of, that ingest may have recorded the hook
+/// observations too: the next read takes those still held.
 fn record_observed(
     store: &mut Store,
     node: &Node,
     seen: &Seen<'_>,
-    (prompts, completions): (&[(Address, String, Outcome)], &[(Address, String)]),
+    said: &Said,
     whole: bool,
     entropy: &mut dyn Entropy,
 ) -> Result<Recorded, IngestError> {
     let mut recorded = Recorded::default();
     let mut contents = Vec::new();
     let mut used = Vec::new();
-    for (address, prompt_id, outcome) in prompts {
+    for (address, prompt_id, outcome) in &said.prompts {
         let attended = seen.observed.attended(seen.session, prompt_id);
         recorded.matched += usize::from(*outcome == Outcome::Matched);
         recorded.conflicts += usize::from(*outcome == Outcome::Conflict);
@@ -601,7 +589,7 @@ fn record_observed(
             }),
         ));
     }
-    for (address, tool_use_id) in completions {
+    for (address, tool_use_id) in &said.completions {
         contents.push((
             EventKind::CompletionEvent,
             json!({"event": address.to_string(), "tool_use_id": tool_use_id}),
