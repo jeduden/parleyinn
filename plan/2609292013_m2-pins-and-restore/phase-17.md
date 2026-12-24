@@ -1,10 +1,10 @@
 ---
-n: 16
+n: 17
 title: "A run joins a room its principal asks for, and restores its pins"
 status: "🔳"
 result: false
 ---
-# Phase 16: a run in more than one room
+# Phase 17: a run in more than one room
 
 Requirements. LANE-23 in part, as §12.2 scopes M2: `parinn run join <run>
 <room>` (§9.5) is the principal's ask, a widening act that says it covers
