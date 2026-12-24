@@ -8,7 +8,7 @@ use record::digest::Digest;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::purge::backups::left;
+use crate::purge::backups::{Backups, left};
 use crate::tests::break_audit_chain;
 
 const PURGE: [&str; 3] = ["purge", "--writer", "A1"];
@@ -128,6 +128,19 @@ fn a_purge_says_when_the_audit_log_cannot_be_read_for_backups() {
             assert!(got["backups_unread"].is_string(), "{out}");
         }
     }
+}
+
+/// SEC-06: why the log does not read may name what its files hold.
+#[test]
+fn why_the_audit_log_cannot_be_read_is_said_with_nothing_a_terminal_would_act_on() {
+    let why = "entry \u{1b}[2J\u{202e}1\nis broken".to_owned();
+
+    let said = Backups::Unread(why).said().unwrap();
+
+    assert!(
+        said.ends_with(" cannot be listed: entry <U+001B>[2J<U+202E>1<U+000A>is broken"),
+        "{said:?}"
+    );
 }
 
 fn entry(occurrence: Occurrence) -> Entry {

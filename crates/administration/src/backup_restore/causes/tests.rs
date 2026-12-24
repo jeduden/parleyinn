@@ -112,6 +112,11 @@ fn a_tombstone_that_does_not_read_is_passed_over_and_refused_before_the_commit()
         "UPDATE events SET content = '{\"tombstone\":\"other\"}' WHERE kind = 'tombstone'",
     );
     let plan = ready(a.plan(&copy));
+    let logs = |store: &Store| -> Vec<_> {
+        let writers = store.writers().unwrap().into_iter();
+        writers.map(|w| (w, store.log(w).unwrap())).collect()
+    };
+    let before = logs(&a.store);
 
     let stopped = carry_out(
         &mut a.store,
@@ -129,6 +134,7 @@ fn a_tombstone_that_does_not_read_is_passed_over_and_refused_before_the_commit()
             .ends_with(" does not check: it holds no range, count and digest"),
         "{why}"
     );
+    assert_eq!(logs(&a.store), before, "no act and no event more");
 }
 
 #[test]
