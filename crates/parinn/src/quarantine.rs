@@ -249,17 +249,16 @@ fn changed(
 fn effects(before: &Pins, now: &Pins, selector: &Selector, seat: &WriterFacts) -> Vec<String> {
     let line = |listed: &Pin| {
         let address = Address::new(listed.writer, listed.seq);
-        let gone = || format!("pin {address} no longer restores");
 
-        match now.restoring(listed) {
-            Some(by) => {
-                let act = Address::new(by.writer, by.current);
-                let version = by.version();
+        match (now.restoring(listed), before.restoring(listed)) {
+            (Some(by), _) => {
+                let (version, act) = (by.version(), Address::new(by.writer, by.current));
                 Some(format!(
                     "pin {address} restores by version {version}, {act}"
                 ))
             }
-            None => before.restoring(listed).map(|_| gone()),
+            (None, Some(_)) => Some(format!("pin {address} no longer restores")),
+            (None, None) => None,
         }
     };
 
