@@ -302,11 +302,29 @@ impl Served {
         serde_json::from_str(&at_terminal(self.home(), &args)).unwrap()
     }
 
-    /// Asks at a terminal for the run to join the room, and gives the id
-    /// of the seat it joined with.
+    /// Asks at a terminal for the run to join the room, waits until the
+    /// record holds `joins` joins to it, however long the command itself
+    /// waited, and gives what the command then lists, as JSON.
+    #[track_caller]
+    fn ask_until_joined(&self, joins: usize) -> Value {
+        let asked = self.run_join_as_json();
+        assert!(asked["act"].is_string(), "{asked}");
+        wait_until("the joins the ask covers", || {
+            let joined = self.store()?.joined_seats(None);
+            Ok(joined.map_err(|e| e.to_string())?.len() == joins)
+        })
+        .unwrap();
+        let listed = self.run_join_as_json();
+        assert_eq!(listed["act"], Value::Null, "{listed}");
+
+        listed
+    }
+
+    /// Asks at a terminal for the run, which has no subagent, to join the
+    /// room, and gives the id of the seat it joined with.
     #[track_caller]
     fn join(&self) -> String {
-        let joined = self.run_join_as_json();
+        let joined = self.ask_until_joined(1);
 
         let seat = joined["seat"].as_str();
         seat.unwrap_or_else(|| panic!("{joined}")).to_owned()
@@ -408,7 +426,7 @@ fn one_ask_seats_a_run_and_its_subagents_whose_compactions_restore_the_rooms_pin
     let mut served = Served::new();
     served.go_on(Some("a1"));
 
-    let joined = served.run_join_as_json();
+    let joined = served.ask_until_joined(2);
 
     let a1 = subagent_in(&joined, "a1");
     assert_eq!(a1["run_seat_key_held"], true, "{joined}");
@@ -449,10 +467,14 @@ fn a_subagent_from_before_an_mcp_servers_restart_joins_once_the_harness_continue
     served.go_on(Some("a1"));
     let served = served.restarted();
 
-    let printed = served.run_join();
+    served.ask_until_joined(1);
 
-    let joined = format!("run {SESSION} joined room {} as run seat ", served.room);
-    assert!(printed.contains(&joined), "{printed}");
+    let printed = served.run_join();
+    let seated = format!(
+        "run {SESSION} already has a seat in room {}, run seat ",
+        served.room
+    );
+    assert!(printed.contains(&seated), "{printed}");
     let why = format!(
         "  subagent {SESSION}/a1 has no seat there: the run's MCP server does not hold its \
          run-seat key, so it joins once the harness continues it"
