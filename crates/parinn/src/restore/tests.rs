@@ -7,6 +7,17 @@ use std::error::Error;
 use super::*;
 use administration::act;
 
+/// The rooms of a run with a seat in its personal room, `personal`,
+/// alone.
+fn in_personal(personal: RoomId) -> RunRooms {
+    RunRooms {
+        personal,
+        seated: BTreeSet::new(),
+        earlier: BTreeSet::new(),
+        of_some_runs: BTreeSet::new(),
+    }
+}
+
 #[test]
 fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
     let room = record::id::RoomId::derive(&[1; 32], &[0; 16]);
@@ -20,11 +31,7 @@ fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
         priority: 1,
         text: "b".to_owned(),
     };
-    let budget = PinBudget {
-        seated: &[room],
-        max_model_tokens: 1_000,
-    };
-    let block = block(&pin_lines(&[pin], &budget).lines, &[]);
+    let block = block(&pin_lines(&[pin], &in_personal(room), 1_000).lines, &[]);
     let answer: Value = serde_json::from_str(&answer(At::Compaction, &block)).unwrap();
 
     assert_eq!(
@@ -345,7 +352,13 @@ fn a_node_with_nothing_to_restore_gets_the_hint_after_a_compaction_and_no_block_
         build(&store, &node, &sources(dir.path()), At::Compaction)
             .unwrap()
             .answer,
-        answer(At::Compaction, &block(&[], &[]))
+        answer(
+            At::Compaction,
+            &block(
+                &pin_lines(&[], &in_personal(node.personal_room()), 0).lines,
+                &[]
+            )
+        )
     );
 }
 
@@ -360,33 +373,30 @@ fn a_prompt_with_no_block_is_neither_audited_nor_counted() {
 
 #[test]
 fn a_block_holds_the_hint_only_with_history_and_is_none_with_neither() {
+    let room = RoomId::derive(&[1; 32], &[0; 16]);
+    let rooms = in_personal(room);
     let pin = administration::pin::Pin {
         writer: record::id::WriterId::derive(&[0; 32]),
         earlier: Vec::new(),
         current: record::id::Seq::new(1).unwrap(),
         seq: record::id::Seq::new(1).unwrap(),
-        room: "r".to_owned(),
+        room: room.to_string(),
         pin_type: "constraint".to_owned(),
         priority: 1,
         text: "b".to_owned(),
     };
-    let budget = PinBudget {
-        seated: &[],
-        max_model_tokens: 1_000,
-    };
-    let pins = pin_lines(std::slice::from_ref(&pin), &budget);
-    let none = pin_lines(&[], &budget);
-    let tight = PinBudget {
-        max_model_tokens: 1,
-        ..budget
-    };
-    let omitted = pin_lines(&[pin], &tight);
+    let pins = pin_lines(std::slice::from_ref(&pin), &rooms, 1_000);
+    let none = pin_lines(&[], &rooms, 1_000);
+    let omitted = pin_lines(&[pin], &rooms, 1);
     let (lines, named) = (&pins.lines, &omitted.omitted);
 
     assert_eq!(block_of(&pins, true), Some(block(lines, &[])));
     assert_eq!(block_of(&pins, false), Some(pins_block(lines, &[])));
-    assert_eq!(block_of(&omitted, false), Some(pins_block(&[], named)));
-    assert_eq!(block_of(&none, true), Some(block(&[], &[])));
+    assert_eq!(
+        block_of(&omitted, false),
+        Some(pins_block(&omitted.lines, named))
+    );
+    assert_eq!(block_of(&none, true), Some(block(&none.lines, &[])));
     assert_eq!(block_of(&none, false), None);
 }
 

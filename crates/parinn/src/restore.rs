@@ -16,7 +16,8 @@ use key::KeyError;
 use key::key_store::Entry;
 use key::signing::DeviceKey;
 use record::id::{Address, RoomId, Seq};
-use restore_block::{PinBudget, PinLines, TrustedText, block, over_limit, pin_lines, pins_block};
+use restore_block::{PinLines, RunRooms, TrustedText, block, over_limit, pin_lines, pins_block};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
@@ -201,13 +202,15 @@ pub(crate) fn build(
 ) -> Result<Built, RestoreError> {
     let acts = act::acts(store, node).map_err(RestoreError::Acts)?;
     // Until room joins ship, a run has a seat in its personal room alone.
-    let seated = [node.personal_room()];
-    let in_force = settings::in_force_from(sources, &acts);
-    let budget = PinBudget {
-        seated: &seated,
-        max_model_tokens: limit(&in_force, "pin_budget.max_model_tokens"),
+    let rooms = RunRooms {
+        personal: node.personal_room(),
+        seated: BTreeSet::new(),
+        earlier: BTreeSet::new(),
+        of_some_runs: BTreeSet::new(),
     };
-    let pins = pin_lines(&pin::pins(&acts), &budget);
+    let in_force = settings::in_force_from(sources, &acts);
+    let budget = limit(&in_force, "pin_budget.max_model_tokens");
+    let pins = pin_lines(&pin::pins(&acts), &rooms, budget);
     let hint = at == At::Compaction || has_history(store, node).map_err(RestoreError::Store)?;
 
     let block = block_of(&pins, hint);
@@ -224,7 +227,7 @@ pub(crate) fn build(
 /// The block of `pins`, with the recall hint when `hint`; none with
 /// neither a pin, held or omitted, nor the hint.
 fn block_of(pins: &PinLines, hint: bool) -> Option<TrustedText> {
-    let none = pins.lines.is_empty() && pins.omitted.is_empty();
+    let none = pins.held == 0 && pins.omitted.is_empty();
     match (hint, none) {
         (true, _) => Some(block(&pins.lines, &pins.omitted)),
         (false, false) => Some(pins_block(&pins.lines, &pins.omitted)),

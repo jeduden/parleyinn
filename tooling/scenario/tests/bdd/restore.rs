@@ -5,11 +5,12 @@
 //! `@INJ-04`, a restore block on a prompt only while turned on, audited;
 //! and `@INJ-09`, a compaction summary the run's MCP server ingested
 //! never reaches one. The hook handler of the built core returns each
-//! block, and it is held to the exact fixed bytes ParleyInn ships and
-//! the text of the person's own pins.
+//! block, and it is held to the exact fixed bytes ParleyInn ships, the
+//! text of the person's own pins and the personal room's id.
 
 use std::process::Command;
 
+use ::administration::node::Node;
 use ::record::event::Provenance;
 use cucumber::{given, then, when};
 use engineering::trusted_text::{blank, constructions};
@@ -19,13 +20,13 @@ use testkit::transcript::recorded;
 use crate::World;
 use crate::administration::configure;
 use crate::live::{lines_read, store, wait_until};
-use crate::record::{last_run, run_core, run_core_at_terminal, run_core_with};
+use crate::record::{home, last_run, run_core, run_core_at_terminal, run_core_with};
 use crate::record_hooks::{prompt_submit, session_path, session_start};
 use crate::record_live::{live, serve};
 
 /// The harness session the hook runs for, when no step names a transcript.
 const RUN: &str = "compacted-run";
-/// The recall hint, the block's one line when no pin restores.
+/// The recall hint.
 const HINT: &str = "The event_search recall tool reaches the full history.";
 /// The pins INJ-06's record holds, in the order the person added them.
 const PINS: [&str; 2] = [
@@ -188,17 +189,23 @@ fn builder_takes_trusted_text(w: &mut World) -> Result<(), String> {
     Err(format!("the restore builder is {builders:?}"))
 }
 
-/// The restore block of the pin lines `pins`, byte for byte.
-fn expected(pins: &[&str]) -> String {
+/// The restore block of the pin lines `pins`, all of the personal room,
+/// byte for byte.
+fn expected(w: &World, pins: &[&str]) -> Result<String, String> {
+    let node = Node::find(&home(w)?, &store(w)?).map_err(|e| e.to_string())?;
+    let room = format!("Room {} (personal):", node.personal_room());
     let mut lines = vec!["<parinn-restore v=\"1\">".to_owned()];
-    if !pins.is_empty() {
+    if pins.is_empty() {
+        lines.push(format!("{room} no pins restored"));
+    } else {
         lines.push("Pins your principal set, restored verbatim:".to_owned());
+        lines.push(room);
         lines.extend(pins.iter().map(|p| format!("- [constraint] {p}")));
     }
     lines.push(HINT.to_owned());
     lines.push("</parinn-restore>".to_owned());
 
-    lines.join("\n")
+    Ok(lines.join("\n"))
 }
 
 /// The restore block the `SessionStart` hook returns for a session of
@@ -270,11 +277,12 @@ fn byte_identical(w: &mut World) -> Result<(), String> {
     }
 }
 
-/// Every byte is one the test knows: fixed text and the pins' own text,
-/// which leaves no room for a timestamp, a path or an identifier.
+/// Every byte is one the test knows: fixed text, the pins' own text and
+/// the personal room's id, which the record holds. That leaves no place
+/// for a timestamp, a path or an id drawn for the block.
 #[then(regex = r"^neither contains a timestamp, an absolute path or a random identifier$")]
 fn only_known_bytes(w: &mut World) -> Result<(), String> {
-    let wanted = expected(&PINS);
+    let wanted = expected(w, &PINS)?;
     match steps(w).blocks.as_slice() {
         [before, after] if *before == wanted && *after == wanted => Ok(()),
         other => Err(format!("the restore blocks are {other:?}, not {wanted:?}")),
@@ -339,10 +347,11 @@ fn does_not_contain(w: &mut World, text: String) -> Result<(), String> {
     }
 }
 
-/// With no pin, the block is the fixed bytes alone.
+/// With no pin, the block is the fixed bytes and the personal room's id
+/// alone.
 #[then(regex = r"^the restore block contains no untrusted bytes$")]
 fn no_untrusted_bytes(w: &mut World) -> Result<(), String> {
-    let wanted = expected(&[]);
+    let wanted = expected(w, &[])?;
     match steps(w).blocks.as_slice() {
         [block] if *block == wanted => Ok(()),
         other => Err(format!("the restore blocks are {other:?}, not {wanted:?}")),
@@ -408,7 +417,7 @@ fn on_prompt_block(w: &mut World) -> Result<(), String> {
     let answer: Value = serde_json::from_str(&prompted(w, "continue")?)
         .map_err(|e| format!("the hook answered no JSON: {e}"))?;
     let block = &answer["hookSpecificOutput"]["additionalContext"];
-    let wanted = expected(&PINS[..1]);
+    let wanted = expected(w, &PINS[..1])?;
     if block.as_str() != Some(wanted.as_str()) {
         return Err(format!("the hook answered {answer}, not {wanted:?}"));
     }
