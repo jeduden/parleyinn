@@ -257,7 +257,7 @@ impl Fixture {
         let device = self.node.device_writer();
         let fine = |_: &Store| Ok::<_, StoreError>(());
         self.store
-            .reinstate(&copy.store, &plan.reinstated, device, &[], fine)
+            .reinstate(&copy.store, &plan.reinstated, device, &[], &[], fine)
             .unwrap();
     }
 }

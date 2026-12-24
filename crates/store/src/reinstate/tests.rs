@@ -16,6 +16,7 @@ use crate::{Erase, RoomId, SeatId};
 
 mod failed;
 mod long_lines;
+mod owed;
 mod refused;
 
 use refused::refused;
@@ -314,6 +315,7 @@ fn a_reinstated_writer_is_the_copy_s_row_by_row() {
             &all_of(&copy, &writers),
             device(),
             &[recorded(91)],
+            &[],
             fine,
         )
         .unwrap();
@@ -365,7 +367,8 @@ fn a_writer_held_in_part_is_extended_and_its_open_segment_closed() {
         ranges: vec![range(writer(1), 2, 3)],
     };
 
-    home.reinstate(&copy, &taken, device(), &[], fine).unwrap();
+    home.reinstate(&copy, &taken, device(), &[], &[], fine)
+        .unwrap();
 
     assert_eq!(home.log(writer(1)).unwrap(), copy.log(writer(1)).unwrap());
     assert_eq!(closed_segments(&home, writer(1)), [(1, 1), (2, 3)]);
@@ -378,7 +381,9 @@ fn take(home: &mut Store, copy: &Store, ranges: Vec<Reinstate>) {
         seats: Vec::new(),
         ranges,
     };
-    let appended = home.reinstate(copy, &taken, device(), &[], fine).unwrap();
+    let appended = home
+        .reinstate(copy, &taken, device(), &[], &[], fine)
+        .unwrap();
 
     assert_eq!(appended, []);
 }
@@ -412,7 +417,7 @@ fn a_seat_without_events_is_reinstated_and_holds_no_slot() {
     assert_eq!(taken.ranges, []);
 
     let appended = home
-        .reinstate(&copy, &taken, device(), &[recorded(91)], fine)
+        .reinstate(&copy, &taken, device(), &[recorded(91)], &[], fine)
         .unwrap();
 
     assert_eq!(appended, [Address::new(device(), seq(2))]);
@@ -465,7 +470,7 @@ fn the_search_index_is_the_one_a_rebuild_derives() {
     let copy = mixed(&dir);
     let mut home = home(&dir);
     let taken = all_of(&copy, &[writer(1), writer(2)]);
-    home.reinstate(&copy, &taken, device(), &[recorded(91)], fine)
+    home.reinstate(&copy, &taken, device(), &[recorded(91)], &[], fine)
         .unwrap();
 
     let kept = home.search_index_digest().unwrap();
@@ -547,7 +552,7 @@ fn a_check_reads_the_store_with_all_of_it_in_before_any_other_does() {
     let taken = all_of(&copy, &[writer(1), writer(2)]);
     let mut seen = None;
 
-    home.reinstate(&copy, &taken, device(), &[recorded(91)], |store| {
+    home.reinstate(&copy, &taken, device(), &[recorded(91)], &[], |store| {
         // A read that begins a transaction of its own cannot run here.
         assert!(store.search_index_is_derived(&|| true).is_err());
         assert_eq!(other.log(writer(1))?, []);

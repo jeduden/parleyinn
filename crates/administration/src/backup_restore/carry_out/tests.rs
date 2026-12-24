@@ -26,17 +26,21 @@ fn whole(store: &Store) -> (Vec<StoredSeat>, BTreeMap<WriterId, Vec<Stored>>) {
     (store.seats().unwrap(), logs.collect())
 }
 
-/// Carries out `plan` of `copy` at `node`, `verify` of the home passing.
-fn carried_out(node: &mut Fixture, copy: &Copy, plan: &Plan) -> Done {
-    let done = carry_out(
+/// Carries out `plan` of `copy` at `node`, its act owing nothing.
+fn tried(node: &mut Fixture, copy: &Copy, plan: &Plan) -> Result<Done, NotCarriedOut> {
+    carry_out(
         &mut node.store,
         &node.node,
         &copy.store,
         plan,
+        &[],
         &mut OsEntropy,
-    );
+    )
+}
 
-    done.unwrap()
+/// Carries out `plan` of `copy` at `node`, `verify` of the home passing.
+fn carried_out(node: &mut Fixture, copy: &Copy, plan: &Plan) -> Done {
+    tried(node, copy, plan).unwrap()
 }
 
 /// Reinstates `copy` at `node` as the principal does: plans it, then
@@ -205,7 +209,7 @@ fn a_second_backup_restore_of_a_copy_writes_nothing() {
     let held = whole(&a.store);
 
     let again = ready(a.plan(&copy));
-    let carried = carry_out(&mut a.store, &a.node, &copy.store, &again, &mut OsEntropy);
+    let carried = tried(&mut a, &copy, &again);
 
     assert!(again.reinstates_nothing());
     assert_eq!((again.events, again.already_held), (0, 7));
@@ -310,6 +314,39 @@ fn a_node_whose_identity_changed_is_reinstated_under_both_its_keys() {
     assert_eq!(origins[&a.ingest.writer], Origin::Ingested);
 }
 
+/// An audit entry an act may owe.
+fn owing() -> Owing {
+    Owing {
+        operation: "backup restore".to_owned(),
+        detail: "backup restore made".to_owned(),
+        range: None,
+        selected: None,
+    }
+}
+
+#[test]
+fn the_act_owes_its_audit_entry_once_it_is_recorded_and_none_when_it_is_not() {
+    let (mut a, b) = (fixture("a"), fixture("b"));
+    let copy = b.copy();
+    let plan = ready(a.plan(&copy));
+    let mut carry = || {
+        let (store, node) = (&mut a.store, &a.node);
+        let owed = [owing()];
+        let done = carry_out(store, node, &copy.store, &plan, &owed, &mut OsEntropy);
+
+        (done, store.owed().unwrap())
+    };
+
+    let (done, owed) = carry();
+    let (again, still) = carry();
+
+    let act = done.unwrap().act;
+    let owed_by: Vec<_> = owed.iter().map(|o| (o.act, &o.entry)).collect();
+    assert_eq!(owed_by, [(act, &owing())]);
+    assert!(again.is_err(), "the store holds those events already");
+    assert_eq!(still, owed);
+}
+
 #[test]
 fn a_home_that_would_not_verify_is_left_as_it_was() {
     let (mut a, b) = (fixture("a"), fixture("b"));
@@ -321,7 +358,7 @@ fn a_home_that_would_not_verify_is_left_as_it_was() {
     let plan = ready(a.plan(&copy));
     let before = whole(&a.store);
 
-    let failed = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut OsEntropy);
+    let failed = tried(&mut a, &copy, &plan);
 
     let e = unverified(failed);
     assert_eq!(e.class(), "content", "{e}");
@@ -362,7 +399,7 @@ fn a_seat_whose_certificate_record_is_refused_is_not_reinstated_without_it() {
     assert!(plan.rooms.is_empty(), "no event to recall in its room");
     let before = whole(&a.store);
 
-    let failed = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut OsEntropy);
+    let failed = tried(&mut a, &copy, &plan);
 
     let e = unverified(failed);
     assert_eq!(e.class(), "seat", "{e}");
@@ -390,7 +427,7 @@ fn a_purge_or_a_quarantine_taken_since_the_plan_stops_it() {
         act(&mut a);
         let before = whole(&a.store);
 
-        let stopped = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut OsEntropy);
+        let stopped = tried(&mut a, &copy, &plan);
 
         let causes = refused_since(stopped);
         assert_eq!(causes.len(), 1);
@@ -409,7 +446,7 @@ fn a_writer_that_took_a_search_index_slot_since_the_plan_stops_it() {
     a.write(held, "written since");
     let before = whole(&a.store);
 
-    let stopped = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut OsEntropy);
+    let stopped = tried(&mut a, &copy, &plan);
 
     let shared = Refusal::SharedIndexSlot {
         writer: offered,
@@ -447,9 +484,10 @@ fn a_copy_changed_since_the_plan_is_refused_whenever_it_changed() {
         &a.node,
         &copy.store,
         &plan,
+        &[],
         &mut Changing(&copy),
     );
-    let ahead = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut OsEntropy);
+    let ahead = tried(&mut a, &copy, &plan);
 
     for done in [while_carried, ahead] {
         let why = done.unwrap_err().why;
@@ -510,8 +548,8 @@ fn a_backup_restore_that_fails_changes_nothing() {
     let mut unbound = plan.clone();
     unbound.headers.clear();
 
-    let dry = carry_out(&mut a.store, &a.node, &copy.store, &plan, &mut Dry);
-    let unbound = carry_out(&mut a.store, &a.node, &copy.store, &unbound, &mut OsEntropy);
+    let dry = carry_out(&mut a.store, &a.node, &copy.store, &plan, &[], &mut Dry);
+    let unbound = tried(&mut a, &copy, &unbound);
 
     let why = |done: Result<Done, NotCarriedOut>| done.unwrap_err().why;
     assert!(matches!(why(dry), Stopped::Failed(AdminError::Key(_))));

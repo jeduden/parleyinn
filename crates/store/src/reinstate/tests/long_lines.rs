@@ -55,8 +55,15 @@ fn a_streamed_line_is_reinstated_whole() {
     let copy = copy_of_a_long_line(&dir, &text);
     let mut home = home(&dir);
 
-    home.reinstate(&copy, &all_of(&copy, &[writer(1)]), device(), &[], fine)
-        .unwrap();
+    home.reinstate(
+        &copy,
+        &all_of(&copy, &[writer(1)]),
+        device(),
+        &[],
+        &[],
+        fine,
+    )
+    .unwrap();
 
     let held = home.log(writer(1)).unwrap();
     assert_eq!(held, copy.log(writer(1)).unwrap());
@@ -80,7 +87,8 @@ fn a_streamed_line_is_purged_once_reinstated_and_stays_purged_in_a_copy() {
     let copy = copy_of_a_long_line(&dir, &streamed());
     let taken = all_of(&copy, &[writer(1)]);
     let mut held = home(&dir);
-    held.reinstate(&copy, &taken, device(), &[], fine).unwrap();
+    held.reinstate(&copy, &taken, device(), &[], &[], fine)
+        .unwrap();
     let line = Erase {
         writer: writer(1),
         first: seq(1),
@@ -93,7 +101,7 @@ fn a_streamed_line_is_purged_once_reinstated_and_stays_purged_in_a_copy() {
     let mut third = open(&dir, "third");
     third.add_seat(&seat(writer(8), 8)).unwrap();
     third
-        .reinstate(&purged, &taken, writer(8), &[], fine)
+        .reinstate(&purged, &taken, writer(8), &[], &[], fine)
         .unwrap();
     for store in [&held, &third] {
         let event = store.event(Address::new(writer(1), seq(1))).unwrap();

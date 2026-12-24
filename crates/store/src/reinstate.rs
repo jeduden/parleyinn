@@ -8,8 +8,8 @@
 //! and transcript timestamp (REC-10), and one a purge erased stays
 //! erased. Where its content lives follows this store's own payload
 //! threshold (REC-09), and the search index is derived here (I10). No
-//! transcript source, ingested run, hook observation, kept origin or
-//! index row is taken from the copy.
+//! transcript source, ingested run, hook observation, kept origin, index
+//! row or audit entry still owed (OPS-07) is taken from the copy.
 
 use std::collections::BTreeSet;
 
@@ -19,6 +19,7 @@ use record::digest::RecordDigest;
 use rusqlite::{Transaction, TransactionBehavior};
 
 use crate::insert::Inserts;
+use crate::outbox::{self, Owing};
 use crate::search_index::{CHUNK, Indexing, slot_holder};
 use crate::segment::{self, Segment};
 use crate::{
@@ -64,9 +65,10 @@ pub struct PayloadsLeft {
 
 impl Store {
     /// Reinstates what `taken` names of `copy` and appends `record` to
-    /// `device`'s log, in one transaction that commits only when `check`
-    /// passes on this store with all of it in (ADM-06). Returns the
-    /// addresses of `record`.
+    /// `device`'s log, its first event, the principal act, owing the audit
+    /// log each entry of `owed` (OPS-07), in one transaction that commits
+    /// only when `check` passes on this store with all of it in (ADM-06).
+    /// Returns the addresses of `record`.
     ///
     /// `check` reads this store inside the transaction, through
     /// [`snapshot`](Self::snapshot) too. A read that begins a
@@ -91,10 +93,15 @@ impl Store {
         taken: &Reinstated,
         device: WriterId,
         record: &[NewEvent],
+        owed: &[Owing],
         check: impl FnOnce(&Self) -> Result<(), E>,
     ) -> Result<Vec<Address>, NotReinstated<E>> {
         let mut written = BTreeSet::new();
-        let done = self.reinstated(copy, taken, device, record, check, &mut written);
+        let write = |mut writes: Reinstating<'_>| {
+            writes.all(taken)?;
+            writes.record(device, record, owed)
+        };
+        let done = self.reinstated(copy, write, check, &mut written);
 
         done.map_err(|why| NotReinstated {
             why,
@@ -102,23 +109,20 @@ impl Store {
         })
     }
 
-    /// Does what [`reinstate`](Self::reinstate) does, but for clearing
-    /// up after a failure: `written` gets the name of each payload it
-    /// may have written by then.
+    /// Does what `write` does and commits it when `check` passes, as
+    /// [`reinstate`](Self::reinstate) says, but for clearing up after a
+    /// failure: `written` gets the name of each payload it may have
+    /// written by then. Returns the addresses `write` gives back.
     fn reinstated<E: From<StoreError>>(
         &self,
         copy: &Self,
-        taken: &Reinstated,
-        device: WriterId,
-        record: &[NewEvent],
+        write: impl FnOnce(Reinstating<'_>) -> Result<Vec<Address>, StoreError>,
         check: impl FnOnce(&Self) -> Result<(), E>,
         written: &mut BTreeSet<String>,
     ) -> Result<Vec<Address>, E> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
             .map_err(StoreError::from)?;
-        let mut writes = Reinstating::begin(self, &tx, copy, written)?;
-        writes.all(taken)?;
-        let appended = writes.record(device, record)?;
+        let appended = write(Reinstating::begin(self, &tx, copy, written)?)?;
         check(self)?;
         tx.commit().map_err(StoreError::from)?;
 
@@ -223,12 +227,23 @@ impl<'t> Reinstating<'t> {
     }
 
     /// Appends `record` to `device`'s log, last, so its first event
-    /// comes after all that was reinstated.
-    fn record(self, device: WriterId, record: &[NewEvent]) -> Result<Vec<Address>, StoreError> {
+    /// comes after all that was reinstated, and owes the audit log
+    /// `owed` for that event.
+    fn record(
+        self,
+        device: WriterId,
+        record: &[NewEvent],
+        owed: &[Owing],
+    ) -> Result<Vec<Address>, StoreError> {
         let names = record.iter().map(|new| payload::name(&new.commitment_key));
         self.written.extend(names);
 
-        self.out.append_chunk(self.tx, device, record, true)
+        let appended = self.out.append_chunk(self.tx, device, record, true)?;
+        if let Some(act) = appended.first() {
+            outbox::owe(self.tx, *act, owed)?;
+        }
+
+        Ok(appended)
     }
 
     /// Reinstates the events of `range`, read from the copy a chunk at a

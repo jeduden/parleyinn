@@ -13,7 +13,7 @@ pub(super) fn refused(home: &mut Store, copy: &Store, ranges: Vec<Reinstate>) ->
     let before = whole(home);
 
     let err = home
-        .reinstate(copy, &taken, device(), &[recorded(91)], fine)
+        .reinstate(copy, &taken, device(), &[recorded(91)], &[], fine)
         .unwrap_err();
 
     assert_eq!(whole(home), before);
@@ -29,7 +29,8 @@ fn home_with(dir: &TempDir, texts: &[&str]) -> Store {
         seats: Vec::new(),
         ranges: vec![range(writer(1), 1, texts.len() as u64)],
     };
-    home.reinstate(&held, &taken, device(), &[], fine).unwrap();
+    home.reinstate(&held, &taken, device(), &[], &[], fine)
+        .unwrap();
     home
 }
 
@@ -161,7 +162,8 @@ fn an_inline_event_under_the_key_of_a_held_payload_leaves_it_alone() {
         ranges: vec![range(writer(1), 1, 2)],
     };
 
-    home.reinstate(&copy, &taken, device(), &[], fine).unwrap();
+    home.reinstate(&copy, &taken, device(), &[], &[], fine)
+        .unwrap();
 
     assert_eq!(payload_files(&home), held);
 }
@@ -214,7 +216,8 @@ fn a_payload_file_no_event_names_is_written_over() {
         ranges: vec![range(writer(1), 1, 2)],
     };
 
-    home.reinstate(&copy, &taken, device(), &[], fine).unwrap();
+    home.reinstate(&copy, &taken, device(), &[], &[], fine)
+        .unwrap();
 
     assert_eq!(home.log(writer(1)).unwrap(), copy.log(writer(1)).unwrap());
     assert_eq!(payload_files(&home), payload_files(&copy));

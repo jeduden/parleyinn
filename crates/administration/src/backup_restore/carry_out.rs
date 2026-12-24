@@ -8,7 +8,7 @@ use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::Address;
 use serde_json::json;
-use store::{NewEvent, PayloadsLeft, Reinstate, Store, StoreError};
+use store::{NewEvent, Owing, PayloadsLeft, Reinstate, Store, StoreError};
 
 use super::{Plan, Refusal, causes, named};
 use crate::AdminError;
@@ -113,8 +113,9 @@ impl From<VerifyError> for Stopped {
 /// node: the seats and events it reinstates, then the principal act and an
 /// arrival event for each range in `node`'s device seat, in one
 /// transaction that commits only when the home passes `verify` with all
-/// of it in (ADM-06, PRV-13). It records no refused segment: the caller
-/// does (REC-21).
+/// of it in (ADM-06, PRV-13). The act owes the audit log each entry of
+/// `owed`, in that transaction (OPS-07). It records no refused segment:
+/// the caller does (REC-21).
 ///
 /// # Errors
 ///
@@ -126,6 +127,7 @@ pub fn carry_out(
     node: &Node,
     copy: &Store,
     plan: &Plan,
+    owed: &[Owing],
     entropy: &mut dyn Entropy,
 ) -> Result<Done, NotCarriedOut> {
     let wrote_nothing = |why| NotCarriedOut {
@@ -146,7 +148,7 @@ pub fn carry_out(
         Ok(verify(home, &node.device().public()).map(drop)?)
     };
     let recorded = store
-        .reinstate(copy, taken, node.device_writer(), &record, check)
+        .reinstate(copy, taken, node.device_writer(), &record, owed, check)
         .map_err(|e| NotCarriedOut {
             why: e.why,
             payloads_left: e.left.map(Box::new),
