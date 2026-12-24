@@ -3,8 +3,9 @@
 //! RCL-04, RCL-05, RCL-07, SEC-08, I6): the writer that appends each
 //! recall event with its arguments redacted, and the audit entries for a
 //! call cut at its cap, one whose scope extends past its run, one
-//! refused for its scope or a gap, and one that went unrecorded; and
-//! those for a refused pin candidate or join request.
+//! refused for its scope, a gap, or what could not be read, and one
+//! that went unrecorded; and those for a refused pin candidate or join
+//! request.
 
 use std::io::Write;
 
@@ -110,39 +111,36 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
                 operation: tool,
                 detail: "a recall was served but its recall event could not be written",
             },
-            mcp::Note::ScopeRefused(tool) => Occurrence::Degraded {
-                kind: Kind::Rejected,
-                counter: Counter::RecallRefused,
-                operation: tool,
-                detail: "a recall call was refused: its scope is not one this server serves",
-            },
-            mcp::Note::RecordGap(tool) => Occurrence::Degraded {
-                kind: Kind::Failed,
-                counter: Counter::RecallRefused,
-                operation: tool,
-                detail: "a recall call was refused: the record has a gap inside the range asked for",
-            },
+            mcp::Note::ScopeRefused(tool) => refused_recall(
+                Kind::Rejected,
+                tool,
+                "a recall call was refused: its scope is not one this server serves",
+            ),
+            mcp::Note::RecordGap(tool) => refused_recall(
+                Kind::Failed,
+                tool,
+                "a recall call was refused: the record has a gap inside the range asked for",
+            ),
             mcp::Note::LabelsFailed { tool, cause } => {
                 tracing::warn!(tool = *tool, cause = cause.as_str(), "writer labels failed");
-                Occurrence::Degraded {
-                    kind: Kind::Failed,
-                    counter: Counter::RecallRefused,
-                    operation: tool,
-                    detail: "a recall call was refused: the writer labels could not be assigned",
-                }
+                refused_recall(
+                    Kind::Failed,
+                    tool,
+                    "a recall call was refused: the writer labels could not be read or assigned",
+                )
             }
-            mcp::Note::PinCandidateRefused(detail) => Occurrence::Degraded {
-                kind: Kind::Rejected,
-                counter: Counter::PinCandidateRefused,
-                operation: "pin_candidate_propose",
-                detail,
-            },
-            mcp::Note::PinCandidateNotRecorded => Occurrence::Degraded {
-                kind: Kind::Failed,
-                counter: Counter::PinCandidateRefused,
-                operation: "pin_candidate_propose",
-                detail: "a pin candidate could not be recorded",
-            },
+            mcp::Note::RecordUnread { tool, cause } => {
+                tracing::warn!(tool = *tool, cause = cause.as_str(), "record not read");
+                refused_recall(
+                    Kind::Failed,
+                    tool,
+                    "a recall call was refused: the record could not be read",
+                )
+            }
+            mcp::Note::PinCandidateRefused(detail) => refused_candidate(Kind::Rejected, detail),
+            mcp::Note::PinCandidateNotRecorded => {
+                refused_candidate(Kind::Failed, "a pin candidate could not be recorded")
+            }
             mcp::Note::JoinRefused(detail) => refused_join(Kind::Rejected, detail),
             mcp::Note::JoinNotYet => refused_join(
                 Kind::TimedOut,
@@ -162,6 +160,26 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
             },
         };
         let _ = ctx.audit(&occurrence);
+    }
+}
+
+/// A call of the recall tool `tool` refused for `detail` (RCL-04, I6).
+fn refused_recall(kind: Kind, tool: &'static str, detail: &'static str) -> Occurrence<'static> {
+    Occurrence::Degraded {
+        kind,
+        counter: Counter::RecallRefused,
+        operation: tool,
+        detail,
+    }
+}
+
+/// A pin candidate not recorded, for `detail` (PIN-02).
+fn refused_candidate(kind: Kind, detail: &'static str) -> Occurrence<'static> {
+    Occurrence::Degraded {
+        kind,
+        counter: Counter::PinCandidateRefused,
+        operation: "pin_candidate_propose",
+        detail,
     }
 }
 

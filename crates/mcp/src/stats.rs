@@ -5,13 +5,14 @@
 //! the recall scope, no content.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Display;
 
 use administration::{AdminError, join};
 use envelope::Envelope;
 use serde_json::Value;
 
 use crate::scope::{self, RecallScope};
-use crate::{Served, Server};
+use crate::{Note, Served, Server};
 
 const BAD_TIER: &str = "the tier is not a short word";
 const UNREADABLE: &str = "the record cannot be read: run parinn verify";
@@ -91,13 +92,18 @@ impl Server {
         if !chosen {
             self.note_extended("stat_list", &scope);
         }
-        let counts = self
-            .store
-            .stats(&scope.reach())
-            .map_err(|_| UNREADABLE.to_owned())?;
+        let unread = |cause: &dyn Display| {
+            self.notes.borrow_mut().push(Note::RecordUnread {
+                tool: "stat_list",
+                cause: cause.to_string(),
+            });
+
+            UNREADABLE.to_owned()
+        };
+        let counts = self.store.stats(&scope.reach()).map_err(|e| unread(&e))?;
         let runs = match scope.name {
             RecallScope::Run => u64::from(run.is_some()),
-            _ => self.count_runs(&scope).map_err(|_| UNREADABLE.to_owned())?,
+            _ => self.count_runs(&scope).map_err(|e| unread(&e))?,
         };
 
         Ok(Served {

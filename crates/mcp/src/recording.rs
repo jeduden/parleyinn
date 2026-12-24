@@ -59,10 +59,13 @@ pub enum Note {
     /// The call was refused because the record has no event inside the
     /// range it asked for, though later ones exist (RCL-04).
     RecordGap(&'static str),
-    /// The call named a writer by label and the labels could not be
-    /// assigned: the store failed, which is no missing label (RCL-08,
+    /// The call was refused because the writer labels could not be read
+    /// or assigned: the store failed, which is no missing label (RCL-08,
     /// I6). The cause is kept for the log.
     LabelsFailed { tool: &'static str, cause: String },
+    /// The call was refused because the record could not be read (I6).
+    /// The cause is kept for the log.
+    RecordUnread { tool: &'static str, cause: String },
     /// A pin candidate was refused for the reason given (PIN-02, I6).
     PinCandidateRefused(&'static str),
     /// A pin candidate's event could not be appended (PIN-02, I6).
@@ -169,8 +172,9 @@ impl Server {
         }
     }
 
-    /// The writer labels the device seat assigned (RCL-08).
-    pub(crate) fn labels(&self) -> Result<BTreeMap<WriterId, Label>, String> {
+    /// The writer labels the device seat assigned (RCL-08), read for
+    /// `tool`.
+    pub(crate) fn labels(&self, tool: &'static str) -> Result<BTreeMap<WriterId, Label>, String> {
         // A server that assigns no label knows none.
         let Some(device) = self.labeller else {
             return Ok(BTreeMap::new());
@@ -178,27 +182,30 @@ impl Server {
 
         self.store
             .writer_labels(device)
-            .map_err(|_| crate::NO_INDEX.to_owned())
+            .map_err(|e| self.labels_failed(tool, &e))
     }
 
     /// Assigns a label to each writer that has none, when this server
-    /// may. A failure is noted with its cause and answered as what it
-    /// is, never as a label no writer has.
+    /// may.
     pub(crate) fn assign_labels(&mut self, tool: &'static str) -> Result<(), String> {
         let Some(device) = self.labeller else {
             return Ok(());
         };
-        match administration::label::assign_missing(&mut self.store, device, &mut OsEntropy) {
-            Ok(_) => Ok(()),
-            Err(e) => {
-                self.notes.borrow_mut().push(Note::LabelsFailed {
-                    tool,
-                    cause: e.to_string(),
-                });
 
-                Err(crate::NO_LABELS.to_owned())
-            }
-        }
+        administration::label::assign_missing(&mut self.store, device, &mut OsEntropy)
+            .map(drop)
+            .map_err(|e| self.labels_failed(tool, &e))
+    }
+
+    /// Notes why the labels `tool` needs failed, and answers it as what
+    /// it is, never as a label no writer has.
+    fn labels_failed(&self, tool: &'static str, cause: &dyn std::fmt::Display) -> String {
+        self.notes.borrow_mut().push(Note::LabelsFailed {
+            tool,
+            cause: cause.to_string(),
+        });
+
+        crate::NO_LABELS.to_owned()
     }
 }
 

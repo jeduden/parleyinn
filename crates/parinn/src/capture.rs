@@ -267,8 +267,10 @@ impl Running {
         let Some(harness) = self.capture.harness else {
             return;
         };
+        let threshold = self.capture.inputs.payload.payload_threshold;
         let Some((mut store, taken)) = Store::open(&self.capture.home.store())
             .ok()
+            .map(|s| s.with_payload_threshold(threshold))
             .and_then(|mut s| Some((s.take_bindings(harness).ok()?, s)))
             .map(|(taken, s)| (s, taken))
         else {

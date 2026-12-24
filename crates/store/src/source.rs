@@ -794,7 +794,7 @@ pub(crate) fn placed(conn: &Connection, id: i64) -> Result<Vec<Placed>, StoreErr
 }
 
 /// The address `writer` and `seq` name.
-fn address(writer: &str, seq: i64) -> Result<Address, StoreError> {
+pub(crate) fn address(writer: &str, seq: i64) -> Result<Address, StoreError> {
     let corrupt = || StoreError::Corrupt {
         address: None,
         what: format!("place of writer {writer:?} seq {seq}"),
