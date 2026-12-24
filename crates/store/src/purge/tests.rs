@@ -1,5 +1,6 @@
 use super::*;
-use crate::{Search, SeatId, StoredSeat};
+use crate::{Observation, PromptCommitment, Search, SeatId, StoredSeat};
+use record::commitment::commit;
 use record::chain;
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
@@ -838,4 +839,106 @@ fn a_hook_order_a_purge_erased_is_never_reused() {
 
     let held = store.hook_observations().unwrap().pop().unwrap();
     assert_eq!(held.observation.hook_order, Some(2));
+}
+
+/// Records a prompt commitment of `id` in `session`, its hook observed
+/// at `at`, used up when `used`.
+fn prompted(store: &mut Store, session: &str, id: &str, at: u64, used: bool) {
+    let observation = Observation {
+        hook: "UserPromptSubmit".to_owned(),
+        harness_session: session.to_owned(),
+        transcript_path: String::new(),
+        cwd: String::new(),
+        offset: None,
+        source: None,
+        prompt_id: Some(id.to_owned()),
+        attended: true,
+        ancestry: None,
+        harness: None,
+        at,
+        worktree_match: None,
+        hook_order: None,
+        worktree_digest: None,
+    };
+    let key = CommitmentKey::from_bytes([9; 32]);
+    let commitment = PromptCommitment {
+        harness_session: session.to_owned(),
+        prompt_id: id.to_owned(),
+        commitment: commit(&key, &json!(id)).unwrap(),
+        key,
+        used,
+    };
+    store
+        .hold_observation(&observation, Some(&commitment))
+        .unwrap();
+}
+
+/// The prompt ids whose commitment is still held.
+fn held_prompts(store: &Store) -> Vec<String> {
+    let mut statement = store
+        .conn
+        .prepare("SELECT prompt_id FROM prompt_commitments WHERE commitment_key <> '' ORDER BY prompt_id")
+        .unwrap();
+    let rows = statement.query_map([], |r| r.get(0)).unwrap();
+
+    rows.collect::<Result<_, _>>().unwrap()
+}
+
+#[test]
+fn a_purge_erases_the_commitment_of_each_prompt_id_a_purged_line_carries_matched_or_not() {
+    let dir = TempDir::new().unwrap();
+    let line = |id: &str| json!({"promptId": id}).to_string();
+    let mut store = filled(&dir, &[&line("p1"), &line("p2"), &line("p3")]);
+    prompted(&mut store, "s", "p1", 1, false);
+    prompted(&mut store, "other", "p2", 1, true);
+    prompted(&mut store, "s", "p3", 1, false);
+
+    let done = store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
+
+    assert_eq!(done.prompts, 2);
+    assert_eq!(held_prompts(&store), ["p3"]);
+    assert_eq!(store.prompt_commitment("s", "p1").unwrap(), None);
+    assert!(store.prompt_erased("s", "p1").unwrap());
+    assert!(!store.prompt_erased("s", "p3").unwrap());
+    assert!(!store.prompt_erased("s", "none").unwrap());
+}
+
+#[test]
+fn a_purge_erases_every_commitment_of_a_purged_session_time_window_or_all() {
+    for (selected, left) in [
+        (
+            Commitments {
+                sessions: vec!["a".to_owned()],
+                ..Commitments::default()
+            },
+            vec!["b1", "b2"],
+        ),
+        (
+            Commitments {
+                before: Some(10),
+                ..Commitments::default()
+            },
+            vec!["a2", "b2"],
+        ),
+        (
+            Commitments {
+                all: true,
+                ..Commitments::default()
+            },
+            vec![],
+        ),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let mut store = filled(&dir, &["no prompt here"]);
+        for (session, id, at) in [("a", "a1", 1), ("a", "a2", 20), ("b", "b1", 1), ("b", "b2", 20)] {
+            prompted(&mut store, session, id, at, false);
+        }
+
+        let done = store
+            .purge_selecting(writer(2), &[], &[range(1, 1)], &selected)
+            .unwrap();
+
+        assert_eq!(held_prompts(&store), left, "{selected:?}");
+        assert_eq!(done.prompts, 4 - left.len() as u64, "{selected:?}");
+    }
 }

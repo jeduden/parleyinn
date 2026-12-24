@@ -669,7 +669,8 @@ impl Store {
         Ok(bound.pop())
     }
 
-    /// The prompt commitment of `prompt_id` in `harness_session`.
+    /// The prompt commitment of `prompt_id` in `harness_session`; none
+    /// once a purge erased its key ([`Store::prompt_erased`]).
     ///
     /// # Errors
     ///
@@ -683,7 +684,7 @@ impl Store {
             .conn
             .query_row(
                 "SELECT commitment_key, commitment, used FROM prompt_commitments
-                 WHERE harness_session = ?1 AND prompt_id = ?2",
+                 WHERE harness_session = ?1 AND prompt_id = ?2 AND commitment_key <> ''",
                 params![harness_session, prompt_id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
