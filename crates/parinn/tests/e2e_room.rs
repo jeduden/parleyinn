@@ -172,8 +172,8 @@ impl Served {
         self.dir.path()
     }
 
-    /// Whether an MCP server serves the main run, whose transcript its
-    /// start marker then names.
+    /// Whether an MCP server serves the main run: its start marker then
+    /// names the run's transcript and the run seat whose key it holds.
     fn is_served(&self) -> Result<bool, String> {
         let path = std::fs::canonicalize(transcript(self.home())).map_err(|e| e.to_string())?;
         // The first MCP server of a home makes the markers' directory.
@@ -181,7 +181,10 @@ impl Served {
         let markers = markers.into_iter().flatten().flatten();
         let mut named = markers.filter_map(|m| std::fs::read_to_string(m.path()).ok());
 
-        Ok(named.any(|names| names.lines().any(|line| Path::new(line) == path)))
+        Ok(named.any(|names| {
+            names.lines().any(|line| Path::new(line) == path)
+                && names.lines().any(|line| line.starts_with("run seat "))
+        }))
     }
 
     /// The text of each event the record holds of the main run, or of its

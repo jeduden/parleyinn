@@ -69,16 +69,18 @@ pub enum Counter {
     /// Managed policy is writable by the principal, or does not parse
     /// or validate (ADM-04).
     ManagedPolicyInvalid,
-    /// A principal act was refused: no terminal (OWN-12), or a widening
-    /// act OWN-22 or managed policy does not permit (SEC-22).
+    /// A principal act was refused: no terminal (OWN-12), a widening act
+    /// OWN-22 or managed policy does not permit (SEC-22), or an ask that
+    /// names no run or room a join could be recorded for (LANE-23).
     PrincipalActRefused,
     /// A room act was refused: no terminal (OWN-12), or a room title the
-    /// text bounds or redaction refuse. A refused join is counted in
-    /// [`JoinRefused`](Self::JoinRefused) alone.
+    /// text bounds or redaction refuse. A run's refused join is counted in
+    /// [`JoinRefused`](Self::JoinRefused) alone, and a refused ask for one
+    /// in [`PrincipalActRefused`](Self::PrincipalActRefused).
     RoomActRefused,
     /// A run's join was refused, as its principal asked for none, could
-    /// not be recorded, or had not taken effect while its request waited
-    /// (LANE-23, I6).
+    /// not be recorded, or had not taken effect while the ask or the run's
+    /// join request waited (LANE-23, I6).
     JoinRefused,
     /// A secret or harness account identifier was redacted before it
     /// was written, once per redaction (SEC-08).

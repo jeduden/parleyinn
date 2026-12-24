@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::fs::File;
+use std::path::{Path, PathBuf};
 
 use administration::act::Recorded;
 use administration::home::Home;
@@ -23,16 +24,17 @@ const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000e1";
 const LINE: &str = "{\"type\":\"atis-latch\",\"atis\":\"\"}\n";
 
 /// A run whose MCP server is the test itself: it holds the run's run
-/// seat, and the lock of the start marker naming its transcript.
+/// seat, and the lock of the start marker naming its transcript and that
+/// run seat.
 struct Served {
     p: Process,
     seats: RefCell<RunSeats>,
     room: String,
-    marker: Option<File>,
+    marker: File,
 }
 
 /// The transcript of the main run of [`SESSION`], or of its subagent.
-fn transcript(dir: &TempDir, subagent: Option<&str>) -> std::path::PathBuf {
+fn transcript(dir: &TempDir, subagent: Option<&str>) -> PathBuf {
     let project = dir.path().join(".claude/projects/-w-my-app");
     let path = match subagent {
         None => project.join(format!("{SESSION}.jsonl")),
@@ -49,6 +51,32 @@ fn transcript(dir: &TempDir, subagent: Option<&str>) -> std::path::PathBuf {
 
 fn home(p: &Process) -> Home {
     Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap()
+}
+
+/// Where the start marker of the MCP server the test stands in for lies.
+fn marker_of(p: &Process) -> PathBuf {
+    p.parinn_home().join("mcp").join("00.marker")
+}
+
+/// Leaves in `p`'s home the start marker of an MCP server that ingests
+/// `path` and holds the run seats `seats`, in place of any left before.
+/// The file holds its lock, as a running server's does.
+fn leave_marker(p: &Process, path: &Path, seats: &RunSeats) -> File {
+    let marker = marker_of(p);
+    let markers = marker.parent().unwrap();
+    std::fs::create_dir_all(markers).unwrap();
+    crate::tests::set_mode(markers, 0o700);
+    let _ = std::fs::remove_file(&marker);
+    let mut names = format!("{}\n", path.display());
+    for (_, writer) in seats.runs() {
+        names.push_str(&format!("run seat {writer}\n"));
+    }
+    std::fs::write(&marker, names).unwrap();
+    crate::tests::set_mode(&marker, 0o600);
+    let marker = File::open(marker).unwrap();
+    marker.try_lock().unwrap();
+
+    marker
 }
 
 /// A [`Served`] run, `subagent`'s when given, its principal having
@@ -68,14 +96,7 @@ fn served_run(subagent: Option<&str>) -> Served {
     )
     .unwrap()
     .unwrap();
-    let markers = p.parinn_home().join("mcp");
-    std::fs::create_dir_all(&markers).unwrap();
-    crate::tests::set_mode(&markers, 0o700);
-    let marker = markers.join("00.marker");
-    std::fs::write(&marker, format!("{}\n", path.display())).unwrap();
-    crate::tests::set_mode(&marker, 0o600);
-    let marker = File::open(marker).unwrap();
-    marker.try_lock().unwrap();
+    let marker = leave_marker(&p, &path, &seats);
     let ok = |args: &[&str]| {
         let (code, out, err) = p.invoke(args, &DEV);
         assert_eq!(code, EXIT_OK, "{err}");
@@ -88,7 +109,7 @@ fn served_run(subagent: Option<&str>) -> Served {
         p,
         seats: RefCell::new(seats),
         room,
-        marker: Some(marker),
+        marker,
     }
 }
 
@@ -165,6 +186,16 @@ fn refused_details(p: &Process) -> Vec<String> {
         .collect()
 }
 
+/// The kind, operation and detail of each entry counted under
+/// `join_refused`.
+fn joins_refused(p: &Process) -> Vec<[String; 3]> {
+    audited(p)
+        .into_iter()
+        .filter(|e| e.counter.as_deref() == Some("join_refused"))
+        .map(|e| [e.kind, e.operation, e.detail])
+        .collect()
+}
+
 #[test]
 fn an_ask_joins_the_run_and_prints_its_seat_and_what_the_ask_covers() {
     let s = served_run(None);
@@ -197,6 +228,7 @@ fn an_ask_joins_the_run_and_prints_its_seat_and_what_the_ask_covers() {
         *room,
         "the act is on the room (OWN-02)"
     );
+    assert!(joins_refused(&s.p).is_empty(), "nothing timed out");
 }
 
 #[test]
@@ -221,7 +253,7 @@ fn an_ask_as_json_names_the_run_the_room_the_seat_and_the_act() {
 }
 
 #[test]
-fn an_ask_its_server_has_not_taken_up_yet_is_recorded_and_says_so() {
+fn an_ask_its_server_has_not_taken_up_yet_is_recorded_says_so_and_is_counted() {
     let s = served_run(None);
 
     let (code, out, err) = s.join(&[SESSION, &s.room], false);
@@ -236,6 +268,8 @@ fn an_ask_its_server_has_not_taken_up_yet_is_recorded_and_says_so() {
     );
     assert!(out.contains("this ask covers the branches"), "{out}");
     assert_eq!(s.asks().len(), 1);
+    let waited = "the run's MCP server recorded no join while the ask waited";
+    assert_eq!(joins_refused(&s.p), [["timed-out", "run join", waited]]);
     s.take_up();
     assert_eq!(s.joined().0.len(), 1, "its server joins it later");
 
@@ -311,21 +345,29 @@ fn an_ask_naming_no_run_or_room_it_can_join_is_refused_audited_and_counted() {
 }
 
 #[test]
-fn an_ask_for_a_run_no_mcp_server_serves_is_refused() {
+fn an_ask_for_a_run_no_running_server_holds_a_run_seat_of_is_refused() {
     let mut s = served_run(None);
-    s.marker = None;
-    let args = [SESSION, s.room.as_str()];
+    let refused = |s: &Served| {
+        let (code, _, err) = s.join(&[SESSION, &s.room], true);
+        assert_eq!(code, EXIT_FAILURE);
+        let why = format!(
+            "no running MCP server holds a run seat of run {SESSION}, so none could record its \
+             join; ask again once the run goes on in its harness session"
+        );
+        assert!(err.contains(&why), "{err}");
+    };
 
-    let (code, _, err) = s.join(&args, true);
+    // A server that started again ingests the transcript, but holds a run
+    // seat of its run only once that run goes on (SEC-10).
+    let path = transcript(&s.p.dir, None);
+    s.marker = leave_marker(&s.p, &path, &RunSeats::default());
+    refused(&s);
+    // One that stopped cleared its start marker.
+    std::fs::remove_file(marker_of(&s.p)).unwrap();
+    refused(&s);
 
-    assert_eq!(code, EXIT_FAILURE);
-    let why = format!(
-        "no MCP server serves run {SESSION} now, so no join could be recorded; \
-         ask while its harness session runs"
-    );
-    assert!(err.contains(&why), "{err}");
-    let unserved = ["refused: no MCP server serves that run"];
-    assert_eq!(refused_details(&s.p), unserved);
+    let unserved = "refused: no running MCP server holds a run seat of that run";
+    assert_eq!(refused_details(&s.p), [unserved; 2]);
     assert!(s.asks().is_empty());
 }
 
@@ -365,7 +407,7 @@ fn an_ask_for_a_run_only_parinn_ingest_recorded_is_refused() {
     let (code, _, err) = s.join(&["other", &s.room], true);
 
     assert_eq!(code, EXIT_FAILURE);
-    assert!(err.contains("no MCP server serves run other now"), "{err}");
+    assert!(err.contains("holds a run seat of run other,"), "{err}");
     assert!(s.asks().is_empty());
 }
 

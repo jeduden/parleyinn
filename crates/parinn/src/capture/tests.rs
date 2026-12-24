@@ -6,6 +6,7 @@ use serde_json::json;
 use store::Observation;
 use testkit::TempDir;
 
+use super::marker::tests::naming;
 use super::*;
 
 mod roots;
@@ -288,7 +289,7 @@ fn only_a_running_server_serves_the_transcripts_its_marker_names() {
         .unwrap();
     assert_eq!(served(&f.home), Vec::<PathBuf>::new());
 
-    let marker = StartMarker::leave(&f.home, &[f.main(), f.subagent("a")], None).unwrap();
+    let marker = StartMarker::leave(&f.home, naming(&[f.main(), f.subagent("a")]), None).unwrap();
     assert_eq!(served(&f.home), [f.main(), f.subagent("a")]);
 
     // Killed: the marker stays, its lock released.
@@ -520,16 +521,16 @@ fn a_witnessed_line_repeating_another_transcript_is_audited() {
 #[test]
 fn a_start_marker_rewritten_keeps_its_path_and_one_it_cannot_write_keeps_the_old() {
     let f = Fixture::new();
-    let first = StartMarker::leave(&f.home, &[f.main()], None).unwrap();
-    let path = first.path.clone();
-    let second = StartMarker::leave(&f.home, &[f.main(), f.subagent("a")], Some(first)).unwrap();
+    let first = StartMarker::leave(&f.home, naming(&[f.main()]), None).unwrap();
+    let (path, both) = (first.path.clone(), naming(&[f.main(), f.subagent("a")]));
+    let second = StartMarker::leave(&f.home, both, Some(first)).unwrap();
     assert_eq!(second.path, path);
     assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 2);
 
     std::fs::remove_dir_all(f.home.root().join(MARKERS)).unwrap();
-    let kept = StartMarker::leave(&f.home, &[f.main()], Some(second)).unwrap();
+    let kept = StartMarker::leave(&f.home, naming(&[f.main()]), Some(second)).unwrap();
     assert_eq!(kept.path, path);
-    assert!(StartMarker::leave(&f.home, &[], None).is_some());
+    assert!(StartMarker::leave(&f.home, naming(&[]), None).is_some());
 }
 
 #[test]
@@ -873,7 +874,7 @@ fn a_clone_a_taken_binding_shows_unreadable_is_counted_by_the_server() {
 #[test]
 fn a_marker_link_or_fifo_is_neither_followed_nor_waited_on() {
     let f = Fixture::new();
-    let marker = StartMarker::leave(&f.home, &[f.main()], None).unwrap();
+    let marker = StartMarker::leave(&f.home, naming(&[f.main()]), None).unwrap();
     let dir = f.home.root().join(MARKERS);
     let held = served(&f.home);
     assert_eq!(held, [f.main()]);

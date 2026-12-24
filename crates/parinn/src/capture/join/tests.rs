@@ -4,6 +4,7 @@ use record::id::{SeatId, WriterId};
 use store::StoredSeat;
 
 use super::*;
+use crate::capture::held_run_seats;
 use crate::capture::tests::{Fixture, HARNESS, SESSION, line};
 
 /// An MCP server serving one main run, and a room its principal created.
@@ -187,4 +188,49 @@ fn a_server_reads_no_ask_recorded_before_it_started() {
         .recorded_past(RecordedTo::default(), EventKind::PrincipalAct)
         .unwrap();
     assert_eq!(every.0.len(), 1, "the ask is in the record");
+}
+
+/// The writers of the run seats whose keys `running` holds.
+fn held_by(running: &Running) -> Vec<WriterId> {
+    let runs = running.seats.runs().into_iter();
+
+    runs.map(|(_, writer)| writer).collect()
+}
+
+#[test]
+fn a_run_seat_is_named_in_the_start_marker_once_the_server_holds_its_key() {
+    let f = Fixture::new();
+    f.bind(SESSION, &f.main(), HARNESS);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+    assert_eq!(crate::capture::served(&f.home), [f.main()]);
+    assert_eq!(held_run_seats(&f.home), []);
+
+    std::fs::write(f.main(), line(1, None)).unwrap();
+    running.poll();
+
+    let held = held_by(&running);
+    assert_eq!(held.len(), 1);
+    assert_eq!(held_run_seats(&f.home), held);
+    assert_eq!(crate::capture::served(&f.home), [f.main()]);
+}
+
+#[test]
+fn a_start_marker_that_could_not_be_left_is_left_at_the_next_poll() {
+    let f = Fixture::new();
+    std::fs::write(f.main(), line(1, None)).unwrap();
+    f.bind(SESSION, &f.main(), HARNESS);
+    let mut running = f.running(Some(HARNESS), None);
+    let markers = f.home.root().join(crate::capture::MARKERS);
+    std::fs::write(&markers, "no directory").unwrap();
+    running.bind();
+    running.poll();
+    assert_eq!(held_run_seats(&f.home), []);
+
+    std::fs::remove_file(&markers).unwrap();
+    running.poll();
+
+    assert_eq!(held_run_seats(&f.home), held_by(&running));
+    assert_eq!(crate::capture::served(&f.home), [f.main()]);
 }

@@ -9,18 +9,18 @@
 //! seat the run joined with, or that it has not joined yet.
 
 use std::io::Write;
-use std::path::Path;
 use std::time::Duration;
 
 use administration::AdminError;
 use administration::act::Act;
 use administration::join;
+use audit::entry::{Counter, Kind, Occurrence};
 use record::id::{Address, RoomId, SeatId, WriterId};
 use serde_json::json;
 use store::IngestedRun;
 
 use crate::act::{Taking, at_terminal, refused};
-use crate::{Context, EXIT_USAGE, capture, failed, written};
+use crate::{Context, EXIT_USAGE, capture, failed, logged, written};
 
 const OP: &str = "run join";
 
@@ -35,6 +35,15 @@ struct Wait<'a> {
 /// run's MCP server looks for an ask ten times a second.
 const LOOKS: u32 = 51;
 const PAUSE: Duration = Duration::from_millis(100);
+
+/// A wait that ended with no join: the ask stands, and its server may
+/// still take it up (I6).
+const TIMED_OUT: Occurrence = Occurrence::Degraded {
+    kind: Kind::TimedOut,
+    counter: Counter::JoinRefused,
+    operation: OP,
+    detail: "the run's MCP server recorded no join while the ask waited",
+};
 
 /// What `parinn run join` was asked.
 #[derive(Debug)]
@@ -218,13 +227,14 @@ fn ask(ctx: &Context, asked: &Join, wait: &Wait, stderr: &mut dyn Write) -> Resu
             return Ok(Outcome::Asked { act, seat });
         }
     }
+    logged("audit an ask's wait", ctx.audit(&TIMED_OUT));
 
     Ok(Outcome::Asked { act, seat: None })
 }
 
 /// What `asked` names: a room this node holds, other than the personal
-/// one, and a main agent's run whose MCP server runs, as only that server
-/// can record the join.
+/// one, and a main agent's run a running MCP server holds a run seat of,
+/// as only that server can record the join.
 fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
     let (room, device_seat) = room(taking, &asked.room)?;
     let mut rows = taking.store.ingested_runs().map_err(AdminError::from)?;
@@ -241,12 +251,12 @@ fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
             why: format!("run {} is a subagent's; name a main agent's run", asked.run),
         });
     }
-    let Some(personal_room_seat) = held_seat(taking, &rows)? else {
+    let Some(personal_room_seat) = served_run_seat(taking, &rows)? else {
         return Err(No::Refused {
-            detail: "refused: no MCP server serves that run",
+            detail: "refused: no running MCP server holds a run seat of that run",
             why: format!(
-                "no MCP server serves run {} now, so no join could be recorded; ask while its \
-                 harness session runs",
+                "no running MCP server holds a run seat of run {}, so none could record its join; \
+                 ask again once the run goes on in its harness session",
                 asked.run
             ),
         });
@@ -278,15 +288,14 @@ fn room(taking: &Taking, id: &str) -> Result<(RoomId, WriterId), No> {
     })
 }
 
-/// The run seat whose key the MCP server that serves a run holds, the
-/// run recorded in `rows`: none when no running server serves the run.
-fn held_seat(taking: &Taking, rows: &[IngestedRun]) -> Result<Option<SeatId>, AdminError> {
-    let served = capture::served(&taking.home);
-    let writers: Vec<WriterId> = rows
-        .iter()
-        .filter(|row| served.iter().any(|path| path == Path::new(&row.path)))
-        .map(|row| row.writer)
-        .collect();
+/// The newest run seat, of the run recorded in `rows`, whose key a running
+/// MCP server holds: none when none does. A server that started again
+/// ingests the run's transcript, but holds a run seat of the run only
+/// once it goes on.
+fn served_run_seat(taking: &Taking, rows: &[IngestedRun]) -> Result<Option<SeatId>, AdminError> {
+    let held = capture::held_run_seats(&taking.home);
+    let mut writers: Vec<WriterId> = rows.iter().map(|row| row.writer).collect();
+    writers.retain(|writer| held.contains(writer));
 
     join::last_run_seat(&taking.store, taking.node.this(), &writers)
 }
