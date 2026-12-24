@@ -115,6 +115,9 @@ pub enum Counter {
     /// algorithm, or one not registered or not implemented, or its
     /// signature list lacks one (ADR-2612061900, I6).
     AlgorithmRefused,
+    /// A key event or node identity change event in the record breaks
+    /// PRV-12's rules, so it is void (PRV-18, I6).
+    KeyEventVoid,
     /// A transcript source shrank or its consumed prefix changed, and a
     /// new transcript generation started (REC-07).
     NewTranscriptGeneration,
@@ -364,6 +367,7 @@ impl Counter {
             Self::DeviceKeyMissing => "device_key_missing",
             Self::KeyStoreUnavailable => "key_store_unavailable",
             Self::AlgorithmRefused => "algorithm_refused",
+            Self::KeyEventVoid => "key_event_void",
             Self::NewTranscriptGeneration => "new_transcript_generation",
             Self::RepeatConflicts => "repeat_conflicts",
             Self::RepeatOwnerChosen => "repeat_owner_chosen",

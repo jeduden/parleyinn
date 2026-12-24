@@ -13,7 +13,8 @@
 //!   key certified whose log begins with that key's `minted` key event,
 //!   or with a node identity change event naming it and then its
 //!   `minted` (REC-24), the event's chain head naming an event of its
-//!   writer and the key it replaces having an inception too;
+//!   writer and the key it replaces having an inception too; any other
+//!   key event is void, as no rotation or revocation has shipped;
 //! - the node's genesis: following this node's device key back through
 //!   the node identity changes leads to the device seat that created the
 //!   personal room, whose create room act records the nonce the room's
@@ -475,11 +476,13 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
     purged.explain(store, node_key, &seats, &held, &full)?;
     for (writer, log) in &held {
         let cert = certs.get(writer);
-        let device = cert.is_some_and(|c| c.seat_kind == SeatKind::Device);
+        let device_key = cert
+            .filter(|c| c.seat_kind == SeatKind::Device)
+            .map(|c| c.certifying_key);
         // A witnessed run's MCP server records its hook observations in
         // its run seat (REC-19): structural, never an operator's.
         let witnessed = cert.is_some_and(|c| c.seat_kind == SeatKind::Run && !c.ingest_seat);
-        events(log, device, witnessed, &full)?;
+        events(log, device_key.as_ref(), witnessed, &full)?;
     }
     let order = chain::causal_order(&record).map_err(broken)?;
     kept_origins_agree(store, node_key)?;
@@ -883,21 +886,21 @@ fn certificate_records(
     Ok(out)
 }
 
-/// Checks each event of one writer's `log`: a key event's content is a
-/// key event, a node identity change event's is one, and trusted
-/// provenance appears only when `device`, the writer a device seat's,
-/// or, for structural provenance alone, when `witnessed`, the writer a
-/// run seat's that is no ingest seat.
+/// Checks each event of one writer's `log`: no key event is void, a node
+/// identity change event's content is one, and trusted provenance
+/// appears only with a `device_key`, the key that certified the writer's
+/// device seat, or, for structural provenance alone, when `witnessed`,
+/// the writer a run seat's that is no ingest seat.
 fn events(
     log: &[Stored],
-    device: bool,
+    device_key: Option<&PublicKey>,
     witnessed: bool,
     full: &dyn Fn(Address) -> String,
 ) -> Result<(), VerifyError> {
-    for stored in log {
+    for (i, stored) in log.iter().enumerate() {
         let header = &stored.link.header;
         let structural = witnessed && header.provenance == Provenance::Structural;
-        if !device && !structural && TRUSTED.contains(&header.provenance) {
+        if device_key.is_none() && !structural && TRUSTED.contains(&header.provenance) {
             return Err(VerifyError::Provenance {
                 address: full(header.address),
                 provenance: header.provenance.name(),
@@ -905,15 +908,43 @@ fn events(
         }
         // Content that is not there failed the commitment already.
         let content = stored.content.as_ref().unwrap_or(&Value::Null);
-        let parsed = match header.kind {
-            EventKind::KeyEvent => KeyEvent::from_value(content).map(drop),
-            EventKind::NodeIdentityChange => NodeIdentityChange::from_value(content).map(drop),
+        let checked = match header.kind {
+            EventKind::KeyEvent => key_event(content, &log[..i], device_key),
+            EventKind::NodeIdentityChange => NodeIdentityChange::from_value(content)
+                .map(drop)
+                .map_err(|e| e.to_string()),
             _ => Ok(()),
         };
-        parsed.map_err(|e| VerifyError::KeyEvent {
+        checked.map_err(|reason| VerifyError::KeyEvent {
             address: full(header.address),
-            reason: e.to_string(),
+            reason,
         })?;
+    }
+
+    Ok(())
+}
+
+/// Checks that a key event's `content`, recorded after the events
+/// `before` it in its writer, is not void (PRV-12), or says why it is.
+/// Only a `minted` has shipped, so any other kind is void: it stands in a
+/// device seat, checks against the `device_key` that certified that seat,
+/// and is the seat's first event or follows the node identity change
+/// event that is.
+fn key_event(
+    content: &Value,
+    before: &[Stored],
+    device_key: Option<&PublicKey>,
+) -> Result<(), String> {
+    let event = KeyEvent::from_value(content).map_err(|e| e.to_string())?;
+    let key = device_key.ok_or("it stands outside a device seat")?;
+    event.check_minted(key).map_err(|e| e.to_string())?;
+    let begins = match before {
+        [] => true,
+        [first] => first.link.header.kind == EventKind::NodeIdentityChange,
+        _ => false,
+    };
+    if !begins {
+        return Err("an inception begins its device seat, and this one does not".to_owned());
     }
 
     Ok(())
