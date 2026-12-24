@@ -163,3 +163,52 @@ fn a_group_is_waited_for_and_stopped_when_it_lingers_or_outruns_its_time() {
     let slow = group("sleep 60", Duration::from_millis(50));
     assert_eq!(slow.stopped, Some(Reason::TimedOut));
 }
+
+/// A group of one process that stays, under a process table in `proc`.
+fn a_lingering_group(proc: &Path) {
+    std::fs::create_dir(proc.join("1")).unwrap();
+    std::fs::write(proc.join("1/stat"), "1 (a) S 0 7 7").unwrap();
+}
+
+/// Waits for a leader that ends on its `ends`th look, a second a look.
+fn waited(ends: u32, proc: &Path, kill: fn(u32) -> io::Result<()>) -> (io::Result<Ended>, bool) {
+    let mut child = Fake {
+        ends,
+        stopped: false,
+    };
+    let group = Group { id: 7, proc, kill };
+    let mut seconds = 0;
+    let clock = || {
+        seconds += 1;
+        Duration::from_secs(seconds)
+    };
+    let ended = wait_on_group(&mut child, &group, Duration::from_secs(3), clock);
+    (ended, child.stopped)
+}
+
+#[test]
+fn a_group_that_cannot_be_killed_or_read_is_an_error() {
+    let dir = testkit::TempDir::new().unwrap();
+    let cannot: fn(u32) -> io::Result<()> = |_| Err(io::Error::other("no kill"));
+
+    let (slow, stopped) = waited(100, dir.path(), cannot);
+    assert_eq!(slow.err().unwrap().to_string(), "no kill");
+    assert!(!stopped);
+    assert!(waited(1, &dir.path().join("none"), cannot).0.is_err());
+    a_lingering_group(dir.path());
+    let left = waited(1, dir.path(), cannot).0;
+    assert_eq!(left.err().unwrap().to_string(), "no kill");
+}
+
+#[test]
+fn a_group_past_its_time_or_outliving_its_leader_is_killed() {
+    let dir = testkit::TempDir::new().unwrap();
+    let kill: fn(u32) -> io::Result<()> = |_| Ok(());
+
+    let (slow, stopped) = waited(100, dir.path(), kill);
+    assert_eq!(slow.unwrap().stopped, Some(Reason::TimedOut));
+    assert!(stopped, "the leader is waited for");
+    a_lingering_group(dir.path());
+    let left = waited(1, dir.path(), kill).0.unwrap();
+    assert_eq!(left.stopped, Some(Reason::ProcessLeftBehind));
+}

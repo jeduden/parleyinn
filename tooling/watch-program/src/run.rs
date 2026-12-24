@@ -187,31 +187,59 @@ fn kill_group(group: u32) -> io::Result<()> {
 /// the group after `timeout`, or when processes outlive the leader. A
 /// process that left the group is not seen.
 pub fn supervise_group(mut child: Child, timeout: Duration) -> io::Result<Ended> {
-    let group = child.id();
+    let group = Group {
+        id: child.id(),
+        proc: Path::new("/proc"),
+        kill: kill_group,
+    };
     let started = Instant::now();
+    let clock = || {
+        std::thread::sleep(POLL);
+        started.elapsed()
+    };
+    wait_on_group(&mut child, &group, timeout, clock)
+}
+
+/// A process group: its id, the folder that tells its processes and
+/// what kills them.
+struct Group<'a, K> {
+    id: u32,
+    proc: &'a Path,
+    kill: K,
+}
+
+/// Waits for `child`, the leader of `group`. `clock` pauses between
+/// two looks and tells the time since the start.
+fn wait_on_group(
+    child: &mut impl Running,
+    group: &Group<'_, impl Fn(u32) -> io::Result<()>>,
+    timeout: Duration,
+    mut clock: impl FnMut() -> Duration,
+) -> io::Result<Ended> {
+    let mut now = Duration::ZERO;
     let status = loop {
-        if let Some(status) = child.try_wait()? {
+        if let Some(status) = child.ended()? {
             break status;
         }
-        if started.elapsed() > timeout {
-            kill_group(group)?;
+        if now > timeout {
+            (group.kill)(group.id)?;
             return Ok(Ended {
-                status: child.wait()?,
+                status: child.stop()?,
                 stopped: Some(Reason::TimedOut),
             });
         }
-        std::thread::sleep(POLL);
+        now = clock();
     };
-    let ended = Instant::now();
-    while !members(Path::new("/proc"), group)?.is_empty() {
-        if ended.elapsed() > GRACE {
-            kill_group(group)?;
+    let ended_at = now;
+    while !members(group.proc, group.id)?.is_empty() {
+        if now.saturating_sub(ended_at) > GRACE {
+            (group.kill)(group.id)?;
             return Ok(Ended {
                 status,
                 stopped: Some(Reason::ProcessLeftBehind),
             });
         }
-        std::thread::sleep(POLL);
+        now = clock();
     }
     Ok(Ended {
         status,

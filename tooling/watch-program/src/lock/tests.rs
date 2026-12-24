@@ -138,3 +138,32 @@ fn a_lock_the_kernel_took_only_in_part_is_none() {
         );
     }
 }
+
+#[test]
+fn a_scripts_interpreter_may_be_started() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (script, interpreter) = (root.join("script"), root.join("interpreter"));
+    fs::write(&script, "#!").unwrap();
+    fs::write(&interpreter, "i").unwrap();
+    let report = root.join("report.json");
+    let text = format!(
+        r#"{{"complete":true,"opened":{{}},
+            "programs":{{{:?}:{{"interpreter":{:?},"loader":null}}}}}}"#,
+        script.display().to_string(),
+        interpreter.display().to_string()
+    );
+    fs::write(&report, text).unwrap();
+
+    let allowed = Allowed::of(&reported::read(&report).unwrap(), []);
+
+    assert_eq!(allowed.run, BTreeSet::from([interpreter, script]));
+}
+
+#[test]
+fn the_running_system_stays_readable() {
+    let read = "head -c1 /dev/urandom >/dev/null && read line < /proc/self/status \
+                && head -c1 /sys/kernel/uevent_seqnum >/dev/null";
+
+    assert_eq!(status(&a_system(), read), 0);
+}

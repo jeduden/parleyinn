@@ -108,7 +108,7 @@ fn a_check_has_a_temporary_folder_of_its_own() {
 #[test]
 fn a_process_left_behind_is_stopped_and_not_stored() {
     let world = World::new();
-    let script = "sleep 60 >/dev/null 2>&1 & exit 0";
+    let script = "sleep 60 >/dev/null 2>&1 & echo $! > data/pid; exit 0";
     // An input list that can start `sleep`.
     listed(&world, "sleep 0");
 
@@ -116,6 +116,21 @@ fn a_process_left_behind_is_stopped_and_not_stored() {
 
     assert_eq!(report.status, Some(0), "{report:?}");
     assert_eq!(report.reasons(), ["process-left-behind"]);
+    let pid = fs::read_to_string(world.checkout().join("data/pid")).unwrap();
+    assert!(ended(pid.trim()), "sleep {pid} still runs");
+}
+
+/// Whether the process `pid` ends within a few seconds: the kill that
+/// stopped it is not waited for.
+fn ended(pid: &str) -> bool {
+    (0..300).any(|_| {
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        let gone = stat.is_empty() || stat.contains(") Z ");
+        if !gone {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        gone
+    })
 }
 
 #[test]
