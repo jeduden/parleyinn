@@ -625,8 +625,8 @@ jobs:
   # or its first parent's, the base. The shards and the gate download
   # both sides' artifacts into one suites/ directory, head/ and base/.
   #
-  # When both sides build the same programs, byte for byte, neither can
-  # be slower, so nothing is sampled: one shard starts, compares them
+  # When both sides build the same programs, byte for byte, from the
+  # same ci.yml, neither can be slower, so nothing is sampled: one shard starts, compares them
   # and stops, and the gate compares them again before it passes. The
   # digests only size the matrix: a wrong one costs time, and never
   # passes a change the gate did not compare.
@@ -695,7 +695,11 @@ jobs:
           fi
           cd "$RUNNER_TEMP/suites/$SIDE"
           if [ -x benchmark ]; then
-            digest="$(sha256sum benchmark parinn | sha256sum | cut -d' ' -f1)"
+            # A change to this workflow samples, to prove its steps.
+            root="$GITHUB_WORKSPACE"
+            [ "$SIDE" = head ] || root="$RUNNER_TEMP/base"
+            cp "$root/.github/workflows/ci.yml" .
+            digest="$(sha256sum benchmark parinn ci.yml | sha256sum | cut -d' ' -f1)"
             echo "$SIDE=$digest" >> "$GITHUB_OUTPUT"
           fi
       # A base without a suite uploads nothing, which the rounds read as
@@ -822,49 +826,7 @@ jobs:
           pattern: benchmark-samples-*
           path: ${{ runner.temp }}/shards
       - name: Pool the shards and gate
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod +x "$RUNNER_TEMP"/suites/*/*
-          head="$RUNNER_TEMP/suites/head"
-          base="$RUNNER_TEMP/suites/base"
-          out="$RUNNER_TEMP/samples"
-          mkdir -p "$out"
-          # Compared here again, not read from the shard, so no run
-          # passes unsampled unless this job saw the programs match.
-          if [ -d "$base" ] && diff -rq "$head" "$base"; then
-            echo "the head and the base built the same programs, byte for byte, so no benchmark can have regressed and none was sampled" \
-              | tee "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          # Each shard's samples under a stratum line naming the shard,
-          # which the gate pairs across the two sides.
-          pool() {
-            for dir in "$RUNNER_TEMP"/shards/benchmark-samples-*/; do
-              shard="$(basename "$dir")"
-              { echo "# stratum ${shard#benchmark-samples-}"; cat "$dir/$1.samples"; } >> "$out/$1.samples"
-            done
-          }
-          pool head
-          if ls "$RUNNER_TEMP"/shards/*/no-base >/dev/null 2>&1; then
-            msg="the base has no benchmark suite to compare with; the head's suite ran"
-            echo "::warning::$msg"
-            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          pool base
-          status=0
-          # A regression the head's record accepts, and the base's does
-          # not yet, passes as accepted (ENG-15).
-          "$head/benchmark" gate --base "$out/base.samples" --head "$out/head.samples" \
-            --accepted "$GITHUB_WORKSPACE/tooling/benchmark/accepted.txt" \
-            --accepted-on-base "$RUNNER_TEMP/base/tooling/benchmark/accepted.txt" \
-            > "$out/report.md" 2> "$out/failures.txt" || status=$?
-          tee -a "$GITHUB_STEP_SUMMARY" < "$out/report.md"
-          while IFS= read -r line; do
-            echo "::error title=benchmark gate::${line#benchmark: }"
-          done < "$out/failures.txt"
-          exit "$status"
+        run: scripts/benchmark-gate.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

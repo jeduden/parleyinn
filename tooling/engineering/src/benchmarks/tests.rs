@@ -112,15 +112,19 @@ jobs:
     steps:
       - run: |
           \"$bin/benchmark\" run --core \"$bin/parinn\"
-          if [ -d \"$base\" ] && diff -rq \"$head\" \"$base\"; then exit 0; fi
-          \"$head/benchmark\" gate --base base --head head
+          scripts/benchmark-gate.sh
   ci:
     needs: [test, benchmark, build]
 ";
 
+const GATE_SCRIPT: &str = "\
+if [ -d \"$base\" ] && diff -rq \"$head\" \"$base\"; then exit 0; fi
+\"$head/benchmark\" gate --base base --head head
+";
+
 #[test]
 fn gated_holds_a_job_that_runs_the_gate_and_that_ci_needs() {
-    assert!(gated(&review_workflow::parse(WORKFLOW)).is_empty());
+    assert!(gated(&review_workflow::parse(WORKFLOW), GATE_SCRIPT).is_empty());
 }
 
 #[test]
@@ -134,15 +138,13 @@ jobs:
   benchmark:
     needs: benchmark-rounds
     steps:
-      - run: |
-          if [ -d \"$base\" ] && diff -rq \"$head\" \"$base\"; then exit 0; fi
-          \"$head/benchmark\" gate --base base --head head
+      - run: scripts/benchmark-gate.sh
   ci:
     needs: [test, benchmark, build]
 ",
     );
 
-    assert!(gated(&w).is_empty());
+    assert!(gated(&w, GATE_SCRIPT).is_empty());
 }
 
 #[test]
@@ -150,7 +152,7 @@ fn gated_names_a_suite_no_job_runs() {
     let w = review_workflow::parse(&WORKFLOW.replace("run --core", "ran --core"));
 
     assert_eq!(
-        gated(&w),
+        gated(&w, GATE_SCRIPT),
         [r#"job benchmark does not run "benchmark\" run --core", nor does a job it needs"#]
     );
 }
@@ -158,9 +160,12 @@ fn gated_names_a_suite_no_job_runs() {
 #[test]
 fn gated_names_a_gate_that_never_compares_the_two_sides_programs() {
     for run in ["true", "! diff -rq"] {
-        let w = review_workflow::parse(&WORKFLOW.replace("diff -rq", run));
+        let script = GATE_SCRIPT.replace("diff -rq", run);
 
-        assert_eq!(gated(&w), [format!("job benchmark does not run {SAME:?}")]);
+        assert_eq!(
+            gated(&review_workflow::parse(WORKFLOW), &script),
+            [format!("{SCRIPT} does not run {SAME:?}")]
+        );
     }
 }
 
@@ -168,21 +173,24 @@ fn gated_names_a_gate_that_never_compares_the_two_sides_programs() {
 fn gated_names_a_missing_job() {
     let w = review_workflow::parse("jobs:\n  ci:\n    needs: [benchmark]\n");
 
-    assert_eq!(gated(&w), ["the CI workflow has no job benchmark"]);
+    assert_eq!(
+        gated(&w, GATE_SCRIPT),
+        ["the CI workflow has no job benchmark"]
+    );
 }
 
 #[test]
 fn gated_names_what_the_job_does_not_run_and_a_ci_job_that_does_not_need_it() {
     let w = review_workflow::parse(
         &WORKFLOW
-            .replace("gate --base", "gate --head")
+            .replace("scripts/benchmark-gate.sh", "true")
             .replace("benchmark, build", "benchmarks, build"),
     );
 
     assert_eq!(
-        gated(&w),
+        gated(&w, GATE_SCRIPT),
         [
-            r#"job benchmark does not run "benchmark\" gate --base""#,
+            "job benchmark does not run scripts/benchmark-gate.sh",
             "job ci does not need benchmark",
         ]
     );
@@ -192,7 +200,7 @@ fn gated_names_what_the_job_does_not_run_and_a_ci_job_that_does_not_need_it() {
 fn gated_names_a_missing_ci_job() {
     let w = review_workflow::parse(&WORKFLOW.replace("  ci:\n", "  other:\n"));
 
-    assert_eq!(gated(&w), ["job ci does not need benchmark"]);
+    assert_eq!(gated(&w, GATE_SCRIPT), ["job ci does not need benchmark"]);
 }
 
 #[test]

@@ -30,8 +30,12 @@ pub const RUNS: [&str; 2] = [SUITE, GATE];
 /// The suite's run, which CI may shard across the jobs the gate needs.
 pub const SUITE: &str = "benchmark\" run --core";
 
-/// The gate's run, in the gate job itself.
+/// The gate's run, in the gate job's [`SCRIPT`].
 pub const GATE: &str = "benchmark\" gate --base";
+
+/// The script the gate job decides with, which holds [`GATE`] and
+/// [`SAME`].
+pub const SCRIPT: &str = "scripts/benchmark-gate.sh";
 
 /// The gate job's own comparison of the two sides' programs. The shards
 /// sample nothing when they are the same, and the gate passes such a
@@ -138,11 +142,13 @@ fn awaited<'a>(id: &str, awaiting: &'a [Awaiting]) -> Option<&'a Awaiting> {
     awaiting.iter().find(|a| a.requirement == id)
 }
 
-/// Requires `workflow` to have the [`JOB`] that compares the two sides'
-/// programs ([`SAME`]) and runs the [`GATE`], the [`SUITE`] to run in it or in a job it needs, and the [`AGGREGATOR`]
-/// job to need it, so its failure fails `CI`.
+/// Requires `workflow` to have the [`JOB`] that runs the [`SCRIPT`],
+/// whose text is `script`, the [`SUITE`] to run in it or in a job it
+/// needs, and the [`AGGREGATOR`] job to need it, so its failure fails
+/// `CI`. The script compares the two sides' programs ([`SAME`]) and runs
+/// the [`GATE`].
 #[must_use]
-pub fn gated(workflow: &Workflow) -> Vec<String> {
+pub fn gated(workflow: &Workflow, script: &str) -> Vec<String> {
     let job = |name: &str| workflow.jobs.iter().find(|j| j.name == name);
     let Some(gate) = job(JOB) else {
         return vec![format!("the CI workflow has no job {JOB}")];
@@ -157,9 +163,12 @@ pub fn gated(workflow: &Workflow) -> Vec<String> {
             "job {JOB} does not run {SUITE:?}, nor does a job it needs"
         ));
     }
+    if !gate.text.contains(SCRIPT) {
+        problems.push(format!("job {JOB} does not run {SCRIPT}"));
+    }
     for run in [GATE, SAME] {
-        if !gate.text.contains(run) {
-            problems.push(format!("job {JOB} does not run {run:?}"));
+        if !script.contains(run) {
+            problems.push(format!("{SCRIPT} does not run {run:?}"));
         }
     }
     if !job(AGGREGATOR).is_some_and(|ci| needs(ci).iter().any(|n| n == JOB)) {

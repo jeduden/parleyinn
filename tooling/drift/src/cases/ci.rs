@@ -567,16 +567,16 @@ fn unsampled_cases() -> Vec<Case> {
         "the benchmark gate passing unsampled without comparing the two sides' programs",
         "ci_gates_on_the_benchmark_job",
         Injection::replace(
-            ".github/workflows/ci.yml",
-            "saw the programs match.\n          if [ -d \"$base\" ] && diff -rq \"$head\" \"$base\"; then",
-            "saw the programs match.\n          if true; then",
+            "scripts/benchmark-gate.sh",
+            "if [ -d \"$base\" ] && diff -rq \"$head\" \"$base\"; then",
+            "if true; then",
         ),
         cargo_test(
             "engineering",
             "benchmark_gate",
             "ci_gates_on_the_benchmark_job",
         ),
-        "job benchmark does not run",
+        "scripts/benchmark-gate.sh does not run",
     )]
 }
 
@@ -586,6 +586,7 @@ fn unsampled_cases() -> Vec<Case> {
 pub(super) fn benchmark_cases() -> Vec<Case> {
     const SUITE: &str = "tooling/benchmark/src/suite.rs";
     const CI: &str = ".github/workflows/ci.yml";
+    const SCRIPT: &str = "scripts/benchmark-gate.sh";
     const REGISTERED: &str = "the_benchmark_suite_registers_every_nfr_id_eng_15_names";
     const GATED: &str = "ci_gates_on_the_benchmark_job";
     [
@@ -607,9 +608,9 @@ pub(super) fn benchmark_cases() -> Vec<Case> {
             case(
                 "the benchmark job no longer running the gate",
                 GATED,
-                Injection::replace(CI, "\"$head/benchmark\" gate --base", "true --base"),
+                Injection::replace(SCRIPT, "\"$head/benchmark\" gate --base", "true --base"),
                 cargo_test("engineering", "benchmark_gate", GATED),
-                "job benchmark does not run",
+                "scripts/benchmark-gate.sh does not run",
             ),
             case(
                 "the suite's run dropped from the shards the gate job needs",
