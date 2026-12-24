@@ -28,7 +28,7 @@ fn started() -> (Fixture, Node, Running) {
 /// Takes `act` in the node's device seat, as a verb at a terminal does.
 fn take(f: &Fixture, node: &Node, act: &Act) {
     let mut store = Store::open(&f.home.store()).unwrap();
-    record(&mut store, node, act, &mut OsEntropy).unwrap();
+    record(&mut store, node, act, &[], &mut OsEntropy).unwrap();
 }
 
 /// Runs `statement` on `f`'s store.

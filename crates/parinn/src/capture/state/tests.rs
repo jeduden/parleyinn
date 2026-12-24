@@ -64,10 +64,10 @@ fn capture_is_off_from_the_act_that_turns_it_off_until_the_one_that_turns_it_on(
         "no act turned it off"
     );
 
-    record(&mut store, &node, &Act::CaptureOff, &mut OsEntropy).unwrap();
+    record(&mut store, &node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
     assert!(off_in(&mut state, &home, &store, device));
 
-    record(&mut store, &node, &Act::CaptureOn, &mut OsEntropy).unwrap();
+    record(&mut store, &node, &Act::CaptureOn, &[], &mut OsEntropy).unwrap();
     assert!(!off_in(&mut state, &home, &store, device));
 }
 
@@ -84,7 +84,7 @@ fn the_lost_content_of_a_large_act_does_not_hide_whether_capture_is_off() {
         priority: 1,
         text: "x".repeat(9000),
     };
-    record(&mut store, &node, &large, &mut OsEntropy).unwrap();
+    record(&mut store, &node, &large, &[], &mut OsEntropy).unwrap();
     std::fs::remove_dir_all(dir.path().join(".parinn/payloads")).unwrap();
     let mut state = CaptureState::default();
 
@@ -92,7 +92,7 @@ fn the_lost_content_of_a_large_act_does_not_hide_whether_capture_is_off() {
         !off_in(&mut state, &home, &store, device),
         "no act turned it off"
     );
-    record(&mut store, &node, &Act::CaptureOff, &mut OsEntropy).unwrap();
+    record(&mut store, &node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
     assert!(off_in(&mut state, &home, &store, device));
 }
 
@@ -114,7 +114,7 @@ fn the_acts_are_read_again_only_once_the_device_seat_s_log_grew() {
     assert!(off_in(&mut state, &home, &store, device), "not read again");
 
     let ack = Act::CounterAck { through: None };
-    record(&mut store, &node, &ack, &mut OsEntropy).unwrap();
+    record(&mut store, &node, &ack, &[], &mut OsEntropy).unwrap();
 
     assert!(
         !off_in(&mut state, &home, &store, device),
@@ -128,7 +128,7 @@ fn what_was_read_last_stands_while_the_store_does_not_read() {
     let device = node.device_writer();
     let mut on = CaptureState::default();
     assert!(!off_in(&mut on, &home, &store, device));
-    record(&mut store, &node, &Act::CaptureOff, &mut OsEntropy).unwrap();
+    record(&mut store, &node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
     let mut off = CaptureState::default();
     assert!(off_in(&mut off, &home, &store, device));
 
@@ -203,10 +203,10 @@ fn after_a_node_identity_change_the_acts_are_read_in_the_new_device_seat() {
     let node = restarted_elsewhere(&dir, &home, &mut store);
     assert_ne!(node.device_writer(), first);
     assert!(!off_in(&mut state, &home, &store, first), "no act yet");
-    record(&mut store, &node, &Act::CaptureOff, &mut OsEntropy).unwrap();
+    record(&mut store, &node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
     assert!(off_in(&mut state, &home, &store, first));
 
-    record(&mut store, &node, &Act::CaptureOn, &mut OsEntropy).unwrap();
+    record(&mut store, &node, &Act::CaptureOn, &[], &mut OsEntropy).unwrap();
     assert!(!off_in(&mut state, &home, &store, first));
 }
 
@@ -216,13 +216,13 @@ fn after_a_node_identity_change_the_acts_are_read_in_the_new_device_seat() {
 fn what_was_read_of_one_device_seat_does_not_stand_for_another() {
     let (dir, home, mut store, node) = started();
     let first = node.device_writer();
-    record(&mut store, &node, &Act::CaptureOff, &mut OsEntropy).unwrap();
+    record(&mut store, &node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
     let mut state = CaptureState::default();
     assert!(off_in(&mut state, &home, &store, first));
 
     let node = restarted_elsewhere(&dir, &home, &mut store);
     let ack = Act::CounterAck { through: None };
-    record(&mut store, &node, &ack, &mut OsEntropy).unwrap();
+    record(&mut store, &node, &ack, &[], &mut OsEntropy).unwrap();
     assert_eq!(
         store.head(node.device_writer()).unwrap(),
         store.head(first).unwrap()
@@ -240,7 +240,7 @@ fn without_the_device_key_the_acts_are_read_in_the_device_seat_known_last() {
     let node = restarted_elsewhere(&dir, &home, &mut store);
     let mut known = CaptureState::default();
     assert!(!off_in(&mut known, &home, &store, first));
-    record(&mut store, &node, &Act::CaptureOff, &mut OsEntropy).unwrap();
+    record(&mut store, &node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
     std::fs::remove_file(home.keys().join("device.key")).unwrap();
     // A seat more, so that the node is looked for again.
     let mut another = store.seat(first).unwrap().unwrap();
@@ -272,7 +272,7 @@ fn a_round_amid_a_node_identity_change_does_not_settle_on_the_old_device_seat() 
 
     std::fs::write(&key, new_key).unwrap();
     std::fs::remove_file(home.staged()).unwrap();
-    record(&mut store, &node, &Act::CaptureOff, &mut OsEntropy).unwrap();
+    record(&mut store, &node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
 
     assert!(off_in(&mut state, &home, &store, first));
 }

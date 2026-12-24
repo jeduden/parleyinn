@@ -25,7 +25,7 @@ use record::digest::Digest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, Seq, WriterId};
 use serde_json::{Map, Value, json};
-use store::{NewEvent, Store};
+use store::{NewEvent, Owing, Store};
 
 use crate::AdminError;
 use crate::node::Node;
@@ -640,7 +640,8 @@ pub fn event(act: &Act, entropy: &mut dyn Entropy) -> Result<NewEvent, AdminErro
     })
 }
 
-/// Records `act` in `node`'s device seat's writer.
+/// Records `act` in `node`'s device seat's writer, with each audit entry of
+/// `owed` it owes the audit log, in one transaction (OPS-07).
 ///
 /// # Errors
 ///
@@ -649,14 +650,13 @@ pub fn record(
     store: &mut Store,
     node: &Node,
     act: &Act,
+    owed: &[Owing],
     entropy: &mut dyn Entropy,
 ) -> Result<Address, AdminError> {
     let event = event(act, entropy)?;
-    let addresses = store.append(node.device_writer(), &[event])?;
 
-    addresses
-        .into_iter()
-        .next()
+    store
+        .append_owing(node.device_writer(), &event, owed)?
         .ok_or(AdminError::Node("the store recorded no principal act"))
 }
 

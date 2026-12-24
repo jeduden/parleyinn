@@ -328,7 +328,7 @@ fn fixture() -> Fixture {
 
 impl Fixture {
     fn act(&mut self, act: &Act) {
-        record(&mut self.store, &self.node, act, &mut OsEntropy).unwrap();
+        record(&mut self.store, &self.node, act, &[], &mut OsEntropy).unwrap();
     }
 
     fn at(&self, n: u64) -> Address {
@@ -552,7 +552,7 @@ fn an_act_is_matched_as_an_operator_event_with_no_transcript_timestamp_and_no_fl
 fn a_selector_matches_an_act_exactly_when_recall_finds_it_quarantined() {
     let mut f = fixture();
     let device = WriterFacts::of_device_seat(&f.node);
-    let act = record(&mut f.store, &f.node, &Act::CaptureOff, &mut OsEntropy).unwrap();
+    let act = record(&mut f.store, &f.node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
 
     for selector in selectors_for_an_act(&device, act.seq).concat() {
         f.act(&Act::QuarantineAdd {

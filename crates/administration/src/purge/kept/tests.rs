@@ -147,7 +147,7 @@ fn the_acts_in_the_log_read_where_the_content_of_a_large_one_is_lost() {
         class: Class::Cut,
     };
     for act in [&large, &Act::CaptureOff] {
-        record(&mut store, &node, act, &mut OsEntropy).unwrap();
+        record(&mut store, &node, act, &[], &mut OsEntropy).unwrap();
     }
     std::fs::remove_dir_all(home.root().join("payloads")).unwrap();
 

@@ -91,6 +91,13 @@ pub(crate) fn break_the_audit_log(p: &Process) {
     set_mode(&audit, 0o600);
 }
 
+/// Puts back the audit log [`break_the_audit_log`] kept beside its place.
+pub(crate) fn mend_the_audit_log(p: &Process) {
+    let audit = p.parinn_home().join("audit");
+    std::fs::remove_file(&audit).unwrap();
+    std::fs::rename(p.parinn_home().join("kept"), audit).unwrap();
+}
+
 /// Breaks the chain of `p`'s audit log at its first entry; a log with
 /// more of them still takes an append.
 pub(crate) fn break_audit_chain(p: &Process) {

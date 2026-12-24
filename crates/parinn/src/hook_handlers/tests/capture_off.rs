@@ -102,7 +102,7 @@ fn once_capture_is_on_again_a_hook_handler_holds_what_it_observes() {
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
     let mut store = store(&p);
     let node = Node::find(&home, &store).unwrap();
-    record(&mut store, &node, &Act::CaptureOn, &mut OsEntropy).unwrap();
+    record(&mut store, &node, &Act::CaptureOn, &[], &mut OsEntropy).unwrap();
     drop(store);
 
     hook(&mut p, "SessionStart", |p| {

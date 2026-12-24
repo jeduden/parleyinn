@@ -34,7 +34,7 @@ use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{Erase, NewEvent, RangeEvent, Store, StoredSeat};
+use store::{Erase, NewEvent, Owing, RangeEvent, Store, StoredSeat};
 
 use crate::AdminError;
 use crate::node::Node;
@@ -626,7 +626,8 @@ pub struct Done {
     pub finished: store::Finished,
 }
 
-/// Purges the planned ranges: records `act` if there is one, then a
+/// Purges the planned ranges: records `act` if there is one, with the
+/// audit entries it owes the audit log (OPS-07), then a
 /// tombstone for each range, in the node's device seat, in the one
 /// transaction that erases their content (ADM-07).
 ///
@@ -639,10 +640,11 @@ pub fn carry_out(
     store: &mut Store,
     node: &Node,
     plans: &[Plan],
-    act: Option<NewEvent>,
+    act: Option<(NewEvent, Vec<Owing>)>,
     entropy: &mut dyn Entropy,
 ) -> Result<Done, AdminError> {
     let acted = act.is_some();
+    let (act, owed) = act.unzip();
     let mut record: Vec<NewEvent> = act.into_iter().collect();
     for plan in plans {
         record.push(NewEvent {
@@ -654,7 +656,12 @@ pub fn carry_out(
         });
     }
     let erase: Vec<Erase> = plans.iter().map(|p| p.erase).collect();
-    let purged = store.purge(node.device_writer(), &record, &erase)?;
+    let purged = store.purge_owing(
+        node.device_writer(),
+        &record,
+        &erase,
+        &owed.unwrap_or_default(),
+    )?;
     let mut appended = purged.appended.into_iter();
     let act = if acted { appended.next() } else { None };
     let tombstones: Vec<Address> = appended.collect();
