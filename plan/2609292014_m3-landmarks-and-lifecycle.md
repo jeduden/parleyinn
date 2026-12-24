@@ -232,11 +232,10 @@ backup the audit log records, as it erases nothing from one (SEC-31's
 list clause). At a terminal, the principal's search and expand read any
 room this node holds, as a room the backup restore reinstates will be
 one (VIEW-09 in part, RCL-08). Another node's log replaces no key of
-this node's from a room of its own (PRV-13 in part), and another node's
-runs, a node clone's aside, leave no residual risk open here (OWN-22 in
-part). A second event at one seq refused again is audited and counted
-again (REC-21). Still open are the structural backup event PRV-01 names,
-`parinn backup restore`, the round trip and both restore refusals.
+this node's from a room of its own (REC-24 in part). A second event at
+one seq refused again is audited and counted again (REC-21). Still open
+are the structural backup event PRV-01 names, `parinn backup restore`,
+the round trip and both restore refusals.
 
 ## Phase 11: Backup restore keeps every later removal
 

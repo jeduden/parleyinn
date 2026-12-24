@@ -15,8 +15,8 @@
 //! key's writers read `peer`, and so do the new key's until a confirm
 //! counted under PRV-16 names its inception, which no M1 command makes.
 //! Only a change that begins a device seat of the personal room replaces
-//! a key. What a device seat in any other room says, such as another
-//! node's a copy brings, replaces none.
+//! a key, as REC-24 records it there. What a device seat in any other
+//! room says, such as another node's a copy brings, replaces none.
 
 use std::collections::{BTreeMap, BTreeSet};
 
