@@ -1,19 +1,19 @@
 //! Run ends (LMK-01): the structural events the MCP server records in
 //! the device seat, each naming the address at which a run's last span
-//! closes, and why. A subagent's run ends at its report, or at the
-//! background-end line naming it while neither it nor a run below it
-//! runs a call in the background (REC-29), so an interim one ends
-//! nothing; every run of a harness session ends with that harness session.
+//! closes, and why. Every run of a harness session ends with it. A
+//! subagent's run ends before, by the last tool result that names its
+//! agent id (REC-02): at that line when it is the subagent's report, else
+//! at the last background-end line naming that result's call. Where the
+//! run or a run below it holds a call run in the background (REC-29),
+//! that line may be an interim one, which ends nothing (ASM-25), so the
+//! run ends only at rest: a background-end line names each such call, and
+//! the last turn of each of these runs is over.
 //!
-//! Which report, continuation or background-end line of a run is later,
-//! and whether a call still ran when a background-end line was written,
-//! is read from the instants the lines' timestamps name (LMK-01), so it
-//! does not depend on which read saw them; a line with none orders first.
-//! `seq` alone orders events (REC-12), and no `seq` order spans the
-//! writers of a subagent and its parent, so the stamps are the only order
-//! between their lines. They decide only where a span closes, and nothing
-//! trusted follows from it: a wrong stamp closes a run early, or leaves it
-//! open until its harness session ends.
+//! The record's structure alone tells which is last: the lines of one
+//! run's transcript follow each other by their numbers, whichever of the
+//! run's writers holds them, and nothing orders the lines of two runs
+//! (REC-12). A run whose agent id tool results in the logs of two runs
+//! name ends only with its harness session.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,9 +27,9 @@ use serde_json::{Value, json};
 use store::{NewEvent, Store, StoreError, Stored, StoredSeat};
 
 use crate::IngestError;
-use crate::event_marks::Marks;
+use crate::event_marks::{Marks, Turn};
 use crate::run::RunKey;
-use crate::run_graph::{Graph, Held};
+use crate::run_graph::{Graph, LogEnd, Place};
 #[cfg(test)]
 use crate::spans::Log;
 use crate::spans::{Span, Spans, WriterSpans};
@@ -146,9 +146,12 @@ struct ReadLog {
     run: Option<RunKey>,
     /// Its events before the first line that names a run, which are that
     /// run's.
-    unnamed: Vec<(Address, Marks)>,
-    /// Its latest line number.
-    latest: u64,
+    unnamed: Vec<(Place, Marks)>,
+    /// The highest line number read.
+    reached: u64,
+    /// Its last `user` or `assistant` line of that run, and whether that
+    /// is a turn end.
+    turn: Option<(Place, bool)>,
 }
 
 /// The runs of each harness session, and what each writer's log said.
@@ -196,47 +199,52 @@ impl Index {
     /// Takes in the next event of `writer`'s log.
     pub(crate) fn take(&mut self, writer: WriterId, seq: Seq, marks: Marks) {
         let log = self.writers.entry(writer).or_default();
-        let address = Address::new(writer, seq);
         log.read = seq.get();
-        log.latest = log.latest.max(marks.line.unwrap_or(0));
+        log.reached = log.reached.max(marks.line.unwrap_or(0));
+        let place = (log.reached, Address::new(writer, seq));
         // It is of the harness session it names, whatever run the log's
         // lines name.
         if let Some(observed) = &marks.harness_session_observed {
             let session = observed.harness_session.clone();
             self.sessions.entry(session).or_default().observed(observed);
         }
-        let was = log.run.clone();
-        let Some(run) = marks.run.clone().or_else(|| was.clone()) else {
-            // Its line number and observation are kept above; the rest
-            // of it matters only if it bears on an end.
+        let left = log
+            .run
+            .take_if(|was| marks.run.as_ref().is_some_and(|run| run != was));
+        if let Some(left) = left {
+            log.turn = None;
+            let session = left.harness_session.clone();
+            let graph = self.sessions.entry(session).or_default();
+            graph.leave(&left, writer);
+        }
+        if let Some(over) = marks.turn_end {
+            log.turn = Some((place, over));
+        }
+        let Some(run) = marks.run.clone().or_else(|| log.run.clone()) else {
+            // What it says of the log is kept above; the rest of it
+            // matters only if it bears on an end.
             if marks.answer.is_some()
                 || marks.ended_call.is_some()
+                || marks.turn == Some(Turn::Tool)
                 || !marks.subagent_calls.is_empty()
             {
-                log.unnamed.push((address, marks));
+                log.unnamed.push((place, marks));
             }
             return;
         };
-        if let Some(was) = was.filter(|was| *was != run) {
-            let session = was.harness_session.clone();
-            self.sessions
-                .entry(session)
-                .or_default()
-                .leave(&was, writer);
-        }
         let graph = self
             .sessions
             .entry(run.harness_session.clone())
             .or_default();
-        for (address, marks) in log.unnamed.drain(..) {
-            graph.event(&run, address, &marks);
+        for (place, marks) in log.unnamed.drain(..) {
+            graph.event(&run, place, &marks);
         }
-        graph.event(&run, address, &marks);
-        let held = Held {
-            latest: log.latest,
-            last: address,
+        graph.event(&run, place, &marks);
+        let end = LogEnd {
+            last: place,
+            turn: log.turn,
         };
-        graph.hold(&run, writer, held);
+        graph.hold(&run, writer, end);
         log.run = Some(run);
     }
 

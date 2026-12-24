@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use store::{NewEvent, Store, StoreError};
 
 use super::*;
-use crate::event_marks::{Answer, Turn};
 use crate::live::{RunSeats, ingest_live};
 use crate::spans::Start;
 use crate::spans::tests::log;
@@ -898,49 +897,11 @@ fn a_log_passed_over_is_read_on_from_the_later_of_what_was_taken_and_passed() {
 #[test]
 fn a_writer_that_names_no_run_keeps_only_what_bears_on_an_end() {
     let mut index = Index::default();
-    let report = Marks {
-        run: None,
-        ..reports(2, "c")
-    };
+    let report = unnamed(reports(None, 2, "c", "a"));
 
     for (seq, marks) in [(1, observed(false, 1)), (2, Marks::default()), (3, report)] {
         index.take(writer(1), Seq::new(seq).unwrap(), marks);
     }
 
     assert_eq!(index.writers[&writer(1)].unnamed.len(), 1);
-}
-
-#[test]
-fn what_a_line_before_the_first_naming_one_says_is_of_the_run_it_names() {
-    let report = Marks {
-        run: None,
-        ..reports(1, "c")
-    };
-    let logs = [
-        log(1, vec![report, line(None, 2)]),
-        log(2, vec![line(Some("a"), 1)]),
-    ];
-
-    assert_eq!(
-        due(&logs, &[]),
-        [end(at(2, 1), Cause::SubagentResult, Some(at(1, 1)))]
-    );
-}
-
-#[test]
-fn a_run_that_reports_itself_is_looked_at_once() {
-    let own = made(Marks {
-        answer: Some(Answer::Started {
-            call: "c".to_owned(),
-            agent: "a".to_owned(),
-            continued: false,
-        }),
-        ..line(Some("a"), 1)
-    });
-    let logs = [log(1, vec![own, ends(Some("a"), 2, "c")])];
-
-    let due = due(&logs, &[]);
-
-    assert_eq!(due.len(), 1);
-    assert_eq!(due[0].cause, Cause::BackgroundEnd);
 }

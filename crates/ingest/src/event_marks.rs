@@ -3,7 +3,6 @@
 //! It reads the line's structural fields alone, never to carry its text
 //! anywhere. Nothing here reads a file, a clock or randomness.
 
-use administration::quarantine::utc_seconds;
 use record::event::{EventKind, Provenance};
 use serde_json::{Map, Value};
 
@@ -15,26 +14,6 @@ const SUBAGENT_TOOL: &str = "Agent";
 
 /// The tool whose calls continue a subagent's run.
 const MESSAGE_TOOL: &str = "SendMessage";
-
-/// An instant: whole seconds since the Unix epoch, and nanoseconds past
-/// them.
-pub type Instant = (i64, u32);
-
-/// The instant `stamp` names, its offset applied; none for one that is no
-/// well-formed transcript timestamp.
-#[must_use]
-pub fn instant(stamp: &str) -> Option<Instant> {
-    if !crate::well_formed(stamp) {
-        return None;
-    }
-    let fraction = stamp.get(19..).and_then(|rest| rest.strip_prefix('.'));
-    let nanos = fraction.map_or(0, |f| {
-        let digits = f.bytes().take_while(u8::is_ascii_digit).chain([b'0'; 9]);
-        digits.take(9).fold(0, |n, d| n * 10 + u32::from(d - b'0'))
-    });
-
-    Some((utc_seconds(stamp)?, nanos))
-}
 
 /// The input that starts a turn, as far as the record shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,8 +85,6 @@ pub struct Marks {
     pub line: Option<u64>,
     /// The run a transcript line names.
     pub run: Option<RunKey>,
-    /// The instant the line's timestamp names.
-    pub at: Option<Instant>,
     pub turn: Option<Turn>,
     /// Whether a `user` or `assistant` line is a turn end; none for any
     /// other line.
@@ -176,7 +153,6 @@ impl Marks {
                 agent_id: text("agentId").filter(|s| !s.is_empty()).map(str::to_owned),
                 harness_session: harness_session.to_owned(),
             });
-        marks.at = text("timestamp").and_then(instant);
         let blocks = blocks(line);
         match text("type") {
             Some("system") => marks.compaction = text("subtype") == Some("compact_boundary"),

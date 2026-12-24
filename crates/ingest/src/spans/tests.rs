@@ -1,6 +1,8 @@
 use super::*;
 use crate::event_marks::{Answer, Observation};
-use crate::run_end::tests::{background, calls, ends, line as stamped};
+use crate::run_end::tests::{
+    background, calls, continues, ends, message, reply, reports, starts, within_turn,
+};
 use crate::run_end::{Cause, due};
 
 pub(crate) fn writer(n: u8) -> WriterId {
@@ -625,16 +627,11 @@ fn a_message_in_one_writer_starts_a_span_when_another_s_result_continues_its_run
     );
 }
 
-/// The result at `number` that says the call `call` started the subagent
-/// `agent`, or continued it.
-fn started(number: u64, call: &str, agent: &str, continued: bool) -> Marks {
+/// `marks` of a tool result, without the call it answers.
+fn result(marks: Marks) -> Marks {
     Marks {
-        answer: Some(Answer::Started {
-            call: call.to_owned(),
-            agent: agent.to_owned(),
-            continued,
-        }),
-        ..stamped(None, number)
+        subagent_calls: Vec::new(),
+        ..marks
     }
 }
 
@@ -643,48 +640,44 @@ fn started(number: u64, call: &str, agent: &str, continued: bool) -> Marks {
 /// ran at the first background-end line naming it, and a message
 /// continued it after the second.
 fn with_subagents() -> [Log; 3] {
-    let report = Marks {
-        answer: Some(Answer::Report {
-            call: "r".to_owned(),
-            agent: "f".to_owned(),
-        }),
-        ..stamped(None, 4)
+    let b = Some("b");
+    let task = |agent| Marks {
+        turn: Some(Turn::Delegated),
+        ..within_turn(Some(agent), 1)
     };
-    let message = Marks {
+    let sends = Marks {
         message_calls: vec!["m".to_owned()],
-        ..stamped(None, 9)
-    };
-    let turn = |agent, number, turn| Marks {
-        turn: Some(turn),
-        ..stamped(Some(agent), number)
+        ..within_turn(None, 7)
     };
 
     [
         log(
             1,
             vec![
-                stamped(None, 1),
+                line(1),
                 calls(2, &["b", "r"]),
-                started(3, "b", "b", false),
-                report,
+                result(starts(None, 3, "b", "b")),
+                result(reports(None, 4, "r", "f")),
+                ends(None, 5, "b"),
                 ends(None, 6, "b"),
-                ends(None, 8, "b"),
-                message,
-                started(10, "m", "b", true),
-                ends(None, 13, "m"),
+                sends,
+                continues(None, 8, "m", "b"),
+                ends(None, 9, "m"),
             ],
         ),
         log(
             2,
             vec![
-                turn("b", 3, Turn::Delegated),
-                background(Some("b"), 5, "bash"),
-                ends(Some("b"), 7, "bash"),
-                turn("b", 11, Turn::Tool),
-                stamped(Some("b"), 12),
+                task("b"),
+                background(b, 2, "bash"),
+                reply(b, 3),
+                ends(b, 4, "bash"),
+                reply(b, 5),
+                message("b", 6),
+                reply(b, 7),
             ],
         ),
-        log(3, vec![turn("f", 3, Turn::Delegated)]),
+        log(3, vec![task("f")]),
     ]
 }
 
@@ -697,7 +690,7 @@ fn a_subagent_s_end_starts_a_span_whether_or_not_a_run_end_names_its_line() {
     // later, its last alone; and only by `parinn ingest`, none.
     let mut before = logs.clone();
     before[0].events.truncate(6);
-    before[1].events.truncate(3);
+    before[1].events.truncate(5);
     let mut live = due(&before, &[]);
     live.extend(due(&logs, &live));
     assert_eq!(named(&live), [at(1, 6), at(1, 4), at(1, 9)]);
@@ -720,12 +713,82 @@ fn a_subagent_s_end_starts_a_span_whether_or_not_a_run_end_names_its_line() {
                 span("s", 6, 6, "subagent_end"),
                 span("s", 7, 8, "subagent_start"),
                 span("s", 9, 9, "subagent_end"),
-                span("s/b", 1, 3, "turn"),
-                span("s/b", 4, 5, "tool_turn"),
+                span("s/b", 1, 5, "turn"),
+                span("s/b", 6, 7, "tool_turn"),
                 span("s/f", 1, 1, "turn"),
             ]
         );
     }
+}
+
+/// Where each span of the main run starts, and why, while its log holds
+/// the first `main` events of [`with_subagents`] and that of `b` the first
+/// `b` of its own.
+fn main_run_s_spans(main: usize, b: usize) -> Vec<(u64, &'static str)> {
+    let mut logs = with_subagents();
+    logs[0].events.truncate(main);
+    logs[1].events.truncate(b);
+
+    derive(&logs, &[])
+        .iter()
+        .filter(|s| s.run.agent_id.is_none())
+        .map(|s| (s.from.get(), s.start.as_str()))
+        .collect()
+}
+
+#[test]
+fn a_background_end_line_that_may_be_interim_starts_no_span() {
+    let reported = [
+        (1, "writer_start"),
+        (2, "subagent_start"),
+        (4, "subagent_end"),
+    ];
+
+    // The call of `b` runs, then ended while its turn runs on.
+    for b in [3, 4] {
+        assert_eq!(main_run_s_spans(5, b), reported, "{b} events of `b`");
+    }
+    let ended = [&reported[..], &[(6, "subagent_end")]].concat();
+    assert_eq!(main_run_s_spans(6, 5), ended);
+}
+
+#[test]
+fn a_subagent_s_end_still_starts_its_span_while_the_subagent_runs_on() {
+    let continued = [
+        (1, "writer_start"),
+        (2, "subagent_start"),
+        (4, "subagent_end"),
+        (6, "subagent_end"),
+        (7, "subagent_start"),
+    ];
+
+    // The line naming the call that continued it may be interim.
+    for main in [8, 9] {
+        assert_eq!(main_run_s_spans(main, 6), continued, "{main} events");
+    }
+}
+
+#[test]
+fn a_line_naming_one_of_the_calls_of_two_runs_starts_a_span_only_at_rest() {
+    let a = Some("a");
+    let main = vec![
+        calls(1, &["c"]),
+        result(starts(None, 2, "c", "a")),
+        ends(None, 3, "c"),
+    ];
+    let continuing = vec![continues(Some("b"), 1, "m", "a")];
+    let spans = |of_a: Vec<Marks>| {
+        let logs = [
+            log(1, main.clone()),
+            log(2, of_a),
+            log(3, continuing.clone()),
+        ];
+        let spans = derive(&logs, &[]);
+        spans.iter().filter(|s| s.writer == writer(1)).count()
+    };
+
+    assert_eq!(spans(vec![reply(a, 1), message("a", 2)]), 1);
+    assert_eq!(spans(vec![reply(a, 1), message("a", 2), reply(a, 3)]), 2);
 }
 
 #[test]
@@ -734,8 +797,8 @@ fn a_subagent_s_end_starts_a_span_whichever_of_two_calls_claims_its_agent_id() {
         1,
         vec![
             calls(1, &["c", "d"]),
-            started(2, "c", "a", false),
-            started(3, "d", "a", false),
+            result(starts(None, 2, "c", "a")),
+            result(starts(None, 3, "d", "a")),
             ends(None, 4, "c"),
             ends(None, 5, "d"),
         ],

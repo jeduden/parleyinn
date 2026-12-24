@@ -1,59 +1,58 @@
 //! What a harness session's logs say of its runs (LMK-01), taken in one
 //! event at a time and in any order of writers, so it ends in the same
 //! place however its events arrived (I10). It notes each run whose end a
-//! new event can change, and nothing else is looked at again. Nothing
+//! new event can make due, and nothing else is looked at again. Nothing
 //! here reads a file, a clock or randomness.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use record::id::{Address, WriterId};
 
-use crate::event_marks::{Answer, Instant, Marks, Observation};
+use crate::event_marks::{Answer, Marks, Observation, Turn};
 use crate::run::RunKey;
 use crate::run_end::Cause;
 
-/// Where a line comes in the order LMK-01 puts a harness session's lines
-/// in: by the instant its timestamp names, one with none first, then by
-/// its line number, then by its address.
-type Order = (Option<Instant>, Option<u64>, Address);
+/// Where an event stands among those of its run, whichever of the run's
+/// writers holds it: the highest line number its writer had read by
+/// then, then its address. It orders nothing between two runs (REC-12).
+pub(crate) type Place = (u64, Address);
 
-/// A line of a parent's run that reports a subagent's run, continues
-/// it, or ends a call.
+/// How a tool result names a subagent's agent id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Naming {
+    /// As the subagent run in the foreground that it reports.
+    Report,
+    /// As one its call started in the background.
+    Start,
+    /// As one its call continued.
+    Continuation,
+}
+
+/// A tool result's claim on the run whose agent id it names (REC-02).
 #[derive(Debug)]
-struct Mention {
-    address: Address,
-    at: Option<Instant>,
-    line: Option<u64>,
+struct Claim {
+    /// The run whose log holds it.
+    by: RunKey,
+    place: Place,
+    call: String,
+    naming: Naming,
 }
 
-impl Mention {
-    fn order(&self) -> Order {
-        (self.at, self.line, self.address)
-    }
-}
-
-/// What a tool result of the run `run` says of its call.
-#[derive(Debug)]
-struct Said {
-    run: RunKey,
-    mention: Mention,
-    answer: Answer,
-}
-
-/// What one writer holds of the run its log ends in.
+/// What one writer's log ends with, of the run it ends in.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Held {
-    /// The latest line number in the writer's log.
-    pub(crate) latest: u64,
-    /// The writer's last event.
-    pub(crate) last: Address,
+pub(crate) struct LogEnd {
+    /// Its last event.
+    pub(crate) last: Place,
+    /// Its last `user` or `assistant` line, and whether that is a turn
+    /// end.
+    pub(crate) turn: Option<(Place, bool)>,
 }
 
 /// The runs of one harness session.
 #[derive(Debug, Default)]
 pub(crate) struct Graph {
-    /// The writers whose logs end in each run.
-    held: BTreeMap<RunKey, BTreeMap<WriterId, Held>>,
+    /// What the log of each writer that ends in each run ends with.
+    log_ends: BTreeMap<RunKey, BTreeMap<WriterId, LogEnd>>,
     /// The hook order of the latest start observation of the harness
     /// session, the highest there is once one keeps none: nothing shows
     /// which end that one comes before.
@@ -61,56 +60,60 @@ pub(crate) struct Graph {
     /// The hook order of its latest end observation; one that keeps none
     /// ends nothing.
     ended: Option<u64>,
-    /// The calls that started or continued each subagent's run, and
-    /// whether each continued it.
-    calls_of: BTreeMap<RunKey, BTreeSet<(String, bool)>>,
     /// The calls an `Agent` tool call made (REC-02).
     agent_calls: BTreeSet<String>,
-    /// The results naming a subagent's agent id whose call no line read
-    /// yet shows to be an `Agent` call, by call: no other tool's result
-    /// says anything of a subagent but that the harness continued it.
-    unmade: BTreeMap<String, Vec<Said>>,
-    /// The subagent runs each call started or continued.
+    /// The reports and starts whose call no line read yet shows to be an
+    /// `Agent` call, by call, each with the run it names: another tool's
+    /// result claims a run only by continuing it.
+    unmade: BTreeMap<String, Vec<(RunKey, Claim)>>,
+    /// The claims on each subagent's run.
+    claims: BTreeMap<RunKey, Vec<Claim>>,
+    /// The subagents' runs that each call's results claim.
     called: BTreeMap<String, BTreeSet<RunKey>>,
-    /// The calls whose tool results claim each subagent's run by its
-    /// agent id (REC-02).
-    claims: BTreeMap<RunKey, BTreeSet<String>>,
-    /// Each run's calls run in the background, with the order of the line
-    /// that says so.
-    background: BTreeMap<RunKey, BTreeSet<(String, Order)>>,
-    /// The runs each call runs in the background of.
+    /// The subagents' runs a call continued, as its result says, or as the
+    /// message it sent shows in the run's own log.
+    continued: BTreeSet<RunKey>,
+    /// Each run's calls run in the background (REC-29).
+    background: BTreeMap<RunKey, BTreeSet<String>>,
+    /// The runs that hold each call run in the background.
     holders: BTreeMap<String, BTreeSet<RunKey>>,
     /// Each run's subagent runs.
     subagent_runs: BTreeMap<RunKey, BTreeSet<RunKey>>,
     /// The runs each run is a subagent run of.
     parents: BTreeMap<RunKey, BTreeSet<RunKey>>,
-    /// Each background-end line, by the call it ends.
-    completions: BTreeMap<String, Vec<Mention>>,
-    /// Each foreground report of a subagent's run.
-    reports: BTreeMap<RunKey, Vec<Mention>>,
-    /// Each continuation of a subagent's run.
-    continuations: BTreeMap<RunKey, Vec<Mention>>,
-    /// The runs whose end may have changed since they were last looked
+    /// The last background-end line naming each call in the logs of each
+    /// run.
+    call_ends: BTreeMap<String, BTreeMap<RunKey, Place>>,
+    /// The runs whose end may have come due since they were last looked
     /// at, or waits to be found again.
     changed: BTreeSet<RunKey>,
 }
 
 impl Graph {
-    /// Takes in what the log of `writer`, which ends in `run`, now holds
-    /// of it.
-    pub(crate) fn hold(&mut self, run: &RunKey, writer: WriterId, held: Held) {
+    /// Takes in what the log of `writer`, which ends in `run`, now ends
+    /// with: a new turn end may bring the run, and each run above it, to
+    /// rest.
+    pub(crate) fn hold(&mut self, run: &RunKey, writer: WriterId, end: LogEnd) {
         self.changed.insert(run.clone());
-        self.held
+        let was = self
+            .log_ends
             .entry(run.clone())
             .or_default()
-            .insert(writer, held);
+            .insert(writer, end);
+        let over = end.turn.is_some_and(|(_, over)| over);
+        if over && was.is_none_or(|was| was.turn != end.turn) {
+            self.change_up(run);
+        }
     }
 
-    /// Drops what the log of `writer` held of `run`, which it no longer
-    /// ends in.
+    /// Drops what the log of `writer` ended with in `run`, which it no
+    /// longer ends in.
     pub(crate) fn leave(&mut self, run: &RunKey, writer: WriterId) {
-        self.changed.insert(run.clone());
-        self.held.entry(run.clone()).or_default().remove(&writer);
+        self.log_ends
+            .entry(run.clone())
+            .or_default()
+            .remove(&writer);
+        self.change_up(run);
     }
 
     /// Takes in a start or end observation of the harness session, which
@@ -124,143 +127,113 @@ impl Graph {
             self.ended = self.ended.max(observed.hook_order);
         }
         if !was_ended && self.ended() {
-            self.changed.extend(self.held.keys().cloned());
+            self.changed.extend(self.log_ends.keys().cloned());
         }
     }
 
-    /// Takes in what the event at `address`, of `run`, says.
-    pub(crate) fn event(&mut self, run: &RunKey, address: Address, marks: &Marks) {
-        let mention = || Mention {
-            address,
-            at: marks.at,
-            line: marks.line,
-        };
+    /// Takes in what the event at `place` in a log of `run` says.
+    pub(crate) fn event(&mut self, run: &RunKey, place: Place, marks: &Marks) {
+        if marks.turn == Some(Turn::Tool) {
+            self.continued.insert(run.clone());
+        }
         if let Some(call) = &marks.ended_call {
-            self.completions
-                .entry(call.clone())
-                .or_default()
-                .push(mention());
-            let subagents = self.called.get(call).into_iter().flatten();
-            self.changed.extend(subagents.cloned());
-            let holders = self.holders.get(call).cloned().unwrap_or_default();
-            for holder in &holders {
-                self.change_up(holder);
-            }
+            self.call_ended(run, place, call);
         }
         for call in &marks.subagent_calls {
             self.agent_calls.insert(call.clone());
-            for said in self.unmade.remove(call).into_iter().flatten() {
-                self.answered(said);
+            for (subagent, claim) in self.unmade.remove(call).into_iter().flatten() {
+                self.claimed(subagent, claim);
             }
         }
-        let Some(answer) = &marks.answer else {
-            return;
-        };
-        let said = Said {
-            run: run.clone(),
-            mention: mention(),
-            answer: answer.clone(),
-        };
-        match answer {
-            Answer::Report { call, .. }
-            | Answer::Started {
-                call,
-                continued: false,
-                ..
-            } if !self.agent_calls.contains(call) => {
-                self.unmade.entry(call.clone()).or_default().push(said);
-            }
-            _ => self.answered(said),
+        if let Some(answer) = &marks.answer {
+            self.answered(run, place, answer);
         }
     }
 
-    fn answered(&mut self, said: Said) {
-        let Said {
-            run,
-            mention,
-            answer,
-        } = said;
-        let subagent = |agent: String| RunKey {
-            agent_id: Some(agent),
-            harness_session: run.harness_session.clone(),
-        };
-        match answer {
-            Answer::Report { call, agent } => {
-                let subagent = subagent(agent);
-                self.claim(&subagent, &call);
-                self.below(&run, &subagent);
-                self.reports.entry(subagent).or_default().push(mention);
-            }
+    /// Takes in a background-end line of `run` naming `call`: the last
+    /// one may end the run that the call claims, and brings those that
+    /// hold the call, and each run above them, nearer to rest.
+    fn call_ended(&mut self, run: &RunKey, place: Place, call: &str) {
+        let named = self.call_ends.entry(call.to_owned()).or_default();
+        let last = named.entry(run.clone()).or_insert(place);
+        *last = place.max(*last);
+        let claimed = self.called.get(call).into_iter().flatten();
+        self.changed.extend(claimed.cloned());
+        for holder in self.holders.get(call).cloned().unwrap_or_default() {
+            self.change_up(&holder);
+        }
+    }
+
+    /// Takes in what a tool result of `run` says of its call.
+    fn answered(&mut self, run: &RunKey, place: Place, answer: &Answer) {
+        let (call, agent, naming) = match answer {
+            Answer::Background { call } => return self.in_background(run, call),
+            Answer::Report { call, agent } => (call, agent, Naming::Report),
             Answer::Started {
                 call,
                 agent,
-                continued,
-            } => {
-                let subagent = subagent(agent);
-                self.below(&run, &subagent);
-                self.calls_of
-                    .entry(subagent.clone())
-                    .or_default()
-                    .insert((call.clone(), continued));
-                self.called
-                    .entry(call.clone())
-                    .or_default()
-                    .insert(subagent.clone());
-                // It is a claim on the agent id too (REC-02). A
-                // continuing call orders nothing (LMK-01), so it keeps
-                // no run from ending.
-                self.claim(&subagent, &call);
-                if continued {
-                    self.continuations
-                        .entry(subagent)
-                        .or_default()
-                        .push(mention);
-                } else {
-                    self.in_background(&run, &call, mention.order());
-                }
-            }
-            Answer::Background { call } => {
-                self.in_background(&run, &call, mention.order());
-            }
+                continued: false,
+            } => (call, agent, Naming::Start),
+            Answer::Started { call, agent, .. } => (call, agent, Naming::Continuation),
+        };
+        if naming != Naming::Report {
+            self.in_background(run, call);
+        }
+        let subagent = RunKey {
+            agent_id: Some(agent.clone()),
+            harness_session: run.harness_session.clone(),
+        };
+        let claim = Claim {
+            by: run.clone(),
+            place,
+            call: call.clone(),
+            naming,
+        };
+        if naming == Naming::Continuation || self.agent_calls.contains(call) {
+            self.claimed(subagent, claim);
+        } else {
+            let unmade = self.unmade.entry(call.clone()).or_default();
+            unmade.push((subagent, claim));
         }
     }
 
-    fn claim(&mut self, subagent: &RunKey, call: &str) {
-        self.claims
-            .entry(subagent.clone())
+    /// Takes in that `run` holds `call`, run in the background. No end
+    /// comes due by it, so no run is noted.
+    fn in_background(&mut self, run: &RunKey, call: &str) {
+        self.background
+            .entry(run.clone())
             .or_default()
             .insert(call.to_owned());
+        self.holders
+            .entry(call.to_owned())
+            .or_default()
+            .insert(run.clone());
     }
 
-    /// `subagent` is a subagent run of `run`; both may end otherwise now.
-    fn below(&mut self, run: &RunKey, subagent: &RunKey) {
+    /// Takes in `claim` on the run `subagent`, a subagent run of the one
+    /// whose log holds it.
+    fn claimed(&mut self, subagent: RunKey, claim: Claim) {
         self.subagent_runs
-            .entry(run.clone())
+            .entry(claim.by.clone())
             .or_default()
             .insert(subagent.clone());
         self.parents
             .entry(subagent.clone())
             .or_default()
-            .insert(run.clone());
+            .insert(claim.by.clone());
+        self.called
+            .entry(claim.call.clone())
+            .or_default()
+            .insert(subagent.clone());
+        if claim.naming == Naming::Continuation {
+            self.continued.insert(subagent.clone());
+        }
         self.changed.insert(subagent.clone());
-        self.change_up(run);
+        self.claims.entry(subagent).or_default().push(claim);
     }
 
-    fn in_background(&mut self, run: &RunKey, call: &str, answered: Order) {
-        self.background
-            .entry(run.clone())
-            .or_default()
-            .insert((call.to_owned(), answered));
-        self.holders
-            .entry(call.to_owned())
-            .or_default()
-            .insert(run.clone());
-        self.change_up(run);
-    }
-
-    /// Notes `run` and each run above it, whose end a call in `run`'s
-    /// background bears on. A run is seen once, however the record links
-    /// them.
+    /// Notes `run` and each run above it, as whether it is at rest bears
+    /// on their ends. A run is seen once, however the record links them.
     fn change_up(&mut self, run: &RunKey) {
         let mut seen = BTreeSet::new();
         let mut next = vec![run.clone()];
@@ -285,11 +258,9 @@ impl Graph {
 
     /// The run's last event: that of its writer holding its latest line.
     pub(crate) fn last(&self, run: &RunKey) -> Option<Address> {
-        self.held
-            .get(run)?
-            .values()
-            .max_by_key(|h| (h.latest, h.last))
-            .map(|h| h.last)
+        let ends = self.log_ends.get(run)?.values();
+
+        ends.map(|end| end.last).max().map(|(_, address)| address)
     }
 
     /// Whether the harness session has ended: its latest end observation
@@ -298,31 +269,35 @@ impl Graph {
         self.ended > self.started
     }
 
-    /// Whether `run`, or a run below it, ran a call in the background at
-    /// the line whose order is `at`. A run is seen once, however the
-    /// record links them, and no depth of runs grows the stack.
-    fn running(&self, run: &RunKey, at: Order) -> bool {
+    /// Whether the last turn of `run` is over: the last of its `user` and
+    /// `assistant` lines, whichever writer holds it, is a turn end.
+    fn turn_over(&self, run: &RunKey) -> bool {
+        let ends = self.log_ends.get(run).into_iter().flatten();
+
+        ends.filter_map(|(_, end)| end.turn)
+            .max()
+            .is_some_and(|(_, over)| over)
+    }
+
+    /// Whether a background-end line naming `run` may be interim (ASM-25):
+    /// it or a run below it holds a call run in the background, as a
+    /// continued run counts as doing (REC-29), and not every one of them
+    /// is at rest, each such call named by a background-end line and its
+    /// last turn over. A run is seen once, however the record links them,
+    /// and no depth of runs grows the stack.
+    fn may_run_on(&self, run: &RunKey) -> bool {
+        let (mut holds, mut at_rest) = (false, true);
         let mut seen = BTreeSet::new();
         let mut next = vec![run];
         while let Some(run) = next.pop() {
             if !seen.insert(run) {
                 continue;
             }
-            let open = self
-                .background
-                .get(run)
-                .into_iter()
-                .flatten()
-                .any(|(call, answered)| {
-                    *answered <= at
-                        && !self
-                            .completions
-                            .get(call)
-                            .into_iter()
-                            .flatten()
-                            .any(|end| end.order() <= at)
-                });
-            if open {
+            let calls = self.background.get(run);
+            holds |= calls.is_some() || self.continued.contains(run);
+            let mut calls = calls.into_iter().flatten();
+            at_rest &= self.turn_over(run) && calls.all(|c| self.call_ends.contains_key(c));
+            if holds && !at_rest {
                 return true;
             }
             next.extend(self.subagent_runs.get(run).into_iter().flatten());
@@ -331,78 +306,76 @@ impl Graph {
         false
     }
 
-    /// The background-end lines of the call `call`, which started or
-    /// continued the subagent's run `run`, but the interim ones: those
-    /// at which it or a run below it ran a call in the background.
-    fn background_ends(&self, run: &RunKey, call: &str) -> impl Iterator<Item = &Mention> {
-        self.completions
-            .get(call)
-            .into_iter()
+    /// The last claim on `run`, where the logs of one run hold them all;
+    /// nothing orders those of two.
+    fn last_claim(&self, run: &RunKey) -> Option<&Claim> {
+        let claims = self.claims.get(run)?;
+        let first = claims.first()?;
+        let of_one_run = claims.iter().all(|claim| claim.by == first.by);
+
+        of_one_run
+            .then(|| claims.iter().max_by_key(|claim| claim.place))
             .flatten()
-            .filter(|m| !self.running(run, m.order()))
     }
 
-    /// The lines that end a subagent: each report, and each
-    /// background-end line but the interim ones. Those of two calls that
-    /// claim one agent id do too: only which run each ends cannot be told
-    /// (REC-02), which bears on [`Self::ended_by`] alone.
-    pub(crate) fn subagent_ends(&self) -> impl Iterator<Item = Address> {
-        let background = self.calls_of.iter().flat_map(|(run, calls)| {
-            calls
-                .iter()
-                .flat_map(|(call, _)| self.background_ends(run, call))
-        });
+    /// The last background-end line naming `call`, where the logs of one
+    /// run hold them all.
+    fn last_line_naming(&self, call: &str) -> Option<Address> {
+        let mut lasts = self.call_ends.get(call)?.values();
+        let (_, address) = lasts.next()?;
 
-        self.reports
-            .values()
-            .flatten()
-            .chain(background)
-            .map(|m| m.address)
+        lasts.next().is_none().then_some(*address)
+    }
+
+    /// The lines that end a subagent: each report, and the last
+    /// background-end line naming each call that started or continued one,
+    /// unless it may be interim, which a later claim shows it is not.
+    /// Those of two calls that claim one agent id do too: only which run
+    /// each ends cannot be told (REC-02), which bears on
+    /// [`Self::ended_by`] alone.
+    pub(crate) fn subagent_ends(&self) -> impl Iterator<Item = Address> {
+        self.claims.iter().flat_map(move |(run, claims)| {
+            let last = self.last_claim(run).map(|claim| &claim.call);
+            let may_run_on = self.may_run_on(run);
+            claims.iter().filter_map(move |claim| match claim.naming {
+                Naming::Report => Some(claim.place.1),
+                _ if may_run_on && last.is_none_or(|last| *last == claim.call) => None,
+                _ => self.last_line_naming(&claim.call),
+            })
+        })
     }
 
     /// The calls that continued a subagent.
     pub(crate) fn continuing(&self) -> impl Iterator<Item = &String> {
-        self.calls_of
+        self.claims
             .values()
             .flatten()
-            .filter(|(_, continued)| *continued)
-            .map(|(call, _)| call)
+            .filter(|claim| claim.naming == Naming::Continuation)
+            .map(|claim| &claim.call)
     }
 
-    /// The line that ends the subagent's run `run`, the latest one that
-    /// ends it and that no continuation follows, and why. When two calls
-    /// claim its agent id, neither one's result or background-end line
-    /// ends it, as which run each names cannot be told (REC-02); a
-    /// continuation's still does.
+    /// The line that ends the subagent's run `run`, and why: the last
+    /// claim on it, when that is its report, else the last background-end
+    /// line naming that claim's call, unless it may be interim. Where two
+    /// calls claim the run, only one that continued it ends it, as which
+    /// run a report or a start names cannot be told (REC-02). A report
+    /// ends the run whatever it holds (ASM-24), but while the turn of a
+    /// message that continues it runs.
     pub(crate) fn ended_by(&self, run: &RunKey) -> Option<(Address, Cause)> {
-        let continued = self
-            .continuations
-            .get(run)
-            .into_iter()
-            .flatten()
-            .map(Mention::order)
-            .max();
-        let claimed_twice = self.claims.get(run).is_some_and(|c| c.len() > 1);
-        let foreground = self
-            .reports
-            .get(run)
-            .into_iter()
-            .flatten()
-            .filter(|_| !claimed_twice)
-            .map(|m| (m.order(), Cause::SubagentResult));
-        let background = self
-            .calls_of
-            .get(run)
-            .into_iter()
-            .flatten()
-            .filter(|(_, continued)| *continued || !claimed_twice)
-            .flat_map(|(call, _)| self.background_ends(run, call))
-            .map(|m| (m.order(), Cause::BackgroundEnd));
+        let last = self.last_claim(run)?;
+        let mut claims = self.claims.get(run).into_iter().flatten();
+        let claimed_twice = claims.any(|claim| claim.call != last.call);
+        if claimed_twice && last.naming != Naming::Continuation {
+            return None;
+        }
+        if last.naming == Naming::Report {
+            let runs_on = self.continued.contains(run) && !self.turn_over(run);
+            return (!runs_on).then_some((last.place.1, Cause::SubagentResult));
+        }
+        if self.may_run_on(run) {
+            return None;
+        }
 
-        foreground
-            .chain(background)
-            .filter(|(order, _)| continued.is_none_or(|c| c < *order))
-            .max_by_key(|(order, _)| *order)
-            .map(|((_, _, address), cause)| (address, cause))
+        Some((self.last_line_naming(&last.call)?, Cause::BackgroundEnd))
     }
 }
