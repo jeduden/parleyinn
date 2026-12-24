@@ -464,8 +464,8 @@ pub(crate) fn failed(command: &str, e: &dyn std::fmt::Display, stderr: &mut dyn 
     EXIT_FAILURE
 }
 
-/// Reports a store that failed to open or read: one of a newer schema
-/// version or another format (ADM-05), or holding a digest of a hash it
+/// Reports a store that failed to open or read: one of another schema
+/// version or format (ADM-05), or holding a digest of a hash it
 /// does not record (REC-31), is an integrity failure, refused and named,
 /// exiting 3, audited and counted (I6); any other a failure.
 fn store_failed(
@@ -475,64 +475,34 @@ fn store_failed(
     stderr: &mut dyn Write,
 ) -> u8 {
     let code = failed(command, e, stderr);
-    if matches!(
-        e,
-        store::StoreError::Format { .. } | store::StoreError::Newer { .. }
-    ) {
-        refused_format(ctx, command, stderr);
+    if refused_store::is_refusal(e) {
+        refused(ctx, command, &refused_store::occurrence(command), stderr);
+        return EXIT_INTEGRITY;
     }
     if matches!(e, store::StoreError::Digest { .. }) {
         refused_digest(ctx, command, stderr);
+        return EXIT_INTEGRITY;
     }
-    let refused = matches!(
-        e,
-        store::StoreError::Format { .. }
-            | store::StoreError::Digest { .. }
-            | store::StoreError::Newer { .. }
-    );
-    if refused { EXIT_INTEGRITY } else { code }
-}
 
-/// Audits and counts `command` refusing a store of another format or a
-/// newer schema version.
-pub(crate) fn refused_format(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
-    refused(
-        ctx,
-        command,
-        Counter::StoreFormatRefused,
-        "the store's schema version or format is not one this parinn opens",
-        stderr,
-    );
+    code
 }
 
 /// Audits and counts `command` refusing a record digest of a hash the
 /// store does not record.
 pub(crate) fn refused_digest(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
-    refused(
-        ctx,
-        command,
-        Counter::DigestRefused,
-        "a stored digest of the record is of a hash the store does not record",
-        stderr,
-    );
-}
-
-/// Audits and counts a refusal, saying so on `stderr` when the audit
-/// log cannot take it (I6).
-fn refused(
-    ctx: &Context,
-    command: &'static str,
-    counter: Counter,
-    detail: &'static str,
-    stderr: &mut dyn Write,
-) {
     let occurrence = Occurrence::Degraded {
         kind: Kind::Rejected,
-        counter,
+        counter: Counter::DigestRefused,
         operation: command,
-        detail,
+        detail: "a stored digest of the record is of a hash the store does not record",
     };
-    if let Err(e) = ctx.audit(&occurrence) {
+    refused(ctx, command, &occurrence, stderr);
+}
+
+/// Audits and counts `command`'s refusal, saying so on `stderr` when the
+/// audit log cannot take it (I6).
+fn refused(ctx: &Context, command: &str, occurrence: &Occurrence, stderr: &mut dyn Write) {
+    if let Err(e) = ctx.audit(occurrence) {
         let _ = writeln!(stderr, "parinn {command}: audit the refusal: {e}");
     }
 }
@@ -938,6 +908,7 @@ mod purge;
 mod quarantine;
 mod rebuild;
 mod recall;
+mod refused_store;
 mod repository_identity;
 mod restore;
 mod result_receipt;

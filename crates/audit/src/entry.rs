@@ -282,7 +282,7 @@ pub enum Counter {
     /// A command refused a stored chain digest whose hash it does not
     /// know or that the store does not record (REC-31, I6).
     DigestRefused,
-    /// A command refused a store of a newer schema version, or of a
+    /// A command refused a store of another schema version, or of a
     /// header field set or encoding this parinn does not write (ADM-05,
     /// I6).
     StoreFormatRefused,

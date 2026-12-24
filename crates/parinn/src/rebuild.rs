@@ -36,8 +36,8 @@ pub(crate) fn rebuild(
     written(writeln!(stdout, "{line}"), stderr)
 }
 
-/// Why a rebuild failed: the store failed, so that a store of a newer
-/// version is told from the rest (ADM-05), or something else did.
+/// Why a rebuild failed: the store failed, so that a refused store is
+/// told from the rest (ADM-05), or something else did.
 enum Failure {
     Store(StoreError),
     Plain(String),
