@@ -153,7 +153,7 @@ pub struct DeviceKeys {
 struct DeviceSeat {
     writer: WriterId,
     room: RoomId,
-    key: Digest,
+    key: PublicKey,
     /// The key its log's node identity change event says it replaced.
     replaces: Option<Digest>,
 }
@@ -170,18 +170,19 @@ impl DeviceKeys {
         let fingerprint = node_key.fingerprint();
         let seats = device_seats(store)?;
         let mut found = Self::default();
-        let seat_of = |key| seats.iter().find(|s| s.key == key);
+        let seat_of = |key| seats.iter().find(|s| s.key.fingerprint() == key);
         let chain =
             std::iter::successors(seat_of(fingerprint), |seat| seat.replaces.and_then(seat_of));
         // Each step takes one seat, so a chain that loops ends too.
         for seat in chain.take(seats.len()) {
             let records = certificate_records(&store.log(seat.writer)?);
-            if seat.key == fingerprint {
+            let key = seat.key.fingerprint();
+            if key == fingerprint {
                 found.current.device = Some(seat.writer);
-                found.current.records.insert(seat.key, records);
+                found.current.records.insert(key, records);
             } else {
                 found.replaced_devices.push(seat.writer);
-                found.replaced.records.insert(seat.key, records);
+                found.replaced.records.insert(key, records);
             }
         }
 
@@ -232,16 +233,15 @@ pub fn device_keys_of_other_nodes(
     store: &Store,
     node_key: &PublicKey,
 ) -> Result<BTreeSet<Digest>, StoreError> {
-    let fingerprint = node_key.fingerprint();
     let seats = device_seats(store)?;
-    let Some(own) = seats.iter().find(|seat| seat.key == fingerprint) else {
+    let Some(own) = seats.iter().find(|seat| seat.key == *node_key) else {
         return Ok(BTreeSet::new());
     };
 
     Ok(seats
         .iter()
         .filter(|seat| seat.room != own.room)
-        .map(|seat| seat.key)
+        .map(|seat| seat.key.fingerprint())
         .collect())
 }
 
@@ -252,13 +252,18 @@ pub(crate) fn personal_room(
     store: &Store,
     node_key: &PublicKey,
 ) -> Result<Option<RoomId>, StoreError> {
-    let fingerprint = node_key.fingerprint();
     let seats = device_seats(store)?;
 
     Ok(seats
         .iter()
-        .find(|seat| seat.key == fingerprint)
+        .find(|seat| seat.key == *node_key)
         .map(|seat| seat.room))
+}
+
+/// The device keys whose inception a device seat in `store` holds: this
+/// node's own, and those of each node whose backup was reinstated.
+pub(crate) fn device_keys(store: &Store) -> Result<Vec<PublicKey>, StoreError> {
+    Ok(device_seats(store)?.into_iter().map(|s| s.key).collect())
 }
 
 /// The device seats in `store` whose logs hold their key's inception.
@@ -280,7 +285,7 @@ fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
         found.push(DeviceSeat {
             writer: seat.writer,
             room: cert.room,
-            key: cert.certifying_key.fingerprint(),
+            key: cert.certifying_key,
             replaces: identity_change(first.as_ref()).map(|c| c.replaces),
         });
     }
