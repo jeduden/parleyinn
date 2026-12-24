@@ -58,13 +58,13 @@ and the `ci-review` skill measures them.
   compiled source first, so one rebuild serves both a case's edit and
   the restore of the case before it. Shard 0 runs scenarios when the
   run has any, whose runner needs nearly every dependency, so shard 0
-  of a full run alone saves the build cache every shard restores. On a
-  miss it builds from nothing, so the cache carries no older build, and
-  no build holds debug information: a slow runner spends the job on a
-  large cache. Every shard copies the checkout to one path,
-  `DRIFT_WORK_DIR`: rustc reuses a cached incremental build only from
-  the directory it was made in. The suite writes each step's time to
-  the job's log as it happens, so a slow shard shows which case ran long.
+  of a run that injects every case saves the build every shard restores,
+  once it passes. On a miss it builds from nothing, so the cache holds
+  no older build, and none holds debug information: a slow runner spends
+  the job unpacking a large cache. Every shard copies the checkout to
+  one path, `DRIFT_WORK_DIR`: rustc reuses a cached incremental build
+  only from the directory it was made in. The suite logs each step's
+  time as it happens, so a slow shard shows which case ran long.
 - The `CI` job records each job's duration and result in its job summary
   and uploads them as the `ci-timings` artifact. Read those; do not
   measure again.

@@ -2,7 +2,9 @@
 //! request, at least those whose files the change touches. The `drift-plan` job
 //! selects the cases and sizes the matrix, the `drift` job injects
 //! them, and both name a base to select against on a pull request
-//! alone.
+//! alone. A run that injects every case saves the build each shard
+//! restores: without it a shard builds from nothing, and one that
+//! overruns its limit leaves its last cases uninjected.
 
 use crate::Checkout;
 use crate::ci_gates::CI;
@@ -20,19 +22,21 @@ pub const DRIFT_JOB: &str = "drift";
 pub const SINCE: &str = "DRIFT_SINCE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}";
 
 /// The lines the plan job holds.
-pub const PLAN_LINES: [&str; 4] = [
+pub const PLAN_LINES: [&str; 5] = [
     SINCE,
     "fetch-depth: 2",
     "shards: ${{ steps.plan.outputs.shards }}",
+    "full: ${{ steps.plan.outputs.full }}",
     "run: cargo run --locked --quiet -p drift --bin drift-plan >> \"$GITHUB_OUTPUT\"",
 ];
 
 /// The lines the drift job holds.
-pub const DRIFT_LINES: [&str; 4] = [
+pub const DRIFT_LINES: [&str; 5] = [
     SINCE,
     "fetch-depth: 2",
     "needs: drift-plan",
     "shard: ${{ fromJSON(needs.drift-plan.outputs.shards) }}",
+    "DRIFT_SAVE: ${{ needs.drift-plan.outputs.full == 'true' && strategy.job-index == 0 }}",
 ];
 
 /// The `on:` lines of a run on every push to main.

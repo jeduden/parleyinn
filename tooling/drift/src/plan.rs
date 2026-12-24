@@ -1,5 +1,6 @@
 //! What `drift-plan` prints for CI: the shards of the drift job's
-//! matrix, from the cases the run injects (ENG-27).
+//! matrix, from the cases the run injects, and whether it injects
+//! every case (ENG-27).
 
 use std::io::Write;
 use std::path::Path;
