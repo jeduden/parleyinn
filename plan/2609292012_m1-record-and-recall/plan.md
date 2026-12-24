@@ -120,7 +120,7 @@ cucumber:
 - **Off `@pending` and passing:** ENG-09 (10,000 events per PR, 1M
   nightly), SEC-18, REC-04, REC-08, REC-12, REC-26, RCL-02 (10 of 10), REC-17
   extended.
-- **SEC-05 lands whole, after M1:** its transcript rows and windowed ingest,
+- **SEC-05 lands whole in M1:** its transcript rows and windowed ingest,
   first deferred to M5 (user's final ruling), are built and pass. Quadratic
   cost and poll latency stay M5's.
 - **Purge residue (ruled):** only each purged line's position, length and

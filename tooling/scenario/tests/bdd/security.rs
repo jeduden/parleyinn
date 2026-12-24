@@ -485,7 +485,7 @@ fn line_held_whole_takes_more(w: &mut World, limited: &Path, long: &str) -> Resu
 /// so each fails unless the line is streamed. The release build runs, whose
 /// memory is what users' is.
 #[then(
-    regex = r"^capture and `parinn ingest` each stream the line to the payload store without keeping it whole in memory$"
+    regex = r"^live ingest and `parinn ingest` each stream the line to the payload store without keeping it whole in memory$"
 )]
 fn long_line_streamed(w: &mut World) -> Result<(), String> {
     let path = sec(w).long.clone().ok_or("no step wrote a long line")?;
