@@ -677,7 +677,9 @@ fn log_one(p: &Process, home_id: Option<&str>) -> std::sync::Arc<structured_log:
 
 /// The structured log of `p`'s home, with `home_id` supplied, its
 /// settings layers where `p`'s commands find them, as it stands after
-/// `logging` ran under it.
+/// `logging` ran under it. A second dispatcher stands by: while there is
+/// one, `tracing` asks only the thread that first reaches a callsite, and
+/// a test without a log would answer for this one.
 pub(crate) fn log_with(
     p: &Process,
     home_id: Option<&str>,
@@ -692,6 +694,7 @@ pub(crate) fn log_with(
         LogSettings { managed, os_user },
         || NOW,
     ));
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::new());
     let dispatch = tracing::Dispatch::from(log.clone());
     tracing::dispatcher::with_default(&dispatch, logging);
     log

@@ -4,6 +4,7 @@
 //! server assigns.
 
 use super::recall_calls::*;
+use super::unread_calls::unread_by;
 use super::*;
 use record::id::{Address, Seq};
 
@@ -187,19 +188,26 @@ fn a_search_scoped_to_a_run_with_no_writer_returns_nothing_not_everything() {
     assert_eq!(envelope_of(&narrowed)["items"], json!([]));
 }
 
+/// Which writers are the run's is asked for every scope of a bound call.
 #[test]
 fn an_unreadable_record_refuses_in_fixed_text() {
     let f = fixture_of(&lines(2, 5));
+    let address = format!("{}:1", f.ingested.writer);
     let mut server = f.server().with_runs(Box::new(Fixed(run_name(&f))));
     f.sql("ALTER TABLE ingested_runs RENAME TO moved");
 
-    let result = bound(
-        &mut server,
-        "event_get",
-        json!({"address": format!("{}:1", f.ingested.writer)}),
-    );
+    for (name, arguments) in [
+        ("event_search", json!({"query": "line"})),
+        ("event_expand", json!({"range": address})),
+        ("event_get", json!({"address": address})),
+        ("landmark_list", json!({})),
+        ("pin_list", json!({})),
+        ("stat_list", json!({})),
+    ] {
+        let said = refusal(&bound(&mut server, name, arguments));
 
-    assert_eq!(refusal(&result), NO_INDEX);
+        assert_eq!(unread_by(&server, name, &said), Unread::Record);
+    }
 }
 
 /// I6: a count left out would read as none, so what could not be read is
@@ -235,8 +243,8 @@ fn counts_of_a_record_that_cannot_be_read_are_a_noted_failure() {
             "the record cannot be read: run parinn verify"
         );
         match server.take_notes().as_slice() {
-            [Note::RecordUnread { tool, cause }] => {
-                assert_eq!(*tool, "stat_list");
+            [Note::Unread { tool, what, cause }] => {
+                assert_eq!((*tool, *what), ("stat_list", Unread::Record));
                 assert!(cause.starts_with(&why), "{cause}");
             }
             notes => panic!("{notes:?}"),

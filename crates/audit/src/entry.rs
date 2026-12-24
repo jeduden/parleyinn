@@ -115,6 +115,10 @@ pub enum Counter {
     /// algorithm, or one not registered or not implemented, or its
     /// signature list lacks one (ADR-2612061900, I6).
     AlgorithmRefused,
+    /// The node could not start, for a cause with no counter of its own:
+    /// its store could not be opened or read, say, or holds no device
+    /// seat the node's device key certified (OPS-01, I6).
+    NodeStartFailed,
     /// A key event in the record is void, or a node identity change
     /// event does not check (PRV-12, PRV-18, I6).
     KeyEventVoid,
@@ -247,9 +251,14 @@ pub enum Counter {
     RecallNotRecorded,
     /// A recall call was refused: its scope was not served, the record
     /// holds a gap inside the range it asked for, the writer labels could
-    /// not be read or assigned, or `stat_list` could not read the record
-    /// (RCL-04, RCL-05, RCL-08, I6).
+    /// not be read or assigned, or the search index, the quarantine set
+    /// or the record could not be read (RCL-04, RCL-05, RCL-06, RCL-08,
+    /// I6).
     RecallRefused,
+    /// A search was served without an event its text matched, whose trust
+    /// level or quarantine could not be derived, so its hits may fall
+    /// short; once per search (RCL-02, RCL-06, I6).
+    RecallHitLeftOut,
     /// A pin candidate an agent proposed was refused, or its event could
     /// not be appended to the record (PIN-02, PIN-03, I6).
     PinCandidateRefused,
@@ -367,6 +376,7 @@ impl Counter {
             Self::DeviceKeyMissing => "device_key_missing",
             Self::KeyStoreUnavailable => "key_store_unavailable",
             Self::AlgorithmRefused => "algorithm_refused",
+            Self::NodeStartFailed => "node_start_failed",
             Self::KeyEventVoid => "key_event_void",
             Self::NewTranscriptGeneration => "new_transcript_generation",
             Self::RepeatConflicts => "repeat_conflicts",
@@ -408,6 +418,7 @@ impl Counter {
             Self::RecallTruncated => "recall_truncated",
             Self::RecallNotRecorded => "recall_not_recorded",
             Self::RecallRefused => "recall_refused",
+            Self::RecallHitLeftOut => "recall_hit_left_out",
             Self::PinCandidateRefused => "pin_candidate_refused",
             Self::PinsUnread => "pins_unread",
             Self::InstallRefused => "install_refused",
