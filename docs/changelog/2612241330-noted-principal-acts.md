@@ -9,5 +9,5 @@ summary: >-
   roots, and `parinn uninstall` now leave an entry in the audit log, as the
   other principal acts already did (OPS-07, I6). The entry names the command and
   the kind of act, never the act's content.
-- When the audit log takes no entry, the command fails and names the act, which
-  stands. `parinn uninstall` still removes the registrations first.
+- When the audit log takes no entry, the command finishes what the act began,
+  then fails and names the act, which stands. A purge names its act too.

@@ -92,7 +92,10 @@ fn set(ctx: &Context, asked: &Set, stderr: &mut dyn Write) -> Result<Address, u8
 
     // Until joins ship, a room in which this node's device seat has the
     // pin capability `place` checks is one its principal owns (LANE-23).
-    place_intent(&mut taking, ctx, OP, intent, stderr)?.ok_or(EXIT_FAILURE)
+    let placed = place_intent(&mut taking, ctx, OP, intent, stderr)?.ok_or(EXIT_FAILURE)?;
+    taking.all_noted()?;
+
+    Ok(placed)
 }
 
 /// Adds the pin `intent` as `place` does and returns its address; none,

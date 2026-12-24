@@ -497,7 +497,9 @@ fn a_quarantine_the_audit_log_took_no_note_of_is_said_to_be_recorded() {
 
     let (code, out, err) = p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
 
-    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert_eq!(code, EXIT_FAILURE);
+    let effect = format!("pin {pin} no longer restores\n");
+    assert!(out.ends_with(&effect), "what it did is said: {out}");
     let said = "parinn quarantine add: the act is recorded at ";
     assert!(err.starts_with(said), "{err}");
     assert!(

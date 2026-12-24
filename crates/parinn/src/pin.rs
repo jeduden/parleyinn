@@ -147,7 +147,8 @@ fn add(
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
-    let address = match place(&mut taking, ctx, OP, parsed, stderr) {
+    let placed = place(&mut taking, ctx, OP, parsed, stderr);
+    let address = match placed.and_then(|a| taking.all_noted().map(|()| a)) {
         Ok(a) => a,
         Err(code) => return code,
     };
@@ -323,6 +324,7 @@ fn edit(
             let act = Act::PinEdit { pin: address, text };
             let recorded = taking.take(ctx, OP, &act, stderr)?;
             say_if_excluded(&taking, ctx, OP, recorded, stderr);
+            taking.all_noted()?;
 
             Ok(recorded)
         });
@@ -355,7 +357,9 @@ fn unpin(
             } else {
                 Act::PinUnpin { pin: address }
             };
-            taking.take(ctx, OP, &act, stderr)
+            taking.take(ctx, OP, &act, stderr)?;
+
+            taking.all_noted()
         });
 
     match taken {
@@ -364,7 +368,8 @@ fn unpin(
     }
 }
 
-/// Adds the pin `parsed` as the person's pin act, after every check.
+/// Adds the pin `parsed` as the person's pin act, after every check. The
+/// verb asks `Taking::all_noted` once its last pin is placed (OPS-07).
 pub(crate) fn place(
     taking: &mut Taking,
     ctx: &Context,

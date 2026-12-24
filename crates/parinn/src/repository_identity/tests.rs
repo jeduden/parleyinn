@@ -433,6 +433,26 @@ fn a_bind_the_audit_log_takes_no_note_of_is_recorded_and_reported() {
     );
 }
 
+/// OPS-07: the act stands though what it bound was not kept, so it is noted.
+#[test]
+fn a_bind_that_fails_once_its_act_is_recorded_is_noted() {
+    let p = Process::new();
+    let app = clone(&p, "app", Some("a"));
+    assert_eq!(run(&p, &["counter", "ack"]).0, EXIT_OK);
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON  \
+         BEGIN SELECT RAISE(ABORT, 'no'); END;",
+    )
+    .unwrap();
+
+    let (code, out, _) = run(&p, &["repository", "bind", &app.display().to_string()]);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    let last = crate::tests::audited(&p).pop().unwrap();
+    assert_eq!(last.detail, "repository identity bound");
+}
+
 #[test]
 fn a_bind_the_record_refuses_is_counted_apart_from_a_clone_that_cannot_be_read() {
     let mut p = Process::new();

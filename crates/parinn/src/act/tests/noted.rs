@@ -121,6 +121,28 @@ fn an_act_the_audit_log_takes_no_note_of_fails_its_verb_naming_the_act() {
     }
 }
 
+/// The acceptance stands, so the pins it declares are pinned with it:
+/// accepting again would not pin one that was pinned before (ADM-04).
+#[test]
+fn an_acceptance_the_audit_log_takes_no_note_of_still_adds_every_pin_it_declares() {
+    let p = Process::new();
+    assert_eq!(p.invoke(&["counter", "ack"], &DEV).0, EXIT_OK);
+    p.configure(
+        "[configuration_pin.a]\ntext = \"Run the tests\"\n\
+         [configuration_pin.b]\ntext = \"Ask first\"\n",
+    );
+    break_the_audit_log(&p);
+
+    let (code, out, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert_eq!(err.lines().count(), 3, "each act is named: {err}");
+    let acts = recorded(&p);
+    let names: Vec<&str> = acts.iter().filter_map(|a| a["act"].as_str()).collect();
+    let expected = ["counter_ack", "configuration_accept", "pin_add", "pin_add"];
+    assert_eq!(names, expected);
+}
+
 #[test]
 fn an_uninstall_the_audit_log_takes_no_note_of_still_removes_the_registrations() {
     let p = Process::new();

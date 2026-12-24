@@ -95,7 +95,7 @@ Feature: Observability (OPS)
     Given an isolated ParleyInn home
     And a node on which every principal act a verb takes is permitted
     When the person takes the principal act of "<verb>" at a terminal
-    Then the audit log's last entry of a principal act names the operation "<operation>" and the kind of act "<kind of act>"
+    Then the audit log holds one new entry of a principal act, which names the operation "<operation>" and the kind of act "<kind of act>"
     And that entry holds none of the act's content and feeds no counter
     When the audit log takes no entry and the person takes the principal act of "<verb>" at a terminal
     Then the verb fails naming the address of the act, which is in the record
@@ -109,4 +109,8 @@ Feature: Observability (OPS)
       | parinn uninstall                      | uninstall                | capture turned off        |
       | parinn counter ack                    | counter ack              | counters acknowledged     |
       | parinn pin add                        | pin add                  | pin added                 |
+      | parinn pin edit                       | pin edit                 | pin edited                |
+      | parinn pin unpin                      | pin unpin                | pin unpinned              |
       | parinn quarantine add                 | quarantine add           | quarantine added          |
+      | parinn quarantine release             | quarantine release       | quarantine released       |
+      | parinn repository bind                | repository bind          | repository identity bound |

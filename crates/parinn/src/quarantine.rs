@@ -14,18 +14,17 @@
 use std::io::Write;
 
 use administration::AdminError;
-use administration::act::{self, Act, Class};
+use administration::act::{Act, Class};
 use administration::pin::{self, Pin};
 use administration::quarantine::{QuarantineSet, Selector, WriterFacts, device_writers};
-use key::random::OsEntropy;
 use record::id::{Address, RoomId, SeatId};
 use serde_json::json;
 
-use crate::act::{Taking, at_terminal, note};
+use crate::act::{Taking, at_terminal};
 use crate::event::safe;
 use crate::pin::Pins;
 use crate::purge::resolve;
-use crate::{Context, EXIT_USAGE, failed, start_node, written};
+use crate::{Context, EXIT_OK, EXIT_USAGE, failed, start_node, written};
 
 /// What a command line asked for.
 #[derive(Debug, PartialEq, Eq)]
@@ -175,13 +174,15 @@ fn change(
         return code;
     }
     match changed(ctx, op, add, wanted, reason, stderr) {
-        Ok(line) => written(writeln!(stdout, "{line}"), stderr),
+        Ok((line, code)) => written(writeln!(stdout, "{line}"), stderr).max(code),
         Err(Failure::Code(code)) => code,
         Err(Failure::Plain(why)) => failed(op, &why, stderr),
     }
 }
 
-/// Takes the act and says what it did, to the pins it covers included.
+/// Takes the act and says what it did, to the pins it covers included,
+/// with the exit code: a failure when the audit log took no note of the act,
+/// since running the verb again could not say what it did (OPS-07).
 fn changed(
     ctx: &Context,
     op: &'static str,
@@ -189,7 +190,7 @@ fn changed(
     wanted: Wanted,
     reason: String,
     stderr: &mut dyn Write,
-) -> Result<String, Failure> {
+) -> Result<(String, u8), Failure> {
     let mut taking = Taking::open(ctx).map_err(plain)?;
     let selector = selector_of(&mut taking, wanted).map_err(plain)?;
     if !add && !holds(&taking, &selector).map_err(plain)? {
@@ -224,15 +225,16 @@ fn changed(
         }
         return Err(Failure::Code(code));
     }
-    let address =
-        act::record(&mut taking.store, &taking.node, &act, &mut OsEntropy).map_err(plain)?;
-    note(ctx, op, &act, address).map_err(plain)?;
+    let address = taking
+        .record(ctx, op, &act, stderr)
+        .map_err(Failure::Code)?;
     let now = Pins::of(&taking).map_err(|e| recorded_but("the pins cannot be read", e))?;
     let said = if add { "quarantined" } else { "released" };
     let mut lines = vec![format!("{said} {}; act {address}", selector.describe())];
     lines.extend(effects(&before, &now, &selector, &writer));
+    let code = taking.all_noted().err().unwrap_or(EXIT_OK);
 
-    Ok(lines.join("\n"))
+    Ok((lines.join("\n"), code))
 }
 
 /// A line for each pin on the pin list of a type that restores with a

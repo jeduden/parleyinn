@@ -22,10 +22,11 @@ use crate::record::{home, last_run, run_core_at_terminal};
 const CONTENT: &str = "content-of-the-act";
 
 /// What the steps keep: how many transcripts they made, and the acts in
-/// the record before the last verb ran.
+/// the record and the audit log's notes of acts before the last verb ran.
 #[derive(Debug, Default)]
 struct Acts {
     transcripts: usize,
+    noted: usize,
     before: Vec<String>,
 }
 
@@ -46,6 +47,14 @@ fn recorded(w: &World) -> Result<Vec<String>, String> {
         .filter(|e| e.link.header.kind == EventKind::PrincipalAct)
         .map(|e| e.link.header.address.to_string())
         .collect())
+}
+
+/// The address of a pin added for a verb that changes one. Its act stands
+/// while the audit log takes no entry too.
+fn pin(w: &mut World) -> Result<String, String> {
+    run_core_at_terminal(w, &["pin", "add", "Run the tests"])?;
+
+    recorded(w)?.pop().ok_or_else(|| "no pin was added".into())
 }
 
 /// The arguments `verb` takes its act with, once what the act needs is
@@ -70,8 +79,21 @@ fn arguments(w: &mut World, verb: &str) -> Result<Vec<String>, String> {
             args.push(path.display().to_string());
         }
         "parinn pin add" => args.push(CONTENT.to_owned()),
+        "parinn pin edit" => args.extend([pin(w)?, CONTENT.to_owned()]),
+        "parinn pin unpin" => args.push(pin(w)?),
         "parinn quarantine add" => {
             args.extend(["--run", "r-1", "--reason", CONTENT].map(str::to_owned));
+        }
+        "parinn quarantine release" => {
+            run_core_at_terminal(w, &["quarantine", "add", "--run", "r-1"])?;
+            args.extend(["--run", "r-1"].map(str::to_owned));
+        }
+        "parinn repository bind" => {
+            let clone = w.home.join("work").join(CONTENT);
+            if !clone.exists() {
+                crate::lane::make(w, &clone, true)?;
+            }
+            args.push(clone.display().to_string());
         }
         _ => {}
     }
@@ -83,7 +105,9 @@ fn arguments(w: &mut World, verb: &str) -> Result<Vec<String>, String> {
 fn take(w: &mut World, verb: &str) -> Result<(), String> {
     let args = arguments(w, verb)?;
     let before = recorded(w)?;
-    w.section::<Acts>().before = before;
+    let noted = notes(w).map_or(0, |n| n.len());
+    let acts = w.section::<Acts>();
+    (acts.before, acts.noted) = (before, noted);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
 
     run_core_at_terminal(w, &args)
@@ -124,36 +148,47 @@ fn takes_the_act(w: &mut World, verb: String) -> Result<(), String> {
     ))
 }
 
-/// The audit log's last entry of a principal act.
-fn last_note(w: &World) -> Result<Entry, String> {
+/// The audit log's entries of principal acts.
+fn notes(w: &World) -> Result<Vec<Entry>, String> {
     let entries = Log::new(home(w)?.audit())
         .entries()
         .map_err(|e| e.to_string())?;
 
-    entries
+    Ok(entries
         .into_iter()
-        .rfind(|e| e.kind == PRINCIPAL_ACT)
-        .ok_or_else(|| "the audit log holds no entry of a principal act".to_owned())
+        .filter(|e| e.kind == PRINCIPAL_ACT)
+        .collect())
+}
+
+/// The one entry of a principal act the last verb added to the audit log.
+fn new_note(w: &mut World) -> Result<Entry, String> {
+    let before = w.section::<Acts>().noted;
+    let mut new = notes(w)?.split_off(before);
+
+    match (new.pop(), new.len()) {
+        (Some(note), 0) => Ok(note),
+        (_, more) => Err(format!("the verb added {more} more or no entry, not one")),
+    }
 }
 
 #[then(
-    regex = r#"^the audit log's last entry of a principal act names the operation "([^"]+)" and the kind of act "([^"]+)"$"#
+    regex = r#"^the audit log holds one new entry of a principal act, which names the operation "([^"]+)" and the kind of act "([^"]+)"$"#
 )]
-fn last_note_names(w: &mut World, operation: String, kind: String) -> Result<(), String> {
-    let note = last_note(w)?;
+fn new_note_names(w: &mut World, operation: String, kind: String) -> Result<(), String> {
+    let note = new_note(w)?;
     if (note.operation.as_str(), note.detail.as_str()) == (&operation, &kind) {
         return Ok(());
     }
 
     Err(format!(
-        "the last entry of a principal act names {:?} and {:?}",
+        "the new entry of a principal act names {:?} and {:?}",
         note.operation, note.detail
     ))
 }
 
 #[then(regex = r"^that entry holds none of the act's content and feeds no counter$")]
 fn note_holds_no_content(w: &mut World) -> Result<(), String> {
-    let note = last_note(w)?;
+    let note = new_note(w)?;
     let line = note.line().map_err(|e| e.to_string())?;
     if note.counter.is_none() && !line.contains(CONTENT) && !line.contains("deployment_mode") {
         return Ok(());
