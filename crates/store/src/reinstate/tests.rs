@@ -307,7 +307,13 @@ fn a_reinstated_writer_is_the_copy_s_row_by_row() {
 
     assert_eq!(appended, [Address::new(device(), seq(2))]);
     for w in writers {
-        for table in ["seats", "events", "event_heads", "segments"] {
+        for table in [
+            "seats",
+            "events",
+            "event_heads",
+            "segments",
+            "search_writers",
+        ] {
             assert_eq!(
                 rows_of(&home, table, w),
                 rows_of(&copy, table, w),
@@ -351,4 +357,254 @@ fn a_writer_held_in_part_is_extended_and_its_open_segment_closed() {
     assert_eq!(home.log(writer(1)).unwrap(), copy.log(writer(1)).unwrap());
     assert_eq!(closed_segments(&home, writer(1)), [(1, 1), (2, 3)]);
     assert!(home.search_index_is_derived(&|| true).unwrap());
+}
+
+/// Takes `ranges` of `copy` alone into `home`, recording nothing.
+fn take(home: &mut Store, copy: &Store, ranges: Vec<Reinstate>) {
+    let taken = Reinstated {
+        seats: Vec::new(),
+        ranges,
+    };
+    let appended = home.reinstate(copy, &taken, device(), &[], fine).unwrap();
+
+    assert_eq!(appended, []);
+}
+
+#[test]
+fn a_range_of_several_chunks_is_reinstated_whole() {
+    let dir = TempDir::new().unwrap();
+    let texts: Vec<String> = (1..=250).map(|n| format!("text {n}")).collect();
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let copy = refused::copy_with(&dir, "copy", &texts);
+    let mut home = home(&dir);
+    assert!(texts.len() > 2 * CHUNK as usize);
+
+    take(&mut home, &copy, vec![range(writer(1), 1, 250)]);
+
+    assert_eq!(
+        rows_of(&home, "events", writer(1)),
+        rows_of(&copy, "events", writer(1))
+    );
+    assert!(home.search_index_is_derived(&|| true).unwrap());
+}
+
+#[test]
+fn a_seat_without_events_is_reinstated_and_holds_no_slot() {
+    let dir = TempDir::new().unwrap();
+    let mut source = open(&dir, "source");
+    source.add_seat(&seat(writer(3), 1)).unwrap();
+    let copy = copy_of(&dir, &source, "copy");
+    let mut home = home(&dir);
+    let taken = all_of(&copy, &[writer(3)]);
+    assert_eq!(taken.ranges, []);
+
+    let appended = home
+        .reinstate(&copy, &taken, device(), &[recorded(91)], fine)
+        .unwrap();
+
+    assert_eq!(appended, [Address::new(device(), seq(2))]);
+    assert_eq!(home.seat(writer(3)).unwrap(), Some(seat(writer(3), 1)));
+    assert_eq!(home.segments(writer(3)).unwrap(), []);
+    assert_eq!(
+        rows_of(&home, "search_writers", writer(3)),
+        [] as [Vec<Sql>; 0]
+    );
+    assert!(home.search_index_is_derived(&|| true).unwrap());
+}
+
+#[test]
+fn the_copy_s_segments_are_cut_to_the_range_and_closed() {
+    let dir = TempDir::new().unwrap();
+    let mut source = open(&dir, "source");
+    let lines = |keys: std::ops::RangeInclusive<u8>| -> Vec<NewEvent> {
+        keys.map(|key| line("text", key)).collect()
+    };
+    source.append(writer(1), &lines(1..=2)).unwrap();
+    source.append(writer(1), &lines(3..=5)).unwrap();
+    source.append_open(writer(1), &lines(6..=6)).unwrap();
+    let copy = copy_of(&dir, &source, "copy");
+    let mut home = home(&dir);
+
+    take(&mut home, &copy, vec![range(writer(1), 1, 3)]);
+    assert_eq!(closed_segments(&home, writer(1)), [(1, 2), (3, 3)]);
+    take(&mut home, &copy, vec![range(writer(1), 4, 6)]);
+
+    assert_eq!(
+        closed_segments(&home, writer(1)),
+        [(1, 2), (3, 3), (4, 5), (6, 6)]
+    );
+    assert_eq!(home.log(writer(1)).unwrap(), copy.log(writer(1)).unwrap());
+}
+
+/// A writer id that shares its search index slot with writer 1's: the
+/// same first five bytes, then `tail`.
+fn sharing_the_slot(tail: u8) -> WriterId {
+    let mut bytes = *writer(1).digest().as_bytes();
+    bytes[5..].fill(tail);
+    let digest = record::digest::Digest::from_bytes(bytes);
+
+    WriterId::parse(&digest.to_hex()).unwrap()
+}
+
+#[test]
+fn the_search_index_is_the_one_a_rebuild_derives() {
+    let dir = TempDir::new().unwrap();
+    let copy = mixed(&dir);
+    let mut home = home(&dir);
+    let taken = all_of(&copy, &[writer(1), writer(2)]);
+    home.reinstate(&copy, &taken, device(), &[recorded(91)], fine)
+        .unwrap();
+    // The smaller of two writer ids that share a slot is the one
+    // indexed: tail 0 takes the slot over, tail 255 is left out.
+    for (tail, indexed) in [(0, sharing_the_slot(0)), (255, sharing_the_slot(0))] {
+        let other = sharing_the_slot(tail);
+        assert!(crate::search_index::share_a_slot(writer(1), other));
+        let mut source = open(&dir, &format!("source {tail}"));
+        source.append(other, &[line("shared", 40)]).unwrap();
+        let copy = copy_of(&dir, &source, &format!("copy {tail}"));
+
+        take(&mut home, &copy, vec![range(other, 1, 1)]);
+
+        let kept = home.search_index_digest().unwrap();
+        home.rebuild_search_index().unwrap();
+        assert_eq!(home.search_index_digest().unwrap(), kept, "{tail}");
+        let left_out = home.search_index_unindexed_writers().unwrap();
+        assert!(!left_out.contains(&indexed) && left_out.contains(&writer(1)));
+    }
+}
+
+#[test]
+fn this_store_s_own_threshold_decides_where_content_lives() {
+    let what = |s: Stored| (s.link, s.content, s.commitment_key, s.transcript_timestamp);
+    for (threshold, payloads) in [(1 << 20, 0), (0, 2)] {
+        let dir = TempDir::new().unwrap();
+        let copy = refused::copy_with(&dir, "copy", &["one", &long("two")]);
+        assert_eq!(payload_files(&copy).len(), 1);
+        let mut home = home(&dir).with_payload_threshold(threshold);
+
+        take(&mut home, &copy, vec![range(writer(1), 1, 2)]);
+
+        let events = |store: &Store| -> Vec<_> {
+            store
+                .log(writer(1))
+                .unwrap()
+                .into_iter()
+                .map(what)
+                .collect()
+        };
+        assert_eq!(events(&home), events(&copy));
+        assert_eq!(payload_files(&home).len(), payloads);
+    }
+}
+
+#[test]
+fn a_check_reads_the_store_with_all_of_it_in_before_any_other_does() {
+    let dir = TempDir::new().unwrap();
+    let copy = mixed(&dir);
+    let mut home = home(&dir);
+    let other = open(&dir, "home");
+    let taken = all_of(&copy, &[writer(1), writer(2)]);
+    let mut seen = None;
+
+    home.reinstate(&copy, &taken, device(), &[recorded(91)], |store| {
+        // A read that begins a transaction of its own cannot run here.
+        assert!(store.search_index_is_derived(&|| true).is_err());
+        assert_eq!(other.log(writer(1))?, []);
+        seen = Some(store.snapshot(|s| Ok((s.log(writer(1))?, s.head(device())?)))?);
+        Ok::<_, StoreError>(())
+    })
+    .unwrap();
+
+    assert_eq!(seen, Some((copy.log(writer(1)).unwrap(), Some(seq(2)))));
+    assert_eq!(other.log(writer(1)).unwrap(), copy.log(writer(1)).unwrap());
+}
+
+/// The tables a node fills beside its record, of which a backup restore
+/// takes nothing.
+const BESIDE_THE_RECORD: [&str; 5] = [
+    "transcript_sources",
+    "transcript_places",
+    "ingested_runs",
+    "hook_observations",
+    "origins",
+];
+
+/// Reads one line of the transcript at `path` into the log of `writer`,
+/// an ingested run, holds a hook observation of it and keeps its origin.
+fn ingest(store: &mut Store, writer: WriterId, path: &str) {
+    let source = store.start_generation(path, "/transcripts").unwrap();
+    let place = crate::Place {
+        line: 1,
+        offset: 0,
+        length: 9,
+        uuid: Some(path.to_owned()),
+    };
+    let position = crate::Position {
+        offset: 9,
+        lines: 1,
+        seen: 9,
+        ..crate::Position::start()
+    };
+    store
+        .append_lines(
+            writer,
+            &[line("read", 1)],
+            &[place],
+            &[true],
+            source.id,
+            &position,
+        )
+        .unwrap();
+    store
+        .add_run(&crate::IngestedRun {
+            writer,
+            path: path.to_owned(),
+            harness_session: path.to_owned(),
+            agent_id: None,
+        })
+        .unwrap();
+    store.hold_observation(&start_of(path), None).unwrap();
+    store
+        .replace_origins(&[(writer, path.to_owned())].into())
+        .unwrap();
+}
+
+/// The hook observation of a harness session's start.
+fn start_of(path: &str) -> crate::Observation {
+    crate::Observation {
+        hook: "SessionStart".to_owned(),
+        harness_session: path.to_owned(),
+        transcript_path: path.to_owned(),
+        cwd: String::new(),
+        offset: None,
+        source: None,
+        prompt_id: None,
+        attended: false,
+        ancestry: None,
+        harness: None,
+        at: 1,
+        worktree_match: None,
+        hook_order: None,
+        worktree_digest: None,
+    }
+}
+
+#[test]
+fn nothing_beside_the_record_is_taken_from_the_copy() {
+    let dir = TempDir::new().unwrap();
+    let mut source = open(&dir, "source");
+    ingest(&mut source, writer(1), "of the copy");
+    let copy = copy_of(&dir, &source, "copy");
+    let mut home = home(&dir);
+    ingest(&mut home, writer(3), "of the home");
+    let beside = |store: &Store| {
+        BESIDE_THE_RECORD.map(|t| rows(store, &format!("SELECT * FROM {t} ORDER BY 1, 2")))
+    };
+    let before = beside(&home);
+    assert!(beside(&copy).iter().all(|held| held.len() == 1));
+
+    take(&mut home, &copy, vec![range(writer(1), 1, 1)]);
+
+    assert_eq!(home.log(writer(1)).unwrap(), copy.log(writer(1)).unwrap());
+    assert_eq!(beside(&home), before);
 }

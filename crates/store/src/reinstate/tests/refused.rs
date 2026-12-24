@@ -89,6 +89,24 @@ fn a_range_that_chains_to_another_history_is_refused_and_changes_nothing() {
 }
 
 #[test]
+fn a_gap_in_the_copy_is_refused_though_the_hashes_chain_over_it() {
+    let dir = TempDir::new().unwrap();
+    let mut source = open(&dir, "source");
+    let lines = [line("one", 1), line("two", 2)];
+    source.append(writer(1), &lines).unwrap();
+    source
+        .conn
+        .execute("UPDATE events SET seq = 3 WHERE seq = 2", [])
+        .unwrap();
+    let copy = copy_of(&dir, &source, "copy");
+
+    let err = refused(&mut home(&dir), &copy, vec![range(writer(1), 1, 3)]);
+
+    let after = Address::new(writer(1), seq(3));
+    assert!(matches!(err, StoreError::NotNext { address } if address == after));
+}
+
+#[test]
 fn a_range_the_copy_does_not_hold_whole_is_refused_and_changes_nothing() {
     let dir = TempDir::new().unwrap();
     let copy = copy_with(&dir, "copy", &["one", "two"]);
