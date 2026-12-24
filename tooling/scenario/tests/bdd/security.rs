@@ -274,10 +274,10 @@ const FILLERS: usize = 1024 * 5461;
 /// The harness session the long line's transcript names.
 const LINE_SESSION: &str = "sec05-long";
 
-/// The address space, in KiB, `parinn ingest` gets for the long line:
-/// 256 MiB, a few times what it takes a chunk at a time and well under
-/// what it takes to hold the line.
-const ADDRESS_SPACE_KIB: usize = 256 * 1024;
+/// The address space, in KiB, `parinn ingest` and the MCP server each get
+/// for the long line: half as much again as they take a chunk at a time,
+/// and less than the line is long, so neither can hold it even once.
+const ADDRESS_SPACE_KIB: u64 = 72 * 1024;
 
 /// A redaction pattern the principal defined, whose match in the long
 /// line starts and ends further apart than any chunk.
@@ -390,19 +390,19 @@ fn captured_live(w: &mut World, core: &Path, long: &Path) -> Result<(), String> 
 }
 
 /// `@SEC-05`: the MCP server's live capture, then `parinn ingest`, each
-/// record the long line with too little address space to hold it, so
+/// record the long line with less address space than the line is long, so
 /// each fails unless the line is streamed. The release build runs, whose
 /// memory is what users' is.
 #[then(regex = r"^the line is streamed to the payload store without being kept whole in memory$")]
 fn long_line_streamed(w: &mut World) -> Result<(), String> {
-    let path = sec(w)
-        .long
-        .clone()
-        .ok_or("no step wrote a long line")?
-        .display()
-        .to_string();
+    let path = sec(w).long.clone().ok_or("no step wrote a long line")?;
+    let length = fs::metadata(&path).map_err(|e| e.to_string())?.len();
+    if length <= ADDRESS_SPACE_KIB * 1024 {
+        return Err(format!("a line of {length} bytes could be held whole"));
+    }
     let limited = limited_core(w)?;
-    captured_live(w, &limited, Path::new(&path))?;
+    captured_live(w, &limited, &path)?;
+    let path = path.display().to_string();
     run_program_with(w, &limited, &["ingest", "--path", &path], None, &[])?;
     let out = last_run(w)?;
     if !out.status.success() {
