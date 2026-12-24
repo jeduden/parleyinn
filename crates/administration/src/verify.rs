@@ -499,7 +499,7 @@ pub fn verify(store: &Store, node_key: &PublicKey) -> Result<Report, VerifyError
     let recorded = certificate_records(&held, &certs, &inceptions, &full)?;
     seats_counted(&certs, &inceptions, &recorded)?;
     // Whose tombstone counts is read from the seats, so they check first.
-    purged.explain(store, node_key, &seats, &held, &full)?;
+    let purged = purged.explain(store, node_key, &seats, &held, &full)?;
     for (writer, log) in &held {
         let cert = certs.get(writer);
         let device_key = cert

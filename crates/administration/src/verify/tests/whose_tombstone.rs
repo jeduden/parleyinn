@@ -2,6 +2,7 @@
 //! (ADM-07, RCL-06), in a record that holds other nodes' device seats.
 
 use super::*;
+use crate::purge::kept::{KeptAct, structural as structural_fields};
 use crate::purge::{Tombstone, commitments_digest};
 use key::certificate::{SeatCertificate, SeatKind};
 use key::key_event::KeyEvent;
@@ -81,9 +82,9 @@ fn structural(kind: EventKind, content: Value) -> NewEvent {
     }
 }
 
-/// Erases the first event of `writer` under a tombstone, valid in count
-/// and digest, in the log of `by`.
-fn purged_by(f: &mut Fixture, by: WriterId, writer: WriterId) {
+/// The event of a tombstone over the first event of `writer`, valid in
+/// count and digest, that keeps `acts`.
+fn tombstone_over(f: &Fixture, writer: WriterId, acts: Vec<KeptAct>) -> NewEvent {
     let at = Address::new(writer, Seq::FIRST);
     let lost = f.store.event(at).unwrap().unwrap();
     let tombstone = Tombstone {
@@ -94,14 +95,21 @@ fn purged_by(f: &mut Fixture, by: WriterId, writer: WriterId) {
         reason: "purged".to_owned(),
         policy: None,
         commitments: commitments_digest(&[lost.link.header.commitment.to_string()]),
-        acts: Vec::new(),
+        acts,
     };
+
+    structural(EventKind::Tombstone, tombstone.to_value())
+}
+
+/// Erases the first event of `writer` under a tombstone in the log of
+/// `by` that keeps nothing of it.
+fn purged_by(f: &mut Fixture, by: WriterId, writer: WriterId) {
+    let event = tombstone_over(f, writer, Vec::new());
     let range = Erase {
         writer,
         first: Seq::FIRST,
         last: Seq::FIRST,
     };
-    let event = structural(EventKind::Tombstone, tombstone.to_value());
     f.store.purge(by, &[event], &[range]).unwrap();
 }
 
@@ -143,6 +151,33 @@ fn the_same_tombstone_in_the_personal_room_s_device_seat_explains_it() {
     purged_by(&mut f, device, own);
 
     verify(&f.store, &f.node.device().public()).unwrap();
+}
+
+/// ADM-07, LANE-35: this node's tombstone keeps nothing of its create room
+/// act, so the act derives no room, whatever another node's says it held.
+#[test]
+fn what_another_node_s_tombstone_keeps_of_this_node_s_act_is_not_read() {
+    let mut f = fixture();
+    let other = other_node(&mut f, 2);
+    let seat = f
+        .node
+        .create_room(&f.home, &mut f.store, "release", &mut OsEntropy)
+        .unwrap();
+    let act = Address::new(seat.writer, Seq::FIRST);
+    let content = f.store.event(act).unwrap().unwrap().content.unwrap();
+    let device = f.node.device_writer();
+    purged_by(&mut f, device, seat.writer);
+    let kept = KeptAct {
+        seq: Seq::FIRST,
+        provenance: Provenance::Operator,
+        fields: structural_fields(&content),
+    };
+    let named = tombstone_over(&f, seat.writer, vec![kept]);
+    f.store.append(other.device, &[named]).unwrap();
+
+    let report = verify(&f.store, &f.node.device().public()).unwrap();
+
+    assert_eq!(report.void_create_room_acts, [act]);
 }
 
 #[test]

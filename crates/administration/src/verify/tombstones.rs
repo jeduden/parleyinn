@@ -21,8 +21,8 @@ pub(super) struct Purged(Vec<(WriterId, Tombstone)>);
 
 impl Purged {
     /// Whether `stored` is an event a tombstone covers whose content is
-    /// erased: the only content a record may lack, once [`explain`]
-    /// finds the tombstone to count.
+    /// erased: the only content a record may lack. Once [`explain`] ran,
+    /// the tombstone counts.
     ///
     /// [`explain`]: Self::explain
     pub(super) fn holds(&self, stored: &Stored) -> bool {
@@ -32,7 +32,8 @@ impl Purged {
     }
 
     /// The structural fields a tombstone keeps of the purged act at
-    /// `address`; none when no tombstone keeps one there.
+    /// `address`; none when no tombstone keeps one there. Asked once
+    /// [`explain`](Self::explain) has left only the tombstones that count.
     pub(super) fn kept(&self, address: Address) -> Option<&Value> {
         self.0
             .iter()
@@ -42,43 +43,39 @@ impl Purged {
             .map(|act| &act.fields)
     }
 
-    /// Checks that each erased event of `held` lies under a tombstone
-    /// that explains its loss: one in the log of a writer
-    /// [`TombstoneWriters`] counts for the event's own. A record with no
-    /// erased event asks nothing of the store.
+    /// Leaves only the tombstones that count, each in the log of a writer
+    /// [`TombstoneWriters`] counts for the writer it names, and checks that
+    /// each erased event of `held` lies under one. A record with no erased
+    /// event asks nothing of the store.
     pub(super) fn explain(
-        &self,
+        mut self,
         store: &Store,
         node_key: &PublicKey,
         seats: &BTreeMap<WriterId, StoredSeat>,
         held: &BTreeMap<WriterId, Vec<Stored>>,
         full: &dyn Fn(Address) -> String,
-    ) -> Result<(), VerifyError> {
+    ) -> Result<Self, VerifyError> {
         if !held.values().flatten().any(erased) {
-            return Ok(());
+            return Ok(self);
         }
         let writers = TombstoneWriters::load(store, node_key).map_err(derive_failed)?;
-        for (writer, log) in held {
-            let counted = seats.get(writer).map_or(&[][..], |seat| writers.of(seat));
-            let explains = |address| {
-                self.0
-                    .iter()
-                    .any(|(by, t)| counted.contains(by) && t.covers(address))
-            };
-            let lost = log
-                .iter()
-                .filter(|s| erased(s))
-                .map(|s| s.link.header.address)
-                .find(|address| !explains(*address));
-            if let Some(address) = lost {
-                return Err(VerifyError::Content {
-                    address: full(address),
-                    removed: true,
-                });
-            }
+        self.0.retain(|(by, t)| {
+            seats
+                .get(&t.writer)
+                .is_some_and(|seat| writers.of(seat).contains(by))
+        });
+        let lost = held
+            .values()
+            .flatten()
+            .find(|s| erased(s) && !self.holds(s));
+        if let Some(stored) = lost {
+            return Err(VerifyError::Content {
+                address: full(stored.link.header.address),
+                removed: true,
+            });
         }
 
-        Ok(())
+        Ok(self)
     }
 }
 
