@@ -11,7 +11,8 @@
 //! refusal is fixed text, naming at most an address it parsed and
 //! renders anew (RCL-04).
 
-use administration::purge::{Reason, Tombstone as Recorded};
+use administration::purge::tombstone_writers::TombstoneWriters;
+use administration::purge::{Reason, Tombstone as Recorded, recorded};
 use administration::quarantine::Quarantine;
 use envelope::{
     Continuation, Envelope, Item, QuarantineMarker, Tombstone, TombstoneReason, tokens,
@@ -22,7 +23,7 @@ use serde_json::Value;
 use store::{Stored, StoredSeat};
 
 use crate::cursor::Cursor;
-use crate::scope::{self, Call, RecallScope};
+use crate::scope::{self, RecallScope};
 use crate::{Note, Served, Server, UNREADABLE};
 
 /// The most estimated model tokens one call returns (RCL-03).
@@ -116,13 +117,7 @@ impl Server {
         if let Some(cursor) = cursor {
             arguments["cursor"] = serde_json::json!(cursor);
         }
-        let call = Call {
-            store: &self.store,
-            personal_room: self.personal_room,
-            run: None,
-        };
-        let scope = scope::resolve(&call, &arguments, None, self.no_run(TOOL))
-            .map_err(|r| self.refusal(TOOL, r))?;
+        let scope = self.scope_of(&arguments, None, TOOL)?;
         let seat = self
             .store
             .seat(writer)
@@ -224,21 +219,23 @@ impl Server {
         asked: Asked,
     ) -> Result<Served, String> {
         let writer = self.resolve_writer(asked.writer, tool)?;
-        let (scope, seat) = {
-            let call = Call {
-                store: &self.store,
-                personal_room: self.personal_room,
-                run,
-            };
-            let scope = scope::resolve(&call, arguments, asked.named, self.no_run(tool))
-                .map_err(|r| self.refusal(tool, r))?;
-            let seat = self
-                .store
-                .seat(writer)
-                .map_err(|_| UNREADABLE)?
-                .ok_or(NO_SEAT)?;
-            (scope, seat)
+        let seat = self
+            .store
+            .seat(writer)
+            .map_err(|_| UNREADABLE)
+            .and_then(|seat| seat.ok_or(NO_SEAT));
+        // An address names its event alone (RCL-08): where any held room
+        // may be read, a call that names none reads its writer's.
+        let named = match &seat {
+            Ok(seat) if self.any_held_room && arguments["room"].is_null() => {
+                asked.named.or(Some(seat.room))
+            }
+            _ => asked.named,
         };
+        let no_run = self.no_run(tool);
+        let scope = scope::resolve(&self.calling(run), arguments, named, no_run)
+            .map_err(|r| self.refusal(tool, r))?;
+        let seat = seat?;
         if !scope.covers(writer, seat.room) {
             self.notes.borrow_mut().push(Note::ScopeRefused(tool));
             return Err(match scope.name {
@@ -370,7 +367,9 @@ struct Reading<'a> {
     seat: &'a StoredSeat,
     keys: administration::origin::KeySet,
     quarantine: Quarantine<'a>,
-    purged: Vec<Recorded>,
+    /// The tombstones an erased event is held against, read when the
+    /// first one is met: no other event needs them.
+    purged: Option<Vec<Recorded>>,
     budget: Budget,
     items: Vec<Item>,
     marks: Marks,
@@ -390,8 +389,7 @@ impl<'a> Reading<'a> {
                 .map_err(unreadable)?,
             quarantine: Quarantine::load(&server.store, server.personal_room)
                 .map_err(unreadable)?,
-            purged: administration::purge::recorded(&server.store, server.personal_room)
-                .map_err(unreadable)?,
+            purged: None,
             budget: Budget::new(),
             items: Vec::new(),
             marks: Marks::new(seat, label),
@@ -420,11 +418,15 @@ impl<'a> Reading<'a> {
     /// Reads `stored`, its content from the character `offset` on.
     fn step(&mut self, server: &Server, stored: &Stored, offset: usize) -> Result<Step, String> {
         let address = stored.link.header.address;
-        let reason = held_back(stored, &self.purged, &self.quarantine).map_err(unreadable)?;
+        if erased(stored) && self.purged.is_none() {
+            self.purged = Some(tombstones(server, self.seat).map_err(unreadable)?);
+        }
+        let purged = self.purged.as_deref().unwrap_or_default();
+        let reason = held_back(stored, purged, &self.quarantine).map_err(unreadable)?;
         if reason.is_none() && erased(stored) {
-            // Content gone with no tombstone is a loss, not a purge.
+            // Content gone that no tombstone explains is a loss, not a purge.
             return Err(format!(
-                "the content at {} was removed, and no tombstone records it: run parinn verify",
+                "the content at {} was removed, and no tombstone explains it: run parinn verify",
                 address.full(&self.seat.room)
             ));
         }
@@ -451,6 +453,17 @@ impl<'a> Reading<'a> {
 
         Ok(Step::Went)
     }
+}
+
+/// The tombstones that can say why content of the writer of `seat` is
+/// gone (RCL-06), by the rule `parinn verify` asks too.
+fn tombstones(
+    server: &Server,
+    seat: &StoredSeat,
+) -> Result<Vec<Recorded>, administration::AdminError> {
+    let writers = TombstoneWriters::load(&server.store, &server.device_key)?;
+
+    recorded(&server.store, writers.of(seat))
 }
 
 /// Whether a purge erased the event's content: all of it is gone.
