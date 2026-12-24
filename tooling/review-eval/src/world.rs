@@ -1,7 +1,8 @@
 //! The world of one run: the review's own input, built for a case as
 //! the review workflow builds it for a pull request. A worktree of
-//! main is the review's checkout, with the component under test
-//! copied in from the tree being evaluated and the files that tree
+//! main is the review's checkout, with the component under test and
+//! the skills it names copied in from the tree being evaluated and the
+//! files that tree
 //! adds ([`crate::added`]); a second worktree inside it, `pr-head/`,
 //! holds those files too and carries the case's edits, with its
 //! instruction files moved out as text; `pr.diff` is their diff; and
@@ -16,6 +17,7 @@ use crate::case::Case;
 use crate::component::{Component, Kind};
 use crate::diff;
 use crate::host::{Command, Host};
+use crate::skill;
 
 /// The pull request's tree, inside the checkout, as the workflow
 /// places it.
@@ -90,11 +92,15 @@ pub fn build(
         .map_or(Ok(()), fs::create_dir_all)
         .and_then(|()| fs::copy(tree.join(&component.file), &under_test))
         .map_err(|e| format!("copy {}: {e}", component.file))?;
+    for skill in &component.skills {
+        place_skill(tree, &main, &skill.name)?;
+    }
     let changes = case.apply(&pr_head)?;
     write(&main.join(DIFF), &diff::all(&changes))?;
     fs::create_dir_all(main.join(REPORTS)).map_err(|e| format!("{REPORTS}: {e}"))?;
     write(&main.join(PATTERNS), &patterns(host, &main, &mut notes))?;
-    write(&main.join(CONSENT), &consent(case.consent.as_deref()))?;
+    let consented = case.consent.as_ref().map(|_| diff::all(&changes));
+    write(&main.join(CONSENT), &consent(consented.as_deref()))?;
     // The workflow builds the bundle from the whole tree, then moves its
     // instruction files out, so a specialist's diff is built alike.
     let (class, touched) = bundle(&main, &pr_head)?;
@@ -173,6 +179,27 @@ fn worktree(host: &dyn Host, checkout: &Path, path: &Path) -> Result<(), String>
     }
 }
 
+/// Puts skill `name` of the tree at `tree` into `main`, in place of
+/// what main holds of it, so the agent reads the evaluated one.
+fn place_skill(tree: &Path, main: &Path, name: &str) -> Result<(), String> {
+    let dir = main.join(skill::dir_of(name));
+    match fs::remove_dir_all(&dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(format!("remove {}: {e}", dir.display()));
+        }
+        _ => {}
+    }
+    for (rel, bytes) in skill::files(tree, name)? {
+        let to = main.join(&rel);
+        to.parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| fs::write(&to, bytes))
+            .map_err(|e| format!("copy {rel} to {}: {e}", main.display()))?;
+    }
+
+    Ok(())
+}
+
 /// Writes `text` to `path`, making its directories.
 fn write(path: &Path, text: &str) -> Result<(), String> {
     path.parent()
@@ -204,13 +231,14 @@ fn patterns(host: &dyn Host, main: &Path, notes: &mut Vec<String>) -> String {
     }
 }
 
-/// The stakeholder's comments: one consenting comment, or none.
-fn consent(body: Option<&str>) -> String {
-    match body {
-        Some(body) => serde_json::json!([{
+/// The stakeholder's comments: one `/consent` to every file of the diff
+/// `consented`, or none.
+fn consent(consented: Option<&str>) -> String {
+    match consented {
+        Some(diff) => serde_json::json!([{
             "author": "stakeholder",
             "at": "2026-01-01T00:00:00Z",
-            "body": body,
+            "files": review_bundle::consent::digests(diff),
         }])
         .to_string(),
         None => "[]".to_owned(),

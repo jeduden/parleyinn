@@ -109,87 +109,68 @@ fn the_executable_blocks_a_stakeholder_path_without_a_consent() {
     );
 }
 
-/// The ENG-21 finding's severity when the stakeholder's one comment on
-/// a change to a shared section of the agent instructions reads `body`.
-fn eng_21_severity(body: &str) -> String {
-    let out = TempDir::new().unwrap();
-    let diff = out.path().join("pr.diff");
-    fs::write(
-        &diff,
-        "diff --git a/docs/agents/review-code.md b/docs/agents/review-code.md\n+ENG-28\n",
+/// The diff the consent tests read: a shared section of the agent
+/// instructions, and the size list changed by `lines`.
+fn consent_diff(lines: &str) -> String {
+    format!(
+        "diff --git a/docs/agents/review-code.md b/docs/agents/review-code.md\n+ENG-28\n\
+         diff --git a/{0} b/{0}\n{lines}",
+        review_bundle::size_list::SIZE_LIST
     )
-    .unwrap();
-    let root = testkit::repo_root();
-    let comments = serde_json::json!([{"author": "owner", "at": "t", "body": body}]);
-
-    let run = review_bundle_with(
-        out.path(),
-        &flags(&root, &root, &diff, out.path()),
-        &comments.to_string(),
-    );
-
-    assert_eq!(run.status.code(), Some(0));
-    let checked: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(out.path().join("checked.json")).unwrap())
-            .unwrap();
-    let eng_21: Vec<&serde_json::Value> = checked
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|f| f["body"].as_str().unwrap().contains("(ENG-21)"))
-        .collect();
-    assert_eq!(eng_21.len(), 1, "{checked}");
-    eng_21[0]["severity"].as_str().unwrap().to_owned()
 }
 
-#[test]
-fn the_executable_takes_consent_only_for_the_paths_a_comment_names() {
-    assert_eq!(eng_21_severity("Consent for `docs/agents/`."), "nit");
-    assert_eq!(
-        eng_21_severity("Consent for .github/ and the agent instructions."),
-        "blocking"
-    );
-}
-
-/// The severities of the ENG-34 size-list findings when the diff
-/// changes the size list by `lines` and the stakeholder's one comment
-/// reads `body`.
-fn size_list_severities(lines: &str, body: &str) -> Vec<String> {
+/// The severities of the findings that cite `id` when the diff is
+/// `diff` and the stakeholder consented to `consented`'s diffs.
+fn severities(diff: &str, consented: &str, id: &str) -> Vec<String> {
     let out = TempDir::new().unwrap();
-    let diff = out.path().join("pr.diff");
-    let list = review_bundle::size_list::SIZE_LIST;
-    fs::write(&diff, format!("diff --git a/{list} b/{list}\n{lines}")).unwrap();
+    let file = out.path().join("pr.diff");
+    fs::write(&file, diff).unwrap();
     let root = testkit::repo_root();
-    let comments = serde_json::json!([{"author": "owner", "at": "t", "body": body}]);
+    let files = review_bundle::consent::digests(consented);
+    let comments = serde_json::json!([{"author": "owner", "at": "t", "files": files}]);
 
     let run = review_bundle_with(
         out.path(),
-        &flags(&root, &root, &diff, out.path()),
+        &flags(&root, &root, &file, out.path()),
         &comments.to_string(),
     );
 
     assert_eq!(run.status.code(), Some(0));
-    let checked: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(out.path().join("checked.json")).unwrap())
-            .unwrap();
-    checked
+    let read = |name: &str| -> serde_json::Value {
+        serde_json::from_str(&fs::read_to_string(out.path().join(name)).unwrap()).unwrap()
+    };
+    // What a later /consent names: the diffs as they are.
+    let consentable = read("consent.json");
+    assert_eq!(
+        consentable["docs/agents/review-code.md"],
+        review_bundle::consent::digests(diff)["docs/agents/review-code.md"]
+    );
+    read("checked.json")
         .as_array()
         .unwrap()
         .iter()
-        .filter(|f| f["path"] == list && f["body"].as_str().unwrap().contains("(ENG-34)"))
+        .filter(|f| f["body"].as_str().unwrap().contains(id))
         .map(|f| f["severity"].as_str().unwrap().to_owned())
         .collect()
 }
 
 #[test]
-fn the_executable_blocks_a_lengthened_size_list_until_a_comment_names_it() {
-    let raised = "-crates/a/src/lib.rs 1100\n+crates/a/src/lib.rs 1101\n";
-    let lowered = "-crates/a/src/lib.rs 1100\n+crates/a/src/lib.rs 1099\n";
-    let names_it = "consenting: tooling/engineering/oversize.txt";
+fn the_executable_takes_consent_only_for_the_diffs_it_names() {
+    let diff = consent_diff("");
+    let edited = diff.replace("+ENG-28", "+ENG-29");
 
-    assert_eq!(size_list_severities(raised, "looks fine"), ["blocking"]);
-    assert_eq!(size_list_severities(raised, names_it), ["nit"]);
-    assert!(size_list_severities(lowered, "looks fine").is_empty());
+    assert_eq!(severities(&diff, &diff, "(ENG-21)"), ["nit"]);
+    assert_eq!(severities(&edited, &diff, "(ENG-21)"), ["blocking"]);
+}
+
+#[test]
+fn the_executable_blocks_a_lengthened_size_list_until_consented() {
+    let raised = consent_diff("-crates/a/src/lib.rs 1100\n+crates/a/src/lib.rs 1101\n");
+    let lowered = consent_diff("-crates/a/src/lib.rs 1100\n+crates/a/src/lib.rs 1099\n");
+
+    assert_eq!(severities(&raised, "", "(ENG-34)"), ["blocking"]);
+    assert_eq!(severities(&raised, &raised, "(ENG-34)"), ["nit"]);
+    assert!(severities(&lowered, "", "(ENG-34)").is_empty());
 }
 
 #[test]

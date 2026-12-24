@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 
+use review_bundle::consent::Consent;
 use review_bundle::{Class, Snapshot, analyse, diff, render};
 
 fn tree() -> Snapshot {
@@ -59,7 +60,7 @@ fn the_repository_reads_and_compares_equal_to_itself() {
         &t,
         &t,
         "diff --git a/docs/testing.md b/docs/testing.md\n",
-        &[],
+        &Consent::default(),
     );
 
     assert_eq!(got.class, Class::Light);
@@ -75,7 +76,7 @@ fn an_invariant_edit_without_its_record_is_a_blocking_finding() {
         &t,
         &t,
         "diff --git a/docs/srs/invariants.md b/docs/srs/invariants.md\n",
-        &[],
+        &Consent::default(),
     );
 
     assert_eq!(got.class, Class::Deep);
@@ -91,7 +92,12 @@ fn an_invariant_edit_without_its_record_is_a_blocking_finding() {
         got.findings
     );
 
-    let owned = analyse(&t, &t, "diff --git a/CLAUDE.md b/CLAUDE.md\n", &[]);
+    let owned = analyse(
+        &t,
+        &t,
+        "diff --git a/CLAUDE.md b/CLAUDE.md\n",
+        &Consent::default(),
+    );
     assert!(
         owned.findings.iter().any(|f| f.body.contains("(ENG-21)")),
         "{:?}",
@@ -104,7 +110,7 @@ fn the_requirements_eng_29_marks_follow_its_text() {
     let base = tree();
     let (head, path) = with_requirement_edited(&base, "PRV-11");
 
-    let got = analyse(&base, &head, &header(&path), &[]);
+    let got = analyse(&base, &head, &header(&path), &Consent::default());
 
     assert!(
         got.findings
@@ -134,7 +140,7 @@ fn the_requirements_i2_and_i4_rest_on_are_guarded_by_eng_29() {
     for id in &ids {
         let (head, path) = with_requirement_edited(&base, id);
 
-        let got = analyse(&base, &head, &header(&path), &[]);
+        let got = analyse(&base, &head, &header(&path), &Consent::default());
 
         assert!(
             got.findings

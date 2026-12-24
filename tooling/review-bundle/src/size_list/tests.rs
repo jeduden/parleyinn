@@ -1,4 +1,5 @@
 use super::*;
+use crate::analysis::HOW_TO_CONSENT;
 
 /// A diff of the size list with `lines`, each with its sign.
 fn diff_of(lines: &str) -> String {
@@ -62,22 +63,20 @@ fn a_lengthened_size_list_blocks_until_a_comment_names_it() {
         })
     };
 
-    assert_eq!(
-        finding(
-            BLOCKING,
+    let body = |comment: &str| {
+        format!(
             "this change lengthens the size list (ENG-34): it adds or raises new.rs, \
-             raised.rs, and no stakeholder comment names tooling/engineering/oversize.txt, \
-             consenting to it"
-        ),
+             raised.rs, and {comment} the diff of {SIZE_LIST}"
+        )
+    };
+    let waiting = format!("{HOW_TO_CONSENT}; no stakeholder /consent covers");
+
+    assert_eq!(
+        finding(BLOCKING, &body(&waiting)),
         super::finding(&diff, false)
     );
     assert_eq!(
-        finding(
-            NIT,
-            "this change lengthens the size list (ENG-34): it adds or raises new.rs, \
-             raised.rs, and a stakeholder comment names tooling/engineering/oversize.txt, \
-             consenting to it"
-        ),
+        finding(NIT, &body("a stakeholder's /consent covers")),
         super::finding(&diff, true)
     );
 }

@@ -1,30 +1,27 @@
 //! What a pull request's evaluation runs: every component whose file,
-//! or whose suite's cases, differ between main's tree and the pull
-//! request's, each with its reason. The shared sections are expanded
-//! into each component's file, so a change to one reaches every
-//! component that includes it.
+//! whose suite's cases, or whose named skills, differ between main's
+//! tree and the pull request's, each with its reason. The shared
+//! sections are expanded into each component's file, so a change to one
+//! reaches every component that includes it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io;
 use std::path::Path;
 
-use review_bundle::owners;
+use review_bundle::consent::Consent;
 use serde::{Deserialize, Serialize};
 
 use crate::CASES;
 use crate::component::{self, file_of, suite_of};
-
-/// Where a tree names the stakeholder's paths.
-const CODEOWNERS: &str = ".github/CODEOWNERS";
+use crate::skill;
 
 /// One component to run, and why.
 ///
 /// Main's cases judge a component main already has, so a change cannot
 /// soften the cases that judge it. The exception is the stakeholder's
 /// to make (ENG-21): a case file the pull request changes, adds or
-/// removes is judged as the pull request has it once a stakeholder
-/// comment names it. [`consented`] sorts the case files that differ
+/// removes is judged as the pull request has it once the stakeholder's
+/// `/consent` covers its diff. [`consented`] sorts the case files that differ
 /// into the two lists; both stay empty for a component main holds no
 /// case for, which its own cases judge.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,10 +29,10 @@ pub struct Planned {
     pub component: String,
     pub reason: String,
     /// The case files of its suite that differ and that a stakeholder
-    /// comment names: the pull request's version of each judges.
+    /// `/consent` covers: the pull request's version of each judges.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub consented: Vec<String>,
-    /// Those no stakeholder comment names: main's version of each
+    /// Those no stakeholder `/consent` covers: main's version of each
     /// judges.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unconsented: Vec<String>,
@@ -60,8 +57,8 @@ impl Planned {
         let line = |how: &str, files: &[String]| {
             (!files.is_empty()).then(|| format!("{how}: {}", files.join(", ")))
         };
-        let theirs = "the pull request's version judges, a stakeholder comment names it";
-        let mains = "main's version judges, no stakeholder comment names it";
+        let theirs = "the pull request's version judges, a stakeholder /consent covers it";
+        let mains = "main's version judges, no stakeholder /consent covers it";
 
         [
             line(theirs, &self.consented),
@@ -110,6 +107,9 @@ pub fn between(base: &Path, head: &Path) -> Result<Vec<Planned>, String> {
             None if files(&base.join(&cases))? != files(&head.join(&cases))? => {
                 Some("cases changed")
             }
+            None if skills_changed(base, head, after.as_deref())? => {
+                Some("a skill it names changed")
+            }
             None => None,
         };
         match (reason, before, after) {
@@ -140,37 +140,45 @@ pub fn between(base: &Path, head: &Path) -> Result<Vec<Planned>, String> {
     Ok(out)
 }
 
+/// Whether a skill the component, whose file reads `text` in `head`,
+/// names holds other files there than in `base`.
+fn skills_changed(base: &Path, head: &Path, text: Option<&str>) -> Result<bool, String> {
+    let named = text
+        .and_then(|t| adr::front_matter(t).ok())
+        .and_then(|(fields, _)| fields.get("skills").map(|v| skill::listed(v)))
+        .unwrap_or_default();
+    for name in named {
+        if skill::files(base, &name)? != skill::files(head, &name)? {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
+
 /// `planned`, each with the case files of its suite that differ between
 /// main's tree `base` and the pull request's `head` sorted by consent:
-/// those a comment of `consents` names, by the patterns `base`'s
-/// CODEOWNERS assigns (ENG-21), and those none names.
+/// those whose diff `consent` covers, `digests` holding each diff's
+/// digest (ENG-21), and the rest.
 ///
 /// # Errors
 ///
-/// Fails when `base`'s CODEOWNERS or a case directory cannot be read.
+/// Fails when a case directory cannot be read.
 pub fn consented(
     base: &Path,
     head: &Path,
     planned: Vec<Planned>,
-    consents: &[String],
+    consent: &Consent,
+    digests: &BTreeMap<String, String>,
 ) -> Result<Vec<Planned>, String> {
-    let owners_file = base.join(CODEOWNERS);
-    let patterns = match fs::read_to_string(&owners_file) {
-        Ok(text) => owners::patterns(&text),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(format!("read {}: {e}", owners_file.display())),
-    };
     planned
         .into_iter()
         .map(|mut p| {
             let dir = format!("{CASES}/{}", suite_of(&p.component));
-            let named = |file: &String| {
-                let path = format!("{dir}/{file}");
-                consents.iter().any(|c| owners::names(&patterns, c, &path))
-            };
+            let covered = |file: &String| consent.covers(&format!("{dir}/{file}"), digests);
             (p.consented, p.unconsented) = changed_cases(&base.join(&dir), &head.join(&dir))?
                 .into_iter()
-                .partition(named);
+                .partition(covered);
 
             Ok(p)
         })

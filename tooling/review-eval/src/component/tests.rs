@@ -397,3 +397,56 @@ fn model_of_reads_the_model_a_component_runs_on() {
     // says why.
     assert_eq!(model_of("lang-rust", "rust v1\n"), "");
 }
+
+/// Names the skill `review` in `lang-rust`'s front matter of `dir`.
+fn name_skills(dir: &TempDir, value: &str) {
+    let path = dir.path().join(".claude/agents/lang-rust.md");
+    let text = fs::read_to_string(&path).unwrap();
+    let named = text.replace(
+        "maxTurns: 20\n",
+        &format!("maxTurns: 20\nskills: {value}\n"),
+    );
+    fs::write(path, named).unwrap();
+}
+
+#[test]
+fn load_reads_the_skills_an_agent_names_from_its_tree() {
+    let dir = tree();
+    name_skills(&dir, "review");
+
+    let got = load(dir.path(), "lang-rust").unwrap();
+
+    assert_eq!(got.skills.len(), 1);
+    assert_eq!(got.skills[0].text, "# review\n");
+    assert!(got.definition().ends_with("# review\n"));
+}
+
+#[test]
+fn load_refuses_an_agent_that_names_a_missing_skill() {
+    let dir = tree();
+    name_skills(&dir, "review, gone");
+
+    let err = load(dir.path(), "lang-rust").unwrap_err();
+
+    assert_eq!(
+        err,
+        ".claude/agents/lang-rust.md: names the skill gone, but no file \
+         .claude/skills/gone/SKILL.md is there"
+    );
+}
+
+#[test]
+fn a_skill_that_asks_for_one_finding_per_line_holds_the_agent_to_it() {
+    let dir = tree();
+    let agent = dir.path().join(".claude/agents/review-code.md");
+    let named = fs::read_to_string(&agent)
+        .unwrap()
+        .replace("maxTurns: 40\n", "maxTurns: 40\nskills: review\n");
+    fs::write(agent, named).unwrap();
+    let skill = dir.path().join(".claude/skills/review/SKILL.md");
+    assert!(!load(dir.path(), "review-code").unwrap().strict_lines);
+
+    fs::write(skill, "findings, each on one line.\n").unwrap();
+
+    assert!(load(dir.path(), "review-code").unwrap().strict_lines);
+}

@@ -227,6 +227,14 @@ pub fn pins_block(pin_lines: &[TrustedText], omitted: &[TrustedText]) -> Trusted
     delimited(pin_lines, omitted, &[])
 }
 
+/// Whether `block` is over `max_model_tokens`, the restore block limit
+/// (INJ-07). A block holds no landmark detail yet, so nothing in it is
+/// the limit's to remove: the caller keeps it whole and notes it.
+#[must_use]
+pub fn over_limit(block: &TrustedText, max_model_tokens: u64) -> bool {
+    estimate(block.as_str()) > max_model_tokens
+}
+
 /// The block's delimiters around the pin lines, under their heading,
 /// the `omitted` lines and `tail`.
 fn delimited(
