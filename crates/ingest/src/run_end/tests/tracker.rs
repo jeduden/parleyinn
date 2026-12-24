@@ -642,6 +642,27 @@ fn spans_read_page_by_page_are_those_of_the_whole_logs() {
 }
 
 #[test]
+fn each_line_a_purge_erased_is_counted_parsed_or_not() {
+    let mut held = Held::new();
+    let main = held.ingest_reported("s");
+    let unparsed = event(EventKind::UnparsedLine, json!({"line": 3, "text": "x"}));
+    held.store.append(main, &[unparsed]).unwrap();
+    held.observe(main, "SessionEnd", "s", 2);
+    let runs: BTreeSet<WriterId> = held.logs().iter().map(|l| l.writer).collect();
+    assert_eq!(held.spans().unwrap().purged, 0);
+
+    for writer in runs {
+        held.sql(&format!(
+            "UPDATE events SET content = NULL, commitment_key = NULL WHERE writer = '{writer}'"
+        ));
+    }
+
+    // Three lines that parsed and one that did not; an observation that
+    // a purge erased is no line.
+    assert_eq!(held.spans().unwrap().purged, 4);
+}
+
+#[test]
 fn spans_rest_on_the_record_alone_not_on_the_runs_ingest_keeps() {
     let held = Held::reported();
     let kept = held.spans().unwrap();

@@ -203,7 +203,8 @@ fn a_quarantine_that_does_not_read_fails_the_list() {
 
 #[test]
 fn a_purged_line_s_lost_marks_are_said() {
-    let (process, device) = ingested(TYPED);
+    // One line that parses and one that does not: a purge erases both.
+    let (process, device) = ingested(&format!("{TYPED}x\n"));
     database(&process)
         .execute(
             "UPDATE events SET content = NULL, commitment_key = NULL WHERE writer != ?1",
@@ -217,7 +218,7 @@ fn a_purged_line_s_lost_marks_are_said() {
     assert_eq!(out, "no span is listed\n");
     assert_eq!(
         err,
-        "parinn landmark list: 1 purged transcript lines start and name no span\n"
+        "parinn landmark list: 2 purged transcript lines start and name no span\n"
     );
 }
 

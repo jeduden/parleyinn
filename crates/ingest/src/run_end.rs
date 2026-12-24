@@ -370,9 +370,7 @@ pub fn spans(store: &Store, keys: &DeviceKeys, ends: &[RunEnd]) -> Result<Read, 
     for writer in own_runs(store, keys)? {
         let mut first = None;
         visit(store, writer, 0, &mut |event| {
-            purged += usize::from(
-                event.content.is_none() && event.link.header.kind == EventKind::TranscriptLine,
-            );
+            purged += usize::from(purged_line(event));
             let (seq, marks) = marked(event);
             first = first.take().or_else(|| marks.run.clone());
             index.take(writer, seq, marks);
@@ -394,6 +392,14 @@ pub fn spans(store: &Store, keys: &DeviceKeys, ends: &[RunEnd]) -> Result<Read, 
         spans: spans.arranged(),
         purged,
     })
+}
+
+/// Whether the stored event is a transcript line, parsed or not, whose
+/// content a purge erased.
+fn purged_line(event: &Stored) -> bool {
+    let kind = event.link.header.kind;
+
+    event.content.is_none() && matches!(kind, EventKind::TranscriptLine | EventKind::UnparsedLine)
 }
 
 /// Hands each event of `writer`'s log after seq `after`, 0 for its
