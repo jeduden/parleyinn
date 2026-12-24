@@ -750,6 +750,47 @@ fn status_says_whether_capture_is_on_and_which_command_turns_it_on() {
     assert_eq!(capture(), "on");
 }
 
+/// ADM-02: what keeps status from showing the rest, as the device key
+/// `parinn uninstall` removed or a configuration that fails validation,
+/// does not keep it from saying that capture is off.
+#[test]
+fn a_status_that_fails_still_says_that_capture_is_off() {
+    let keyless = Process::new();
+    let remove = ["uninstall", "--remove", "device-key"];
+    assert_eq!(keyless.invoke(&remove, &DEV).0, EXIT_OK);
+    let misconfigured = with_capture_off();
+    misconfigured.configure("recal.max_k = 10\n");
+
+    for (p, code) in [(&keyless, EXIT_FAILURE), (&misconfigured, EXIT_USAGE)] {
+        for args in [&["status"][..], &["status", "--json"]] {
+            let (failed, out, err) = p.invoke(args, &DEV);
+
+            assert_eq!((failed, out.as_str()), (code, ""), "{args:?}: {err}");
+            let said: Vec<&str> = err.lines().collect();
+            let [why, off] = said[..] else {
+                panic!("why it failed, then that capture is off: {err}");
+            };
+            assert!(why.starts_with("parinn status: "), "{why}");
+            assert_eq!(
+                off,
+                "parinn status: capture: off, so this node's hook handlers and MCP servers \
+                 record none of its runs' events (parinn capture on turns it on)"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_status_that_fails_while_capture_is_on_says_nothing_of_it() {
+    let p = with_a_run();
+    std::fs::remove_file(p.parinn_home().join("keys/device.key")).unwrap();
+
+    let (code, _, err) = p.invoke(&["status"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(!err.contains("capture"), "{err}");
+}
+
 #[test]
 fn a_refusal_the_audit_log_cannot_take_is_still_reported() {
     let mut p = Process::new();
