@@ -511,6 +511,38 @@ fn a_second_declared_intent_is_refused_at_each_acceptance_and_the_rest_is_pinned
 }
 
 #[test]
+fn a_declared_pin_held_beside_an_intent_of_its_text_is_not_refused() {
+    let p = Process::new();
+    p.configure(ONE_DECLARED);
+    accepted(&p);
+    let room = listed(&p)[0]["room"].as_str().unwrap().to_owned();
+    let (code, _, err) = p.invoke(&["intent", "set", &room, "Run the tests"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let before = listed(&p);
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert_eq!(listed(&p), before);
+}
+
+#[test]
+fn a_declared_intent_since_edited_is_not_refused_at_the_next_acceptance() {
+    let p = Process::new();
+    p.configure(&format!("{ONE_DECLARED}type = \"intent\"\n"));
+    accepted(&p);
+    let at = listed(&p)[0]["address"].as_str().unwrap().to_owned();
+    let (code, _, err) = p.invoke(&["pin", "edit", &at, "Run every test"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let before = listed(&p);
+
+    let (code, _, err) = p.invoke(&["configuration", "accept"], &DEV);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert_eq!(listed(&p), before);
+}
+
+#[test]
 fn a_store_that_takes_no_pin_act_fails_the_acceptance_after_its_own_act() {
     let p = Process::new();
     p.configure("[configuration_pin.a]\ntext = \"Run the tests\"\n");

@@ -399,8 +399,11 @@ pub(crate) fn place_declared(
     let mut placed: Vec<String> = Vec::new();
     for (slot, add) in declared_adds(settings) {
         let declared_before = before.iter().any(|(s, b)| *s == slot && b.text == add.text);
-        match held.iter().find(|p| p.text == add.text) {
-            Some(p) if p.pin_type != add.pin_type || p.priority != add.priority => {
+        let differs = |p: &&Pin| p.pin_type != add.pin_type || p.priority != add.priority;
+        // Of the pins with its text, the declared pin itself comes first.
+        let same_text = held.iter().filter(|p| p.text == add.text);
+        match same_text.min_by_key(differs) {
+            Some(p) if differs(&p) => {
                 // Audited and counted: only an unpin then a new pin changes
                 // either (PIN-04).
                 rejected(
