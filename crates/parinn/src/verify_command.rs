@@ -308,7 +308,7 @@ pub(crate) fn verified_line(
             "order": r.full_order(),
             "seats": seats_json(&r.seats),
             "open_segments": segments::open_json(&r.open_segments),
-            "void_create_room_acts": full(r, &r.void_create_room_acts),
+            "void_create_room_acts": r.full_void_create_room_acts(),
             "short_sources": incomplete.short,
             "pending_purges": checks.unfinished,
             "index_checked": index_checked,
@@ -363,18 +363,6 @@ pub(crate) fn verified_line(
     )
 }
 
-/// Each of `addresses` of `r`'s record in full.
-fn full(r: &Report, addresses: &[record::id::Address]) -> Vec<String> {
-    addresses
-        .iter()
-        .map(|a| {
-            r.rooms
-                .get(&a.writer)
-                .map_or_else(|| a.to_string(), |room| a.full(room))
-        })
-        .collect()
-}
-
 /// What `parinn verify` adds for the void create room acts, each naming a
 /// room id its seat's first key does not derive: nothing when there is
 /// none (LANE-35).
@@ -385,7 +373,7 @@ fn void_text(r: &Report) -> String {
 
     format!(
         "; void create room acts, each naming a room id its seat's first key does not derive: {}",
-        full(r, &r.void_create_room_acts).join(", ")
+        r.full_void_create_room_acts().join(", ")
     )
 }
 

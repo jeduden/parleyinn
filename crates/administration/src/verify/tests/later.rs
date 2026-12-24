@@ -580,6 +580,7 @@ fn a_purged_create_room_act_naming_a_room_its_seat_does_not_derive_is_still_void
     let report = verify(&f.store, &f.node.device().public()).unwrap();
 
     assert_eq!(report.void_create_room_acts, [act]);
+    assert_eq!(report.full_void_create_room_acts(), [act.full(&room)]);
 }
 
 #[test]

@@ -98,10 +98,10 @@ pub struct SeatReport {
 }
 
 impl Report {
-    /// The causal order, each event by its full address.
-    #[must_use]
-    pub fn full_order(&self) -> Vec<String> {
-        self.order
+    /// Each of `addresses` by its full address, or as it is when the
+    /// report names no room for its writer.
+    fn full(&self, addresses: &[Address]) -> Vec<String> {
+        addresses
             .iter()
             .map(|a| {
                 self.rooms
@@ -109,6 +109,18 @@ impl Report {
                     .map_or_else(|| a.to_string(), |r| a.full(r))
             })
             .collect()
+    }
+
+    /// The causal order, each event by its full address.
+    #[must_use]
+    pub fn full_order(&self) -> Vec<String> {
+        self.full(&self.order)
+    }
+
+    /// The void create room acts, each by its full address.
+    #[must_use]
+    pub fn full_void_create_room_acts(&self) -> Vec<String> {
+        self.full(&self.void_create_room_acts)
     }
 }
 
