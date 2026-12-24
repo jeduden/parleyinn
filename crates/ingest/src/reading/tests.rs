@@ -48,8 +48,6 @@ fn a_transaction_holds_one_writer_s_consecutive_lines() {
     ];
 
     assert_eq!(transactions(&ends, &BTreeSet::new()), [0..3, 3..4, 4..5]);
-    assert_eq!(last_of_each_writer(&ends)[&a], 4);
-    assert_eq!(last_of_each_writer(&ends)[&b], 3);
     assert!(transactions(&[], &BTreeSet::new()).is_empty());
 }
 

@@ -1,6 +1,7 @@
 use record::id::{Address, RoomId, Seq};
 
 use super::*;
+use crate::reading::found::Tally;
 
 #[test]
 fn the_directory_s_other_transcripts_give_their_uuids() {
@@ -292,7 +293,9 @@ fn a_background_end_line_notes_the_call_it_ends_and_one_that_does_not_read_is_dr
     plan.ending(&json!({"type": "user"}), &redactor());
 
     assert_eq!(plan.completions, [(1, "toolu_9".to_owned())]);
-    let drifts = plan.found.tally(None).drifts;
+    let mut tally = Tally::default();
+    plan.found.tally(None, &mut tally);
+    let drifts = tally.drifts;
     assert_eq!(drifts.len(), 1, "{drifts:?}");
     assert!(drifts[0].contains("2.1.296"), "{drifts:?}");
 }
@@ -354,7 +357,8 @@ fn a_recall_result_of_an_erased_event_is_a_copy_and_any_other_line_naming_it_onl
     let own = Provenance::Mcp("parinn".to_owned());
     let of = |class: &Provenance, text: &str| {
         let pair = testkit::transcript::mcp_pair("mcp__parinn__event_get", 1, text).unwrap();
-        copied(&store, class, &pair[1].to_string()).unwrap()
+        let named = named_events(class, &pair[1].to_string(), None).unwrap();
+        copied(&store, &named).unwrap()
     };
 
     let erased = envelope(&[(1, "")]);
@@ -369,4 +373,77 @@ fn a_recall_result_of_an_erased_event_is_a_copy_and_any_other_line_naming_it_onl
     assert_eq!(of(&own, &page), Some(Copied::Possibly));
     let both = envelope(&[(2, &erased), (1, "")]);
     assert_eq!(of(&own, &both), Some(Copied::Recalled));
+}
+
+/// A plan with every field filled, its one line a long one in `dir`.
+fn full(dir: &testkit::TempDir) -> Plan {
+    let path = dir.path().join("t.jsonl");
+    std::fs::write(&path, "x\n").unwrap();
+    let long = read::Long {
+        offset: 0,
+        length: 2,
+        digest: record::digest::Digest::of(&[b"x\n"]),
+        terminated: true,
+    };
+    let (text, _) = LongText::redact(&path, dir.path(), &long, &redactor()).unwrap();
+    let writer = WriterId::derive(&[1; 32]);
+    let place = Place {
+        line: 1,
+        offset: 0,
+        length: 2,
+        uuid: None,
+    };
+
+    Plan {
+        events: vec![NewEvent {
+            kind: EventKind::TranscriptLine,
+            provenance: Provenance::HarnessText,
+            content: json!({}),
+            commitment_key: CommitmentKey::from_bytes([7; 32]),
+            transcript_timestamp: None,
+        }],
+        places: vec![place.clone()],
+        ends: vec![(writer, true, 2)],
+        hold: true,
+        found: Findings::default(),
+        refused_places: vec![place],
+        refused_to: Some((1, 2)),
+        prompts: vec![(0, "p1".to_owned(), Outcome::Matched)],
+        completions: vec![(0, "toolu_1".to_owned())],
+        unread: vec![crate::UnreadSource {
+            name: "t2".to_owned(),
+            why: "why".to_owned(),
+        }],
+        long: BTreeMap::from([(0, text)]),
+    }
+}
+
+#[test]
+fn a_cleared_plan_holds_no_line_and_keeps_what_the_whole_ingest_reports() {
+    let dir = testkit::TempDir::new().unwrap();
+    let mut plan = full(&dir);
+
+    plan.clear();
+
+    // Every field is named here, so one added to the plan does not build
+    // until it is said whether `clear` takes it.
+    let Plan {
+        events,
+        places,
+        ends,
+        refused_places,
+        refused_to,
+        long,
+        hold,
+        unread,
+        // What was found of the lines and what they say in the device
+        // seat is `keep`'s to take.
+        found: _,
+        prompts: _,
+        completions: _,
+    } = plan;
+    assert!(events.is_empty() && places.is_empty() && ends.is_empty());
+    assert!(refused_places.is_empty() && refused_to.is_none() && long.is_empty());
+    assert!(hold);
+    assert_eq!(unread.len(), 1);
 }

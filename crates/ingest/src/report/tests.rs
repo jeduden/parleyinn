@@ -105,6 +105,37 @@ fn a_report_of_a_read_that_went_on_counts_what_the_read_before_it_recorded() {
     assert_eq!(both, want);
 }
 
+/// I6: the first failure is why the ingest stopped, and the next is said
+/// beside it.
+#[test]
+fn an_ingest_that_failed_reports_what_it_recorded_beside_its_failures() {
+    let failed = |what: &str| IngestError::Waits {
+        name: what.to_owned(),
+    };
+    let recorded = || report(1, "a", vec![run(1, 1)]);
+    for (failures, beside) in [
+        (vec![failed("first")], None),
+        (vec![failed("first"), failed("next")], Some("next")),
+        (["first", "next", "last"].map(failed).into(), Some("next")),
+    ] {
+        let IngestError::Partial {
+            report,
+            lines,
+            source,
+            follow_failure,
+        } = ended(recorded(), 5, failures).unwrap_err()
+        else {
+            panic!("{beside:?}");
+        };
+
+        assert_eq!((*report, lines), (recorded(), 5));
+        assert_eq!(source.to_string(), failed("first").to_string());
+        let beside = beside.map(|what| failed(what).to_string());
+        assert_eq!(follow_failure.map(|e| e.to_string()), beside);
+    }
+    assert_eq!(ended(recorded(), 5, Vec::new()).unwrap(), recorded());
+}
+
 /// A read cut short once `report` said what it recorded, of `lines`.
 fn cut_short(report: Ingested, lines: usize) -> IngestError {
     IngestError::Partial {

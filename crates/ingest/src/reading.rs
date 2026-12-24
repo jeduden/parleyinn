@@ -10,39 +10,25 @@ use administration::home::Home;
 use administration::node::Node;
 use key::certificate::SeatCertificate;
 use key::random::{Entropy, draw};
+use provenance::Classifier;
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
-use record::id::{Address, SeatId, WriterId};
+use record::id::{Address, WriterId};
 use redaction::Redactor;
-use redaction::account::HarnessAccountIdentifiers;
 use serde_json::{Value, json};
-use store::source::Zeroed;
-use store::{Held, IngestedRun, NewEvent, Place, Position, Source, Store};
+use store::{Held, IngestedRun, NewEvent, Place, Source, Store};
+use transcript::shape::Shapes;
 
 use crate::live::RunSeats;
 use crate::observed::{self, Observed};
 use crate::prompt::Outcome;
-use crate::read::{self, Line};
 use crate::run::{Defaults, RunKey};
+use crate::survey::Survey;
 
-use self::found::Tally;
+use self::appending::{Appending, Followed, Planning};
 use self::plan::{Plan, Planner, Read};
-use self::resume::{Resume, as_index};
+use self::resume::Resume;
 use crate::{IngestError, Ingested, Inputs, RunReport};
-
-/// `redactor`, also redacting the harness account identifiers `lines`
-/// name.
-fn with_account_identifiers(
-    redactor: &Redactor,
-    lines: &[Line<'_>],
-) -> Result<Redactor, IngestError> {
-    let mut ids = HarnessAccountIdentifiers::default();
-    lines.iter().for_each(|l| ids.learn(l.text));
-
-    redactor
-        .with_identifiers(&ids)
-        .map_err(IngestError::Redaction)
-}
 
 /// Who records what an ingest reads, and in which seats.
 pub(crate) enum Recorder<'r> {
@@ -54,202 +40,179 @@ pub(crate) enum Recorder<'r> {
     Live(&'r mut RunSeats),
 }
 
-/// Ingests the transcript at `path`, whose text is `text`, as
-/// [`crate::ingest_with`] describes, `recorder` recording it.
+/// Ingests the transcript `survey` surveyed, as [`crate::ingest_with`]
+/// describes, `recorder` recording it: a window of its lines at a time,
+/// each planned and appended before the next is read, then what the lines
+/// say of the whole in the device seat. Cut short part way, by a purge or
+/// a failure, it reports what it did record beside the error: the next
+/// read goes on past those lines, so nothing else would (REC-03, I6).
 pub(crate) fn ingest(
     home: &Home,
-    path: &Path,
-    text: &str,
+    survey: &Survey,
     redactor: &Redactor,
     inputs: &Inputs,
     recorder: &mut Recorder<'_>,
     entropy: &mut dyn Entropy,
 ) -> Result<Ingested, IngestError> {
-    let lines = read::lines(text);
-    let redactor = with_account_identifiers(redactor, &lines)?;
-    home.create().map_err(IngestError::Admin)?;
-    let mut store = open_store(home, inputs)?;
-    let node = Node::open(home, &mut store, entropy).map_err(IngestError::Admin)?;
+    let path = survey.path();
+    let redactor = redactor
+        .with_identifiers(&survey.identifiers)
+        .map_err(IngestError::Redaction)?;
+    let (mut store, node) = started(home, inputs, entropy)?;
     let observed = Observed::load(&store)?;
     let mut inputs = inputs.clone();
     inputs.forks.extend(observed.forks());
     let inputs = &inputs;
     let named = Named::of(path, &redactor);
     let live = matches!(recorder, Recorder::Live(_));
-    let resume = Resume::find(&mut store, &named, text.as_bytes(), &lines, &redactor, live)?;
-    let parsed: Vec<Value> = lines
-        .iter()
-        .map(|l| serde_json::from_str(l.text).unwrap_or(Value::Null))
-        .collect();
+    let spools = &home.store().with_file_name("");
+    let long = (spools.as_path(), inputs.longest());
+    let resume = Resume::find(&mut store, &named, survey, &redactor, live, long)?;
     let defaults = Defaults::of(path);
     let mut runs = Runs::load(&store, &named.path, recorder)?;
     let own = runs.ensure(&mut store, &node, home, &defaults.own(), entropy)?;
-    let mut planner = Planner::new(&store, &named, inputs, &resume.source, &runs)?;
-    let plan = planner.plan(
+    let seat = seat_of(&store, own)?;
+    let main = defaults.own().agent_id.is_none().then_some(own);
+    let session = defaults.own().harness_session;
+    let seen = Seen::of(&observed, &defaults, &session, main, (inputs, runs.live()));
+    let read = Read {
+        node: &node,
+        home,
+        defaults: &defaults,
+        redactor: &redactor,
+        last_of_run: &survey.last_of_run,
+        path,
+        spools,
+    };
+    let mut appending = Appending::new(&resume, survey);
+    let into = (&mut runs, &mut appending);
+    let Recording {
+        plan,
+        followed,
+        observed_live,
+        mut failures,
+    } = record(
         &mut store,
-        &mut runs,
-        &observed.session(&defaults.own().harness_session),
-        Read {
-            node: &node,
-            home,
-            lines: &lines,
-            parsed: &parsed,
-            from: resume.index,
-            defaults: &defaults,
-            redactor: &redactor,
-        },
+        survey,
+        &named,
+        &read,
+        (&seen, inputs),
+        into,
         entropy,
     )?;
-    let main = defaults.own().agent_id.is_none().then_some(own);
-    let seen = Seen {
-        observed: &observed,
-        session: &defaults.own().harness_session,
-        main,
-        interactive: inputs.interactive,
-        live: live_observations(&observed, &defaults, main, runs.live()),
-    };
-    let planned = plan.events_by_writer(plan.events.len());
-    let recording = Recording {
-        node: &node,
-        own: (own, seat_of(&store, own)?),
-        runs: reports(&store, own, &planned, &runs)?,
-        named,
-        resume,
-        plan,
-        seen,
-        now_ms: inputs.now_ms,
+
+    let runs = reports(&store, own, &appending.by_writer, &runs);
+    let runs = runs.unwrap_or_else(|e| {
+        failures.push(e);
+        Vec::new()
+    });
+    let (index_gaps, index_gaps_unread) = gaps(store.unreported_search_index_gaps());
+    let found = appending.tally;
+
+    let report = Ingested {
+        index_gaps,
+        index_gaps_unread,
+        witnessed_repeats: found.witnessed_repeats,
+        unread_sources: plan.unread,
+        refused: found.refused,
+        recall_results_refused: found.recall_results_refused,
+        possible_copies: appending.possible_copies,
+        unchecked: found.unchecked,
+        matched: followed.observed.matched,
+        prompt_conflicts: followed.observed.conflicts,
+        not_attended: followed.observed.not_attended,
+        observations: followed.observed.appended + observed_live,
+        writer: own,
+        seat,
+        room: node.personal_room(),
+        runs,
+        events: appending.landed,
+        generation: resume.source.generation,
+        new_generation: resume.new_generation,
+        held: appending.whole && plan.hold,
+        hold_started: followed.hold_started,
+        released: found.released,
+        references: found.references,
+        conflicts: found.conflicts,
+        owners_chosen: followed.owners_chosen,
+        redactions: found.redactions,
+        scan_limited: found.scan_limited,
+        unparsed: found.unparsed,
+        drifts: found.drifts,
+        redacted_path: named.redacted_path,
+        name: named.name,
     };
 
-    recording.record(&mut store, text.as_bytes(), entropy)
+    crate::report::ended(report, appending.lines, failures)
 }
 
-/// One ingest whose lines are planned: what is left is to record them.
-struct Recording<'i> {
-    node: &'i Node,
-    named: Named,
-    resume: Resume,
-    /// The writer of the transcript's own run, and its seat.
-    own: (WriterId, SeatId),
-    /// A report of each run it appends to, were it to append them all.
-    runs: Vec<RunReport>,
+/// What [`record`] recorded.
+struct Recording {
+    /// The last window's plan, with the hold it left and what no window
+    /// could read.
     plan: Plan,
-    seen: Seen<'i>,
-    now_ms: u64,
+    followed: Followed,
+    /// How many hook observations went to the main run's run seat.
+    observed_live: usize,
+    /// What failed once it had begun to record, in order.
+    failures: Vec<IngestError>,
 }
 
-/// What an ingest recorded of the lines it appended beside them.
-#[derive(Debug, Default)]
-struct Followed {
-    hold_started: bool,
-    owners_chosen: usize,
-    observed: Recorded,
-}
-
-impl Recording<'_> {
-    /// Records the planned lines of `bytes` in `store`, then what follows
-    /// from them. Cut short part way, by a purge or a failure, what
-    /// follows from the lines it did record is recorded all the same,
-    /// and the error reports both: the next read goes on past those
-    /// lines, so nothing else would (REC-03, I6).
-    fn record(
-        mut self,
-        store: &mut Store,
-        bytes: &[u8],
-        entropy: &mut dyn Entropy,
-    ) -> Result<Ingested, IngestError> {
-        let (resume, plan, seen) = (&self.resume, &self.plan, &self.seen);
-        let mut landed = Landed::default();
-        let appended = append(store, resume, bytes, plan, seen, &mut landed, entropy);
-        let found = std::mem::take(&mut self.plan.found).tally(landed.short());
-        let mut followed = Followed::default();
-        let follows = self.follow(store, &landed, &found.chosen, &mut followed, entropy);
-        let lines = self.plan.events.len();
-        let report = self.report(store, &landed, found, followed);
-        let (source, follow_failure) = match (appended, follows) {
-            (Ok(()), Ok(())) => return Ok(report),
-            (Ok(()), Err(source)) => (source, None),
-            (Err(source), follows) => (source, follows.err()),
-        };
-
-        Err(IngestError::Partial {
-            report: Box::new(report),
-            lines,
-            source: Box::new(source),
-            follow_failure: follow_failure.map(Box::new),
-        })
-    }
-
-    /// Records what follows from the lines that `landed`, `followed`
-    /// saying how far it came: the hold the last of them all ends at,
-    /// the repeat owners `chosen`, and what the hook observations tell.
-    fn follow(
-        &self,
-        store: &mut Store,
-        landed: &Landed,
-        chosen: &BTreeSet<(WriterId, WriterId)>,
-        followed: &mut Followed,
-        entropy: &mut dyn Entropy,
-    ) -> Result<(), IngestError> {
-        if landed.whole {
-            let (source, held) = (&self.resume.source, self.plan.hold);
-            followed.hold_started = hold(store, source, held, self.now_ms)?;
-        }
-        followed.owners_chosen = choose_owners(store, self.node, chosen, entropy)?;
-        followed.observed =
-            record_observed(store, self.node, &self.seen, &self.plan, landed, entropy)?;
-
-        Ok(())
-    }
-
-    /// The report of what `landed`, what was `found` of it and what
-    /// `followed` from it.
-    fn report(self, store: &Store, landed: &Landed, found: Tally, followed: Followed) -> Ingested {
-        let events = landed.addresses.len();
-        let appended = self.plan.events_by_writer(events);
-        let (writer, seat) = self.own;
-        let mut runs = self.runs;
-        for run in &mut runs {
-            run.events = appended.get(&run.writer).copied().unwrap_or(0);
-        }
-        runs.retain(|run| run.writer == writer || run.events > 0);
-        let possible_copies = found.possible_copies.iter();
-        let possible_copies = possible_copies.filter_map(|i| landed.addresses.get(*i).copied());
-        let (index_gaps, index_gaps_unread) = gaps(store.unreported_search_index_gaps());
-
-        Ingested {
-            index_gaps,
-            index_gaps_unread,
-            witnessed_repeats: found.witnessed_repeats,
-            unread_sources: self.plan.unread,
-            refused: found.refused,
-            recall_results_refused: found.recall_results_refused,
-            possible_copies: possible_copies.collect(),
-            unchecked: found.unchecked,
-            matched: followed.observed.matched,
-            prompt_conflicts: followed.observed.conflicts,
-            not_attended: followed.observed.not_attended,
-            observations: followed.observed.appended + landed.observations,
-            writer,
-            seat,
-            room: self.node.personal_room(),
+/// Plans and appends every window of `survey`, then records in the device
+/// seat what the appended lines say. It fails when nothing was recorded;
+/// what failed after that, it returns with what was.
+fn record(
+    store: &mut Store,
+    survey: &Survey,
+    named: &Named,
+    read: &Read<'_>,
+    (seen, inputs): (&Seen<'_>, &Inputs),
+    (runs, appending): (&mut Runs<'_>, &mut Appending<'_>),
+    entropy: &mut dyn Entropy,
+) -> Result<Recording, IngestError> {
+    let shapes = Shapes::supported();
+    let session = seen.observed.session(seen.session);
+    let mut classifier = Classifier::new(&shapes, session, read.redactor);
+    let mut planner = Planner::new(store, named, inputs, appending.source, runs)?;
+    let mut observing = Observing::new(seen);
+    let mut plan = Plan::default();
+    let appended = appending.all(
+        store,
+        survey,
+        read,
+        &mut Planning {
+            planner: &mut planner,
+            classifier: &mut classifier,
             runs,
-            events,
-            generation: self.resume.source.generation,
-            new_generation: self.resume.new_generation,
-            held: landed.whole && self.plan.hold,
-            hold_started: followed.hold_started,
-            released: found.released,
-            references: found.references,
-            conflicts: found.conflicts,
-            owners_chosen: followed.owners_chosen,
-            redactions: found.redactions,
-            scan_limited: found.scan_limited,
-            unparsed: found.unparsed,
-            drifts: found.drifts,
-            redacted_path: self.named.redacted_path,
-            name: self.named.name,
-        }
-    }
+            plan: &mut plan,
+        },
+        &mut observing,
+        entropy,
+    );
+    let appended = match appended {
+        // Nothing was recorded, so nothing follows.
+        Err(e) if !appending.begun => return Err(e),
+        appended => appended,
+    };
+    // What the recorded lines say goes with them, though a later window
+    // failed: no ingest reads them again.
+    let mut followed = Followed::default();
+    let said = appending.say(
+        store,
+        read.node,
+        seen,
+        &plan,
+        inputs,
+        &mut followed,
+        entropy,
+    );
+
+    Ok(Recording {
+        plan,
+        followed,
+        observed_live: observing.appended,
+        failures: [appended.err(), said.err()].into_iter().flatten().collect(),
+    })
 }
 
 /// The gaps a lookup found, or none and why it failed: the events are
@@ -315,6 +278,19 @@ fn open_store(home: &Home, inputs: &Inputs) -> Result<Store, IngestError> {
         .with_payload_threshold(inputs.payload.payload_threshold)
         .with_marker_time(inputs.now_ms)
         .refusing_after_a_purge()?)
+}
+
+/// The store in `home` and its node, started first when it never has.
+fn started(
+    home: &Home,
+    inputs: &Inputs,
+    entropy: &mut dyn Entropy,
+) -> Result<(Store, Node), IngestError> {
+    home.create().map_err(IngestError::Admin)?;
+    let mut store = open_store(home, inputs)?;
+    let node = Node::open(home, &mut store, entropy).map_err(IngestError::Admin)?;
+
+    Ok((store, node))
 }
 
 /// The ingested runs of one transcript source, by the harness's agent
@@ -434,118 +410,6 @@ fn ingest_seat_of(store: &Store, writer: WriterId, node: &Node) -> Result<bool, 
     }))
 }
 
-/// What [`append`] appended, filled in as it goes, so that it holds
-/// what was recorded before an append that failed.
-#[derive(Debug, Default)]
-struct Landed {
-    /// The address of each line event.
-    addresses: Vec<Address>,
-    /// How many hook observations, live, in the main run's run seat.
-    observations: usize,
-    /// Whether every planned line was appended.
-    whole: bool,
-}
-
-impl Landed {
-    /// How many line events it appended when it was cut short, none when
-    /// it appended all.
-    fn short(&self) -> Option<usize> {
-        (!self.whole).then_some(self.addresses.len())
-    }
-}
-
-/// Appends `plan` to its writers a transaction at a time, each moving
-/// the source's position past the lines it covers, then records how many
-/// bytes the source held; `landed` holds what it appended so far. A
-/// transaction holds one writer's run of consecutive lines, at most a
-/// batch; its segments close at each turn end and subagent end, and
-/// after a writer's last line. Live, each hook observation `hooks` holds
-/// goes to the main run's run seat in a transaction of its own, before
-/// the first line its hook fired before (REC-13, REC-19).
-fn append(
-    store: &mut Store,
-    resume: &Resume,
-    bytes: &[u8],
-    plan: &Plan,
-    hooks: &Seen<'_>,
-    landed: &mut Landed,
-    entropy: &mut dyn Entropy,
-) -> Result<(), IngestError> {
-    let seen = bytes.len() as u64;
-    let purged = zeroed_spans(resume, plan);
-    let mut running = Zeroed::new(&purged);
-    running.update(
-        bytes
-            .get(..as_index(resume.source.position.offset))
-            .unwrap_or_default(),
-    );
-    let mut position = Position {
-        seen,
-        ..resume.source.position.clone()
-    };
-    let last = last_of_each_writer(&plan.ends);
-    // A segment closes at each turn end and subagent end, and after each
-    // writer's last line.
-    let closes: Vec<bool> = plan
-        .ends
-        .iter()
-        .enumerate()
-        .map(|(i, (writer, end, _))| *end || last.get(writer) == Some(&i))
-        .collect();
-    let mut observing = Observing::new(hooks);
-    let starts = observing.breaks(&plan.places);
-    for range in transactions(&plan.ends, &starts) {
-        let (writer, _, end) = plan.ends[range.end - 1];
-        let first = plan.places[range.start].offset;
-        let from = position.offset;
-        observing.flush(store, Some(first), landed, entropy)?;
-        // From the position, so a line refused before this one is part
-        // of the prefix.
-        running.update(
-            bytes
-                .get(as_index(position.offset)..as_index(end))
-                .unwrap_or_default(),
-        );
-        position = Position {
-            offset: end,
-            prefix: running.digest(),
-            lines: plan.places[range.end - 1].line,
-            seen,
-        };
-        let appended = store.append_lines_refusing(
-            writer,
-            &plan.events[range.clone()],
-            &plan.places[range.clone()],
-            &closes[range],
-            resume.source.id,
-            &position,
-            refused_from(&plan.refused_places, from, end),
-        );
-        landed.addresses.extend(appended?);
-    }
-    // A refusal no recorded line follows still moves the position, or
-    // the next read would refuse it again.
-    let tail = position.offset;
-    if let Some((line, end)) = plan.refused_to.filter(|(_, end)| *end > position.offset) {
-        running.update(
-            bytes
-                .get(as_index(position.offset)..as_index(end))
-                .unwrap_or_default(),
-        );
-        position = Position {
-            offset: end,
-            prefix: running.digest(),
-            lines: line,
-            seen,
-        };
-    }
-    let refused = refused_from(&plan.refused_places, tail, u64::MAX);
-    advance(store, resume.source.id, &position, refused)?;
-    landed.whole = true;
-
-    observing.flush(store, Some(position.offset), landed, entropy)
-}
-
 /// The refused copies, in offset order, that start in `from..to`: the
 /// ones a transaction ending at `to` takes, so none is passed to a
 /// transaction past the position that moved beyond it (REC-04).
@@ -555,43 +419,12 @@ fn refused_from(refused: &[Place], from: u64, to: u64) -> &[Place] {
     refused.get(start..end).unwrap_or_default()
 }
 
-/// The spans of the source whose bytes are zeros in the consumed-prefix
-/// hash: each purged line's, and each refused copy of a purged line's,
-/// which the hash takes as zeros too (SEC-31).
-fn zeroed_spans(resume: &Resume, plan: &Plan) -> Vec<store::source::Span> {
-    let mut spans = resume.source.purged.clone();
-    spans.extend(plan.refused_places.iter().map(|place| store::source::Span {
-        offset: place.offset,
-        length: place.length,
-    }));
-    spans.sort_by_key(|span| (span.offset, span.length));
-    spans.dedup();
-
-    spans
-}
-
-/// Moves the source `id` to `position`, keeping the places of the refused
-/// copies of purged lines `plan` holds when no recorded line did.
-fn advance(
-    store: &mut Store,
-    id: i64,
-    position: &Position,
-    refused: &[Place],
-) -> Result<(), IngestError> {
-    if !refused.is_empty() {
-        store.advance_refusing(id, position, refused)?;
-    } else {
-        store.advance(id, position)?;
-    }
-
-    Ok(())
-}
-
 /// The hook observations a live ingest appends to the main run's run
 /// seat, each before the first line written after its hook fired.
 struct Observing<'s> {
     /// The main run's writer, and its observations by offset.
     pending: Option<(WriterId, Vec<&'s Held>)>,
+    appended: usize,
 }
 
 impl<'s> Observing<'s> {
@@ -601,7 +434,10 @@ impl<'s> Observing<'s> {
             (run, held)
         });
 
-        Self { pending }
+        Self {
+            pending,
+            appended: 0,
+        }
     }
 
     /// The indices of `places` a transaction must start at, so an
@@ -617,13 +453,11 @@ impl<'s> Observing<'s> {
     }
 
     /// Appends each observation whose hook fired at or before `upto`,
-    /// none when it has no offset, to the main run's run seat, counted
-    /// in `landed`.
+    /// none when it has no offset, to the main run's run seat.
     fn flush(
         &mut self,
         store: &mut Store,
         upto: Option<u64>,
-        landed: &mut Landed,
         entropy: &mut dyn Entropy,
     ) -> Result<(), IngestError> {
         let Some((run, held)) = self.pending.as_mut() else {
@@ -648,7 +482,7 @@ impl<'s> Observing<'s> {
             })
             .collect::<Result<Vec<_>, IngestError>>()?;
         store.append_observed(*run, &[], &observed, &[])?;
-        landed.observations += observed.len();
+        self.appended += observed.len();
 
         Ok(())
     }
@@ -685,6 +519,26 @@ struct Seen<'s> {
     live: Option<Vec<&'s Held>>,
 }
 
+impl<'s> Seen<'s> {
+    /// What the hook handlers observed of the harness session `session`,
+    /// that of the transcript whose main run is `main`.
+    fn of(
+        observed: &'s Observed,
+        defaults: &Defaults,
+        session: &'s str,
+        main: Option<WriterId>,
+        (inputs, live): (&Inputs, bool),
+    ) -> Self {
+        Self {
+            observed,
+            session,
+            main,
+            interactive: inputs.interactive,
+            live: live_observations(observed, defaults, main, live),
+        }
+    }
+}
+
 /// The hook observations a live ingest of the transcript whose main run
 /// is `main` appends to that run's run seat: those its harness session
 /// holds; none for `parinn ingest`.
@@ -711,9 +565,9 @@ struct Recorded {
     not_attended: usize,
 }
 
-/// Records, in the device seat, a prompt match event for each prompt
-/// line of `plan` that `landed`, a completion event for each
-/// background-end line (REC-28), and, once all of them did, a hook
+/// Records, in the device seat, a prompt match event for each of
+/// `prompts`, a completion event for each background-end line in
+/// `completions` (REC-28), and, once the `whole` source was read, a hook
 /// observation event for each hook observation the transcript's main
 /// run still held, using up the prompt commitments and marking the
 /// observations appended in the same transaction (REC-19, PRV-08). After
@@ -723,18 +577,13 @@ fn record_observed(
     store: &mut Store,
     node: &Node,
     seen: &Seen<'_>,
-    plan: &Plan,
-    landed: &Landed,
+    (prompts, completions): (&[(Address, String, Outcome)], &[(Address, String)]),
+    whole: bool,
     entropy: &mut dyn Entropy,
 ) -> Result<Recorded, IngestError> {
-    let addresses = &landed.addresses;
     let mut recorded = Recorded::default();
     let mut contents = Vec::new();
     let mut used = Vec::new();
-    let prompts = plan
-        .prompts
-        .iter()
-        .filter_map(|(index, id, outcome)| Some((addresses.get(*index)?, id, outcome)));
     for (address, prompt_id, outcome) in prompts {
         let attended = seen.observed.attended(seen.session, prompt_id);
         recorded.matched += usize::from(*outcome == Outcome::Matched);
@@ -752,10 +601,6 @@ fn record_observed(
             }),
         ));
     }
-    let completions = plan
-        .completions
-        .iter()
-        .filter_map(|(index, id)| Some((addresses.get(*index)?, id)));
     for (address, tool_use_id) in completions {
         contents.push((
             EventKind::CompletionEvent,
@@ -765,7 +610,7 @@ fn record_observed(
     // Live, the main run's run seat took them (REC-19).
     let pending = seen
         .main
-        .filter(|_| landed.whole && seen.live.is_none())
+        .filter(|_| whole && seen.live.is_none())
         .map(|run| (run, seen.observed.pending(seen.session)));
     let held: Vec<(Value, i64)> = pending
         .iter()
@@ -791,14 +636,6 @@ fn record_observed(
     store.append_observed(node.device_writer(), &events, &observed, &used)?;
 
     Ok(recorded)
-}
-
-/// The index of each writer's last event in `ends`.
-fn last_of_each_writer(ends: &[(WriterId, bool, u64)]) -> BTreeMap<WriterId, usize> {
-    ends.iter()
-        .enumerate()
-        .map(|(i, (writer, _, _))| (*writer, i))
-        .collect()
 }
 
 /// The ranges of `ends` each append transaction takes: consecutive
@@ -842,26 +679,26 @@ fn choose_owners(
     chosen: &BTreeSet<(WriterId, WriterId)>,
     entropy: &mut dyn Entropy,
 ) -> Result<usize, IngestError> {
-    let events = chosen
-        .iter()
-        .map(|(owner, repeating)| {
-            let content = json!({
+    for (owner, repeating) in chosen {
+        let event = NewEvent {
+            kind: EventKind::RepeatOwner,
+            provenance: Provenance::Structural,
+            content: json!({
                 "owner": owner.to_string(),
                 "repeating": repeating.to_string(),
                 "reason": "first recorded on this node",
-            });
-            structural(EventKind::RepeatOwner, content, entropy)
-        })
-        .collect::<Result<Vec<_>, IngestError>>()?;
-    if !events.is_empty() {
-        store.append(node.device_writer(), &events)?;
+            }),
+            commitment_key: CommitmentKey::from_bytes(draw(entropy).map_err(IngestError::Key)?),
+            transcript_timestamp: None,
+        };
+        store.append(node.device_writer(), &[event])?;
     }
 
-    Ok(events.len())
+    Ok(chosen.len())
 }
 
 /// The seat of `writer`.
-fn seat_of(store: &Store, writer: WriterId) -> Result<SeatId, IngestError> {
+fn seat_of(store: &Store, writer: WriterId) -> Result<record::id::SeatId, IngestError> {
     let seat = store.seat(writer)?;
 
     seat.map(|s| s.seat).ok_or_else(|| no_seat(writer))
@@ -908,6 +745,7 @@ fn reports(
         .collect()
 }
 
+mod appending;
 mod found;
 mod plan;
 mod resume;

@@ -1,7 +1,18 @@
+use record::digest::Digest;
+use record::id::{Seq, WriterId};
+use testkit::TempDir;
+
 use super::*;
 
 #[test]
 fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed() {
+    let dir = TempDir::new().unwrap();
+    // The source holding `text`, surveyed two bytes at a time.
+    let holds = |source: &Source, text: &str| {
+        let path = dir.path().join("a.jsonl");
+        std::fs::write(&path, text).unwrap();
+        continues(source, &Survey::of(&path, 2, u64::MAX).unwrap()).unwrap()
+    };
     let mut source = Source {
         id: 1,
         path: "/t/a.jsonl".to_owned(),
@@ -9,7 +20,7 @@ fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed()
         directory: "/t".to_owned(),
         position: Position {
             offset: 2,
-            prefix: Digest::of(&[b"ab"]),
+            prefix: Digest::of(&[b"a\n"]),
             lines: 1,
             seen: 2,
         },
@@ -19,9 +30,9 @@ fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed()
         marked_at: 0,
     };
 
-    assert!(continues(&source, b"abc"));
-    assert!(!continues(&source, b"xbc"));
-    assert!(!continues(&source, b"a"));
+    assert!(holds(&source, "a\nc"));
+    assert!(!holds(&source, "x\nc"));
+    assert!(!holds(&source, "a"));
     assert_eq!(as_index(3), 3);
 
     // A purge zeroed the bytes of the second line: the file still holds
@@ -31,25 +42,41 @@ fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed()
         length: 1,
     }];
     source.position.prefix = Digest::of(&[b"a\0"]);
-    assert!(continues(&source, b"abc"));
-    assert!(!continues(&source, b"xbc"));
+    assert!(holds(&source, "a\nc"));
+    assert!(!holds(&source, "x\nc"));
 }
 
 #[test]
-fn the_position_past_lines_ends_at_the_last_of_them() {
-    let bytes = b"one\ntwo\nthree";
-    let text = std::str::from_utf8(bytes).unwrap();
-    let lines = read::lines(text);
-    let past = |count| past_lines(count, &lines, bytes);
+fn an_event_the_store_does_not_hold_reads_as_an_empty_line() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(&dir.path().join("store.db")).unwrap();
+    for kind in [EventKind::TranscriptLine, EventKind::RepeatReference] {
+        let placed = Placed {
+            place: store::Place {
+                line: 1,
+                offset: 0,
+                length: 1,
+                uuid: None,
+            },
+            address: Address::new(WriterId::derive(&[1; 32]), Seq::FIRST),
+            kind,
+        };
 
-    assert_eq!(past(0), Position::start());
-    assert_eq!(
-        past(2),
-        Position {
-            offset: 8,
-            prefix: Digest::of(&[b"one\ntwo\n"]),
-            lines: 2,
-            seen: 0,
-        }
-    );
+        let got = text_of(&store, &placed, usize::MAX).unwrap();
+
+        assert_eq!((got.text.as_str(), got.skeletal), ("", false));
+    }
+}
+
+#[test]
+fn a_source_that_cannot_be_read_again_is_an_error_not_a_rewrite() {
+    let dir = TempDir::new().unwrap();
+    let mut store = Store::open(&dir.path().join("store.db")).unwrap();
+    let mut source = store.start_generation("t", "d").unwrap();
+    source.position.offset = 10;
+
+    let gone = behind(&source, 5, &dir.path().join("none"));
+
+    assert!(matches!(gone, Err(IngestError::Read { .. })), "{gone:?}");
+    assert!(!behind(&source, 10, &dir.path().join("none")).unwrap());
 }

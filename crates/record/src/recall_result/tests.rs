@@ -230,3 +230,33 @@ fn a_text_that_repeats_the_beginning_of_an_address_is_read_once() {
         assert_eq!(addresses(&text), []);
     }
 }
+
+#[test]
+fn a_text_too_long_to_hold_names_the_same_events_a_piece_at_a_time() {
+    let ((a, first), (b, second)) = (full(12), full(7));
+    let inner = envelope(&second, "x");
+    let deep = json!({"m": json!({"n": envelope(&first, &inner)}).to_string()}).to_string();
+    let filler = "\u{e9}".repeat(ITEM);
+    let text = format!("{filler}{deep}{filler}{inner}");
+
+    for size in [1, 7, 100, 5000, text.len()] {
+        // A piece at a time, from just before the envelope for the small
+        // ones, which are slow.
+        let from = if size < 100 { filler.len() } else { 0 };
+        let mut naming = Naming::default();
+        for piece in text.as_bytes()[from..].chunks(size) {
+            naming.push(piece);
+        }
+
+        let named = naming.finish();
+        let possible = |address| NamedEvent {
+            address,
+            recalled: false,
+        };
+        assert_eq!(named, [possible(b), possible(a)], "{size}");
+    }
+
+    let mut naming = Naming::default();
+    naming.push(format!("{{\"address\":\"{first}\"}}").as_bytes());
+    assert_eq!(naming.finish(), [], "no envelope holds it");
+}

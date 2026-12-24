@@ -32,9 +32,18 @@
 //! before it is written. The harness account identifiers are learnt
 //! from the whole transcript first, so a line before the one that names
 //! them is redacted too.
+//!
+//! A source is never held whole: each pass reads it in windows of whole
+//! lines ([`read::WINDOW_BYTES`]) and records a window before it reads
+//! the next, and what a later pass reads must be what the first read. A
+//! line longer than a window is never held whole (SEC-05): each pass
+//! reads it a chunk at a time, its structure from its skeleton, its text
+//! redacted a chunk at a time and appended from a spool.
 
 pub mod completion;
+mod held;
 pub mod live;
+mod long_text;
 pub mod observed;
 pub mod prompt;
 pub mod read;
@@ -42,6 +51,9 @@ mod reading;
 pub mod repeat;
 mod report;
 pub mod run;
+mod skeleton;
+mod stable;
+mod survey;
 
 pub use report::{Ingested, RunReport, UnreadSource};
 
@@ -79,6 +91,12 @@ pub enum IngestError {
     NotUtf8(PathBuf),
     /// The transcript holds no line.
     Empty(PathBuf),
+    /// The file a long line's redacted text waits in cannot be made,
+    /// written or read.
+    Spool(std::io::Error),
+    /// The transcript changed while it was read: what a later pass read
+    /// is not what the first did, so it is to be read again.
+    Changed { path: PathBuf },
     /// A harness account identifier is too long to redact.
     Redaction(redaction::PatternError),
     /// The random source failed.
@@ -116,6 +134,12 @@ impl fmt::Display for IngestError {
             }
             Self::NotUtf8(path) => write!(f, "the transcript {} is not UTF-8", path.display()),
             Self::Empty(path) => write!(f, "the transcript {} holds no line", path.display()),
+            Self::Spool(e) => write!(f, "spool a long transcript line: {e}"),
+            Self::Changed { path } => write!(
+                f,
+                "the transcript {} changed while it was read",
+                path.display()
+            ),
             Self::Redaction(e) => write!(f, "redact the transcript: {e}"),
             Self::Key(e) => write!(f, "{e}"),
             Self::Admin(e) => write!(f, "{e}"),
@@ -146,13 +170,15 @@ impl fmt::Display for IngestError {
 impl std::error::Error for IngestError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Read { source, .. } | Self::List { source, .. } => Some(source),
+            Self::Read { source, .. } | Self::List { source, .. } | Self::Spool(source) => {
+                Some(source)
+            }
             Self::Redaction(e) => Some(e),
             Self::Key(e) => Some(e),
             Self::Admin(e) => Some(e),
             Self::Store(e) => Some(e),
             Self::Partial { source, .. } => Some(&**source),
-            Self::NotUtf8(_) | Self::Empty(_) | Self::Waits { .. } => None,
+            Self::NotUtf8(_) | Self::Empty(_) | Self::Changed { .. } | Self::Waits { .. } => None,
         }
     }
 }
@@ -193,6 +219,9 @@ pub struct Inputs {
     pub now_ms: u64,
     /// Whether the deployment mode is `interactive` (PRV-04).
     pub interactive: bool,
+    /// The most bytes of a source held at a time;
+    /// [`read::WINDOW_BYTES`] when none.
+    pub window_bytes: Option<usize>,
     /// The transcripts another running MCP server of this node holds a
     /// session binding for: a witnessed fork's line is held for one of
     /// them, never for another (REC-04).
@@ -257,13 +286,30 @@ pub fn ingest_with(
 /// getting ahead of.
 pub const ATTEMPTS: usize = 8;
 
+impl Inputs {
+    /// The most bytes of a source held at a time.
+    fn window(&self) -> usize {
+        self.window_bytes.unwrap_or(read::WINDOW_BYTES)
+    }
+
+    /// The longest line held whole.
+    fn longest(&self) -> usize {
+        match self.window() {
+            0 => read::WINDOW_BYTES,
+            window => window,
+        }
+    }
+}
+
 impl IngestError {
-    /// Whether another ingest moved the ingest position first, or a
-    /// purge erased events this one planned its lines from, and nothing
-    /// else failed: the next read goes on from there.
+    /// Whether the source is to be read again, and nothing else failed:
+    /// another ingest moved the ingest position first, a purge erased
+    /// events this one planned its lines from, or the source changed
+    /// while it was read. The next read goes on from there.
     #[must_use]
     pub fn position_moved(&self) -> bool {
         match self {
+            Self::Changed { .. } => true,
             Self::Store(source) => source.moved(),
             Self::Partial {
                 source,
@@ -283,19 +329,14 @@ fn ingest_once(
     inputs: &Inputs,
     entropy: &mut dyn Entropy,
 ) -> Result<Ingested, IngestError> {
-    let bytes = read::transcript(path).map_err(|source| IngestError::Read {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    let text = String::from_utf8(bytes).map_err(|_| IngestError::NotUtf8(path.to_path_buf()))?;
-    if text.is_empty() {
+    let survey = survey::Survey::of(path, inputs.window(), u64::MAX)?;
+    if survey.len == 0 {
         return Err(IngestError::Empty(path.to_path_buf()));
     }
 
     reading::ingest(
         home,
-        path,
-        &text,
+        &survey,
         redactor,
         inputs,
         &mut reading::Recorder::Cli,

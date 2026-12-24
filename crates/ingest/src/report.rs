@@ -198,6 +198,27 @@ impl Ingested {
     }
 }
 
+/// What came of an ingest that recorded what `report` counts of the
+/// `lines` lines it read: that report, or, beside it, the first of
+/// `failures` as what stopped it, and the next as what failed of what
+/// follows from the recorded lines.
+pub(crate) fn ended(
+    report: Ingested,
+    lines: usize,
+    failures: Vec<IngestError>,
+) -> Result<Ingested, IngestError> {
+    let mut failures = failures.into_iter().map(Box::new);
+    match failures.next() {
+        None => Ok(report),
+        Some(source) => Err(IngestError::Partial {
+            report: Box::new(report),
+            lines,
+            source,
+            follow_failure: failures.next(),
+        }),
+    }
+}
+
 /// What a read of a transcript source recorded before it was cut short.
 pub(crate) struct Cut {
     report: Box<Ingested>,

@@ -8,7 +8,7 @@
 //! anywhere, escaped any number of times or cut short, so what it names
 //! is read as text, never parsed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
@@ -55,6 +55,45 @@ pub fn named_events(class: &Provenance, text: &str) -> Vec<NamedEvent> {
         .into_iter()
         .map(|(address, recalled)| NamedEvent { address, recalled })
         .collect()
+}
+
+/// The most bytes an item's key and address take, however escaped.
+const ITEM: usize = 4 << 10;
+
+/// The events the envelopes in a text too long to hold name in their
+/// items (SEC-05), read as it comes. No recall result is that long, so
+/// the line may hold a copy of each, and no more is told.
+#[derive(Debug, Default)]
+pub struct Naming {
+    /// The last bytes that came: an item may have begun in them.
+    held: Vec<u8>,
+    /// Whether an envelope's key came.
+    enveloped: bool,
+    named: BTreeSet<Address>,
+}
+
+impl Naming {
+    /// Takes the next `bytes` of the text.
+    pub fn push(&mut self, bytes: &[u8]) {
+        self.held.extend_from_slice(bytes);
+        let text = String::from_utf8_lossy(&self.held);
+        self.enveloped |= text.contains(ENVELOPE_KEY);
+        self.named.extend(quoted(&text));
+        self.held.drain(..self.held.len().saturating_sub(ITEM));
+    }
+
+    /// The events named, as [`named_events`] gives them.
+    #[must_use]
+    pub fn finish(self) -> Vec<NamedEvent> {
+        let named = self.named.into_iter().filter(|_| self.enveloped);
+
+        named
+            .map(|address| NamedEvent {
+                address,
+                recalled: false,
+            })
+            .collect()
+    }
 }
 
 /// The address of each item of the envelopes ParleyInn's own MCP server

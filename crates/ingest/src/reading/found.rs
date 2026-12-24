@@ -1,7 +1,8 @@
 //! What an ingest finds of the lines it reads, line by line. Its report
 //! counts what it found up to the last line it recorded, so an ingest
 //! cut short part way reports that much, and the read that goes on from
-//! there the rest: each finding once (I6).
+//! there the rest: each finding once (I6). The lines are those of one
+//! window (SEC-05), whose findings are added up before the next.
 
 use std::collections::BTreeSet;
 
@@ -48,7 +49,7 @@ pub(super) struct Tally {
     pub(super) refused: usize,
     pub(super) recall_results_refused: usize,
     /// How many events were planned before each line that may hold a
-    /// copy: the index of its own event.
+    /// copy: the index of its own event in the window.
     pub(super) possible_copies: Vec<usize>,
     pub(super) unchecked: usize,
     pub(super) witnessed_repeats: usize,
@@ -96,18 +97,15 @@ impl Findings {
         self.0.push((before, found));
     }
 
-    /// What was found of the lines the ingest passed: every one, or,
-    /// with `landed`, those up to the last of the `landed` events it
-    /// recorded before it was cut short.
-    pub(super) fn tally(self, landed: Option<usize>) -> Tally {
-        let mut tally = Tally::default();
+    /// Adds to `tally` what was found of the lines the ingest passed:
+    /// every one, or, with `landed`, those up to the last of the `landed`
+    /// events it recorded before it was cut short.
+    pub(super) fn tally(self, landed: Option<usize>, tally: &mut Tally) {
         for (before, found) in self.0 {
             if landed.is_none_or(|landed| before < landed) {
                 tally.add(before, found);
             }
         }
-
-        tally
     }
 }
 

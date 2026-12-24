@@ -599,12 +599,14 @@ fn a_read_from_before_another_ingest_moved_the_position_is_refused_and_starts_no
     let path = transcript(&dir, &numbered_lines(1, 6));
     // Another ingest read the whole source and moved the position to its
     // end; this one had read only the first three lines by then.
+    std::fs::write(&path, numbered_lines(1, 3)).unwrap();
+    let read = crate::survey::Survey::of(&path, 8, u64::MAX).unwrap();
+    std::fs::write(&path, numbered_lines(1, 6)).unwrap();
     ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
 
     let stale = reading::ingest(
         &home,
-        &path,
-        &numbered_lines(1, 3),
+        &read,
         &redactor(),
         &Inputs::default(),
         &mut reading::Recorder::Cli,
@@ -630,38 +632,33 @@ fn a_read_from_before_another_ingest_moved_the_position_is_refused_and_starts_no
 }
 
 #[test]
-fn a_source_read_shorter_than_its_position_and_found_shorter_still_starts_a_new_generation() {
+fn a_source_found_shorter_than_its_position_starts_a_new_generation_while_it_reads() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let path = transcript(&dir, &numbered_lines(1, 6));
     ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
     // The source was rewritten shorter: the read is no stale one, and
-    // REC-07 starts a generation, whether or not the file reads again.
+    // REC-07 starts a generation.
     std::fs::write(&path, numbered_lines(7, 8)).unwrap();
-    let rewritten = reading::ingest(
-        &home,
-        &path,
-        &numbered_lines(7, 8),
-        &redactor(),
-        &Inputs::default(),
-        &mut reading::Recorder::Cli,
-        &mut OsEntropy,
-    )
-    .unwrap();
-    assert!(rewritten.new_generation);
+    let survey = || crate::survey::Survey::of(&path, 8, u64::MAX).unwrap();
+    let read_again = |survey: &crate::survey::Survey| {
+        reading::ingest(
+            &home,
+            survey,
+            &redactor(),
+            &Inputs::default(),
+            &mut reading::Recorder::Cli,
+            &mut OsEntropy,
+        )
+    };
+    assert!(read_again(&survey()).unwrap().new_generation);
 
+    // One gone between the passes records nothing and is said unread.
+    std::fs::write(&path, numbered_lines(9, 9)).unwrap();
+    let surveyed = survey();
     std::fs::remove_file(&path).unwrap();
-    let gone = reading::ingest(
-        &home,
-        &path,
-        &numbered_lines(9, 9),
-        &redactor(),
-        &Inputs::default(),
-        &mut reading::Recorder::Cli,
-        &mut OsEntropy,
-    )
-    .unwrap();
-    assert!(gone.new_generation);
+    let gone = read_again(&surveyed).unwrap_err();
+    assert!(matches!(gone, IngestError::Read { .. }), "{gone}");
 }
 
 /// A writer id larger than `writer` that shares its slot in the search
@@ -747,4 +744,34 @@ fn a_drift_description_that_reaches_the_scan_limit_is_counted() {
         "{:?}",
         ingested.drifts
     );
+}
+
+#[test]
+fn a_changed_source_is_said_by_its_path() {
+    let err = IngestError::Changed {
+        path: "/t/run.jsonl".into(),
+    };
+
+    assert_eq!(
+        err.to_string(),
+        "the transcript /t/run.jsonl changed while it was read"
+    );
+    let err = IngestError::Spool(std::io::Error::other("disk full"));
+    assert_eq!(err.to_string(), "spool a long transcript line: disk full");
+    assert!(std::error::Error::source(&err).is_some());
+}
+
+#[test]
+fn a_new_generation_longer_than_its_equal_predecessor_appends_only_the_rest() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let line = |session: &str, n: u64| format!("{{\"sessionId\":\"{session}\",\"n\":{n}}}\n");
+    let path = transcript(&dir, &format!("{}{}", line("a", 1), line("a", 2)));
+    ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
+    let forked = [1, 2, 3].map(|n| line("b", n)).concat();
+    std::fs::write(&path, forked).unwrap();
+
+    let again = ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
+
+    assert_eq!((again.generation, again.events), (2, 1));
 }

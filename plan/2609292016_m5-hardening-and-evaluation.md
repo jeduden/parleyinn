@@ -51,13 +51,13 @@ ENG-25, the §11 evaluation, the external review and the pilot.
    none to cite
 9. M5's initial targets (§12.3): freeze §11's evaluation targets from
    the evaluation's results, removing their † and their §12.3 row
-10. Windowed ingest and SEC-05's transcript rows (4 MiB line, 64 MiB window
-    and the source-memory ceilings), deferred from M1 by the user's final
-    ruling after the review gate's blockers: I1 against an oversize line,
-    quadratic cost, capture poll latency. Requirements:
+10. Resumed sources, deferred from M1 by the user's final ruling after the
+    review gate's blockers: quadratic cost, capture poll latency. SEC-05 is
+    done: ingest and live capture read a source in windows of whole lines
+    (8 MiB) and record each before they read the next, and a longer line is
+    redacted and classified a chunk at a time and streamed to the payload
+    store, never held whole. Still open:
 
-  - no event lost (I1): store an oversize line, for example streamed to the
-      payload store, with the whole line redacted before storage
   - recall latency (NFR-03, I9) never waits on a transcript poll
   - an ingest of a resumed source costs linear in what is new: persist the
       hasher, classifier and identifier state in the store (today it re-hashes
@@ -72,10 +72,11 @@ ENG-25, the §11 evaluation, the external review and the pilot.
 ## Acceptance Criteria
 
 - [ ] The §11.2 definition of done holds
-- [ ] `@SEC-05` is off `@pending` and passing: no event lost to an oversize
-  line (I1), recall never waits on a transcript poll, and the ingest of a
-  resumed source costs no more than the bytes it adds, within NFR-01 and
-  NFR-05
+- [x] `@SEC-05` is off `@pending` and passing: a transcript line longer than a
+  window (8 MiB) is streamed to the payload store, no event is lost to a long
+  line (I1), and a source is read in bounded windows
+- [ ] Recall never waits on a transcript poll, and the ingest of a resumed
+  source costs no more than the bytes it adds, within NFR-01 and NFR-05
 - [ ] `@PRV-14` is off `@pending` and passing with no settle in its binding
 - [ ] No scenario tagged P0 or P1 is still @pending, or each remaining
   one is deferred with signed-off rationale

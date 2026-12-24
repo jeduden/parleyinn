@@ -46,13 +46,33 @@ fn counted(before: &[usize]) -> Tally {
     }
 }
 
+/// What `found` adds up to of the first `landed` lines, or of all.
+fn tally(found: Findings, landed: Option<usize>) -> Tally {
+    let mut tally = Tally::default();
+    found.tally(landed, &mut tally);
+
+    tally
+}
+
 #[test]
 fn a_whole_ingest_counts_what_it_found_of_every_line() {
     let mut found = Findings::default();
     all_of(0, &mut found);
     all_of(3, &mut found);
 
-    assert_eq!(found.tally(None), counted(&[0, 3]));
+    assert_eq!(tally(found, None), counted(&[0, 3]));
+}
+
+#[test]
+fn the_findings_of_each_window_add_up() {
+    let mut both = Tally::default();
+    for before in [0, 3] {
+        let mut found = Findings::default();
+        all_of(before, &mut found);
+        found.tally(None, &mut both);
+    }
+
+    assert_eq!(both, counted(&[0, 3]));
 }
 
 #[test]
@@ -64,8 +84,8 @@ fn one_cut_short_counts_what_it_found_up_to_the_last_line_it_recorded() {
         found
     };
 
-    assert_eq!(found().tally(Some(0)), Tally::default());
+    assert_eq!(tally(found(), Some(0)), Tally::default());
     // The second line comes after two events: it waits for a third.
-    assert_eq!(found().tally(Some(2)), counted(&[0]));
-    assert_eq!(found().tally(Some(3)), counted(&[0, 2]));
+    assert_eq!(tally(found(), Some(2)), counted(&[0]));
+    assert_eq!(tally(found(), Some(3)), counted(&[0, 2]));
 }

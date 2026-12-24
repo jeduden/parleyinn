@@ -1,10 +1,10 @@
 //! The steps of SRS §6, security (SEC). `@SEC-02` and `@SEC-03` are
 //! bound: the core refuses a home, or a file in it, that another OS user
 //! can reach or owns, and a home bound to another home id, before it
-//! opens any store file. `@SEC-05`'s first two rows are bound: a hook
-//! input past 1 MiB or nested past depth 64 is refused and audited. Its
-//! third, a long line streamed to the payload store, is raised: SEC-08
-//! redacts each JSON string whole and PRV-08 parses the line whole.
+//! opens any store file. `@SEC-05` is bound: a hook input past 1 MiB or
+//! nested past depth 64 is refused and audited, and a transcript line
+//! longer than 8 MiB is streamed to the payload store without being
+//! kept whole in memory.
 //!
 //! A path goes to another OS user directly when the scenarios run as
 //! root, else through `sudo -n`, as CI's runner allows; each is given
@@ -22,7 +22,12 @@ use record::digest::Digest;
 use serde_json::json;
 
 use crate::World;
-use crate::record::{first_start, home, last_run, run_core, set_env};
+use crate::live;
+use crate::record::{
+    environment, first_start, home, last_run, run_core, run_program_with, set_env,
+};
+use crate::record_hooks::{session_path, session_start};
+use crate::record_transcript::{recorded_call, transcript_events};
 
 /// What the security steps track.
 #[derive(Debug, Default)]
@@ -36,6 +41,8 @@ pub struct SecuritySteps {
     /// the problem its error must name.
     refused: Option<(PathBuf, String)>,
     given: Given,
+    /// The transcript a step wrote with a long line.
+    long: Option<PathBuf>,
 }
 
 type Snapshot = BTreeMap<PathBuf, (Vec<u8>, Option<SystemTime>)>;
@@ -254,19 +261,177 @@ fn hook_input_of(bytes: usize) -> Vec<u8> {
     input
 }
 
+/// An access key, as the long line holds it many times over.
+const ACCESS_KEY: &str = "AKIAIOSFODNN7EXAMPLE";
+
+/// A line of the long private key's body.
+const KEY_BODY: &str = "KEYMATERIALKEYMATERIAL\n";
+
+/// What the long line's filler repeats, and how often.
+const FILLER: &str = "a-long-line ";
+const FILLERS: usize = 1024 * 5461;
+
+/// The harness session the long line's transcript names.
+const LINE_SESSION: &str = "sec05-long";
+
+/// The address space, in KiB, `parinn ingest` and the MCP server each get
+/// for the long line: half as much again as they take a chunk at a time,
+/// and less than the line is long, so neither can hold it even once.
+const ADDRESS_SPACE_KIB: u64 = 72 * 1024;
+
+/// A redaction pattern the principal defined, whose match in the long
+/// line starts and ends further apart than any chunk.
+const FAR_PATTERN: &str = r"vault-open[\s\S]*?vault-close";
+
+/// The text the long transcript line's tool result holds: past 64 MiB,
+/// many windows and far past the payload threshold, with an access key
+/// every 64 KiB and, each longer than any chunk, so it straddles their
+/// boundaries, a private key, a JSON web token and a match of
+/// [`FAR_PATTERN`].
+fn long_output() -> String {
+    let piece = FILLER.repeat(FILLERS / 1024);
+    let mut text = String::with_capacity(85 << 20);
+    for n in 0..1024 {
+        text.push_str(&piece);
+        text.push_str(ACCESS_KEY);
+        text.push(' ');
+        if n == 512 {
+            text.push_str(concat!("\n-----BEGIN ", "PRIVATE KEY-----\n"));
+            text.push_str(&KEY_BODY.repeat((8 << 20) / KEY_BODY.len()));
+            text.push_str(concat!("-----END ", "PRIVATE KEY-----\n"));
+        }
+        if n == 256 {
+            text.push_str("eyJhbGciOiJ9.eyJ");
+            text.push_str(&KEY_BODY.trim_end().repeat((6 << 20) / KEY_BODY.len()));
+            text.push_str(".KEYMATERIALSIGNATURE ");
+        }
+        if n == 768 {
+            text.push_str("vault-open KEYMATERIAL ");
+            text.push_str(&"between ".repeat((6 << 20) / 8));
+            text.push_str("KEYMATERIAL vault-close ");
+        }
+    }
+    text
+}
+
+/// Writes a session transcript whose second line, a Bash tool result,
+/// is longer than the payload threshold; returns the hook input naming
+/// it.
+fn long_line_input(w: &mut World, hook: &str) -> Result<Vec<u8>, String> {
+    let patterns = format!("[redaction]\nextra_patterns = [{FAR_PATTERN:?}]\n");
+    crate::administration::configure(w, &patterns)?;
+    let (mut call, mut result) = recorded_call("Bash")?;
+    call["sessionId"] = json!(LINE_SESSION);
+    result["sessionId"] = json!(LINE_SESSION);
+    result["message"]["content"][0]["content"] = json!(long_output());
+    let dir = w.home.join(".claude").join("projects").join("-w-long");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("long.jsonl");
+    fs::write(&path, format!("{call}\n{result}\n")).map_err(|e| e.to_string())?;
+    let input = json!({
+        "hook_event_name": hook,
+        "session_id": "long",
+        "transcript_path": path.display().to_string(),
+        "prompt": "go on",
+    });
+    sec(w).long = Some(path);
+    Ok(input.to_string().into_bytes())
+}
+
 /// `@SEC-05`: the hook runs with an oversized or deeply nested hook
-/// input. The third row, a transcript line streamed to the payload
-/// store without holding it whole, is raised (plan 2609292012, phase 6).
+/// input, or one naming a transcript with a long line.
 #[when(
-    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep)$"#
+    regex = r#"^the hook "([A-Za-z]+)" runs with (stdin of 1 MiB plus one byte|a JSON object nested 65 levels deep|a transcript line longer than 8 MiB)$"#
 )]
 fn hook_runs_with(w: &mut World, hook: String, input: String) -> Result<(), String> {
     let input = if input.starts_with("stdin") {
         hook_input_of((1 << 20) + 1)
-    } else {
+    } else if input.starts_with("a JSON") {
         format!("{}1{}", "{\"a\":".repeat(65), "}".repeat(65)).into_bytes()
+    } else {
+        long_line_input(w, &hook)?
     };
     run_core(w, &["hook", &hook], Some(&input))
+}
+
+/// The release build of the core as a program that starts it with the
+/// long line's address space, its allocator held to one arena, so a
+/// server's threads reserve none of it for arenas of their own.
+fn limited_core(w: &World) -> Result<PathBuf, String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let core = testkit::release_core_executable()?;
+    let path = w.home.join("limited-core");
+    let script = format!(
+        "#!/bin/sh\nulimit -v {ADDRESS_SPACE_KIB} || exit 125\nMALLOC_ARENA_MAX=1 exec '{}' \"$@\"\n",
+        core.display()
+    );
+    fs::write(&path, script).map_err(|e| e.to_string())?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Has the MCP server of a harness session, with too little address
+/// space to hold the long line, record it as it follows the session's
+/// transcript, which holds what `long` does.
+fn captured_live(w: &mut World, core: &Path, long: &Path) -> Result<(), String> {
+    let session = "long-live";
+    let text = fs::read_to_string(long).map_err(|e| e.to_string())?;
+    let path = session_path(w, session)?;
+    fs::write(&path, text.replace(LINE_SESSION, session)).map_err(|e| e.to_string())?;
+    let env = environment(w);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let mut harness = live::Harness::start(&w.home, core, true, &env)?;
+    harness.hook("SessionStart", &session_start(w, session, "startup")?)?;
+    live::wait_until("the MCP server to record the long line", || {
+        Ok(home(w)?.store().exists() && live::lines_read(w, &path)? == 2)
+    })?;
+    harness.stop()
+}
+
+/// `@SEC-05`: the MCP server's live capture, then `parinn ingest`, each
+/// record the long line with less address space than the line is long, so
+/// each fails unless the line is streamed. The release build runs, whose
+/// memory is what users' is.
+#[then(regex = r"^the line is streamed to the payload store without being kept whole in memory$")]
+fn long_line_streamed(w: &mut World) -> Result<(), String> {
+    let path = sec(w).long.clone().ok_or("no step wrote a long line")?;
+    let length = fs::metadata(&path).map_err(|e| e.to_string())?.len();
+    if length <= ADDRESS_SPACE_KIB * 1024 {
+        return Err(format!("a line of {length} bytes could be held whole"));
+    }
+    let limited = limited_core(w)?;
+    captured_live(w, &limited, &path)?;
+    let path = path.display().to_string();
+    run_program_with(w, &limited, &["ingest", "--path", &path], None, &[])?;
+    let out = last_run(w)?;
+    if !out.status.success() {
+        return Err(format!(
+            "ingest within {ADDRESS_SPACE_KIB} KiB of address space exited {}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let secrets = [ACCESS_KEY.as_bytes().to_vec(), b"KEYMATERIAL".to_vec()];
+    if let Some(found) = crate::security_redaction::found_in_home(w, &secrets)? {
+        return Err(found);
+    }
+    let whole = transcript_events(w)?
+        .into_iter()
+        .filter(|(_, e)| {
+            e.payload.is_some()
+                && e.content
+                    .as_ref()
+                    .and_then(|c| c["text"].as_str())
+                    .is_some_and(|t| t.matches(FILLER).count() == FILLERS)
+        })
+        .count();
+    if whole == 2 {
+        return Ok(());
+    }
+    Err(format!(
+        "{whole} events hold the whole line through the payload store, not the live one and the ingested one"
+    ))
 }
 
 #[then(regex = r"^the hook handler exits 0 with no injection$")]

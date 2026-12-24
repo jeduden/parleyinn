@@ -305,6 +305,42 @@ fn each_payload_is_named_once_whole_or_temporary_and_no_other_file_is() {
 }
 
 #[test]
+fn a_payload_written_and_read_a_piece_at_a_time_takes_the_same_steps() {
+    let dir = TempDir::new().unwrap();
+    let ops = Recording::default();
+    let fake = Payloads::new(dir.path().join("a"), Box::new(ops.clone()));
+    let real = Payloads::new(dir.path().join("b"), Box::new(OsDisk));
+    let name = name(&key(1));
+
+    for payloads in [&fake, &real] {
+        payloads
+            .write_with(&name, &mut |file| {
+                file.write_all(b"con")?;
+                file.write_all(b"tent")
+            })
+            .unwrap();
+        let mut read = Vec::new();
+        payloads
+            .open(&name)
+            .unwrap()
+            .read_to_end(&mut read)
+            .unwrap();
+        assert_eq!(read, b"content");
+        assert!(payloads.open("no").is_err());
+        let gone = payloads.open(&"0".repeat(64)).err().unwrap();
+        assert_eq!(gone.kind(), io::ErrorKind::NotFound);
+    }
+    assert_eq!(ops.0.lock().unwrap()[0], format!("write+sync .tmp-{name}"));
+    let failed = real
+        .write_with(&name, &mut |_| Err(io::Error::other("no")))
+        .unwrap_err();
+    assert_eq!(
+        (failed.kind(), failed.to_string()),
+        (io::ErrorKind::Other, "no".to_owned())
+    );
+}
+
+#[test]
 fn the_payloads_held_are_listed_by_name_without_temporary_files() {
     let dir = TempDir::new().unwrap();
     let payloads = Payloads::new(dir.path().join("payloads"), Box::new(OsDisk));
