@@ -151,8 +151,8 @@ Feature: Record (REC)
     And the output names "rewritten", and only it, as a transcript generation replaced before it was fully ingested, which ingest audited and counted once
     And "parinn event expand" still returns all 40 events of "main-run"
 
-  @REC-09 @P0 @I1
-  Scenario: content above the payload threshold goes to a payload store under a name that reveals nothing off the node
+  @REC-09 @P0 @I1 @I6 @I10
+  Scenario: content above the payload threshold goes to a payload store under a name that reveals nothing off the node, and what derives from it stays the same
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "main-run"
     And "main-run" contains a Bash tool result of 20 KiB and one of 2 KiB, against the default 8 KiB threshold
@@ -161,6 +161,10 @@ Feature: Record (REC)
     And the 2 KiB content is stored inline in its event
     And nothing in an export lets a reader off this node confirm a guess at the content from a payload name
     And each payload was written to a temporary file, fsynced, then renamed into place
+    When the person's configuration sets "payload.threshold_bytes" to 1 and the person quarantines "main-run"
+    Then the content of the act recording the quarantine is stored in the payload store, and recall returns a quarantine marker and no event of "main-run"
+    When that act's payload file is deleted
+    Then recall is refused and "parinn quarantine list" fails, neither counting the quarantine as absent
 
   @REC-10 @P0 @I10
   Scenario: each writer's events form their own hash chain over a header that carries no content
