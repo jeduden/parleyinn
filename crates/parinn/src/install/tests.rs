@@ -567,3 +567,27 @@ fn an_uninstall_over_a_home_other_users_can_enter_is_refused_unchanged() {
     assert!(err.contains("owner-only"), "{err}");
     assert_eq!(std::fs::read(settings(&p)).unwrap(), before);
 }
+
+/// SEC-31: a purge knows a recall result by the name the harness gives the
+/// server that returned it, so that name and the ones ParleyInn registers
+/// its server under are the same.
+#[test]
+fn a_recall_result_comes_from_the_server_as_the_install_and_the_plugin_name_it() {
+    let bundle = testkit::repo_root().join("plugin/bundle");
+    let read = |file: &str| -> Value {
+        serde_json::from_str(&std::fs::read_to_string(bundle.join(file)).unwrap()).unwrap()
+    };
+    let server = |config: &Value| -> String {
+        let servers = config["mcpServers"].as_object().unwrap();
+        servers.keys().cloned().collect()
+    };
+    let installed = server(&with_server(json!({})).unwrap());
+    let plugin = read(".claude-plugin/plugin.json")["name"].clone();
+    let bundled = server(&read(".mcp.json"));
+
+    let named = [
+        installed,
+        format!("plugin_{}_{bundled}", plugin.as_str().unwrap()),
+    ];
+    assert_eq!(record::recall_result::OWN_SERVERS, named.each_ref());
+}

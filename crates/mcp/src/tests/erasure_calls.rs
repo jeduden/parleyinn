@@ -8,6 +8,7 @@ use super::*;
 use administration::act::{self, Act};
 use administration::purge::{self, Planned, Reason};
 use administration::quarantine::Selector;
+use record::event::Provenance;
 use record::id::{Address, Seq};
 use record::recall_result;
 
@@ -91,7 +92,7 @@ fn expand(server: &mut Server, range: &str) -> Value {
 }
 
 /// SEC-31: a purge finds the copies an agent's harness records of what
-/// these tools return by the addresses it reads back from them.
+/// these tools return by the events it reads back from them.
 #[test]
 fn a_recorded_recall_result_names_each_event_it_holds_and_no_other() {
     let f = ten();
@@ -111,8 +112,13 @@ fn a_recorded_recall_result_names_each_event_it_holds_and_no_other() {
         let result = super::recall_calls::tool(&mut server, tool, arguments);
         let text = result["content"][0]["text"].as_str().unwrap();
         let recorded = json!({"message": {"content": [{"content": text}]}}).to_string();
-        for text in [text, &recorded] {
-            assert_eq!(recall_result::addresses(text), held(seqs), "{tool}: {text}");
+        for server in recall_result::OWN_SERVERS {
+            for text in [text, &recorded] {
+                let named = recall_result::named(&Provenance::Mcp(server.to_owned()), text);
+                let copied: Vec<Address> = named.iter().map(|n| n.address).collect();
+                assert_eq!(copied, held(seqs), "{tool}: {text}");
+                assert!(named.iter().all(|n| n.recalled), "{tool}: {text}");
+            }
         }
     }
 }

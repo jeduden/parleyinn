@@ -22,8 +22,6 @@ use crate::{Store, StoreError, segment, seq_of};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scan {
     kinds: Vec<EventKind>,
-    /// The provenance classes it passes over.
-    except: Vec<Provenance>,
     /// The needle as a stored content's encoding writes it.
     needle: String,
     /// The row id of the newest event the store held when it last read.
@@ -31,17 +29,15 @@ pub struct Scan {
 }
 
 impl Scan {
-    /// A scan for the events of `kinds` of any provenance class but those
-    /// in `except` whose content holds `needle` in a text, that has read
-    /// nothing yet.
+    /// A scan for the events of `kinds` whose content holds `needle` in a
+    /// text, that has read nothing yet.
     #[must_use]
-    pub fn new(kinds: &[EventKind], except: &[Provenance], needle: &str) -> Self {
+    pub fn new(kinds: &[EventKind], needle: &str) -> Self {
         let quoted = Value::from(needle).to_string();
         let encoded = quoted.get(1..quoted.len() - 1).unwrap_or_default();
 
         Self {
             kinds: kinds.to_vec(),
-            except: except.to_vec(),
             needle: encoded.to_owned(),
             read: 0,
         }
@@ -50,20 +46,15 @@ impl Scan {
     /// The query for the rows it has not read that hold the needle, or
     /// whose content went to the payload store, with what it binds.
     fn query(&self) -> (String, Vec<Box<dyn ToSql>>) {
-        let marks = |n: usize| vec!["?"; n].join(", ");
+        let kinds = vec!["?"; self.kinds.len()].join(", ");
         let sql = format!(
-            "SELECT writer, seq, content, payload, rowid FROM events
-             WHERE rowid > ? AND kind IN ({}) AND provenance NOT IN ({})
-             AND (payload IS NOT NULL OR instr(content, ?) > 0) ORDER BY rowid",
-            marks(self.kinds.len()),
-            marks(self.except.len())
+            "SELECT writer, seq, content, payload, rowid, provenance FROM events
+             WHERE rowid > ? AND kind IN ({kinds})
+             AND (payload IS NOT NULL OR instr(content, ?) > 0) ORDER BY rowid"
         );
         let mut bound: Vec<Box<dyn ToSql>> = vec![Box::new(self.read)];
         for kind in &self.kinds {
             bound.push(Box::new(kind.as_str()));
-        }
-        for class in &self.except {
-            bound.push(Box::new(class.name()));
         }
         bound.push(Box::new(self.needle.clone()));
 
@@ -76,7 +67,7 @@ impl Scan {
         &self,
         conn: &Connection,
         payloads: &Payloads,
-        visit: &mut dyn FnMut(Address, &Value),
+        visit: &mut dyn FnMut(Address, &Provenance, &Value),
     ) -> Result<Unread, StoreError> {
         let (sql, bound) = self.query();
         let mut statement = conn.prepare(&sql)?;
@@ -85,7 +76,7 @@ impl Scan {
         let mut unread = Unread::new();
         while let Some(row) = rows.next()? {
             match self.found(conn, payloads, row, &mut ends)? {
-                Found::Holds(address, content) => visit(address, &content),
+                Found::Holds(address, class, content) => visit(address, &class, &content),
                 Found::Lacks => {}
                 Found::Unread => {
                     unread.insert(row.get(4)?);
@@ -104,7 +95,7 @@ impl Scan {
         payloads: &Payloads,
     ) -> Result<bool, StoreError> {
         let mut gained = false;
-        let unread = self.walk(conn, payloads, &mut |_, _| gained = true)?;
+        let unread = self.walk(conn, payloads, &mut |_, _, _| gained = true)?;
 
         Ok(gained || !unread.is_empty())
     }
@@ -151,9 +142,13 @@ impl Scan {
         {
             return Ok(Found::Lacks);
         }
+        let class = row.get::<_, String>(5).ok();
+        let class = class.and_then(|name| Provenance::parse(&name));
         let content = text.and_then(|text| serde_json::from_str(&text).ok());
 
-        Ok(content.map_or(Found::Unread, |c| Found::Holds(address, c)))
+        Ok(class
+            .zip(content)
+            .map_or(Found::Unread, |(class, c)| Found::Holds(address, class, c)))
     }
 }
 
@@ -166,7 +161,7 @@ pub(super) fn newest(conn: &Connection) -> Result<i64, StoreError> {
 
 /// What a scan makes of one row.
 enum Found {
-    Holds(Address, Value),
+    Holds(Address, Provenance, Value),
     Lacks,
     /// It cannot be read to tell.
     Unread,
@@ -175,10 +170,10 @@ enum Found {
 impl Store {
     /// Reads `scan` on from where it stopped to the newest event there
     /// is, handing `visit` each event that holds its needle, with its
-    /// content, in the order they were recorded; returns the events it
-    /// could not read to tell: each whose row or payload is damaged, and
-    /// each in a segment of an unsupported format version (REC-21). An
-    /// event a purge erased holds nothing.
+    /// class and content, in the order they were recorded; returns the
+    /// events it could not read to tell: each whose row or payload is
+    /// damaged, and each in a segment of an unsupported format version
+    /// (REC-21). An event a purge erased holds nothing.
     ///
     /// # Errors
     ///
@@ -186,7 +181,7 @@ impl Store {
     pub fn scan(
         &self,
         scan: &mut Scan,
-        visit: &mut dyn FnMut(Address, &Value),
+        visit: &mut dyn FnMut(Address, &Provenance, &Value),
     ) -> Result<Unread, StoreError> {
         let newest = newest(&self.conn)?;
         let unread = scan.walk(&self.conn, &self.payloads, visit)?;

@@ -6,6 +6,7 @@ use std::io::Write;
 use audit::entry::{Counter, Kind, Occurrence};
 
 use crate::Context;
+use crate::purge::erased::possible_copy;
 
 /// The entry counting a transcript beside the source that an ingest of
 /// `operation` could not read to learn its `uuid`s (REC-04, I6).
@@ -87,28 +88,35 @@ pub(super) fn audit(ctx: &Context, ingested: &ingest::Ingested, stderr: &mut dyn
         ),
     ];
     audit_unread(ctx, ingested, stderr);
-    for (times, occurrence) in occurrences.iter().chain(&purged_lines(ingested)) {
+    let mut audit = |occurrence: &Occurrence<'_>| {
+        if let Err(e) = ctx.audit(occurrence) {
+            let _ = writeln!(stderr, "parinn ingest: audit the transcript source: {e}");
+        }
+    };
+    for (times, occurrence) in &occurrences {
         for _ in 0..*times {
-            if let Err(e) = ctx.audit(occurrence) {
-                let _ = writeln!(stderr, "parinn ingest: audit the transcript source: {e}");
-            }
+            audit(occurrence);
         }
     }
+    audit_purged_lines(ingested, "ingest", &mut audit);
 }
 
-/// How often each line refused for a purged event, or recorded
-/// unchecked against purged lines, is audited, and as what (REC-04,
-/// REC-07, SEC-31).
-fn purged_lines(ingested: &ingest::Ingested) -> [(usize, Occurrence<'_>); 3] {
+/// Hands `audit` an entry of `operation` for each line of `ingested`
+/// refused for a purged event, or recorded though it may repeat a purged
+/// line or hold a copy of a purged event (REC-04, REC-07, SEC-31, I6).
+pub(crate) fn audit_purged_lines(
+    ingested: &ingest::Ingested,
+    operation: &'static str,
+    audit: &mut dyn FnMut(&Occurrence<'_>),
+) {
     let keyed = |kind, counter, detail| Occurrence::Keyed {
         kind,
         counter,
-        operation: "ingest",
+        operation,
         detail,
         key: &ingested.name,
     };
-
-    [
+    let occurrences = [
         (
             ingested.refused,
             keyed(
@@ -133,7 +141,15 @@ fn purged_lines(ingested: &ingest::Ingested) -> [(usize, Occurrence<'_>); 3] {
                 "recorded a line that keeps no `uuid`, unchecked against purged lines, in",
             ),
         ),
-    ]
+    ];
+    for (times, occurrence) in &occurrences {
+        for _ in 0..*times {
+            audit(occurrence);
+        }
+    }
+    for address in &ingested.possible_copies {
+        audit(&possible_copy(operation, &address.to_string()));
+    }
 }
 
 #[cfg(test)]

@@ -1,13 +1,22 @@
 //! The tests of what `parinn purge` does to the copies of what it
 //! erases, and to an event it cannot read (SEC-31).
 
-use serde_json::Value;
+use serde_json::{Value, json};
+use testkit::transcript::{envelope, mcp_pair, pair};
 
 use super::*;
+use crate::tests::transcript_in;
 
-/// A transcript line holding a recall result that names `address`.
+/// `lines` as a transcript holds them.
+fn written(lines: &[Value]) -> String {
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+/// The lines of an agent's call of ParleyInn's own server, whose result
+/// holds the event at `address`.
 fn recalling(address: &str) -> String {
-    format!("{{\"parinn_envelope\":1,\"items\":[{{\"address\":\"{address}\"}}]}}\n")
+    let text = envelope(&json!([{"address": address}]));
+    written(&mcp_pair("mcp__parinn__event_get", 1, &text).unwrap())
 }
 
 /// The full form of the address of `writer`'s first event.
@@ -60,6 +69,64 @@ fn a_recall_result_of_a_purged_event_read_later_is_refused_and_audited() {
         refused[0].starts_with("refused a line whose recall result names a purged event, in"),
         "{refused:?}"
     );
+}
+
+/// A process whose node holds a run, its writer, and the lines of a shell
+/// command that printed an envelope naming the run's first event.
+fn with_a_printed_envelope() -> (Process, WriterId) {
+    let (p, writer) = with_a_run();
+    let text = envelope(&json!([{"address": first_of(&p, writer)}]));
+    let lines = pair(2, &text).unwrap();
+    let path = transcript_in(&p, "other", "s2.jsonl", written(&lines).as_bytes());
+    let path = path.display().to_string();
+    let (code, _, err) = p.invoke(&["ingest", "--path", &path], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+
+    (p, writer)
+}
+
+/// SEC-31, I1, I6: a line that is no recall result may hold a copy, or
+/// more than one, so the purge keeps it and names it in the form its own
+/// `--range` takes.
+#[test]
+fn a_line_that_may_hold_a_copy_stays_and_is_named_to_be_purged_by_its_range() {
+    let (p, writer) = with_a_printed_envelope();
+    let range = |n: u64| format!("{writer}:{n}-{n}");
+    let purge = |range: &str| {
+        let (code, out, err) = p.invoke(&["purge", "--range", range, "--json"], &DEV);
+        assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+        serde_json::from_str::<Value>(&out).unwrap()
+    };
+
+    let done = purge(&range(1));
+
+    assert_eq!((&done["purged"], &done["copies"]), (&1.into(), &0.into()));
+    let kept = done["possible_copies"].as_array().unwrap();
+    assert_eq!(kept.len(), 1, "{done}");
+    let kept = kept[0].as_str().unwrap();
+    let audited = counted(&p, "possible_copy_kept");
+    let at = kept.split_once('-').unwrap().0;
+    assert_eq!(
+        audited,
+        [format!(
+            "kept a line that names a purged event and may hold a copy of it, at {at}"
+        )]
+    );
+    assert_eq!(purge(kept)["purged"], 1);
+    assert_eq!(purge(&range(2))["possible_copies"], json!([]));
+}
+
+#[test]
+fn a_person_reads_the_range_of_each_line_kept_that_may_hold_a_copy() {
+    let (p, writer) = with_a_printed_envelope();
+
+    let (code, out, err) = p.invoke(&["purge", "--range", &format!("{writer}:1-1")], &DEV);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    let kept = out.lines().find(|l| l.starts_with("kept ")).unwrap();
+    let says = "kept 1 lines that name a purged event and may hold a copy of it; \
+                purge each that does by its range: ";
+    assert!(kept.starts_with(says) && kept.ends_with(":2-2"), "{out}");
 }
 
 /// I6: a damaged event may hold a copy no address names, so the purge

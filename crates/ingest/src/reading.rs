@@ -215,6 +215,8 @@ impl Recording<'_> {
             run.events = appended.get(&run.writer).copied().unwrap_or(0);
         }
         runs.retain(|run| run.writer == writer || run.events > 0);
+        let possible_copies = found.possible_copies.iter();
+        let possible_copies = possible_copies.filter_map(|i| landed.addresses.get(*i).copied());
         let (index_gaps, index_gaps_unread) = gaps(store.unreported_search_index_gaps());
 
         Ingested {
@@ -224,6 +226,7 @@ impl Recording<'_> {
             unread_sources: self.plan.unread,
             refused: found.refused,
             recall_results_refused: found.recall_results_refused,
+            possible_copies: possible_copies.collect(),
             unchecked: found.unchecked,
             matched: followed.observed.matched,
             prompt_conflicts: followed.observed.conflicts,

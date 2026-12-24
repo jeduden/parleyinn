@@ -179,7 +179,8 @@ impl<'a> Planner<'a> {
                 .insert(writer, self.inputs.forks.contains(&key.harness_session));
             let classified = classifier.line(line.text);
             let redacted = read.redactor.redact_line(line.text);
-            let decision = if recalls_purged(store, &classified, &redacted.text)? {
+            let copied = copied(store, class_of(&classified), &redacted.text)?;
+            let decision = if copied == Some(Copied::Recalled) {
                 Decision::RecallResultRefused
             } else {
                 self.decide(store, &read.parsed[i], &key, &redacted.text)?
@@ -208,6 +209,9 @@ impl<'a> Planner<'a> {
             }
             let user = matches!(classified, Classified::Line(Provenance::User, _));
             let referenced = matches!(decision, Decision::Reference { .. });
+            if copied.is_some() && !referenced {
+                plan.found.add(before, Found::PossibleCopy);
+            }
             let prompt = self.prompt(store, &read.parsed[i], &key, user, &decision, &read)?;
             let at = Planned {
                 writer,
@@ -415,21 +419,39 @@ fn refusal(decision: &Decision) -> Option<Found> {
     }
 }
 
-/// Whether the line `text`, classed as `classified`, holds a recall
-/// result naming a purged event: a copy of it, never recorded (SEC-31).
-fn recalls_purged(store: &Store, classified: &Classified, text: &str) -> Result<bool, IngestError> {
-    if let Classified::Line(class, _) = classified
-        && recall_result::QUOTING.contains(class)
-    {
-        return Ok(false);
-    }
-    for address in recall_result::addresses(text) {
-        if store.event_facts(address)?.is_some_and(|f| f.erased) {
-            return Ok(true);
+/// What a line holds of an event a purge erased, as the envelopes in it
+/// tell (SEC-31).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Copied {
+    /// It is a recall result that names one: a copy, never recorded.
+    Recalled,
+    /// It names one, and is no recall result of it: it may hold a copy,
+    /// so it is recorded and its address reported.
+    Possibly,
+}
+
+/// What the line `text` of `class` holds of the events a purge erased;
+/// none when no envelope in it names one.
+fn copied(store: &Store, class: &Provenance, text: &str) -> Result<Option<Copied>, IngestError> {
+    let mut copied = None;
+    for named in recall_result::named(class, text) {
+        if store.event_facts(named.address)?.is_some_and(|f| f.erased) {
+            if named.recalled {
+                return Ok(Some(Copied::Recalled));
+            }
+            copied = Some(Copied::Possibly);
         }
     }
 
-    Ok(false)
+    Ok(copied)
+}
+
+/// The class a line `classified` is recorded under.
+fn class_of(classified: &Classified) -> &Provenance {
+    match classified {
+        Classified::Unparsed(_) => &Provenance::Unparsed,
+        Classified::Line(class, _) => class,
+    }
 }
 
 /// The `uuid`s the transcripts of a directory but one hold.

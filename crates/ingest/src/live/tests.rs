@@ -3,10 +3,12 @@ use std::path::PathBuf;
 use key::certificate::SeatCertificate;
 use key::random::OsEntropy;
 use record::event::EventKind;
+use record::id::{Address, Seq};
 use serde_json::{Value, json};
 use testkit::TempDir;
 
 use super::*;
+use crate::tests::recall_results::{RECALL, called, envelope};
 
 const SESSION: &str = "5e55a0de-0000-4000-8000-00000000000a";
 
@@ -467,27 +469,31 @@ fn a_witnessed_line_whose_uuid_names_a_purged_event_is_refused() {
     assert_eq!(ingested.witnessed_repeats, 0);
 }
 
-/// SEC-31: the live ingest records no copy of a purged event either.
+/// SEC-31: the live ingest records no copy of a purged event either, and
+/// names the address of a line that only may hold one.
 #[test]
-fn a_recall_result_that_names_a_purged_event_is_refused() {
+fn a_recall_result_that_names_a_purged_event_is_refused_and_a_possible_copy_reported() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let parent = dir.path().join("parent.jsonl");
     std::fs::write(&parent, line(1)).unwrap();
     let owner = crate::ingest_path(&home, &parent, &redactor(), &mut OsEntropy).unwrap();
     purge_event(&home, owner.writer, 1);
-    let first = record::id::Address::new(owner.writer, record::id::Seq::FIRST);
-    let items = json!([{"address": first.full(&owner.room)}]);
-    let result = json!({(record::recall_result::ENVELOPE_KEY): 1, "items": items});
-    let copy = json!({"type": "x", "uuid": "r1", "content": result.to_string()});
-    let path = main_transcript(&dir, &format!("{copy}\n{}", line(2)));
+    let named = envelope(&owner, &[1]);
+    let lines = [
+        called(RECALL, 1, &named),
+        called("mcp__other__event_get", 2, &named),
+    ];
+    let path = main_transcript(&dir, &lines.concat());
 
     let ingested = ingest(&home, &path, &mut RunSeats::default(), None).unwrap();
 
-    assert_eq!((ingested.recall_results_refused, ingested.events), (1, 1));
+    assert_eq!((ingested.recall_results_refused, ingested.events), (1, 3));
+    let third = Address::new(ingested.writer, Seq::new(3).unwrap());
+    assert_eq!(ingested.possible_copies, [third]);
     let kept = contents(&home, ingested.writer);
-    assert_eq!(kept.len(), 1);
-    assert!(kept[0].to_string().contains("u2"), "{kept:?}");
+    assert_eq!(kept.len(), 3);
+    assert!(kept[2].to_string().contains("parinn_envelope"), "{kept:?}");
 }
 
 #[test]

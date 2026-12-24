@@ -13,8 +13,8 @@
 //! - [`commitment`]: the commitment to an event's content (REC-17).
 //! - [`header`]: the event header and its hash (REC-10).
 //! - [`range`]: the forms an address and a range are written in (RCL-08).
-//! - [`recall_result`]: the addresses a recorded recall result names
-//!   (SEC-31).
+//! - [`recall_result`]: the events a recorded line names, and whether it
+//!   is a recall result of them (SEC-31).
 //! - [`fork`]: two different events at one address (PEER-10).
 //! - [`chain`]: each writer's hash chain, the heads it cites, and the
 //!   causal order they give (REC-06, REC-10).

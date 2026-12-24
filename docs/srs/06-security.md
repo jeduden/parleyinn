@@ -528,8 +528,12 @@ Purging an event, by the node's principal, under a retention policy or by an
 applied erasure request (PEER-11), MUST erase or tombstone every stored copy of
 its content this node holds in any writer, found by address or commitment: the
 text an endorsement, steer or hand-back sent, recall results naming its address
-in an agent's recorded tool results (RCL-07, RCL-11), worktree checkpoints and
-payloads that contain it, and search index entries.
+(RCL-07, RCL-11), worktree checkpoints and payloads that contain it, and search
+index entries.
+Only what ParleyInn's own MCP server returned is such a recall result, as the
+provenance class of the line recording it tells. Any other line naming a purged
+event in an envelope may quote or forge one, or hold a copy: purge and ingest
+MUST keep it (I1), audit and count it, and name its address to the principal.
 Purge MUST also erase, with their keys, every prompt commitment whose
 `prompt_id` a purged event's line carries, matched or not, and every one
 recorded inside the purged scope or time window, and the purge receipt MUST
@@ -541,8 +545,8 @@ afterwards contain, in any encoding, the removed events' content, their
 commitment keys or a search index entry naming their addresses: free pages,
 unused cell space, the write-ahead log and rollback and statement journals
 included.
-Erasure from a backup MUST meet this for that backup's files, or list the
-backup.
+Purge MUST erase the range from every backup ParleyInn made, whose files MUST
+then meet this too, or list each such backup.
 No audit entry or log line MAY carry event content, only addresses, commitments,
 counts and typed reasons.
 A purge killed or timed out before this state MUST NOT report the range erased;
@@ -553,20 +557,16 @@ receipt, and while it is pending `parinn doctor` MUST exit non-zero, whatever
 counters were acknowledged, and the Needs you queue and Catch up MUST show it
 (VIEW-05, VIEW-08).
 ParleyInn MUST record each purged line's position and length in its transcript
-source and refuse, with an audit entry, to ingest them again from a harness
-transcript, or any line recording a recall result that names a purged event
-(OQ-57 names what the refusal and the zeroing miss).
+source and refuse, with an audit entry, to ingest them again, or a recall result
+naming a purged event, from a harness transcript (OQ-57 names what this misses).
 It MUST recompute the source's consumed-prefix hash with the bytes of each such
 line zeroed, or, where its transcript cannot be read or no longer holds what the
 stored hash covers, store one that confirms nothing, so that ingest starts a new
-transcript generation of the source (ADM-07, ADM-09), and verify and resume MUST
-zero the same bytes, so that source's hash confirms no guess at the purged bytes
-and the source still resumes: only each such line's position, length and the
-harness's own `uuid` remain.
+transcript generation of the source (ADM-07, ADM-09); verify and resume MUST
+zero the same bytes, so the hash confirms no guess at them and the source still
+resumes: only each such line's position, length and harness `uuid` remain.
 Purge changes only ParleyInn's own record of a source, its ingest position's
 hash and recorded positions, never the harness's transcript file.
-Purge MUST erase the range from every backup ParleyInn made, or list each such
-backup.
 
 ### SEC-32
 

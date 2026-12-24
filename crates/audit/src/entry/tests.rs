@@ -90,6 +90,7 @@ fn each_counter_of_ingest_and_repeats_has_its_name() {
             Counter::RepeatOfPurgedUnchecked,
             "repeat_of_purged_unchecked",
         ),
+        (Counter::PossibleCopyKept, "possible_copy_kept"),
         (
             Counter::TranscriptGenerationWaits,
             "transcript_generation_waits",

@@ -1,6 +1,6 @@
 //! What an ingest recorded, and the counts its caller audits (I6).
 
-use record::id::{RoomId, SeatId, WriterId};
+use record::id::{Address, RoomId, SeatId, WriterId};
 
 use crate::IngestError;
 
@@ -100,6 +100,10 @@ pub struct Ingested {
     /// How many lines were refused, their recall result naming a purged
     /// event (SEC-31).
     pub recall_results_refused: usize,
+    /// The events it recorded that may hold a copy of a purged one: an
+    /// envelope in each names it, and none is its recall result (SEC-31).
+    /// The caller audits each, for a principal to purge by its address.
+    pub possible_copies: Vec<Address>,
     /// How many lines were recorded with no kept `uuid` and the byte
     /// length of a purged line kept without one, so unchecked against
     /// purged lines (REC-07): the caller audits each.
@@ -151,6 +155,7 @@ impl Ingested {
             unread_sources,
             refused,
             recall_results_refused,
+            possible_copies,
             unchecked,
             index_gaps: _,
             index_gaps_unread: _,
@@ -185,6 +190,7 @@ impl Ingested {
         self.witnessed_repeats += witnessed_repeats;
         self.refused += refused;
         self.recall_results_refused += recall_results_refused;
+        self.possible_copies.splice(..0, possible_copies);
         self.unchecked += unchecked;
 
         self

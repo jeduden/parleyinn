@@ -138,6 +138,10 @@ pub enum Counter {
     /// purged line kept without one: it may repeat that line, and was
     /// not checked against it (REC-07).
     RepeatOfPurgedUnchecked,
+    /// A line that names a purged event without being a recall result of
+    /// it was kept, by an ingest or a purge: it may hold a copy, which a
+    /// principal can purge by the address its entry gives (SEC-31).
+    PossibleCopyKept,
     /// A live ingest left a rewritten transcript source waiting for
     /// `parinn ingest`: a purge erased a line of it that kept no `uuid`,
     /// which a new transcript generation cannot refuse (REC-07).
@@ -369,6 +373,7 @@ impl Counter {
             Self::RepeatReleased => "repeat_released",
             Self::RepeatOfPurgedRefused => "repeat_of_purged_refused",
             Self::RepeatOfPurgedUnchecked => "repeat_of_purged_unchecked",
+            Self::PossibleCopyKept => "possible_copy_kept",
             Self::TranscriptGenerationWaits => "transcript_generation_waits",
             Self::TranscriptSourceLost => "transcript_source_lost",
             Self::HookInputRejected => "hook_input_rejected",

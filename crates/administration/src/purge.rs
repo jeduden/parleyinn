@@ -39,7 +39,7 @@ use store::{Erase, NewEvent, PromptCommitmentName, RangeEvent, Store, StoredSeat
 
 use crate::AdminError;
 use crate::node::Node;
-use crate::purge::copies::RecallResults;
+use crate::purge::copies::{Copies, NamingLines};
 use crate::purge::kept::KeptAct;
 use crate::quarantine::{Invalid, Selector, device_writers, utc_seconds};
 
@@ -653,6 +653,10 @@ pub struct Done {
     pub erased: u64,
     /// How many of them were copies: recall results naming another.
     pub copies: u64,
+    /// The lines that name an event it purged without being a recall
+    /// result of it, so that each may hold a copy: they stay, for a
+    /// principal to purge by address (SEC-31, I1, I6).
+    pub possible_copies: Vec<Address>,
     /// How many prompt commitments lost their key (SEC-31).
     pub prompt_commitments: u64,
     /// How many payload files no event references went with it: what a
@@ -673,13 +677,14 @@ pub struct Done {
 /// overtakes.
 pub const TRIES: usize = 8;
 
-/// Purges the planned ranges and every copy of them the record holds
-/// (SEC-31): records `act` if there is one, then a tombstone for each
+/// Purges the planned ranges and every recall result that holds a copy of
+/// them (SEC-31): records `act` if there is one, then a tombstone for each
 /// range, in the node's device seat, in the one transaction that erases
 /// their content and the prompt commitments whose `prompt_id` they carry
-/// or that `prompts` names (ADM-07). A purge another command overtakes, by recording a
-/// line that may be a copy or moving an ingest position, is planned
-/// again, up to [`TRIES`] times.
+/// or that `prompts` names (ADM-07). When another command overtakes it, by
+/// recording a line that may be a copy or moving an ingest position, it
+/// looks for the copies of `plans` again, up to [`TRIES`] times; `plans`
+/// themselves stay as the caller planned them.
 ///
 /// # Errors
 ///
@@ -694,19 +699,22 @@ pub fn carry_out(
     prompts: &[PromptCommitmentName],
     entropy: &mut dyn Entropy,
 ) -> Result<Done, AdminError> {
-    let mut results = RecallResults::new();
+    let mut naming = NamingLines::new();
     let mut tries = 1;
     loop {
-        results.read_on(store)?;
-        let copies = results.naming(store, plans)?;
+        // A purge that erases no event leaves no copy to look for.
+        let (copies, scan) = if plans.is_empty() {
+            (Copies::default(), None)
+        } else {
+            naming.read_on(store)?;
+            (naming.copies(store, plans)?, Some(&naming.scan))
+        };
         let mut all = plans.to_vec();
-        all.extend(copies.iter().cloned());
+        all.extend(copies.plans.iter().cloned());
         let record = recorded_events(&all, act.as_ref(), entropy)?;
         let erase: Vec<Erase> = all.iter().map(|p| p.erase).collect();
         let device = node.device_writer();
-        let purged =
-            store.purge_unless_overtaken(device, &record, &erase, prompts, Some(&results.scan));
-        let purged = match purged {
+        let purged = match store.purge_unless_overtaken(device, &record, &erase, prompts, scan) {
             Err(e) if e.moved() && tries < TRIES => {
                 tries += 1;
                 continue;
@@ -714,17 +722,18 @@ pub fn carry_out(
             purged => purged?,
         };
         let mut appended = purged.appended.into_iter();
-        results.unread.extend(purged.unread);
+        naming.unread.extend(purged.unread);
 
         return Ok(Done {
             act: act.as_ref().and_then(|_| appended.next()),
             plans: all,
             tombstones: appended.collect(),
             erased: purged.events,
-            copies: copies.iter().map(|p| p.held).sum(),
+            copies: copies.plans.iter().map(|p| p.held).sum(),
+            possible_copies: copies.possible,
             prompt_commitments: purged.prompt_commitments,
             unreferenced: purged.unreferenced,
-            unread: results.unread.len() as u64,
+            unread: naming.unread.len() as u64,
             finished: purged.finished,
             finish_failure: purged.finish_failure,
         });

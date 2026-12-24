@@ -252,7 +252,8 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
     Ok(if asked.as_json {
         let mut out = json!({"purged": done.erased, "ranges": ranges, "act": act_at,
                "tombstones": tombstones, "kept": selection.kept.len(),
-               "copies": done.copies, "prompt_commitments": done.prompt_commitments,
+               "copies": done.copies, "possible_copies": erased::possible_ranges(&done),
+               "prompt_commitments": done.prompt_commitments,
                "unreferenced_payloads": done.unreferenced, "unread": done.unread,
                "undated": selection.undated});
         backups.add_to(&mut out);

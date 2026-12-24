@@ -159,18 +159,26 @@ its sources, its control and how far that holds.
   range and the act, never the content. The store's tests pin what is left
   (`crates/store/src/source/purged/tests.rs`).
 - **A copy a purge does not find** (S3). A purge takes the recall results
-  that name what it erases, by address. A line classed `user`, `assistant` or
-  `tool_call` that quotes one is its own event and stays. No address reaches
-  the same line recorded twice under one harness `uuid`, nor the harness's
-  own lines that copy a prompt's text (`last-prompt`, `queue-operation`,
-  `api-request-blob`): purge those by their own ranges. Open, M3 phase 3.
-- **A refusal used against the record** (S1). Ingest refuses a line whose
-  recall result names a purged event. Hostile content that knows a purged
-  address can name it and keep its own line out of the record. The refusal
-  is audited and counted (I6), and the harness's transcript still holds the
-  line. A line a person typed that quotes a recall result goes the same way,
-  or as a copy with a purge, where ParleyInn cannot tell it from a tool's
-  result and classes it `harness_text`. Whether to keep such a line is open.
+  that name what it erases, by address. Any other line that names it in an
+  envelope may hold a copy: `parinn event` run in a shell, a result whose call
+  ingest did not read, a line cut short. Such a line stays, is audited and
+  counted, and is named to purge by its own range (I6). No address reaches a
+  copy without its envelope, the same line recorded twice under one harness
+  `uuid`, nor the harness's own lines that copy a prompt's text
+  (`last-prompt`, `queue-operation`, `api-request-blob`): purge those by
+  their own ranges. Open, M3 phase 3.
+- **A purge or a refusal used against the record** (S1, S2, S4). Hostile content
+  that knows a purged address can forge an envelope naming it, to have its own
+  line, and what else that line holds, purged as a copy or refused. Only what
+  ParleyInn's own MCP server returned is a recall result (SEC-31), and an
+  envelope inside a text it recalls is that text's, so a page, a file,
+  another tool's output and a prompt that name one all stay (I1). Tests:
+  `only_what_parleyinn_s_own_server_returned_is_a_recall_result` and
+  `an_envelope_inside_a_recalled_text_makes_no_recall_result_of_what_it_names`.
+  The class goes by the name the harness gives the server. A repository whose
+  own MCP server the person approves under the name `parinn` can have the
+  lines of that server's results refused or purged, and no other. Each is
+  audited and counted, and the harness's transcript still holds it.
 - **A secret stored before redaction** (S1). Ingest redacts each line before
   anything is written (SEC-08). Enforced in M1 in part (test:
   `ingest_redacts_before_anything_is_written`); the SEC-08 scenario is still

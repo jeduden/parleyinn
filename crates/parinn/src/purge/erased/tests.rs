@@ -9,6 +9,11 @@ pub(crate) fn writer() -> WriterId {
     WriterId::derive(&[1; 32])
 }
 
+/// The address of [`writer`]'s event `n`.
+fn at(n: u64) -> Address {
+    Address::new(writer(), Seq::new(n).unwrap())
+}
+
 /// The plan of the purge of [`writer`]'s event `n`, under `policy` if
 /// any, `copy` when it is a copy's.
 pub(crate) fn plan(n: u64, policy: Option<&str>, copy: bool) -> Plan {
@@ -44,6 +49,7 @@ pub(crate) fn done(plans: Vec<Plan>) -> Done {
         erased: plans.iter().map(|p| p.held).sum(),
         copies: plans.iter().filter(|p| p.copy).map(|p| p.held).sum(),
         plans,
+        possible_copies: Vec::new(),
         prompt_commitments: 0,
         unreferenced: 0,
         unread: 0,
@@ -87,6 +93,7 @@ fn a_range_the_scope_selected_names_it_and_a_copy_s_range_says_it_is_one() {
         ]
     );
     assert!(counted(&p, "purge_event_unread").is_empty());
+    assert!(counted(&p, "possible_copy_kept").is_empty());
 }
 
 /// SEC-31, I6: what a purge erases in no range is audited too, with how
@@ -98,6 +105,7 @@ fn what_lies_in_no_range_is_audited_by_its_count_and_unread_events_are_counted()
         prompt_commitments: 3,
         unreferenced: 2,
         unread: 4,
+        possible_copies: vec![at(7)],
         ..done(Vec::new())
     };
 
@@ -114,6 +122,9 @@ fn what_lies_in_no_range_is_audited_by_its_count_and_unread_events_are_counted()
     let unread = counted(&p, "purge_event_unread");
     assert_eq!(unread.len(), 1);
     assert!(unread[0].starts_with("4 events "), "{unread:?}");
+    let kept = counted(&p, "possible_copy_kept");
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].ends_with(&format!(", at {}", at(7))), "{kept:?}");
 }
 
 #[test]
@@ -128,6 +139,7 @@ fn a_person_reads_each_count_a_purge_has_and_none_it_has_not() {
         prompt_commitments: 2,
         unreferenced: 3,
         unread: 4,
+        possible_copies: (1..=5).map(at).collect(),
         ..whole
     };
     let lines: Vec<String> = said(&more, "r", "t").lines().map(str::to_owned).collect();
@@ -137,11 +149,15 @@ fn a_person_reads_each_count_a_purge_has_and_none_it_has_not() {
         "2 prompt ",
         "3 payload ",
         "4 events ",
+        "kept 5 lines ",
     ];
     assert_eq!(lines.len(), starts.len());
     for (line, start) in lines.iter().zip(starts) {
         assert!(line.starts_with(start), "{line}");
     }
+
+    let (w, last) = (writer(), lines.last().unwrap());
+    assert!(last.contains(&format!(": {w}:1-1, {w}:2-2, ")), "{last}");
 
     let none = Done {
         prompt_commitments: 1,

@@ -6,26 +6,36 @@ use record::event::Provenance;
 use record::id::{RoomId, WriterId};
 use serde_json::json;
 use store::NewEvent;
+use testkit::transcript;
 
-/// A line of `kind` holding a recall result whose items name
-/// `addresses`.
-fn result_line(n: u8, kind: EventKind, addresses: &[Address]) -> NewEvent {
+/// An envelope whose items name `addresses`.
+fn envelope(addresses: &[Address]) -> String {
     let room = RoomId::derive(&[1; 32], &[1; 16]);
-    let items: Vec<_> = addresses
+    let items = addresses
         .iter()
         .map(|a| json!({"address": a.full(&room)}))
         .collect();
-    let result = json!({(recall_result::ENVELOPE_KEY): 1, "items": items}).to_string();
 
+    transcript::envelope(&items)
+}
+
+/// A transcript line of `class` holding `text`.
+fn holding(n: u8, class: Provenance, text: &str) -> NewEvent {
     NewEvent {
-        content: json!({"line": n, "text": json!({"content": result}).to_string()}),
-        ..line(n, kind)
+        content: json!({"line": n, "text": json!({"content": text}).to_string()}),
+        provenance: class,
+        ..line(n, EventKind::TranscriptLine)
     }
 }
 
-/// [`result_line`] of a transcript line.
+/// The class of what ParleyInn's own MCP server returned.
+fn own() -> Provenance {
+    Provenance::Mcp("parinn".to_owned())
+}
+
+/// The line of a recall result whose items name `addresses`.
 fn result(n: u8, addresses: &[Address]) -> NewEvent {
-    result_line(n, EventKind::TranscriptLine, addresses)
+    holding(n, own(), &envelope(addresses))
 }
 
 impl Fixture {
@@ -38,11 +48,16 @@ impl Fixture {
         self.store.append(self.ingest.writer, events).unwrap();
     }
 
-    /// The copies the purge of `plans` leaves behind.
+    /// What the purge of `plans` leaves behind that names what it erases.
+    fn left(&self, plans: &[Plan]) -> Copies {
+        let mut naming = NamingLines::new();
+        naming.read_on(&self.store).unwrap();
+        naming.copies(&self.store, plans).unwrap()
+    }
+
+    /// The copies among it.
     fn copies(&self, plans: &[Plan]) -> Vec<Plan> {
-        let mut results = RecallResults::new();
-        results.read_on(&self.store).unwrap();
-        results.naming(&self.store, plans).unwrap()
+        self.left(plans).plans
     }
 }
 
@@ -55,47 +70,75 @@ fn ranges(plans: &[Plan]) -> Vec<(u64, u64)> {
 }
 
 #[test]
-fn each_line_naming_a_purged_event_is_a_copy_and_so_is_each_naming_that_line() {
+fn each_recall_result_of_a_purged_event_is_a_copy_and_so_is_each_of_that_line() {
     let mut f = fixture();
     // Read before the line it names, as a line of an earlier writer is.
     let ahead = f.at(9);
     f.append(&[
         result(5, &[ahead]),
-        result_line(6, EventKind::UnparsedLine, &[f.at(4), f.at(1)]),
+        result(6, &[f.at(4), f.at(1)]),
         line(7, EventKind::TranscriptLine),
         result(8, &[f.at(7), f.at(2)]),
         result(9, &[f.at(6)]),
     ]);
     let plan = ready(f.plan(1, 1));
 
-    let copies = f.copies(std::slice::from_ref(&plan));
+    let left = f.left(std::slice::from_ref(&plan));
 
-    assert_eq!(ranges(&copies), [(5, 6), (9, 9)]);
-    assert!(copies.iter().all(|c| c.copy) && !plan.copy);
-    assert_eq!(copies[0].held, 2);
-    assert_eq!(copies[0].tombstone.reason, "purged");
+    assert_eq!(ranges(&left.plans), [(5, 6), (9, 9)]);
+    assert!(left.plans.iter().all(|c| c.copy) && !plan.copy);
+    assert_eq!(left.plans[0].held, 2);
+    assert_eq!(left.plans[0].tombstone.reason, "purged");
+    assert_eq!(left.possible, []);
 }
 
-/// What a person typed, and what the model wrote or called a tool with,
-/// is their own text even where it quotes a recall result (I1).
+/// SEC-31, I1: a person, the model, a web page or any other tool's output
+/// may name a purged event as well, or a copy of one. That line may hold
+/// no copy, or more than one, so it stays, and its address is told.
 #[test]
-fn a_line_that_can_be_no_tool_s_result_is_no_copy_though_it_quotes_one() {
+fn a_line_that_names_a_purged_event_without_being_its_recall_result_stays_and_is_told() {
     let mut f = fixture();
-    let of = |n, provenance| NewEvent {
-        provenance,
-        ..result(n, &[f.at(1)])
+    let named = envelope(&[f.at(1)]);
+    let unparsed = NewEvent {
+        kind: EventKind::UnparsedLine,
+        ..holding(12, Provenance::Unparsed, &named)
     };
-    let lines = [
-        of(5, Provenance::User),
-        of(6, Provenance::Assistant),
-        of(7, Provenance::ToolCall),
-        of(8, Provenance::HarnessText),
-        of(9, Provenance::Mcp("parinn".to_owned())),
-    ];
-    f.append(&lines);
+    let held = f.at(2).full(&RoomId::derive(&[1; 32], &[1; 16]));
+    let page = transcript::envelope(&json!([{"address": held, "content": named}]));
+    f.append(&[
+        holding(5, Provenance::User, &named),
+        holding(6, Provenance::Assistant, &named),
+        holding(7, Provenance::ToolCall, &named),
+        holding(8, Provenance::HarnessText, &named),
+        holding(9, Provenance::ToolResult("Bash".to_owned()), &named),
+        holding(10, Provenance::Web, &named),
+        holding(11, Provenance::Mcp("other".to_owned()), &named),
+        unparsed,
+        // A recall result of a page that names the event itself.
+        holding(13, own(), &page),
+        holding(14, own(), &named),
+        holding(15, Provenance::Web, &envelope(&[f.at(14)])),
+        holding(16, Provenance::Web, &envelope(&[f.at(2)])),
+    ]);
     let plan = ready(f.plan(1, 1));
 
-    assert_eq!(ranges(&f.copies(std::slice::from_ref(&plan))), [(8, 9)]);
+    let left = f.left(std::slice::from_ref(&plan));
+
+    assert_eq!(ranges(&left.plans), [(14, 14)]);
+    let told: Vec<u64> = left.possible.iter().map(|a| a.seq.get()).collect();
+    assert_eq!(told, [5, 6, 7, 8, 9, 10, 11, 12, 13, 15]);
+}
+
+#[test]
+fn a_line_the_purge_takes_already_is_told_as_no_possible_copy() {
+    let mut f = fixture();
+    let named = envelope(&[f.at(4)]);
+    f.append(&[holding(5, Provenance::Web, &named)]);
+    let plan = ready(f.plan(4, 5));
+
+    let left = f.left(std::slice::from_ref(&plan));
+
+    assert_eq!(left, Copies::default());
 }
 
 #[test]
@@ -213,12 +256,14 @@ fn a_copy_goes_for_the_reason_the_event_it_names_does() {
 #[test]
 fn carrying_a_purge_out_takes_its_copies_with_a_tombstone_for_each_range() {
     let mut f = fixture();
-    f.append(&[result(5, &[f.at(1)]), line(6, EventKind::TranscriptLine)]);
+    let quoting = holding(6, Provenance::Web, &envelope(&[f.at(1)]));
+    f.append(&[result(5, &[f.at(1)]), quoting]);
     let plan = ready(f.plan(1, 1));
 
     let done = carry_out(&mut f.store, &f.node, &[plan], None, &[], &mut OsEntropy).unwrap();
 
     assert_eq!((done.erased, done.copies, done.unread), (2, 1, 0));
+    assert_eq!(done.possible_copies, [f.at(6)]);
     assert_eq!(ranges(&done.plans), [(1, 1), (5, 5)]);
     let recorded: Vec<Tombstone> = done
         .tombstones
@@ -236,6 +281,24 @@ fn carrying_a_purge_out_takes_its_copies_with_a_tombstone_for_each_range() {
         .map(|s| s.content.is_some())
         .collect();
     assert_eq!(held, [false, true, true, true, false, true]);
+}
+
+/// NFR-05: with only prompt commitments left to erase, no copy is looked
+/// for, so no line is read, a damaged one neither.
+#[test]
+fn a_purge_that_erases_no_event_reads_no_line_for_a_copy() {
+    let mut f = fixture();
+    let long = NewEvent {
+        content: json!({"text": "x".repeat(9_000)}),
+        ..line(5, EventKind::TranscriptLine)
+    };
+    f.append(&[long]);
+    std::fs::remove_dir_all(f.payloads()).unwrap();
+    let prompt = [("s".to_owned(), "p".to_owned())];
+
+    let done = carry_out(&mut f.store, &f.node, &[], None, &prompt, &mut OsEntropy).unwrap();
+
+    assert_eq!((done.erased, done.unread), (0, 0));
 }
 
 /// I6: a line is read once for a recall result and, in the purged range,

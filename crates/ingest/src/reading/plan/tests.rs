@@ -1,3 +1,5 @@
+use record::id::{Address, RoomId, Seq};
+
 use super::*;
 
 #[test]
@@ -293,4 +295,75 @@ fn a_background_end_line_notes_the_call_it_ends_and_one_that_does_not_read_is_dr
     let drifts = plan.found.tally(None).drifts;
     assert_eq!(drifts.len(), 1, "{drifts:?}");
     assert!(drifts[0].contains("2.1.296"), "{drifts:?}");
+}
+
+#[test]
+fn only_a_decision_that_records_no_line_is_counted_as_a_refusal() {
+    assert_eq!(refusal(&Decision::Refused), Some(Found::Refused));
+    let recalled = refusal(&Decision::RecallResultRefused);
+    assert_eq!(recalled, Some(Found::RecallResultRefused));
+    for other in [
+        Decision::Own,
+        Decision::Released,
+        Decision::Conflict,
+        Decision::Hold,
+    ] {
+        assert_eq!(refusal(&other), None);
+    }
+}
+
+#[test]
+fn a_line_that_does_not_parse_has_a_class_like_any_other() {
+    let line = Classified::Line(Provenance::Web, None);
+
+    assert_eq!(class_of(&line), &Provenance::Web);
+    let unparsed = Classified::Unparsed(None);
+    assert_eq!(class_of(&unparsed), &Provenance::Unparsed);
+}
+
+/// SEC-31, I1: a line is a copy by the word of ParleyInn's own server
+/// alone, and only of an event a purge erased.
+#[test]
+fn a_recall_result_of_an_erased_event_is_a_copy_and_any_other_line_naming_it_only_may_be() {
+    let dir = testkit::TempDir::new().unwrap();
+    let mut store = Store::open(&dir.path().join("store.db")).unwrap();
+    let (writer, device) = (WriterId::derive(&[1; 32]), WriterId::derive(&[2; 32]));
+    let event = |n| NewEvent {
+        kind: EventKind::TranscriptLine,
+        provenance: Provenance::Web,
+        content: json!({"text": n}),
+        commitment_key: CommitmentKey::from_bytes([n; 32]),
+        transcript_timestamp: None,
+    };
+    store.append(writer, &[event(1), event(2)]).unwrap();
+    let (first, last) = (Seq::FIRST, Seq::FIRST);
+    let erase = [store::Erase {
+        writer,
+        first,
+        last,
+    }];
+    store.purge(device, &[], &erase).unwrap();
+    let envelope = |items: &[(u64, &str)]| {
+        let room = RoomId::derive(&[1; 32], &[1; 16]);
+        let item = |(seq, content): &(u64, &str)| {
+            let address = Address::new(writer, Seq::new(*seq).unwrap()).full(&room);
+            json!({"address": address, "content": content})
+        };
+        testkit::transcript::envelope(&items.iter().map(item).collect())
+    };
+    let own = Provenance::Mcp("parinn".to_owned());
+    let of = |class: &Provenance, text: &str| copied(&store, class, text).unwrap();
+
+    let erased = envelope(&[(1, "")]);
+    assert_eq!(of(&own, &erased), Some(Copied::Recalled));
+    assert_eq!(of(&Provenance::Web, &erased), Some(Copied::Possibly));
+    for other in ["no envelope", &envelope(&[(2, "")]), &envelope(&[(3, "")])] {
+        assert_eq!(of(&own, other), None, "{other}");
+        assert_eq!(of(&Provenance::Web, other), None, "{other}");
+    }
+    // A held page that names the event, recalled alone and before it.
+    let page = envelope(&[(2, &erased)]);
+    assert_eq!(of(&own, &page), Some(Copied::Possibly));
+    let both = envelope(&[(2, &erased), (1, "")]);
+    assert_eq!(of(&own, &both), Some(Copied::Recalled));
 }

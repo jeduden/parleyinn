@@ -170,7 +170,9 @@ Done so far: a purge takes each recall result that names a purged event,
 in any writer, and each payload file no event references. It erases the
 prompt commitments whose `prompt_id` its lines carry and those recorded in
 its scope or window, also when no event is left. A copy recorded while it
-plans makes it plan again, and ingest refuses one that comes later.
+plans makes it plan again, and ingest refuses one that comes later. Only
+what ParleyInn's own MCP server returned is a recall result: any other line
+naming a purged event stays, and both name it to be purged by its range.
 `a_purge_of_one_event_leaves_no_canary_token_in_any_file_of_the_home`
 passes. The next purge finishes a pending one before its own work, and one
 whose last step failed is audited with its ranges.
@@ -185,8 +187,6 @@ Still open:
   transcript's. A purge of one leaves the others.
 - The harness's own lines that copy a prompt's text under another type,
   which no address reaches.
-- Whether a typed line that quotes a recall result stays when it is
-  classed `harness_text`, as one that may be a tool's result.
 - OQ-57's source hash, and that of a rewritten transcript's later
   generation, which covers the lines it skipped.
 

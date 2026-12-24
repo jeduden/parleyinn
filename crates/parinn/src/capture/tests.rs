@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use audit::log::Log;
 use mcp::tool_call::Runs;
+use record::id::{Address, Seq};
 use serde_json::json;
 use store::Observation;
 use testkit::TempDir;
@@ -706,6 +707,7 @@ fn a_refusal_a_hold_and_a_release_of_repeated_lines_are_counted_by_the_live_inge
     .unwrap();
     ingested.refused = 2;
     ingested.recall_results_refused = 1;
+    ingested.possible_copies = vec![Address::new(ingested.writer, Seq::FIRST)];
     ingested.hold_started = true;
     ingested.released = 1;
 
@@ -717,6 +719,7 @@ fn a_refusal_a_hold_and_a_release_of_repeated_lines_are_counted_by_the_live_inge
             "repeat_of_purged_refused",
             "repeat_of_purged_refused",
             "repeat_of_purged_refused",
+            "possible_copy_kept",
             "repeat_held",
             "repeat_released"
         ]

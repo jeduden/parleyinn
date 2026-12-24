@@ -1,3 +1,5 @@
+use record::id::{Address, Seq};
+
 use crate::tests::{DEV, Process, audited, store_sql};
 
 /// What an ingest of a one-line transcript found.
@@ -31,7 +33,10 @@ fn each_finding_of_a_transcript_source_is_audited_once() {
     found.hold_started = true;
     found.released = 3;
     found.refused = 2;
+    found.recall_results_refused = 3;
     found.unchecked = 2;
+    let at = |n| Address::new(found.writer, Seq::new(n).unwrap());
+    found.possible_copies = vec![at(3), at(8)];
 
     p.with_context(&DEV, |ctx| super::audit(ctx, &found, &mut Vec::new()));
 
@@ -40,8 +45,15 @@ fn each_finding_of_a_transcript_source_is_audited_once() {
     assert_eq!(counted(&p, "repeat_owner_chosen"), 1);
     assert_eq!(counted(&p, "repeat_held"), 1);
     assert_eq!(counted(&p, "repeat_released"), 3);
-    assert_eq!(counted(&p, "repeat_of_purged_refused"), 2);
+    assert_eq!(counted(&p, "repeat_of_purged_refused"), 2 + 3);
     assert_eq!(counted(&p, "repeat_of_purged_unchecked"), 2);
+    let kept: Vec<String> = audited(&p)
+        .into_iter()
+        .filter(|e| e.counter.as_deref() == Some("possible_copy_kept"))
+        .map(|e| format!("{}: {}", e.kind, e.detail))
+        .collect();
+    let says = "failed: kept a line that names a purged event and may hold a copy of it, at";
+    assert_eq!(kept, [3, 8].map(|n| format!("{says} {}", at(n))));
 }
 
 #[test]
@@ -59,6 +71,7 @@ fn an_ingest_that_found_nothing_audits_nothing() {
         "repeat_released",
         "repeat_of_purged_refused",
         "repeat_of_purged_unchecked",
+        "possible_copy_kept",
     ] {
         assert_eq!(counted(&p, counter), 0, "{counter}");
     }

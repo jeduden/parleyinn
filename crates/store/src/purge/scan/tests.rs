@@ -12,7 +12,7 @@ const KINDS: [EventKind; 2] = [EventKind::TranscriptLine, EventKind::UnparsedLin
 
 /// A scan for the test's needle that has read nothing.
 fn scan() -> Scan {
-    Scan::new(&KINDS, &[], NEEDLE)
+    Scan::new(&KINDS, NEEDLE)
 }
 
 fn writer(n: u8) -> WriterId {
@@ -50,7 +50,7 @@ fn addresses(held: &[(Address, Value)]) -> Vec<Address> {
 fn read_on(store: &Store, scan: &mut Scan) -> (Vec<(Address, Value)>, usize) {
     let mut out = Vec::new();
     let unread = store
-        .scan(scan, &mut |address, content| {
+        .scan(scan, &mut |address, _, content| {
             out.push((address, content.clone()));
         })
         .unwrap();
@@ -213,7 +213,7 @@ fn the_events_of_a_segment_of_an_unsupported_version_are_counted_not_read() {
         )
         .unwrap();
     let (held, unread) = found(&store);
-    assert_eq!(held.len(), 1);
+    assert_eq!(addresses(&held), [at(2, 1)]);
     assert_eq!(unread, 3);
 }
 
@@ -229,7 +229,7 @@ fn a_needle_the_encoding_escapes_is_found_as_it_was_written() {
         else {
             panic!("one address");
         };
-        let mut scan = Scan::new(&KINDS, &[], needle);
+        let mut scan = Scan::new(&KINDS, needle);
 
         assert_eq!(addresses(&read_on(&store, &mut scan).0), [address]);
     }
@@ -274,23 +274,29 @@ fn a_scan_reads_on_from_where_it_stopped_and_knows_when_it_was_overtaken() {
     assert_eq!(read_on(&store, &mut scan), (Vec::new(), 1));
 }
 
+/// SEC-31: the class tells whether the line is a recall result.
 #[test]
-fn an_event_of_a_class_the_scan_passes_over_is_neither_found_nor_overtakes_it() {
+fn an_event_is_handed_over_with_its_provenance_class_and_unread_when_that_does_not_parse() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
-    let of = |provenance| NewEvent {
+    let classes = [Provenance::User, Provenance::Mcp("parinn".to_owned())];
+    let lines = classes.clone().map(|provenance| NewEvent {
         provenance,
         ..event(1, EventKind::TranscriptLine, NEEDLE)
-    };
-    let mut scan = Scan::new(&KINDS, &[Provenance::User, Provenance::ToolCall], NEEDLE);
-    let passed_over = [of(Provenance::User), of(Provenance::ToolCall)];
-    store.append(writer(1), &passed_over).unwrap();
+    });
+    store.append(writer(1), &lines).unwrap();
+    store.append(writer(2), &lines[..1]).unwrap();
+    let sql = "UPDATE events SET provenance = 'no class' WHERE writer = ?1";
+    let damaged = [writer(2).to_string()];
+    store.conn.execute(sql, damaged).unwrap();
 
-    assert!(!scan.overtaken(&store.conn, &store.payloads).unwrap());
-    store
-        .append(writer(1), &[of(Provenance::ToolResult("Bash".to_owned()))])
+    let mut held = Vec::new();
+    let unread = store
+        .scan(&mut scan(), &mut |_, class, _| held.push(class.clone()))
         .unwrap();
-    assert_eq!(addresses(&read_on(&store, &mut scan).0), [at(1, 3)]);
+
+    assert_eq!(held, classes);
+    assert_eq!(unread.len(), 1);
 }
 
 #[test]
@@ -327,7 +333,7 @@ fn a_failing_store_is_returned() {
     let store = open(&dir);
     store.conn.execute_batch("DROP TABLE events").unwrap();
 
-    let failed = store.scan(&mut scan(), &mut |_, _| {});
+    let failed = store.scan(&mut scan(), &mut |_, _, _| {});
 
     assert!(matches!(failed, Err(StoreError::Sqlite(_))));
     assert!(matches!(

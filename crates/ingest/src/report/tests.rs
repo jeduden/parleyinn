@@ -1,3 +1,5 @@
+use record::id::Seq;
+
 use super::*;
 
 fn writer(n: u8) -> WriterId {
@@ -27,6 +29,12 @@ fn unread(name: &str) -> UnreadSource {
         name: name.to_owned(),
         why: "why".to_owned(),
     }
+}
+
+/// The address of the event the read `named` recorded that may hold a
+/// copy.
+fn copy(named: &str) -> Address {
+    Address::new(writer(1), Seq::new(named.len() as u64).unwrap())
 }
 
 /// A report with every count at `n`, of the read `named`.
@@ -59,6 +67,7 @@ fn report(n: usize, named: &str, runs: Vec<RunReport>) -> Ingested {
         unread_sources: vec![unread("both"), unread(named)],
         refused: n,
         recall_results_refused: n,
+        possible_copies: vec![copy(named)],
         unchecked: n,
         index_gaps: vec![store::IndexGap {
             writer: writer(u8::try_from(n).unwrap()),
@@ -83,6 +92,7 @@ fn a_report_of_a_read_that_went_on_counts_what_the_read_before_it_recorded() {
     want.hold_started = true;
     want.redactions = vec!["earlier rule".to_owned(), "later rule".to_owned()];
     want.drifts = vec!["earlier drift".to_owned(), "later drift".to_owned()];
+    want.possible_copies = vec![copy("earlier"), copy("later")];
     want.unread_sources = vec![unread("both"), unread("later"), unread("earlier")];
     want.index_gaps = later.index_gaps;
     assert_eq!(both, want);

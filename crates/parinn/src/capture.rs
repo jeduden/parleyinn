@@ -519,7 +519,9 @@ impl Running {
                 &ingested.name,
             ));
         }
-        self.audit_purged_repeats(ingested);
+        crate::sourcing::audit_purged_lines(ingested, "mcp", &mut |occurrence| {
+            self.audit(occurrence);
+        });
         if ingested.hold_started {
             self.audit(&keyed(
                 Kind::Truncated,
@@ -542,36 +544,6 @@ impl Running {
             self.audit(&crate::sourcing::unread_occurrence("mcp", &unread.name));
         }
         self.audit_index_gaps(ingested);
-    }
-
-    /// Audits each line refused for its purged `uuid` or for copying a
-    /// purged event, and each recorded unchecked against purged lines
-    /// (REC-04, REC-07, I6).
-    fn audit_purged_repeats(&self, ingested: &Ingested) {
-        for _ in 0..ingested.refused {
-            self.audit(&keyed(
-                Kind::Rejected,
-                Counter::RepeatOfPurgedRefused,
-                "refused a repeated line whose `uuid` names a purged event, in",
-                &ingested.name,
-            ));
-        }
-        for _ in 0..ingested.recall_results_refused {
-            self.audit(&keyed(
-                Kind::Rejected,
-                Counter::RepeatOfPurgedRefused,
-                "refused a line whose recall result names a purged event, in",
-                &ingested.name,
-            ));
-        }
-        for _ in 0..ingested.unchecked {
-            self.audit(&keyed(
-                Kind::Failed,
-                Counter::RepeatOfPurgedUnchecked,
-                "recorded a line that keeps no `uuid`, unchecked against purged lines, in",
-                &ingested.name,
-            ));
-        }
     }
 
     /// Audits, once each, the events the search index leaves out that no

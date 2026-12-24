@@ -485,9 +485,9 @@ fn applying_purges_all_that_aged_out_at_once_and_the_copies_of_it() {
     let mut f = fixture();
     let writer = f.ingest.writer;
     let first = Address::new(writer, seq(1)).full(&f.node.personal_room());
-    let result = json!({"parinn_envelope": 1, "items": [{"address": first}]});
+    let result = testkit::transcript::envelope(&json!([{"address": first}]));
     let copy = NewEvent {
-        content: json!({"text": result.to_string()}),
+        content: json!({"text": result}),
         ..line(
             4,
             Provenance::Mcp("parinn".to_owned()),

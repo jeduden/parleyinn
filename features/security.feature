@@ -425,6 +425,7 @@ Feature: Security (SEC)
     When the person purges the event
     Then every copy in any writer's log, found by address or commitment, is erased or tombstoned, and the backup is erased or listed
     And ingesting its transcript positions again from the harness transcript, or a line recording a recall result that names it, is refused with an audit entry
+    And any other line that names it in an envelope, forged or quoted, stays with its audit entry naming its address, whether the purge or an ingest met it
     And the transcript source's consumed-prefix hash is recomputed over the prefix with the bytes of each such line zeroed, so it confirms no guess at the purged bytes, only each such line's position, length and the harness's own `uuid` remain, only ParleyInn's own record of the source changes, never the harness's transcript file, and "parinn ingest" resumes the source and "parinn verify" exits 0
     And for a transcript source whose transcript cannot be read or no longer holds what its stored hash covers, the purge stores a hash that confirms nothing, audited and counted, and "parinn ingest" starts a new transcript generation of that source (ADM-07, ADM-09)
     And every prompt commitment whose prompt_id a purged event's line carries, matched or not, is erased with its key, and the receipt counts them

@@ -14,6 +14,9 @@ pub(super) enum Found {
     Refused,
     /// Refused: its recall result names a purged event (SEC-31).
     RecallResultRefused,
+    /// Recorded though it names a purged event, as it is no recall result
+    /// of it: it may hold a copy (SEC-31).
+    PossibleCopy,
     /// Recorded with no kept `uuid` and the byte length of a purged line
     /// kept without one: unchecked against purged lines (REC-07).
     Unchecked,
@@ -44,6 +47,9 @@ pub(super) enum Found {
 pub(super) struct Tally {
     pub(super) refused: usize,
     pub(super) recall_results_refused: usize,
+    /// How many events were planned before each line that may hold a
+    /// copy: the index of its own event.
+    pub(super) possible_copies: Vec<usize>,
     pub(super) unchecked: usize,
     pub(super) witnessed_repeats: usize,
     pub(super) released: usize,
@@ -57,10 +63,12 @@ pub(super) struct Tally {
 }
 
 impl Tally {
-    fn add(&mut self, found: Found) {
+    /// Counts `found` of a line planned after `before` events.
+    fn add(&mut self, before: usize, found: Found) {
         match found {
             Found::Refused => self.refused += 1,
             Found::RecallResultRefused => self.recall_results_refused += 1,
+            Found::PossibleCopy => self.possible_copies.push(before),
             Found::Unchecked => self.unchecked += 1,
             Found::WitnessedRepeat => self.witnessed_repeats += 1,
             Found::Released => self.released += 1,
@@ -95,7 +103,7 @@ impl Findings {
         let mut tally = Tally::default();
         for (before, found) in self.0 {
             if landed.is_none_or(|landed| before < landed) {
-                tally.add(found);
+                tally.add(before, found);
             }
         }
 

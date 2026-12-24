@@ -774,5 +774,5 @@ fn a_grown_transcript_source_is_ingested_only_past_its_position() {
 
 mod completions;
 mod cut_short;
-mod recall_results;
+pub(crate) mod recall_results;
 mod resume_and_forks;
