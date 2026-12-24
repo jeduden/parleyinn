@@ -19,6 +19,11 @@ working copy whose scenario was cut to its first three steps with
 `@pending` off, by `cargo test -p scenario --test bdd -- --tags
 @PRV-12`. `@SEC-10`'s bound steps were run the same way.
 
+- This phase closes no scenario, and no phase of this plan takes
+  `@PRV-12`, `@PRV-17` or `@SEC-10` off `@pending`. The first two wait
+  for M7, which brings rotation, `parinn recovery-key write` and
+  authenticators. `@SEC-10` waits for backup (M3), the at-rest key (M5)
+  and its launch clause (M7), as §12.2 and plan 2609292012's table say.
 - `key::recovery` holds `RecoveryKey`, `RecoveryPublicKey` and
   `RecoveryDigest`. The recovery key has no way to sign yet: the
   composite signature comes with rotation in M7.
