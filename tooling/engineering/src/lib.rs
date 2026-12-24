@@ -34,6 +34,7 @@ pub mod review_agents;
 pub mod review_answers;
 pub mod review_assembly;
 pub mod review_capped;
+pub mod review_collect;
 pub mod review_consent;
 pub mod review_controls;
 pub mod review_evaluation;

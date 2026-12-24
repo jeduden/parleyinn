@@ -15,10 +15,15 @@
 //! A purge erases content only: a range holding an event the key set or
 //! room state derives from is refused, since erasing it would change
 //! what derives from the record (ADM-07). A scope that is not a range (a
-//! run, a writer, a time window or a provenance class) instead leaves
-//! such events in place, names them, and purges the ranges between them.
+//! run, a writer, a room, an author, a time window or a provenance
+//! class) instead leaves such events in place, names them, and purges
+//! the ranges between them. A room or an author scope erases principal
+//! acts too: their tombstone keeps their structural fields ([`kept`]),
+//! so what derives from them derives as before.
 //! A scope holding a writer with a pending ingest marker is refused,
 //! until `parinn ingest` brings its run in.
+
+pub mod kept;
 
 use std::collections::BTreeSet;
 
@@ -26,12 +31,13 @@ use key::random::{Entropy, draw};
 use record::commitment::CommitmentKey;
 use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
-use record::id::{Address, RoomId, Seq, WriterId};
+use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{Erase, NewEvent, RangeEvent, Store};
+use store::{Erase, NewEvent, RangeEvent, Store, StoredSeat};
 
 use crate::AdminError;
 use crate::node::Node;
+use crate::purge::kept::KeptAct;
 use crate::quarantine::{Invalid, Selector, device_writers, utc_seconds};
 
 /// The kinds of event whose content a purge may erase: a transcript
@@ -83,6 +89,8 @@ pub struct Tombstone {
     pub policy: Option<String>,
     /// A digest over the commitments of the events, in seq order.
     pub commitments: RecordDigest,
+    /// What it keeps of each principal act in the range.
+    pub acts: Vec<KeptAct>,
 }
 
 impl Tombstone {
@@ -99,6 +107,10 @@ impl Tombstone {
         });
         if let Some(policy) = &self.policy {
             value["policy"] = json!(policy);
+        }
+        if !self.acts.is_empty() {
+            let acts: Vec<Value> = self.acts.iter().map(KeptAct::to_value).collect();
+            value["acts"] = Value::Array(acts);
         }
 
         value
@@ -120,6 +132,14 @@ impl Tombstone {
                 .and_then(Value::as_str)
                 .map(str::to_owned),
             commitments: RecordDigest::from_text(value.get("commitments")?.as_str()?).ok()?,
+            acts: match value.get("acts") {
+                None => Vec::new(),
+                Some(acts) => acts
+                    .as_array()?
+                    .iter()
+                    .map(KeptAct::from_value)
+                    .collect::<Option<_>>()?,
+            },
         })
     }
 
@@ -223,7 +243,7 @@ pub struct Plan {
 /// The outcome of planning a purge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Planned {
-    Ready(Plan),
+    Ready(Box<Plan>),
     Refused(Vec<Refusal>),
 }
 
@@ -264,12 +284,14 @@ pub fn plan(
         return Ok(Planned::Refused(refusals));
     }
 
-    Ok(Planned::Ready(planned(writer, &events, reason)))
+    let plan = planned(writer, &events, Vec::new(), reason);
+
+    Ok(Planned::Ready(Box::new(plan)))
 }
 
 /// The plan that purges `events`, a contiguous run of `writer`'s, under
-/// `reason`. `events` is not empty.
-fn planned(writer: WriterId, events: &[RangeEvent], reason: &Reason) -> Plan {
+/// `reason`, its tombstone keeping `acts`. `events` is not empty.
+fn planned(writer: WriterId, events: &[RangeEvent], acts: Vec<KeptAct>, reason: &Reason) -> Plan {
     let first = events.first().map_or(Seq::FIRST, |e| e.seq);
     let last = events.last().map_or(Seq::FIRST, |e| e.seq);
     let commitments: Vec<String> = events.iter().map(|e| e.commitment.to_string()).collect();
@@ -292,6 +314,7 @@ fn planned(writer: WriterId, events: &[RangeEvent], reason: &Reason) -> Plan {
             reason: reason.as_str().to_owned(),
             policy,
             commitments: commitments_digest(&commitments),
+            acts,
         },
         held: events.iter().filter(|e| !e.erased).count() as u64,
     }
@@ -304,6 +327,10 @@ pub enum Scope {
     Run(String),
     /// This writer's events.
     Writer(WriterId),
+    /// The writers of the seats in this room.
+    Room(RoomId),
+    /// The writers of this seat, their author.
+    Author(SeatId),
     /// Events whose transcript timestamp is before this time.
     Before(String),
     /// Events of this provenance class.
@@ -352,9 +379,19 @@ impl Scope {
         match self {
             Self::Run(name) => format!("run {name}"),
             Self::Writer(writer) => format!("writer {writer}"),
+            Self::Room(room) => format!("room {room}"),
+            Self::Author(seat) => format!("author {seat}"),
             Self::Before(time) => format!("before {time}"),
             Self::Provenance(class) => format!("provenance {}", class.name()),
         }
+    }
+
+    /// Whether the scope may erase an event of `kind`: a room or an
+    /// author scope takes the principal acts too, their tombstone
+    /// keeping their structural fields (ADM-07).
+    fn erases(&self, kind: EventKind) -> bool {
+        PURGEABLE.contains(&kind)
+            || (kind == EventKind::PrincipalAct && matches!(self, Self::Room(_) | Self::Author(_)))
     }
 }
 
@@ -405,6 +442,8 @@ pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
             .into_iter()
             .collect(),
         Scope::Writer(writer) => vec![*writer],
+        Scope::Room(room) => seat_writers(store, |s| s.room == *room)?,
+        Scope::Author(seat) => seat_writers(store, |s| s.seat == *seat)?,
         Scope::Before(_) | Scope::Provenance(_) => store.writers()?,
     };
     let mut refusals = Vec::new();
@@ -429,6 +468,20 @@ pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
     Ok(Selected::Ready(selection))
 }
 
+/// The writers of the seats `wanted` accepts.
+fn seat_writers(
+    store: &Store,
+    wanted: impl Fn(&StoredSeat) -> bool,
+) -> Result<Vec<WriterId>, AdminError> {
+    let seats = store.seats()?;
+
+    Ok(seats
+        .iter()
+        .filter(|s| wanted(s))
+        .map(|s| s.writer)
+        .collect())
+}
+
 /// Adds what `scope` holds of `writer`'s log to `selection`.
 fn select_writer(
     store: &Store,
@@ -440,14 +493,18 @@ fn select_writer(
         return Ok(());
     };
     let mut run = Vec::new();
+    let mut acts = Vec::new();
     for event in store.range_events(writer, Seq::FIRST, head)? {
         let found = if event.erased {
             Match::Out
         } else {
             matches(store, writer, scope, &event)?
         };
-        let purgeable = PURGEABLE.contains(&event.kind);
+        let purgeable = scope.erases(event.kind);
         if found == Match::In && purgeable {
+            if event.kind == EventKind::PrincipalAct {
+                acts.extend(kept_act(store, writer, &event)?);
+            }
             run.push(event);
             continue;
         }
@@ -460,17 +517,41 @@ fn select_writer(
         if found == Match::Undated && purgeable {
             selection.undated += 1;
         }
-        close(writer, &mut run, selection);
+        close(writer, &mut run, &mut acts, selection);
     }
-    close(writer, &mut run, selection);
+    close(writer, &mut run, &mut acts, selection);
 
     Ok(())
 }
 
-/// Plans the range gathered in `run`, if any, and empties it.
-fn close(writer: WriterId, run: &mut Vec<RangeEvent>, selection: &mut Selection) {
+/// What the tombstone keeps of the principal act `event` of `writer`.
+fn kept_act(
+    store: &Store,
+    writer: WriterId,
+    event: &RangeEvent,
+) -> Result<Option<KeptAct>, AdminError> {
+    let stored = store.event(Address::new(writer, event.seq))?;
+
+    Ok(stored.and_then(|s| s.content).map(|content| KeptAct {
+        seq: event.seq,
+        provenance: event.provenance.clone(),
+        fields: kept::structural(&content),
+    }))
+}
+
+/// Plans the range gathered in `run`, if any, and empties it and the
+/// `acts` it keeps.
+fn close(
+    writer: WriterId,
+    run: &mut Vec<RangeEvent>,
+    acts: &mut Vec<KeptAct>,
+    selection: &mut Selection,
+) {
     if !run.is_empty() {
-        selection.plans.push(planned(writer, run, &Reason::Purged));
+        let kept = std::mem::take(acts);
+        selection
+            .plans
+            .push(planned(writer, run, kept, &Reason::Purged));
         run.clear();
     }
 }
@@ -484,7 +565,7 @@ fn matches(
     event: &RangeEvent,
 ) -> Result<Match, AdminError> {
     Ok(match scope {
-        Scope::Run(_) | Scope::Writer(_) => Match::In,
+        Scope::Run(_) | Scope::Writer(_) | Scope::Room(_) | Scope::Author(_) => Match::In,
         Scope::Provenance(class) if *class == event.provenance => Match::In,
         Scope::Provenance(_) => Match::Out,
         Scope::Before(time) => {
