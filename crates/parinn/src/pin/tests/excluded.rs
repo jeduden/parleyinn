@@ -44,6 +44,29 @@ fn an_edit_that_a_quarantine_covers_is_said_not_to_restore() {
     assert_eq!(err, said_of("pin edit", &pin, 2));
 }
 
+/// PIN-10: the pin still restores, by its earlier version.
+#[test]
+fn an_edit_that_a_quarantine_covers_is_said_not_to_restore_while_the_pin_does() {
+    let p = Process::new();
+    let edited = added(&p, "Never push to main");
+    let other = added(&p, "Run the tests");
+    let (writer, from) = other.split_once(':').unwrap();
+    // The range reaches past the edit; it is widening, as it removes the
+    // other pin.
+    let range = format!("{writer}:{from}-1000");
+    let (code, _, err) = p.invoke(&["quarantine", "add", "--range", &range], &DEV);
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+
+    let (code, _, err) = p.invoke(&["pin", "edit", &edited, "Ask first"], &DEV);
+
+    assert_eq!((code, err), (EXIT_OK, said_of("pin edit", &edited, 2)));
+    let pin = &listed(&p)[0];
+    assert_eq!(
+        (&pin["version"], &pin["restoring_version"]),
+        (&2.into(), &1.into())
+    );
+}
+
 #[test]
 fn an_intent_that_a_quarantine_covers_is_said_not_to_restore() {
     let (p, _) = quarantined();
