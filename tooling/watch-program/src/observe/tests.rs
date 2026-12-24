@@ -12,6 +12,11 @@ fn fd(path: &str) -> String {
     format!("<{}>", &hex[1..hex.len() - 1])
 }
 
+/// An open of `name` that gave a descriptor of `real`.
+fn opens(name: &str, flags: &str, real: &str) -> String {
+    format!("1 open({}, {flags}) = 4{}", x(name), fd(real))
+}
+
 fn observe(lines: &[String]) -> Accesses {
     let mut parser = Parser::default();
     let events: Vec<Event> = lines
@@ -552,4 +557,65 @@ fn a_signal_through_a_descriptor_has_no_known_target() {
 
     let reasons: Vec<Reason> = seen.not_stored.iter().map(|n| n.reason).collect();
     assert_eq!(reasons, [Reason::ServiceCall]);
+}
+
+#[test]
+fn a_name_through_procs_link_to_the_processes_folder_is_read_there() {
+    let seen = observe(&[
+        format!("1 chdir({}) = 0", x("/proc/self/cwd/a")),
+        format!("1 stat({}, 0x1) = -1 ENOENT (no)", x("/proc/self/cwd/f")),
+        format!("1 unlink({}) = 0", x("/proc/self/root/d/g")),
+    ]);
+
+    let there: Vec<_> = seen.names.iter().map(|(n, t)| (n.as_str(), *t)).collect();
+    assert_eq!(
+        there,
+        [
+            ("/d/g", Some(true)),
+            ("/w/a", Some(true)),
+            ("/w/a/f", Some(false))
+        ]
+    );
+}
+
+#[test]
+fn a_file_opened_through_a_descriptors_own_link_has_its_real_name() {
+    let seen = observe(&[
+        opens("/proc/self/fd/3", "O_RDONLY", "/w/f"),
+        opens("/dev/fd/4", "O_RDWR|O_CREAT", "/z/g"),
+        opens("/proc/7/cwd", "O_RDONLY|O_DIRECTORY", "/y"),
+    ]);
+
+    assert_eq!(seen.opened.iter().collect::<Vec<_>>(), ["/w/f", "/z/g"]);
+    assert_eq!(
+        seen.names.keys().collect::<Vec<_>>(),
+        ["/w/f", "/y", "/z/g"]
+    );
+    assert_eq!(reasons(&seen), []);
+}
+
+#[test]
+fn a_descriptors_own_link_to_no_file_keeps_its_name() {
+    for real in ["pipe:[1]", "/dev/null", "/proc/7/maps"] {
+        let seen = observe(&[opens("/dev/stdin", "O_RDONLY", real)]);
+
+        assert_eq!(seen.opened.iter().collect::<Vec<_>>(), ["/dev/stdin"]);
+        assert_eq!(seen.names.keys().collect::<Vec<_>>(), ["/dev/stdin"]);
+    }
+}
+
+#[test]
+fn what_is_written_to_an_output_stream_is_not_named_by_the_callers_file() {
+    let seen = observe(&[opens("/dev/stderr", "O_WRONLY|O_APPEND", "/z/log")]);
+
+    assert_eq!(seen.written.iter().collect::<Vec<_>>(), ["/dev/stderr"]);
+    assert_eq!(seen.names.keys().collect::<Vec<_>>(), ["/dev/stderr"]);
+}
+
+#[test]
+fn an_open_of_a_link_the_trace_does_not_name_is_refused() {
+    let seen = observe(&[format!("1 open({}, O_RDONLY) = 4", x("/proc/self/fd/3"))]);
+
+    assert_eq!(reasons(&seen), [Reason::TraceUnreadable]);
+    assert_eq!(details(&seen), ["open /proc/self/fd/3"]);
 }

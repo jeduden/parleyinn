@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::report::{NotStored, Reason};
+use crate::system::{followed, harmless, leads_out};
 use crate::trace::{Call, Event, annotation, string};
 
 /// What the check's processes did with names, as absolute paths not yet
@@ -203,6 +204,22 @@ pub fn holder(path: &str) -> &str {
     }
 }
 
+/// The file an open of `path` reached, `None` when the trace does not
+/// tell. Where a link to what a process has open leads, only the kernel
+/// knows: the trace writes its answer after the descriptor.
+fn reached(path: &str, flags: &str, call: &Call) -> Option<String> {
+    // A file only written there was named when it was opened, or is the
+    // caller's log.
+    let output = flags.contains("O_WRONLY");
+    if !call.succeeded() || !leads_out(path) || output {
+        return Some(path.to_owned());
+    }
+    let real = annotation(&call.result)?;
+    // A pipe or socket has a descriptor and no name.
+    let file = real.starts_with('/') && !harmless(&real);
+    Some(if file { real } else { path.to_owned() })
+}
+
 impl Accesses {
     /// What the events of a check started in `start` did.
     pub fn of(events: &[Event], start: &str) -> Self {
@@ -355,7 +372,7 @@ impl Accesses {
         if !base.starts_with('/') {
             return;
         }
-        let full = absolute(&base, &name);
+        let full = followed(&absolute(&base, &name), &folders.all[folder]);
         match role {
             Role::Look => self.saw(&full, call),
             Role::Open => self.open(&full, call, at),
@@ -391,6 +408,10 @@ impl Accesses {
         if call.succeeded() && flags.contains("O_TMPFILE") {
             return self.saw(path, call);
         }
+        let Some(real) = reached(path, flags, call) else {
+            return self.refuse_at(Reason::TraceUnreadable, call, path);
+        };
+        let path = real.as_str();
         let creates = flags.contains("O_TRUNC") || flags.contains("O_EXCL");
         if call.succeeded() && creates {
             self.written.insert(path.to_owned());

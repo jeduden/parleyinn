@@ -6,6 +6,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use testkit::TempDir;
 
+mod system_links;
+
 struct Tree {
     _dir: TempDir,
     root: String,
@@ -798,6 +800,20 @@ fn a_name_the_running_system_did_not_have_is_recorded_absent() {
 }
 
 #[test]
+fn a_link_on_the_way_to_what_the_check_made_is_an_input() {
+    let tree = Tree::new();
+    tree.write("w/real/new", "x");
+    symlink("real", tree.at("w/short")).unwrap();
+    let mut accesses = Accesses::default();
+    accesses.outputs.insert(tree.at("w/short/new"));
+
+    let report = tree.inspect(accesses);
+
+    assert_eq!(report.names[&tree.at("w/short")].kind, Kind::Link);
+    assert_eq!(report.names.len(), 1, "{report:?}");
+}
+
+#[test]
 fn a_way_through_too_many_links_is_refused() {
     let tree = Tree::new();
     symlink("b", tree.at("w/a")).unwrap();
@@ -889,17 +905,6 @@ fn a_file_the_check_read_and_then_wrote_stays_an_input() {
 
     assert!(report.opened.contains_key(&file));
     assert!(!report.own.opened.contains(&file));
-}
-
-#[test]
-fn only_the_devices_that_hold_no_file_are_harmless() {
-    // Judged by name alone: the machine's devices are not read.
-    for name in ["/dev/null", "/dev/urandom", "/dev/fd/0", "/proc/version"] {
-        assert!(harmless(name), "{name}");
-    }
-    for name in ["/dev/kmsg", "/dev/sda", "/dev/nullx"] {
-        assert!(!harmless(name), "{name}");
-    }
 }
 
 struct Unreadable;

@@ -35,6 +35,12 @@
 //! names at most the call and the address or path it used, never what
 //! was sent.
 //!
+//! `/proc` holds links to what a process has open, runs and stands in,
+//! which only the kernel can follow. A name through `/proc/self/cwd` or
+//! `/proc/self/root` is reported as the one it leads to, and a file read
+//! through a descriptor's own link, as `/dev/fd/3`, under its real name.
+//! Any other name through such a link is refused.
+//!
 //! The report holds the values of the variables the check was given, so
 //! only the user who ran it can read the file.
 //!
@@ -94,6 +100,7 @@ pub mod report;
 mod reported;
 mod restricted;
 mod run;
+mod system;
 mod trace;
 
 use std::ffi::OsString;

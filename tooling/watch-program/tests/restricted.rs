@@ -17,7 +17,8 @@ use support::{Watched, World, ended, listed};
 /// Leaves the opened file `name` out of the `watched` report to restrict to.
 fn leave_out(world: &World, watched: &Value, name: &str) {
     let mut short = watched.clone();
-    short["opened"].as_object_mut().unwrap().remove(name);
+    let left_out = short["opened"].as_object_mut().unwrap().remove(name);
+    assert!(left_out.is_some(), "{name} was not opened: {watched}");
     fs::write(world.path("earlier.json"), short.to_string()).unwrap();
 }
 
@@ -71,11 +72,9 @@ fn leaving_out_any_file_of_the_checkout_fails_the_check() {
 }
 
 #[test]
-fn a_file_read_only_through_proc_is_refused() {
+fn a_file_read_only_through_proc_is_refused_unless_it_is_listed() {
     let world = World::new();
     let file = world.checkout().join("data/open.txt").display().to_string();
-    // Both lead the check there. The watch program runs in this process,
-    // outside the checkout, so only the second leads it there too.
     let names = [
         "/proc/self/cwd/data/open.txt".to_owned(),
         format!("/proc/self/root{file}"),
@@ -83,6 +82,12 @@ fn a_file_read_only_through_proc_is_refused() {
     for name in names {
         let script = format!("cat '{name}' >/dev/null");
         let watched = listed(&world, &script);
+
+        let report = restricted(&world, &script);
+
+        assert_eq!(report.status, Some(0), "{name}: {report:?}");
+        assert_eq!(report.reasons(), Vec::<String>::new(), "{name}");
+
         leave_out(&world, &watched, &file);
 
         let report = restricted(&world, &script);

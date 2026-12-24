@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::observe::{Accesses, absolute, holder};
 use crate::program::{Needs, needs, open_file};
 use crate::report::{FileAccessReport, Found, Kind, Program, Reason};
+use crate::system::{harmless, leads_out, volatile};
 
 /// When the check started, as the file system stamps a change.
 pub type Stamp = (i64, i64);
@@ -21,13 +22,6 @@ pub type Stamp = (i64, i64);
 pub fn stamp(path: &Path) -> io::Result<Stamp> {
     let meta = fs::symlink_metadata(path)?;
     Ok((meta.ctime(), meta.ctime_nsec()))
-}
-
-/// Names whose contents are the running system's, not a file's.
-fn volatile(path: &str) -> bool {
-    ["/proc", "/sys", "/dev"]
-        .iter()
-        .any(|root| Path::new(path).starts_with(root))
 }
 
 /// A name with every link on the way followed.
@@ -67,6 +61,11 @@ pub fn resolve(path: &str) -> Resolved {
             continue;
         }
         let next = absolute(&at, &part);
+        // The trace tells where such a link leads for a file opened by
+        // its very name, and for nothing else.
+        if leads_out(&next) && (next != path || !left.is_empty()) {
+            odd = Some(next.clone());
+        }
         let target = match (!volatile(&next)).then(|| fs::read_link(&next)) {
             Some(Ok(target)) => target,
             // Anything but "no link" or "nothing there" hides one.
@@ -167,20 +166,6 @@ fn hash_of(mut file: impl Read) -> io::Result<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Devices whose reads hold no file of the machine's, and the names of
-/// the check's own descriptors.
-fn harmless(path: &str) -> bool {
-    let own = ["/dev/fd", "/dev/stdin", "/dev/stdout", "/dev/stderr"];
-    let device = ["null", "zero", "full", "urandom", "random", "tty"];
-    ["/proc", "/sys"]
-        .iter()
-        .chain(&own)
-        .any(|root| Path::new(path).starts_with(root))
-        || path
-            .strip_prefix("/dev/")
-            .is_some_and(|name| device.contains(&name))
-}
-
 /// When `path` was born, as the file system stamps it.
 fn birth(path: &str) -> io::Result<Stamp> {
     let born = fs::symlink_metadata(path)?.created()?;
@@ -267,12 +252,11 @@ impl Inspector<'_> {
     /// Refuses a use of a build folder outside the checkout, however it
     /// was named: another checkout may build into it.
     fn shared(&mut self, path: &str) {
-        let path = resolve(path).path;
+        let path = self.follow(path);
         let at = Path::new(&path);
         let cached = self.caches.iter().any(|c| at.starts_with(c));
-        // `/dev` stays in: `/dev/shm` holds real folders.
-        let system = at.starts_with("/proc") || at.starts_with("/sys");
-        if system || cached || at.starts_with(self.checkout) {
+        // The rest of `/dev` stays in: `/dev/shm` holds real folders.
+        if harmless(&path) || cached || at.starts_with(self.checkout) {
             return;
         }
         let marked = |folder: &&Path| BUILD_MARKS.iter().any(|m| holds(folder, m));
@@ -473,6 +457,10 @@ impl Inspector<'_> {
 
     /// Refuses a read of another checkout.
     fn belongs(&mut self, path: &str) {
+        // Looked at here, such a link leads to what this process uses.
+        if harmless(path) {
+            return;
+        }
         let checkout = Path::new(self.checkout);
         let other = repository(path).filter(|r| !checkout.starts_with(r) && *r != checkout);
         if other.is_some() {
