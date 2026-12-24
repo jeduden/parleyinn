@@ -259,13 +259,18 @@ fn a_drop_check_that_cannot_run_or_review_after_is_named() {
 #[test]
 fn a_ruling_missing_from_the_third_review_or_early_in_the_second_is_named() {
     let ruling = format!("{}: x", review_run::findings::RULING);
+    // A finding a ruling can settle shows its finding handle first.
+    let handled = format!("[0a1b2c3d4e5f6071] {ruling}");
     let none: Vec<String> = Vec::new();
 
-    assert!(ruling_problems(&[none.clone(), none.clone(), vec![ruling.clone()]]).is_empty());
-    let problems = ruling_problems(&[none.clone(), vec![ruling], none]);
-    assert_eq!(problems.len(), 2, "{problems:?}");
-    assert!(problems[0].contains("second"));
-    assert!(problems[1].contains("third"));
+    for ruling in [ruling, handled] {
+        let third = ruling_problems(&[none.clone(), none.clone(), vec![ruling.clone()]]);
+        assert_eq!(third, Vec::<String>::new(), "{ruling}");
+        let problems = ruling_problems(&[none.clone(), vec![ruling], none.clone()]);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("second"));
+        assert!(problems[1].contains("third"));
+    }
 }
 
 #[test]
