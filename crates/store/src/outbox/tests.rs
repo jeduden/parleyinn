@@ -150,6 +150,22 @@ fn a_purge_owes_its_act_s_entries_in_the_transaction_that_erases() {
     assert_eq!(owed, expected);
 }
 
+/// I6: damage is said, never read as a purge that erased none.
+#[test]
+fn a_count_below_zero_fails_the_read() {
+    let dir = TempDir::new().unwrap();
+    let store = open(&dir);
+    store.conn.execute_batch(SCHEMA).unwrap();
+    let act = Address::new(WriterId::derive(&[2; 32]), Seq::FIRST).to_string();
+    let none = None::<String>;
+    let row = params![act, "purge", "prompt commitments", none, -3, none, false];
+    store.conn.execute(OWE, row).unwrap();
+
+    let err = store.owed().unwrap_err().to_string();
+
+    assert!(err.contains("-3"), "{err}");
+}
+
 #[test]
 fn a_row_that_names_no_act_fails_the_read() {
     let dir = TempDir::new().unwrap();

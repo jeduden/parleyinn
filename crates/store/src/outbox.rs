@@ -97,12 +97,12 @@ impl Store {
         }
         let mut statement = self.conn.prepare(OWED)?;
         let rows = statement.query_map([], |r| {
-            let count: Option<i64> = r.get(5)?;
+            let count = r.get::<_, Option<i64>>(5)?.map(counted).transpose()?;
             let entry = Owing {
                 operation: r.get(2)?,
                 detail: r.get(3)?,
                 range: r.get(4)?,
-                count: count.map(|n| u64::try_from(n).unwrap_or(0)),
+                count,
                 selected: r.get(6)?,
                 copy: r.get(7)?,
             };
@@ -162,6 +162,12 @@ pub(crate) fn owe(conn: &Connection, act: Address, owed: &[Owing]) -> Result<(),
 /// Whether the store made the outbox.
 fn has_outbox(conn: &Connection) -> Result<bool, StoreError> {
     Ok(conn.query_row(HAS_OUTBOX, [], |r| r.get::<_, bool>(0))?)
+}
+
+/// The count an owed entry holds as `n`: one below zero is damage, never
+/// a count of none (I6).
+fn counted(n: i64) -> rusqlite::Result<u64> {
+    u64::try_from(n).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(5, n))
 }
 
 #[cfg(test)]
