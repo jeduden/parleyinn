@@ -882,7 +882,7 @@ fn a_store_that_refuses_after_a_purge_records_no_line_planned_before_one() {
             .map(drop),
     ];
 
-    assert!(refused.moved(), "{refused}");
+    assert!(matches!(refused, StoreError::Overtaken), "{refused}");
     for unmoved in unmoved {
         assert!(matches!(unmoved, Err(StoreError::Overtaken)), "{unmoved:?}");
     }
