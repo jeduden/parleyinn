@@ -210,7 +210,8 @@ fn an_ask_joins_the_run_and_prints_its_seat_and_what_the_ask_covers() {
         out,
         format!(
             "run {SESSION} joined room {room} as run seat {}, with the contributor role\n\
-             this ask covers the branches the room names later by branch links: \
+             this ask covers every subagent of the run's harness session, later ones included, \
+             and the branches the room names later by branch links: \
              the run's events on them then go to that room\n",
             joined[0].seat
         )
@@ -266,7 +267,7 @@ fn an_ask_its_server_has_not_taken_up_yet_is_recorded_says_so_and_is_counted() {
         )),
         "{out}"
     );
-    assert!(out.contains("this ask covers the branches"), "{out}");
+    assert!(out.contains("this ask covers every subagent"), "{out}");
     assert_eq!(s.asks().len(), 1);
     let waited = "the run's MCP server recorded no join while the ask waited";
     assert_eq!(joins_refused(&s.p), [["timed-out", "run join", waited]]);

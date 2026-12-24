@@ -209,8 +209,10 @@ pub enum Act {
     VerdictUnpin { pin: Address },
     /// Ask for a run to join the room `room` (LANE-23): the run whose
     /// run seat in the personal room is `personal_room_seat`, that seat
-    /// alone. Widening, and it says it covers the branches the room names
-    /// later. It assigns the seat the run joins with the contributor role
+    /// alone, and the subagents that join under its join. Widening, and it
+    /// says it covers them and the branches the room names later. It
+    /// assigns the seat the run joins with the contributor role; a
+    /// subagent's seat has that seat's role, with no assignment of its own
     /// (LANE-16).
     JoinAsk {
         room: RoomId,

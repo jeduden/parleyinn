@@ -153,7 +153,8 @@ fn a_join_ask_names_its_room_the_run_seat_the_role_and_what_it_covers() {
             "room": room.to_string(),
             "personal_room_seat": personal_room_seat.to_string(),
             "role": "contributor",
-            "covers": "the branches the room names later by branch links",
+            "covers": "every subagent of the run's harness session, later ones included, \
+                       and the branches the room names later by branch links",
         })
     );
 }
