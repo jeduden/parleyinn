@@ -187,12 +187,19 @@ fn a_weighing_that_reuses_everything_or_nothing_is_named() {
             "previous verdict reused a verdict under a dispatch that changed",
             "previous verdict reused a verdict of a review that left a gap",
             "previous verdict reused a verdict whose outcome does not read",
+            "previous verdict reused an interdiff round the stakeholder rulings leave with \
+             nothing blocking, so the full round due never runs",
         ]
     );
 
     let none = weighing_problems(&|_, _, _, _| Verdict::Fresh("never".to_owned()));
     assert_eq!(
         none,
-        ["previous verdict did not reuse a verdict for the same head and dispatch"]
+        [
+            "previous verdict did not reuse a verdict for the same head and dispatch",
+            "previous verdict did not reuse an interdiff round that still blocks",
+            "previous verdict did not reuse a full round the stakeholder rulings leave with \
+             nothing blocking",
+        ]
     );
 }

@@ -15,7 +15,7 @@ pub(super) fn review_verdict_cases() -> Vec<Case> {
 }
 
 /// The engineering check of the checkout's `previous verdict`.
-fn weighing_check() -> Check {
+pub(super) fn weighing_check() -> Check {
     cargo_lib_test(
         "engineering",
         "review_verdict::tests::the_checkout_s_weighing_reuses_a_verdict_for_the_same_head_and_dispatch_alone",

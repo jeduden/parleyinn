@@ -2,6 +2,7 @@
 //! apart from the registry's other cases so its file grows no further.
 
 use super::case;
+use super::verdict::weighing_check;
 use crate::{Case, Check, Injection, cargo_lib_test};
 
 /// The drifts a ruling's checks exist to rule out (ENG-37, I6): a ruling
@@ -93,6 +94,17 @@ fn settling_cases() -> Vec<Case> {
             ),
             settling_check(),
             "does not show the handle",
+        ),
+        case(
+            "an interdiff round reused though the rulings leave it nothing blocking",
+            "ENG-37",
+            Injection::replace(
+                "tooling/review-run/src/verdict.rs",
+                "    if outcome.interdiff && open_blocking(&outcome) == 0 {",
+                "    if outcome.interdiff && open_blocking(&outcome) > 9 {",
+            ),
+            weighing_check(),
+            "reused an interdiff round the stakeholder rulings leave with nothing blocking",
         ),
     ]
 }

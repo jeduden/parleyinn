@@ -6,13 +6,14 @@
 //! `review-run previous select --of spend` trusted, runs of main's
 //! review workflow alone, and `review-run previous verdict`, the
 //! checkout's, reuses a verdict only for the same head under the same
-//! dispatch from a review that left no gap. Reused, no agent runs; a
-//! verdict that cannot be found or weighed is never an error, so the
-//! agents run. A comment's review waits for a running one and cancels
-//! none.
+//! dispatch from a review that left no gap and, the stakeholder rulings
+//! applied, needs no full round. Reused, no agent runs; a verdict that
+//! cannot be found or weighed is never an error, so the agents run. A
+//! comment's review waits for a running one and cancels none.
 
 use review_run::rulings::Rulings;
 use review_run::verdict::{Kept, Verdict};
+use serde_json::json;
 
 use crate::Checkout;
 use crate::review_previous::steps;
@@ -167,10 +168,33 @@ fn kept() -> Kept {
     }
 }
 
+/// A stakeholder ruling on the one finding of [`blocked`].
+const RULED: &str = r#"{"comments": [{"at": "2026-01-01T00:00:00Z",
+    "body": "ruling: 0a1b2c3d4e5f6071 rejected — it is wrong"}], "refused": 0}"#;
+
+/// What an earlier review whose one finding blocks kept: an interdiff
+/// round when `interdiff`, and a full round otherwise.
+fn blocked(interdiff: bool) -> Kept {
+    let raised = json!({
+        "outcome": {"verdict": "request_changes", "summary": "s", "interdiff": interdiff},
+        "rulable": [{
+            "handle": "0a1b2c3d4e5f6071",
+            "finding": {"path": "a.rs", "line": 3, "severity": "blocking", "body": "x"},
+        }],
+    });
+
+    Kept {
+        raised: raised.to_string(),
+        ..kept()
+    }
+}
+
 /// What is wrong with `previous verdict`: it must reuse a verdict for
 /// the same head under the same dispatch and no other: not for a head
-/// that moved, a dispatch that changed, a review that left a gap, or an
-/// outcome that does not read.
+/// that moved, a dispatch that changed, a review that left a gap, an
+/// outcome that does not read, or an interdiff round the stakeholder
+/// rulings leave with nothing blocking, whose head is due a full round
+/// (ENG-47).
 #[must_use]
 pub fn weighing_problems(weigh: Weigh) -> Vec<String> {
     let mut problems = Vec::new();
@@ -200,6 +224,33 @@ pub fn weighing_problems(weigh: Weigh) -> Vec<String> {
     ] {
         if weigh(&kept, head, dispatch, &Rulings::default()) == Verdict::Reused {
             problems.push(format!("previous verdict reused a verdict {what}"));
+        }
+    }
+    let ruled = Rulings::parse(RULED).unwrap_or_default();
+    for (interdiff, rulings, reuse, wrong) in [
+        (
+            true,
+            &ruled,
+            false,
+            "reused an interdiff round the stakeholder rulings leave with nothing blocking, so \
+             the full round due never runs",
+        ),
+        (
+            true,
+            &Rulings::default(),
+            true,
+            "did not reuse an interdiff round that still blocks",
+        ),
+        (
+            false,
+            &ruled,
+            true,
+            "did not reuse a full round the stakeholder rulings leave with nothing blocking",
+        ),
+    ] {
+        let reused = weigh(&blocked(interdiff), HEAD, DISPATCH, rulings) == Verdict::Reused;
+        if reused != reuse {
+            problems.push(format!("previous verdict {wrong}"));
         }
     }
 
