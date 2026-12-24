@@ -33,12 +33,16 @@ summary: >-
 
 - The ENG-37 scenario with its new step, and the other review
   scenarios; unit and end-to-end tests of `review-run`, `engineering`
-  and `drift`; the drift suite on the files this phase touches.
+  and `drift`; the drift suite's 222 cases for the files changed since
+  main, each caught.
 
 ## Not verified
 
 - A live ruling. It needs a stakeholder's comment on a pull request once
   this is on main.
+- The agents' findings on this change: `scripts/review-local.sh` ran
+  where they could not sign in, so only its deterministic findings count,
+  the consent this change needs for the paths CODEOWNERS assigns.
 
 ## Inherits
 
