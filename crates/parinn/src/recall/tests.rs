@@ -157,21 +157,22 @@ fn a_failed_read_is_counted_as_refused_and_its_detail_says_what_failed() {
     }
 }
 
+/// The search was served, so no recall was refused.
 #[test]
-fn a_search_that_left_an_event_out_is_counted_as_a_failed_read() {
+fn a_hit_a_search_left_out_is_dropped_under_a_counter_of_its_own() {
     let p = Process::new();
     let tool = "event_search";
     let cause = "the stored event w:3 is corrupt: kind".to_owned();
 
-    let got = entries(&p, &[Note::EventLeftOut { tool, cause }]);
+    let got = entries(&p, &[Note::HitLeftOut { tool, cause }]);
 
     assert_eq!(got.len(), 1);
-    assert_eq!(got[0].0, "failed");
-    assert_eq!(got[0].1.as_deref(), Some("recall_refused"));
+    assert_eq!(got[0].0, "dropped");
+    assert_eq!(got[0].1.as_deref(), Some("recall_hit_left_out"));
     assert_eq!(got[0].2, "event_search");
     assert_eq!(
         got[0].3,
-        "a search left out an event whose trust level or quarantine could not be read"
+        "a search left out an event whose trust level or quarantine could not be derived"
     );
 }
 

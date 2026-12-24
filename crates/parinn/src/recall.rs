@@ -132,12 +132,8 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
                     detail: "a recall call was refused: the writer labels could not be read or assigned",
                 }
             }
-            mcp::Note::Unread { tool, what, cause } => failed_read(tool, cause, unread(*what)),
-            mcp::Note::EventLeftOut { tool, cause } => failed_read(
-                tool,
-                cause,
-                "a search left out an event whose trust level or quarantine could not be read",
-            ),
+            mcp::Note::Unread { tool, what, cause } => unread(tool, *what, cause),
+            mcp::Note::HitLeftOut { tool, cause } => hit_left_out(tool, cause),
             mcp::Note::PinCandidateRefused(detail) => Occurrence::Degraded {
                 kind: Kind::Rejected,
                 counter: Counter::PinCandidateRefused,
@@ -176,31 +172,42 @@ pub(crate) fn audit_verb_notes(ctx: &Context, mut notes: Vec<mcp::Note>) {
     audit_notes(ctx, &notes);
 }
 
-/// The audit entry's words for a call refused because `what` could not
-/// be read.
-fn unread(what: mcp::Unread) -> &'static str {
-    match what {
-        mcp::Unread::SearchIndex => "a recall call was refused: the search index could not be read",
-        mcp::Unread::QuarantineSet => {
-            "a recall call was refused: the quarantine set could not be read"
-        }
-        mcp::Unread::Record | mcp::Unread::RecordAtAddress => {
-            "a recall call was refused: the record could not be read"
-        }
-    }
-}
-
-/// The occurrence of a read of `tool` that failed, logged with its
-/// cause. The log alone holds the cause, redacted: the answer is fixed
-/// text and so is `detail` (RCL-04, SEC-08).
-fn failed_read(tool: &'static str, cause: &str, detail: &'static str) -> Occurrence<'static> {
+/// The occurrence of a call of `tool` refused because `what` could not
+/// be read, logged with its cause. The log alone holds the cause,
+/// redacted: the answer is fixed text and so is the entry's detail
+/// (RCL-04, SEC-08).
+fn unread(tool: &'static str, what: mcp::Unread, cause: &str) -> Occurrence<'static> {
     tracing::warn!(tool, cause, "recall read failed");
 
     Occurrence::Degraded {
         kind: Kind::Failed,
         counter: Counter::RecallRefused,
         operation: tool,
-        detail,
+        detail: match what {
+            mcp::Unread::SearchIndex => {
+                "a recall call was refused: the search index could not be read"
+            }
+            mcp::Unread::QuarantineSet => {
+                "a recall call was refused: the quarantine set could not be read"
+            }
+            mcp::Unread::Record | mcp::Unread::RecordAtAddress => {
+                "a recall call was refused: the record could not be read"
+            }
+        },
+    }
+}
+
+/// The occurrence of a search of `tool` served without a hit, logged with
+/// why the hit was left out. No recall was refused, so it feeds a counter
+/// of its own.
+fn hit_left_out(tool: &'static str, cause: &str) -> Occurrence<'static> {
+    tracing::warn!(tool, cause, "recall hit left out");
+
+    Occurrence::Degraded {
+        kind: Kind::Dropped,
+        counter: Counter::RecallHitLeftOut,
+        operation: tool,
+        detail: "a search left out an event whose trust level or quarantine could not be derived",
     }
 }
 

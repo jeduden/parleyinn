@@ -13,5 +13,6 @@ summary: >-
   `recall_refused` (OPS-01, I6), also when the principal runs
   `parinn event` at a terminal. Before, nothing recorded the failure.
 - `event_search` still leaves out an event whose trust level or quarantine
-  cannot be read (RCL-06). It now logs, audits and counts that, once a
-  search: before, its result was short and nothing said so.
+  cannot be derived (RCL-06). That is now logged, audited and counted under
+  `recall_hit_left_out`, once a search: before, its result was short and
+  nothing said so.

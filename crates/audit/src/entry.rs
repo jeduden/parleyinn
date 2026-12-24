@@ -248,6 +248,10 @@ pub enum Counter {
     /// or the record could not be read (RCL-04, RCL-05, RCL-06, RCL-08,
     /// I6).
     RecallRefused,
+    /// A search was served without an event its text matched, whose trust
+    /// level or quarantine could not be derived, so its hits may fall
+    /// short; once per search (RCL-02, RCL-06, I6).
+    RecallHitLeftOut,
     /// A pin candidate an agent proposed was refused, or its event could
     /// not be appended to the record (PIN-02, PIN-03, I6).
     PinCandidateRefused,
@@ -401,6 +405,7 @@ impl Counter {
             Self::RecallTruncated => "recall_truncated",
             Self::RecallNotRecorded => "recall_not_recorded",
             Self::RecallRefused => "recall_refused",
+            Self::RecallHitLeftOut => "recall_hit_left_out",
             Self::PinCandidateRefused => "pin_candidate_refused",
             Self::InstallRefused => "install_refused",
             Self::UninstallLeft => "uninstall_left",

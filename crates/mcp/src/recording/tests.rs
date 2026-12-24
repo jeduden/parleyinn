@@ -44,7 +44,7 @@ fn only_a_refused_read_and_an_event_left_out_are_failed_reads() {
             what,
             cause: cause.clone(),
         },
-        Note::EventLeftOut {
+        Note::HitLeftOut {
             tool,
             cause: cause.clone(),
         },

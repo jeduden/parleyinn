@@ -198,7 +198,7 @@ fn a_search_notes_once_that_it_left_out_events_whose_trust_cannot_be_read() {
 
     returned.sort();
     assert_eq!(returned, ["line 2 wwwww", "line 4 wwwww"]);
-    let [Note::EventLeftOut { tool, cause }] = notes.as_slice() else {
+    let [Note::HitLeftOut { tool, cause }] = notes.as_slice() else {
         panic!("{notes:?}");
     };
     assert_eq!(*tool, "event_search");
@@ -220,7 +220,7 @@ fn a_search_notes_once_that_it_left_out_events_whose_quarantine_cannot_be_read()
     returned.sort();
     assert_eq!(returned, ["line 2 wwwww", "line 4 wwwww"]);
     assert_eq!(notes.len(), 1, "{notes:?}");
-    assert!(matches!(notes[0], Note::EventLeftOut { .. }), "{notes:?}");
+    assert!(matches!(notes[0], Note::HitLeftOut { .. }), "{notes:?}");
 }
 
 #[test]

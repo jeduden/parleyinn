@@ -403,7 +403,7 @@ impl Server {
         // The envelope does not say that it may fall short; the note
         // does (I6).
         if let Some(why) = left_out.into_inner() {
-            self.notes.borrow_mut().push(Note::EventLeftOut {
+            self.notes.borrow_mut().push(Note::HitLeftOut {
                 tool: "event_search",
                 cause: why.into_cause(),
             });

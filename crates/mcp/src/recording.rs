@@ -72,10 +72,11 @@ pub enum Note {
         what: Unread,
         cause: String,
     },
-    /// A search left out an event because its trust level or its
-    /// quarantine could not be read, so its hits may fall short: once a
-    /// call, with the first cause (RCL-06, I6).
-    EventLeftOut { tool: &'static str, cause: String },
+    /// A search was served without an event its text matched, whose trust
+    /// level or quarantine could not be derived, so its hits may fall
+    /// short: once a search, with the first cause for the log (RCL-06,
+    /// I6).
+    HitLeftOut { tool: &'static str, cause: String },
     /// A pin candidate was refused for the reason given (PIN-02, I6).
     PinCandidateRefused(&'static str),
     /// A pin candidate's event could not be appended (PIN-02, I6).
@@ -95,7 +96,7 @@ impl Note {
     /// principal's own reading too (OPS-01, I6).
     #[must_use]
     pub fn is_failed_read(&self) -> bool {
-        matches!(self, Self::Unread { .. } | Self::EventLeftOut { .. })
+        matches!(self, Self::Unread { .. } | Self::HitLeftOut { .. })
     }
 }
 
