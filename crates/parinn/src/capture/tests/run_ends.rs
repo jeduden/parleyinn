@@ -31,6 +31,22 @@ fn a_store_that_does_not_open_leaves_run_ends_unrecorded_and_audited() {
     assert_eq!(f.counted(), ["live_ingest_failed"]);
 }
 
+/// A reply of the subagent `agent`, or of the main agent.
+fn reply(agent: Option<&str>) -> Value {
+    json!({"type": "assistant", "sessionId": SESSION, "agentId": agent,
+        "message": {"content": []}})
+}
+
+/// Appends `line` to the transcript at `path`, as the harness does.
+fn append(path: &Path, line: &Value) {
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)
+        .unwrap();
+    writeln!(file, "{line}").unwrap();
+}
+
 /// Binds a harness session whose foreground subagent reported.
 fn bound_report(f: &Fixture) {
     let report = json!({"type": "user", "sessionId": SESSION,
@@ -70,7 +86,7 @@ fn ended_at(f: &Fixture) -> (u64, u64) {
 }
 
 #[test]
-fn a_report_s_run_end_is_recorded_by_the_first_poll_that_gains_nothing() {
+fn a_report_s_run_end_is_recorded_by_the_second_poll_that_finds_it() {
     let f = Fixture::new();
     bound_report(&f);
     let mut running = f.running(Some(HARNESS), None);
@@ -81,6 +97,63 @@ fn a_report_s_run_end_is_recorded_by_the_first_poll_that_gains_nothing() {
     running.poll();
 
     assert_eq!(ended_at(&f), (1, 1));
+}
+
+#[test]
+fn a_run_end_is_recorded_though_other_transcripts_gain_a_line_in_every_pass() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+
+    for _ in 0..2 {
+        append(&f.main(), &reply(None));
+        append(&f.subagent("b"), &reply(Some("b")));
+        running.poll();
+    }
+
+    assert_eq!(ended_at(&f), (1, 1));
+}
+
+#[test]
+fn a_run_that_gains_a_line_in_the_second_pass_is_ended_at_it_by_the_third() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+
+    append(&f.subagent("a"), &reply(Some("a")));
+    running.poll();
+    assert_eq!(held(&f).ends, []);
+    running.poll();
+
+    assert_eq!(ended_at(&f), (2, 2));
+}
+
+#[test]
+fn a_run_is_not_ended_by_its_report_at_the_message_that_continues_it() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+
+    // The message reaches the subagent's transcript a pass before the
+    // tool result that says so reaches its parent's.
+    let message = json!({"type": "user", "sessionId": SESSION, "agentId": "a",
+        "message": {"content": "go on"}});
+    append(&f.subagent("a"), &message);
+    running.poll();
+    let continued = json!({"type": "user", "sessionId": SESSION,
+        "toolUseResult": {"resumedAgentId": "a"},
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "m"}]}});
+    append(&f.main(), &continued);
+    for _ in 0..3 {
+        running.poll();
+    }
+
+    assert_eq!(held(&f).ends, []);
 }
 
 #[test]
@@ -363,13 +436,14 @@ fn a_later_read_neither_reopens_the_store_nor_finds_the_node_again() {
 }
 
 #[test]
-fn starting_reads_no_run_ends_and_the_first_poll_records_them() {
+fn starting_looks_for_no_run_end_and_the_second_poll_records_the_one_found() {
     let f = Fixture::new();
     bound_report(&f);
     let capture = f.running(Some(HARNESS), None).capture;
 
     let mut running = capture.start();
 
+    running.poll();
     assert_eq!(held(&f).ends.len(), 0, "{:?}", f.counted());
     running.poll();
     assert_eq!(held(&f).ends.len(), 1, "{:?}", f.counted());

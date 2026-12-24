@@ -26,8 +26,9 @@ pub(super) const AT_STOP: &str = "a run end could not be recorded before the MCP
 pub(super) struct RunEnds {
     tracker: Tracker,
     open: Option<(Store, Node)>,
-    /// Whether a read gained anything since run ends were last recorded,
-    /// or the last record of them failed.
+    /// Whether the next pass is to look for run ends: a read gained
+    /// something since the last look, a run end that look found waits, or
+    /// it failed.
     pub(super) due: bool,
     /// How long a failed record waits before it is tried again, so a
     /// failure that lasts costs one try and one audit entry each time,
@@ -50,26 +51,26 @@ impl Default for RunEnds {
 }
 
 impl RunEnds {
-    /// Whether run ends are to be recorded now.
+    /// Whether run ends are to be looked for now.
     pub(super) fn ready(&self) -> bool {
         self.due && self.retry_at.is_none_or(|at| now_instant() >= at)
     }
 }
 
 impl Running {
-    /// Records each run end the bound harness sessions' runs call for
-    /// (LMK-01). A failure is audited, `failed` saying what comes of it,
-    /// and due again after a wait, whether or not a read gains anything
-    /// meanwhile.
+    /// Looks for the run ends that the bound harness sessions' runs call
+    /// for, and records those the last look found too (LMK-01). While one
+    /// waits, the next pass looks again, whether or not a read gains
+    /// anything. A failure is audited, `failed` saying what comes of it,
+    /// and puts the next look off for a while.
     pub(super) fn record_run_ends(&mut self, failed: &'static str) {
         let harness_sessions: BTreeSet<String> = self
             .sessions
             .iter()
             .map(|b| Defaults::of(&b.main).own().harness_session)
             .collect();
-        self.ends.due = false;
         self.ends.retry_at = None;
-        let recorded = self.try_run_ends(&harness_sessions);
+        let looked = self.try_run_ends(&harness_sessions);
         for _ in 0..self.ends.tracker.take_unread() {
             self.audit(&Occurrence::Degraded {
                 kind: Kind::Dropped,
@@ -78,23 +79,27 @@ impl Running {
                 detail: "a recorded run end does not read and closes no span",
             });
         }
-        if let Err(e) = recorded {
-            self.ends.due = true;
-            self.ends.retry_at = now_instant().checked_add(self.ends.retry_after);
-            // Debug keeps the typed error and its causes (ENG-04).
-            tracing::warn!(error = ?e, "record run ends");
-            self.audit(&Occurrence::Degraded {
-                kind: Kind::Failed,
-                counter: Counter::LiveIngestFailed,
-                operation: "mcp",
-                detail: failed,
-            });
+        match looked {
+            Ok(waits) => self.ends.due = waits,
+            Err(e) => {
+                self.ends.due = true;
+                self.ends.retry_at = now_instant().checked_add(self.ends.retry_after);
+                // Debug keeps the typed error and its causes (ENG-04).
+                tracing::warn!(error = ?e, "record run ends");
+                self.audit(&Occurrence::Degraded {
+                    kind: Kind::Failed,
+                    counter: Counter::LiveIngestFailed,
+                    operation: "mcp",
+                    detail: failed,
+                });
+            }
         }
     }
 
-    /// Records them through the store and node an earlier read opened, or
-    /// opens them; both are dropped after a failure, to be opened again.
-    fn try_run_ends(&mut self, harness_sessions: &BTreeSet<String>) -> Result<usize, IngestError> {
+    /// Looks through the store and node an earlier look opened, or opens
+    /// them; both are dropped after a failure, to be opened again.
+    /// Whether a run end waits.
+    fn try_run_ends(&mut self, harness_sessions: &BTreeSet<String>) -> Result<bool, IngestError> {
         let (mut store, node) = match self.ends.open.take() {
             Some(open) => open,
             None => {
@@ -104,12 +109,12 @@ impl Running {
                 (store, node)
             }
         };
-        let recorded =
+        let waits =
             self.ends
                 .tracker
                 .record(&mut store, &node, harness_sessions, &mut OsEntropy)?;
         self.ends.open = Some((store, node));
 
-        Ok(recorded)
+        Ok(waits)
     }
 }

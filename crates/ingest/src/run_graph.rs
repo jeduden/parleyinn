@@ -91,7 +91,7 @@ pub(crate) struct Graph {
     /// Each continuation of a subagent's run.
     continuations: BTreeMap<RunKey, Vec<Mention>>,
     /// The runs whose end may have changed since they were last looked
-    /// at.
+    /// at, or waits to be found again.
     changed: BTreeSet<RunKey>,
 }
 
@@ -277,9 +277,10 @@ impl Graph {
         self.changed.iter()
     }
 
-    /// Forgets the noted runs: their ends are recorded.
-    pub(crate) fn settle(&mut self) {
-        self.changed.clear();
+    /// Forgets the noted runs but those whose end `waits`: no other has
+    /// an end due until it changes.
+    pub(crate) fn settle(&mut self, waits: impl Fn(&RunKey) -> bool) {
+        self.changed.retain(waits);
     }
 
     /// The run's last event: that of its writer holding its latest line.

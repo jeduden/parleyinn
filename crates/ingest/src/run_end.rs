@@ -241,11 +241,11 @@ impl Index {
     }
 
     /// The run ends the noted runs of the harness sessions `wanted` call
-    /// for and `recorded` holds none of, in run order, and how many runs
-    /// were looked at. A harness session not `wanted` is left out even
-    /// where a writer's lines moved to it: its other writers were not
-    /// read, so an end would rest on part of its logs.
-    fn due(&self, wanted: &BTreeSet<String>, recorded: &Ends) -> (Vec<RunEnd>, usize) {
+    /// for and `recorded` holds none of, each with its run, in run order,
+    /// and how many runs were looked at. A harness session not `wanted` is
+    /// left out even where a writer's lines moved to it: its other writers
+    /// were not read, so an end would rest on part of its logs.
+    fn due(&self, wanted: &BTreeSet<String>, recorded: &Ends) -> (Vec<(RunKey, RunEnd)>, usize) {
         let mut runs: Vec<(&RunKey, &Graph)> = wanted
             .iter()
             .filter_map(|session| self.sessions.get(session))
@@ -270,22 +270,24 @@ impl Index {
                 None => continue,
             };
             if !recorded.closed.contains(&last) && closed.insert(last) {
-                due.push(RunEnd {
+                let end = RunEnd {
                     last,
                     cause,
                     ended_by,
-                });
+                };
+                due.push(((*run).clone(), end));
             }
         }
 
         (due, runs.len())
     }
 
-    /// Forgets what was noted of the harness sessions `wanted`.
-    fn settle(&mut self, wanted: &BTreeSet<String>) {
+    /// Forgets what was noted of the harness sessions `wanted`, but the
+    /// runs whose end is among those `waiting`.
+    fn settle(&mut self, wanted: &BTreeSet<String>, waiting: &BTreeMap<RunKey, RunEnd>) {
         for session in wanted {
             if let Some(graph) = self.sessions.get_mut(session) {
-                graph.settle();
+                graph.settle(|run| waiting.contains_key(run));
             }
         }
     }
@@ -315,8 +317,9 @@ pub fn due(logs: &[Log], recorded: &[RunEnd]) -> Vec<RunEnd> {
     let mut ends = Ends::default();
     recorded.iter().for_each(|end| ends.add(*end));
     let all = index.sessions.keys().cloned().collect();
+    let (due, _) = index.due(&all, &ends);
 
-    index.due(&all, &ends).0
+    due.into_iter().map(|(_, end)| end).collect()
 }
 
 /// What the device seats of a node hold of run ends.
@@ -475,8 +478,8 @@ fn marked(event: &Stored) -> (Seq, Marks) {
 
 /// What the MCP server keeps of the record to record run ends, so each
 /// event of its harness sessions' runs and of the node's device seats is
-/// read once, no other run's is read, and only the runs a gain can end
-/// are looked at again.
+/// read once, no other run's is read, and only the runs a gain can end,
+/// or whose end waits, are looked at again.
 #[derive(Debug, Default)]
 pub struct Tracker {
     index: Index,
@@ -485,6 +488,9 @@ pub struct Tracker {
     devices: Vec<WriterId>,
     /// What the run ends they hold name.
     recorded: Ends,
+    /// The run ends the last call found and did not record, by run: the
+    /// next one records each it finds again.
+    found: BTreeMap<RunKey, RunEnd>,
     /// The recorded run ends that did not read, until taken.
     unread: usize,
     cost: Cost,
@@ -583,9 +589,13 @@ impl Tracker {
         std::mem::take(&mut self.unread)
     }
 
-    /// Records in the device seat of `node` each run end the runs of the
-    /// harness sessions `harness_sessions` call for and the record holds
-    /// none of; how many it recorded.
+    /// Looks for the run ends that the runs of `harness_sessions` call for
+    /// and the record does not hold, and records in the device seat of
+    /// `node` each one the last call found too: the very same last event,
+    /// cause and line. The caller reads every transcript before each call,
+    /// so the run then gained nothing in a read that began after the line
+    /// ending it was taken in, and its last event is its last, whatever
+    /// other runs gained. Whether a run end waits for the next call.
     ///
     /// # Errors
     ///
@@ -596,16 +606,19 @@ impl Tracker {
         node: &Node,
         harness_sessions: &BTreeSet<String>,
         entropy: &mut dyn Entropy,
-    ) -> Result<usize, IngestError> {
+    ) -> Result<bool, IngestError> {
         self.read(store, node, harness_sessions)?;
-        let (ends, weighed) = self.index.due(harness_sessions, &self.recorded);
+        let (due, weighed) = self.index.due(harness_sessions, &self.recorded);
         self.cost.runs_weighed += weighed;
+        let (again, first): (Vec<_>, Vec<_>) = due
+            .into_iter()
+            .partition(|(run, end)| self.found.get(run) == Some(end));
         // The store appends a hundred events to a transaction; the next
         // read takes in those that are in.
-        for ends in ends.chunks(100) {
+        for ends in again.chunks(100) {
             let events = ends
                 .iter()
-                .map(|end| {
+                .map(|(_, end)| {
                     Ok(NewEvent {
                         kind: EventKind::RunEnd,
                         provenance: Provenance::Structural,
@@ -619,10 +632,11 @@ impl Tracker {
                 .collect::<Result<Vec<_>, IngestError>>()?;
             store.append(node.device_writer(), &events)?;
         }
-        // Only now, so a failed record looks at them again.
-        self.index.settle(harness_sessions);
+        // Only now, so what a failed append leaves out is found again.
+        self.found = first.into_iter().collect();
+        self.index.settle(harness_sessions, &self.found);
 
-        Ok(ends.len())
+        Ok(!self.found.is_empty())
     }
 }
 

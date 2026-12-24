@@ -377,12 +377,12 @@ impl Running {
         found
     }
 
-    /// Ingests what each transcript gained, and records the run ends due
-    /// once that was nothing. A run may write its last lines after a pass
-    /// read its transcript, and the line that ends it be read later in
-    /// the same pass, so only a pass that finds nothing left to read
-    /// shows each run's last event. A pass takes milliseconds and a run
-    /// writes a line every second or so, so such a pass comes soon.
+    /// Ingests what each transcript gained, then looks for run ends. A
+    /// run may write its last lines after this pass read its transcript,
+    /// and the line that ends it be read later in the same pass, so a run
+    /// end is recorded only when the look after the next pass finds it
+    /// too (LMK-01). No look follows a pass that could not read a
+    /// transcript, which may hold a run's last lines.
     fn poll(&mut self) {
         let all_read = self.read_transcripts();
         if all_read && self.ends.ready() {
@@ -395,8 +395,8 @@ impl Running {
     }
 
     /// Ingests what each transcript gained, and reads the tool-use ids
-    /// of the lines it read. Whether each was read to its end before: none
-    /// gained anything, and none failed in a way the next read may mend.
+    /// of the lines it read. Whether each was read: none failed in a way
+    /// the next read may mend.
     fn read_transcripts(&mut self) -> bool {
         let transcripts = self.transcripts();
         let new = transcripts
@@ -430,15 +430,14 @@ impl Running {
             if read.is_ok() {
                 self.waiting.remove(&path);
             }
-            all_read &= match read {
+            match read {
                 Ok(Some(ingested)) => {
                     self.ends.due = true;
                     self.audit_ingested(&ingested);
-                    false
                 }
-                Ok(None) => true,
-                Err(e) => !self.failed(&path, &e),
-            };
+                Ok(None) => {}
+                Err(e) => all_read &= !self.failed(&path, &e),
+            }
             self.read_line_fields(&path);
         }
 
@@ -672,11 +671,16 @@ impl Running {
         self.bind();
         // Nothing reads after this: the second pass takes in what was
         // written during the first, and the run ends are recorded
-        // whatever either found.
+        // whether or not each transcript was read.
         self.read_transcripts();
         self.read_transcripts();
         if !self.sessions.is_empty() {
             self.record_run_ends(run_ends::AT_STOP);
+            // With no read between, a second look finds again each run
+            // end the first left waiting; after a failure none is made.
+            if self.ends.ready() {
+                self.record_run_ends(run_ends::AT_STOP);
+            }
         }
         let home = &self.capture.home;
         for name in remainders(home, self.transcripts.keys()) {

@@ -60,6 +60,10 @@ fn line_event(number: u64, line: &Value) -> NewEvent {
     )
 }
 
+/// Where the transcript of the subagent `a` of the harness session `s`
+/// lies.
+const CHILD: &str = "s/subagents/agent-a.jsonl";
+
 /// A node in its own home, whose store holds nothing but what it is
 /// given.
 struct Held {
@@ -156,14 +160,44 @@ impl Held {
         path
     }
 
+    /// Has `tracker` look for the run ends of `session` once, as after a
+    /// read of every transcript; whether one waits.
+    fn call(
+        &mut self,
+        tracker: &mut Tracker,
+        session: &str,
+        entropy: &mut dyn Entropy,
+    ) -> Result<bool, IngestError> {
+        let sessions = BTreeSet::from([session.to_owned()]);
+        tracker.record(&mut self.store, &self.node, &sessions, entropy)
+    }
+
+    /// Has it look once, and again if a run end waits, which leaves none
+    /// waiting; how many it recorded.
     fn record(
         &mut self,
         tracker: &mut Tracker,
         session: &str,
         entropy: &mut dyn Entropy,
-    ) -> Result<usize, IngestError> {
-        let sessions = BTreeSet::from([session.to_owned()]);
-        tracker.record(&mut self.store, &self.node, &sessions, entropy)
+    ) -> Result<u32, IngestError> {
+        let before = self.run_ends();
+        if self.call(tracker, session, entropy)? {
+            assert!(!self.call(tracker, session, entropy)?, "one waits on");
+        }
+
+        Ok(self.run_ends() - before)
+    }
+
+    /// How many run ends the store holds, whether or not they read.
+    fn run_ends(&self) -> u32 {
+        rusqlite::Connection::open(self.home.store())
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM events WHERE kind = 'run_end'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
     }
 
     fn keys(&self) -> DeviceKeys {
@@ -241,7 +275,7 @@ fn many_reported(subagents: usize) -> Held {
 }
 
 /// Whether `done` failed for a row of the store that does not read.
-fn corrupt(done: &Result<usize, IngestError>) -> bool {
+fn corrupt<T>(done: &Result<T, IngestError>) -> bool {
     matches!(done, Err(IngestError::Store(StoreError::Corrupt { .. })))
 }
 
@@ -277,6 +311,57 @@ fn the_tracker_records_each_run_end_once_for_the_harness_sessions_asked_for() {
             (Some("a".to_owned()), 1, 1, Start::Writer, true),
         ]
     );
+}
+
+#[test]
+fn a_run_end_is_recorded_once_the_next_call_finds_the_very_same_one() {
+    let mut held = Held::reported();
+    let mut tracker = Tracker::default();
+
+    let waits = held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
+    assert_eq!((waits, held.ends()), (true, vec![]));
+    let waits = held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    assert_eq!((waits, held.ends().len()), (false, 1));
+}
+
+#[test]
+fn a_run_that_gains_a_line_between_two_calls_is_ended_at_it_by_the_next() {
+    let mut held = Held::reported();
+    let mut tracker = Tracker::default();
+
+    held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
+    held.ingest(CHILD, &vec![reply("s", Some("a")); 2]);
+    held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
+    assert_eq!(held.ends(), []);
+    held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    let ended: Vec<u64> = held.ends().iter().map(|e| e.last.seq.get()).collect();
+    assert_eq!(ended, [2]);
+}
+
+#[test]
+fn a_run_is_not_ended_by_its_report_at_the_message_that_continues_it() {
+    let mut held = Held::reported();
+    let mut tracker = Tracker::default();
+    let message = json!({"type": "user", "sessionId": "s", "agentId": "a",
+        "message": {"content": "go on"}});
+    let continued = json!({"type": "user", "sessionId": "s",
+        "toolUseResult": {"resumedAgentId": "a"},
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "m"}]}});
+
+    held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
+    // The message reaches the subagent's transcript before the tool
+    // result that says so reaches its parent's.
+    held.ingest(CHILD, &[reply("s", Some("a")), message]);
+    held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
+    let lines = [agent_calls("s", &["c"]), report("s", "c", "a"), continued];
+    held.ingest("s.jsonl", &lines);
+    for _ in 0..3 {
+        held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
+    }
+
+    assert_eq!(held.ends(), []);
 }
 
 #[test]
@@ -318,7 +403,7 @@ fn a_harness_session_not_asked_for_is_not_ended_from_part_of_its_logs() {
         .record(&mut held.store, &held.node, &both, &mut OsEntropy)
         .unwrap();
 
-    assert_eq!((part, whole), (0, 0), "{:?}", held.ends());
+    assert_eq!((part, whole), (0, false), "none is recorded, none waits");
 }
 
 #[test]
@@ -489,23 +574,27 @@ fn a_peer_s_or_a_forged_device_seat_s_run_ends_close_no_span() {
 }
 
 #[test]
-fn a_poll_costs_what_it_gained_not_what_the_record_holds() {
-    let mut held = Held::reported();
+fn a_call_costs_what_the_logs_gained_and_the_runs_changed_or_whose_end_waits() {
+    let mut held = Held::new();
+    let main = held.ingest_reported("s");
     let mut tracker = Tracker::default();
-    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
-    let first = tracker.cost();
-    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    let mut cost = |held: &mut Held| {
+        held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
+        let cost = tracker.cost();
+        (cost.events_read, cost.runs_weighed)
+    };
 
-    assert_eq!(tracker.cost(), first, "nothing gained, nothing done");
+    // The main run gains a line before each call but the first. The
+    // subagent's end waits for the second, and is looked at no more.
+    let mut costs = vec![cost(&mut held)];
+    for number in 3..6 {
+        let gained = line_event(number, &reply("s", None));
+        held.store.append(main, &[gained]).unwrap();
+        costs.push(cost(&mut held));
+    }
 
-    let writer = held.logs()[0].writer;
-    let gained = line_event(9, &json!({}));
-    held.store.append(writer, &[gained]).unwrap();
-    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
-
-    let after = tracker.cost();
-    assert_eq!(after.events_read, first.events_read + 1);
-    assert_eq!(after.runs_weighed, first.runs_weighed + 1);
+    assert_eq!(costs, [(3, 2), (4, 4), (5, 5), (6, 6)]);
+    assert_eq!(cost(&mut held), (6, 6), "nothing gained, nothing done");
 }
 
 #[test]
@@ -613,11 +702,12 @@ fn a_run_end_whose_key_cannot_be_drawn_is_not_recorded() {
         "{failed:?}"
     );
     assert_eq!(held.ends(), []);
-    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
+    let waits = held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
+    assert_eq!((waits, held.ends().len()), (false, 1), "at once");
 }
 
 #[test]
-fn run_ends_a_store_refuses_are_not_taken_as_recorded() {
+fn run_ends_a_store_refuses_are_recorded_by_the_next_call() {
     let mut held = many_reported(150);
     // The append fails part way: after the first hundred are in.
     held.sql(
@@ -632,9 +722,9 @@ fn run_ends_a_store_refuses_are_not_taken_as_recorded() {
     assert!(matches!(failed, Err(IngestError::Store(_))), "{failed:?}");
     assert_eq!(held.ends().len(), 100);
     held.sql("DROP TRIGGER refuse");
-    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 50);
+    let waits = held.call(&mut tracker, "s", &mut OsEntropy).unwrap();
     let closed: BTreeSet<Address> = held.ends().iter().map(|e| e.last).collect();
-    assert_eq!((held.ends().len(), closed.len()), (150, 150));
+    assert_eq!((waits, held.ends().len(), closed.len()), (false, 150, 150));
 }
 
 #[test]

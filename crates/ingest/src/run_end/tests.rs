@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 
@@ -430,10 +430,10 @@ fn a_writer_that_leaves_a_run_leaves_its_last_event_to_another() {
     let session = BTreeSet::from(["s".to_owned()]);
     let lasts = |index: &Index| -> Vec<Address> {
         let due = index.due(&session, &Ends::default()).0;
-        due.iter().map(|e| e.last).collect()
+        due.iter().map(|(_, end)| end.last).collect()
     };
     assert_eq!(lasts(&index), [at(2, 1), at(3, 1)]);
-    index.settle(&session);
+    index.settle(&session, &BTreeMap::new());
 
     index.take(writer(2), Seq::new(2).unwrap(), line(Some("z"), 3));
 
@@ -711,6 +711,7 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
         let mut index = Index::default();
         let mut ends = Ends::default();
         let mut recorded = Vec::new();
+        let mut waiting = BTreeMap::new();
         let mut held: Vec<Log> = logs
             .iter()
             .map(|l| Log {
@@ -738,10 +739,19 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
 
             let got = index.due(&sessions, &ends).0;
 
-            assert_eq!(got, due(&held, &recorded), "order {order}: {held:?}");
-            got.iter().for_each(|end| ends.add(*end));
-            recorded.extend(&got);
-            index.settle(&sessions);
+            let found: Vec<RunEnd> = got.iter().map(|(_, end)| *end).collect();
+            assert_eq!(found, due(&held, &recorded), "order {order}: {held:?}");
+            // As the tracker does: one found again is recorded, the
+            // others wait.
+            let (again, first): (Vec<_>, Vec<_>) = got
+                .into_iter()
+                .partition(|(run, end)| waiting.get(run) == Some(end));
+            for (_, end) in again {
+                ends.add(end);
+                recorded.push(end);
+            }
+            waiting = first.into_iter().collect();
+            index.settle(&sessions, &waiting);
         }
         ended += recorded.len();
     }
