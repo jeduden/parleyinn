@@ -44,7 +44,7 @@ Phase 1 fixes the test approach. Phases 2 and 3 are declared up front
 and follow it in order. Phase 4 takes the last row of PIN-01. Phase 3
 builds the pin part of INJ-01's block and phase 8 its recall hint; the
 statement of other pins and the landmark index stay open. Task 3 (SEC-11)
-landed outside the phases and closes `@SEC-11`. Phase 14 takes the part of
+landed outside the phases and closes `@SEC-11`. Phase 15 takes the part of
 LANE-35 the own-principal join needs.
 
 | Phase | Model  | Gate                                                                         |
