@@ -172,27 +172,41 @@ list`. LMK-01.
 
 Landed: spans, run ends and the list. `@LMK-01` stays `@pending`: its
 join step needs M2's `parinn run join`. The gate refuses steps no running
-row uses, so none is bound yet; `e2e_landmark` checks what the other
-steps say until then. Whether a call still ran when a background-end
-line was written is read from the lines' timestamps. The envelope and
-limits of `landmark_list` come with phase 5. A typed line the record
-does not classify `user`, such as a nested harness session's, and a
-subagent's delegated task each start a span named `turn`, never a user
-turn (PRV-15), and the list leaves out spans holding a quarantined
-event and counts the lines a purge erased. To record run ends, the MCP
-server reads only the logs of its own harness sessions' runs, each
-event once (NFR-05, NFR-15).
+row uses, so none is bound yet; `e2e_landmark` and unit tests in the
+`ingest` and `parinn` crates check what the other steps say until then.
+The envelope and limits of `landmark_list` come with phase 5.
 
-Left for later phases: the list derives its spans on every call, reading
-the device seat's log and each own run's twice, so phase 5's
-`landmark_list` needs them kept, not re-derived per call (NFR-03). Each
-line's marks are parsed from its text on every read, unbenchmarked
-(NFR-04). `ended_by` walks a run's subagent runs per background-end
-line. A writer whose lines name no harness session holds no span. A
-server that first reads a subagent's transcript after the subagent was
-continued records only its latest end, so its parent's earlier
-background-end line starts no span. LANE-14 now lists the tool call that
-supplied a turn's input.
+- Whether a call still ran when a background-end line was written is read
+  from the lines' timestamps, and whether a harness session has ended
+  from the hook order of its start and end observations (REC-28).
+- A typed line the record does not classify `user`, such as a nested
+  harness session's, and a subagent's delegated task each start a span
+  named `turn`, never a user turn (PRV-15).
+- The list shows every span of the runs this node recorded, under a
+  replaced device key too, how many quarantined events each holds and how
+  many lines a purge erased. A span holding a quarantined event shows its
+  run only as a hash (LMK-04).
+- To record run ends, the MCP server reads the logs of its own harness
+  sessions' runs and of the device seats, each event once (NFR-05,
+  NFR-15). It records a run end once two passes over the transcripts in a
+  row find the very same one, so a subagent's last lines are in even when
+  they are read after its report.
+- LANE-14 now lists the tool call that supplied a turn's input.
+
+Left for later phases:
+
+- The list derives its spans on every call, reading the device seat's log
+  and each own run's twice, and asks the store about each event while
+  anything is quarantined, so phase 5's `landmark_list` needs them kept,
+  not re-derived per call (NFR-03).
+- Each line's marks are parsed from its text on every read, unbenchmarked
+  (NFR-04). `ended_by` walks a run's subagent runs per background-end line.
+- The first look for run ends of a resumed harness session reads its runs'
+  logs whole, and each look reads the list of every ingested run, as each
+  ingest does.
+- A writer whose lines name no harness session holds no span.
+- When the last span of a run closes whose end no MCP server recorded is
+  open (OQ-50).
 
 ## Phase 5: Sanitized landmarks
 
