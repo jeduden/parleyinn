@@ -192,9 +192,10 @@ Left for later phases:
   them kept. No requirement sets it a budget yet.
 - Each line's marks are parsed on every read; the ingest benchmark does
   not measure it yet (NFR-04).
-- The first look for run ends of a resumed harness session reads its runs'
-  logs whole, and each look reads the list of every ingested run. The
-  look an MCP server makes as it stops has no deadline.
+- The first look for run ends of a resumed harness session reads its
+  runs' logs whole, and each look reads the list of every ingested run.
+  The looks an MCP server makes as it stops share one deadline; past it,
+  a run end still due is counted and not recorded.
 - A writer whose lines name no harness session holds no span.
 - A subagent that ends while its parent is in the middle of a turn gets no
   background-end line: the harness tells the parent in an attachment line,

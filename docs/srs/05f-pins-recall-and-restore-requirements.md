@@ -317,11 +317,11 @@ structural event when a subagent's report (`subagent_result`), only ever an
 `Agent` tool call's result (REC-02), reaches its parent's transcript, when the
 background-end line naming it reaches that of the run that started or continued
 it, or when the harness session ends: its latest end observation follows each
-start observation in hook order, and each start observation keeps one (REC-28).
+start observation in hook order, none of them lacking one (REC-28).
 That run end MUST be recorded in the node's device seat in its personal room, as
 an event of no run (LANE-01), and MUST name the run's last event, where its last
 span closes, why (`subagent_result`, `background_end` or `harness_session_end`)
-and, but for a harness session's end, the line that ended the run.
+and, except for a harness session's end, the line that ended the run.
 One that fails to be recorded MUST be counted, audited and tried again while the
 MCP server runs, and a recorded one that does not read MUST be counted and
 audited, and closes no span.
@@ -340,7 +340,7 @@ run end recorded before stands, and each report still starts a span.
 `parinn landmark list` MUST show the spans of every run recorded under this
 node's device key or one it replaced (REC-24), each run's id sanitized (LMK-03),
 how many quarantined events each span contains, and where any, its run only as
-`<field:HASH8>` (SEC-12), and how many transcript lines a purge erased.
+`<field:HASH8>` (SEC-12, LMK-03), and how many transcript lines a purge erased.
 Span boundaries MUST be a deterministic function of the record: a purged line
 starts none, and no quarantine MAY move one.
 
