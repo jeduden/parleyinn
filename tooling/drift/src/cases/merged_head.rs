@@ -120,3 +120,22 @@ fn merge_cases() -> Vec<Case> {
         ),
     ]
 }
+
+/// The drift the consent check exists to catch (ENG-21): a comment an
+/// app posted on the stakeholder's behalf taken for their `/consent`.
+pub(super) fn review_app_consent_case() -> Case {
+    case(
+        "the collect script keeping a /consent an app posted",
+        "ENG-21",
+        Injection::replace(
+            "scripts/review-collect-comments.sh",
+            "    | select(.app | not)\n",
+            "",
+        ),
+        cargo_lib_test(
+            "engineering",
+            "review_collect::tests::the_checkout_s_scripts_keep_only_a_real_consent",
+        ),
+        "the_checkout_s_scripts_keep_only_a_real_consent",
+    )
+}
