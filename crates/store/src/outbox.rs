@@ -142,6 +142,10 @@ pub(crate) fn owe(conn: &Connection, act: Address, owed: &[Owing]) -> Result<(),
     }
     conn.execute_batch(SCHEMA)?;
     for entry in owed {
+        // One no row holds fails the act, which records and erases
+        // nothing, never shrinks (I6).
+        let count = entry.count.map(i64::try_from).transpose();
+        let count = count.map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
         conn.execute(
             OWE,
             params![
@@ -149,7 +153,7 @@ pub(crate) fn owe(conn: &Connection, act: Address, owed: &[Owing]) -> Result<(),
                 entry.operation,
                 entry.detail,
                 entry.range,
-                entry.count.map(|n| i64::try_from(n).unwrap_or(i64::MAX)),
+                count,
                 entry.selected,
                 entry.copy
             ],

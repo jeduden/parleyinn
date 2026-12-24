@@ -150,6 +150,24 @@ fn a_purge_owes_its_act_s_entries_in_the_transaction_that_erases() {
     assert_eq!(owed, expected);
 }
 
+/// I6: a count no row can hold is never owed as a smaller one.
+#[test]
+fn a_count_past_what_a_row_holds_is_not_owed() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let entry = Owing {
+        count: Some(u64::MAX),
+        ..owing("prompt commitments")
+    };
+
+    let err = store
+        .append_owing(writer(), &act(json!({"act": "a"})), &[entry])
+        .unwrap_err();
+
+    assert!(matches!(err, StoreError::Sqlite(_)), "{err}");
+    assert_eq!(store.head(writer()).unwrap(), None, "nothing is recorded");
+}
+
 /// I6: damage is said, never read as a purge that erased none.
 #[test]
 fn a_count_below_zero_fails_the_read() {
