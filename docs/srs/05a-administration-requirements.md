@@ -412,10 +412,10 @@ whose first entry names the file, the length and the SHA-256 of every unfinished
 entry since the last whole one, never their bytes, and increments a counter.
 Until then `parinn doctor` MUST exit non-zero, whatever counters were
 acknowledged, and name the file.
-A check of the audit log MUST fail on an unfinished entry that the next entry
-does not note as it is, and on a note of one the log does not keep. A whole line
-that is no entry, or that breaks the chain, MUST NOT be taken for an unfinished
-entry: the log then takes no entry.
+A check of the audit log MUST fail on an unfinished entry that no entry notes as
+it is, and on a note of one the log does not keep. A whole line MUST NOT be taken
+for an unfinished entry: a check MUST fail on one that is no entry or that breaks
+the chain, and while the last whole line is no entry the log MUST take none.
 The files before a new one MUST be flushed to disk before it is written.
 
 ### OPS-03

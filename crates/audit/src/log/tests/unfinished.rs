@@ -250,10 +250,86 @@ fn the_files_before_a_new_one_are_flushed_and_no_other_append_flushes() {
 }
 
 #[test]
-fn a_file_that_cannot_be_flushed_is_an_io_failure_and_nothing_is_written() {
+fn a_new_file_is_written_only_after_the_files_before_it_are_flushed() {
+    let dir = TempDir::new().unwrap();
+    let log = log(&dir);
+    log.append(&FAILED, 1).unwrap();
+    write_on(&log, 1, b"{");
+
+    let refused = log.add_after(&FAILED, 2, |before| {
+        assert_eq!(before, [1]);
+        assert!(!log.file(2).exists());
+        Err(broken(1, 0, "not flushed"))
+    });
+    assert!(refused.is_err());
+    assert!(!log.file(2).exists(), "nothing is written");
+
+    log.append(&FAILED, 3).unwrap();
+    assert_continued(&log, &[kept(&log, 1)]);
+    log.add_after(&FAILED, 4, |_| panic!("the file is not new"))
+        .unwrap();
+}
+
+#[test]
+fn a_full_file_is_flushed_before_the_next_one_is_written() {
+    let dir = TempDir::new().unwrap();
+    let log = log(&dir);
+    let mut last = log.append(&FAILED, 0).unwrap();
+    let mut text = String::new();
+    while (text.len() as u64) < ROTATE_AT {
+        last = Entry::next(&FAILED, last.number + 1, 0, last.hash).unwrap();
+        text.push_str(&format!("{}\n", last.line().unwrap()));
+    }
+    write_on(&log, 1, text.as_bytes());
+    let mut flushed = Vec::new();
+
+    let (_, file) = log
+        .add_after(&FAILED, 1, |before| {
+            flushed.extend_from_slice(before);
+            Ok(())
+        })
+        .unwrap();
+
+    assert_eq!((file, flushed), (2, vec![1]));
+}
+
+#[test]
+fn an_entry_still_being_written_is_not_taken_for_an_unfinished_one() {
+    let dir = TempDir::new().unwrap();
+    let log = log(&dir);
+    let first = log.append(&FAILED, 1).unwrap();
+    let next = Entry::next(&FAILED, 2, 2, first.hash).unwrap();
+    let line = format!("{}\n", next.line().unwrap());
+    let (begun, rest) = line.as_bytes().split_at(20);
+    let held = log.lock().unwrap();
+    write_on(&log, 1, begun);
+
+    let busy = log.contents().unwrap_err();
+    assert!(matches!(busy, AuditError::Busy { .. }), "{busy}");
+
+    write_on(&log, 1, rest);
+    drop(held);
+    assert_eq!(log.verify().unwrap().entries, 2);
+}
+
+#[test]
+fn a_copy_that_ends_in_an_unfinished_entry_is_read_with_no_lock_made() {
+    let dir = TempDir::new().unwrap();
+    let log = log(&dir);
+    log.append(&FAILED, 1).unwrap();
+    write_on(&log, 1, b"{");
+    let copy = Log::new(dir.path().join("copy"));
+    log.copy_to(copy.dir(), &log.extent().unwrap()).unwrap();
+
+    assert_eq!(copy.contents().unwrap().unfinished, [kept(&log, 1)]);
+    assert!(!copy.dir().join("lock").exists());
+}
+
+#[test]
+fn a_file_that_cannot_be_flushed_is_an_io_failure() {
     let dir = TempDir::new().unwrap();
     let log = log(&dir);
 
-    assert!(matches!(log.flush(1), Err(AuditError::Io { .. })));
-    assert!(matches!(log.flush_dir(), Err(AuditError::Io { .. })));
+    assert!(matches!(log.flush_all(&[1]), Err(AuditError::Io { .. })));
+    assert!(matches!(log.flush_all(&[]), Err(AuditError::Io { .. })));
 }

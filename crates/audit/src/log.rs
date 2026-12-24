@@ -176,6 +176,13 @@ impl Log {
             .map_err(failed(&path))
     }
 
+    /// Returns once the `files` and the log's directory are on disk.
+    fn flush_all(&self, files: &[u32]) -> Result<(), AuditError> {
+        files.iter().try_for_each(|&n| self.flush(n))?;
+
+        self.flush_dir()
+    }
+
     /// Returns once the log's directory is on disk. A directory opens
     /// for reading on Unix, and syncs; elsewhere the files alone are what
     /// the platform offers.
@@ -219,6 +226,18 @@ impl Log {
     /// held, and returns it with its file's number. Where an append was cut
     /// short, the entry that notes it comes first, in the same write.
     fn add(&self, occurrence: &Occurrence, time: u64) -> Result<(Entry, u32), AuditError> {
+        self.add_after(occurrence, time, |before| self.flush_all(before))
+    }
+
+    /// [`add`](Self::add), where `flush` returns once the files it is
+    /// given are on disk: it is called before the first write to a new
+    /// file, and nothing is written when it fails.
+    fn add_after(
+        &self,
+        occurrence: &Occurrence,
+        time: u64,
+        flush: impl FnOnce(&[u32]) -> Result<(), AuditError>,
+    ) -> Result<(Entry, u32), AuditError> {
         let mut tail = self.tail()?;
         let mut lines = String::new();
         if !tail.unfinished.is_empty() {
@@ -231,11 +250,8 @@ impl Log {
         }
         let entry = chained(occurrence, tail.last.as_ref(), time)?;
         lines.push_str(&format!("{}\n", entry.line()?));
-        for &n in &tail.before {
-            self.flush(n)?;
-        }
         if !tail.before.is_empty() {
-            self.flush_dir()?;
+            flush(&tail.before)?;
         }
         let path = self.file(tail.file);
         owner_only_file()
@@ -334,13 +350,30 @@ impl Log {
 
     /// What the log holds: every entry, each checked against the one
     /// before and against the unfinished entries it must note, and the
-    /// unfinished ones none notes yet.
+    /// unfinished ones none notes yet. No append waits, unless the log
+    /// seems to end in an unfinished entry: it is then read again between
+    /// two appends, as one still being written looks the same.
     ///
     /// # Errors
     ///
     /// Fails, naming where, at the first line that breaks the chain or
-    /// does not note what it must, and when a file cannot be read.
+    /// does not note what it must, when a file cannot be read, and when
+    /// the lock stays held past its deadline.
     pub fn contents(&self) -> Result<Contents, AuditError> {
+        let contents = self.read_all()?;
+        // A copy of the log has no lock file, and no append.
+        if contents.unfinished.is_empty() || !self.dir.join(LOCK).exists() {
+            return Ok(contents);
+        }
+        let lock = self.lock()?;
+        let contents = self.read_all();
+        drop(lock);
+
+        contents
+    }
+
+    /// [`contents`](Self::contents), as the files are now.
+    fn read_all(&self) -> Result<Contents, AuditError> {
         let numbers = self.numbers()?;
         let mut entries = Vec::new();
         let mut unfinished = Vec::new();

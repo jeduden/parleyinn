@@ -32,6 +32,7 @@ Feature: Observability (OPS)
     When an append to "audit/audit-000002.jsonl" is cut short
     And the person runs "parinn doctor"
     Then the command exits 1
+    And it names "audit-000002.jsonl" as ending in an unfinished entry
     When the person runs "parinn counter ack" at a terminal
     Then the file "audit/audit-000003.jsonl" is created with mode 0600
     And its first entry notes the length and SHA-256 of the unfinished entry in "audit/audit-000002.jsonl", whose bytes have not changed

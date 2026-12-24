@@ -176,6 +176,15 @@ fn every_entry_canonical_and_chained(w: &mut World) -> Result<(), String> {
     ))
 }
 
+#[then(regex = r#"^it names "(audit-[^"]+)" as ending in an unfinished entry$"#)]
+fn names_unfinished(w: &mut World, name: String) -> Result<(), String> {
+    let said = String::from_utf8_lossy(&last_run(w)?.stderr).into_owned();
+    if said.contains(&format!("ends in an unfinished entry in {name};")) {
+        return Ok(());
+    }
+    Err(format!("doctor says {said:?}"))
+}
+
 /// What the scenario's audit file held once an append to it was cut
 /// short, and how much of it was whole.
 #[derive(Default)]
