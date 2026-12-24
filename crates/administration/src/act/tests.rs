@@ -558,7 +558,7 @@ fn a_recorded_pin_add_reads_back_as_a_qualifying_pin() {
     let pins = crate::pin::pins(&acts(&s.store, &s.node).unwrap());
 
     assert_eq!(pins.len(), 1);
-    assert!(pins[0].qualifies());
+    assert!(crate::pin::restores(&pins[0].pin_type));
 }
 
 #[test]

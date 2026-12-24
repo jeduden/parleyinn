@@ -135,45 +135,52 @@ pub fn candidates(store: &Store, node: &Node) -> Result<Vec<Candidate>, AdminErr
         .collect())
 }
 
+/// A pin version: the text an act gave its pin, verbatim, and the seq of
+/// that act in the writer of the pin's acts. No act changes one (PIN-04).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Version {
+    pub seq: Seq,
+    pub text: String,
+}
+
 /// A pin as the record holds it: the act that added it, its room, its
-/// pin type, its pin priority, the text of its current version and of
-/// every earlier one, each verbatim.
+/// pin type, its pin priority, its newest version and every earlier one,
+/// each verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
     /// The writer of the act that added it: with `seq`, its id.
     pub writer: WriterId,
     pub seq: Seq,
-    /// The seq of the act that holds its current version's text: `seq`
+    /// The seq of the act that holds its newest version's text: `seq`
     /// until an edit.
     pub current: Seq,
     pub room: String,
     pub pin_type: String,
     pub priority: u64,
     pub text: String,
-    /// The texts of the versions before the current one, version 1
-    /// first; no act changes one (PIN-04).
-    pub earlier: Vec<String>,
+    /// The versions before the newest one, version 1 first.
+    pub earlier: Vec<Version>,
 }
 
 impl Pin {
     /// The text of each of its versions, version 1 first.
     pub fn versions(&self) -> impl Iterator<Item = &str> {
-        let earlier = self.earlier.iter().map(String::as_str);
+        let earlier = self.earlier.iter().map(|v| v.text.as_str());
 
         earlier.chain(std::iter::once(self.text.as_str()))
     }
 
-    /// The number of its current version.
+    /// The seq of the act of each of its versions, version 1 first.
+    pub fn seqs(&self) -> impl Iterator<Item = Seq> {
+        let earlier = self.earlier.iter().map(|v| v.seq);
+
+        earlier.chain(std::iter::once(self.current))
+    }
+
+    /// The number of its newest version.
     #[must_use]
     pub fn version(&self) -> usize {
         self.earlier.len() + 1
-    }
-
-    /// Whether it qualifies: a pin of a type that restores. The act
-    /// that added it is its own trust (PIN-01).
-    #[must_use]
-    pub fn qualifies(&self) -> bool {
-        restores(&self.pin_type)
     }
 }
 
@@ -285,9 +292,10 @@ fn edit(pins: &mut [Pin], act: &Recorded) {
     };
     let text = act.content.get("text").and_then(Value::as_str);
     if let (Some(pin), Some(text)) = (pins.iter_mut().find(|p| p.seq == seq), text) {
-        let earlier = std::mem::replace(&mut pin.text, text.to_owned());
-        pin.earlier.push(earlier);
-        pin.current = act.seq;
+        pin.earlier.push(Version {
+            seq: std::mem::replace(&mut pin.current, act.seq),
+            text: std::mem::replace(&mut pin.text, text.to_owned()),
+        });
     }
 }
 

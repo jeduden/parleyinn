@@ -567,7 +567,7 @@ fn write_listing(
     for pin in pins {
         let address = Address::new(writer, pin.seq);
         let (version, kind, priority) = (pin.version(), &pin.pin_type, pin.priority);
-        let standing = if pin.qualifies() {
+        let standing = if pin::restores(&pin.pin_type) {
             "qualifying"
         } else {
             "not restoring"
@@ -610,7 +610,7 @@ fn as_value(writer: WriterId, pin: &Pin) -> serde_json::Value {
         "type": pin.pin_type,
         "priority": pin.priority,
         "text": pin.text,
-        "qualifying": pin.qualifies(),
+        "qualifying": pin::restores(&pin.pin_type),
     })
 }
 

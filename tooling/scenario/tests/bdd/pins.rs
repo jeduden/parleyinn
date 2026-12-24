@@ -42,7 +42,10 @@ fn pins(w: &World) -> Result<Vec<administration::pin::Pin>, String> {
 
 /// The qualifying pins this scenario's home records.
 fn qualifying(w: &World) -> Result<usize, String> {
-    Ok(pins(w)?.iter().filter(|p| p.qualifies()).count())
+    Ok(pins(w)?
+        .iter()
+        .filter(|p| administration::pin::restores(&p.pin_type))
+        .count())
 }
 
 #[when(regex = r#"^the person runs "parinn pin add" with the text "([^"]*)"$"#)]

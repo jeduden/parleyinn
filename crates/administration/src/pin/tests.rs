@@ -42,12 +42,6 @@ fn a_pin_act_reads_as_a_pin_with_its_text_verbatim() {
     assert_eq!(found[0].text, "Never push to main");
     assert_eq!(found[0].seq, Seq::new(3).unwrap());
     assert_eq!(found[0].writer, record::id::WriterId::derive(&[0; 32]));
-    assert!(found[0].qualifies());
-}
-
-#[test]
-fn a_pin_of_a_type_that_does_not_restore_does_not_qualify() {
-    assert!(!pins(&[add(1, "fact")])[0].qualifies());
 }
 
 #[test]
@@ -156,6 +150,24 @@ fn each_edit_adds_a_version_and_keeps_every_earlier_one() {
 }
 
 #[test]
+fn a_pin_keeps_the_seq_of_the_act_that_added_each_of_its_versions() {
+    let acts = [add(3, "fact"), edit_of(5, 3, "two"), edit_of(9, 3, "three")];
+    let found = pins(&acts);
+
+    let seqs: Vec<u64> = found[0].seqs().map(Seq::get).collect();
+    assert_eq!(seqs, [3, 5, 9]);
+    assert_eq!(
+        found[0].earlier[1],
+        Version {
+            seq: Seq::new(5).unwrap(),
+            text: "two".to_owned(),
+        }
+    );
+    let once: Vec<u64> = pins(&acts[..1])[0].seqs().map(Seq::get).collect();
+    assert_eq!(once, [3]);
+}
+
+#[test]
 fn an_unpinned_pin_is_gone_and_a_later_edit_does_not_bring_it_back() {
     let acts = [
         add(1, "constraint"),
@@ -253,7 +265,6 @@ fn a_room_s_intent_is_its_pin_of_type_intent() {
 
     let intent = intent_of(&found, "r").unwrap();
     assert_eq!(intent.text, "Ship CSV export");
-    assert!(intent.qualifies());
     assert_eq!(intent_of(&found, "s"), None);
     assert_eq!(intent_of(&pins(&[add(1, "constraint")]), "r"), None);
 }

@@ -156,15 +156,15 @@ fn nothing_public_builds_or_changes(w: &mut World) -> Result<(), String> {
 fn built_from_trusted_sources(w: &mut World) -> Result<(), String> {
     construction_problems()?;
     // The check holds each construction to the four constructors; the
-    // pin's takes a pin only once it qualifies.
+    // pin's asks again whether the pin's type restores (PIN-06).
     let pin = steps(w)
         .code
         .split_once("fn pin(pin: &Pin) -> Option<Self> {")
         .and_then(|(_, rest)| rest.split_once("\n    }"))
         .ok_or("TrustedText has no pin constructor")?
         .0;
-    if !pin.contains("pin.qualifies()") {
-        return Err("the pin constructor does not ask whether the pin qualifies".to_owned());
+    if !pin.contains("pin::restores(&pin.pin_type)") {
+        return Err("the pin constructor does not ask whether the pin's type restores".to_owned());
     }
     Ok(())
 }
