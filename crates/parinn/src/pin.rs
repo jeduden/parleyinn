@@ -385,7 +385,8 @@ pub(crate) fn vet_declared(
 /// most recently added pin that had a version with it has the declared pin
 /// type and pin priority. A pin held already with another pin type
 /// or pin priority is said so: a pin keeps both, and only an unpin then a
-/// new pin changes them (PIN-01, ADM-04, PIN-04).
+/// new pin changes them (PIN-01, ADM-04, PIN-04). So is an intent while
+/// the room has one, which it keeps (LANE-35).
 pub(crate) fn place_declared(
     taking: &mut Taking,
     ctx: &Context,
@@ -397,6 +398,8 @@ pub(crate) fn place_declared(
     let acts = act::acts(&taking.store, &taking.node).map_err(|e| failed(operation, &e, stderr))?;
     let held = pin::pins(&acts);
     let before = declared_adds(before);
+    let room = taking.node.personal_room().to_string();
+    let mut has_intent = pin::intent_of(&held, &room).is_some();
     let mut added = 0;
     let mut placed: Vec<String> = Vec::new();
     for (slot, add) in declared_adds(settings) {
@@ -417,7 +420,11 @@ pub(crate) fn place_declared(
             None if placed.contains(&add.text) => {}
             None if declared_before
                 && pin::last_pinned_as(&acts, &add.text, &add.pin_type, add.priority) => {}
+            None if has_intent && add.pin_type == pin::INTENT => {
+                rejected(ctx, operation, HAS_INTENT, crate::EXIT_OK, stderr);
+            }
             None => {
+                has_intent |= add.pin_type == pin::INTENT;
                 placed.push(add.text.clone());
                 place(taking, ctx, operation, add, stderr)?;
                 added += 1;

@@ -482,6 +482,34 @@ fn a_declared_pin_held_already_with_another_type_says_its_change_waits() {
 }
 
 #[test]
+fn a_second_declared_intent_is_refused_at_each_acceptance_and_the_rest_is_pinned() {
+    let p = Process::new();
+    p.configure(
+        "[configuration_pin.a]\ntext = \"Ship CSV export\"\ntype = \"intent\"\n\
+         [configuration_pin.b]\ntext = \"Ship PDF export\"\ntype = \"intent\"\n\
+         [configuration_pin.c]\ntext = \"Run the tests\"\n",
+    );
+
+    for pinned in [2, 0] {
+        let (code, out, err) = p.invoke(&["configuration", "accept", "--json"], &DEV);
+
+        assert_eq!(code, EXIT_OK, "{err}");
+        let shown: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(shown["pinned"], pinned, "{out}");
+        let why = format!("parinn configuration accept: refused: {HAS_INTENT}\n");
+        assert_eq!(err, why);
+    }
+    let shown = listed(&p);
+    let texts: Vec<_> = shown
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| &p["text"])
+        .collect();
+    assert_eq!(texts, ["Ship CSV export", "Run the tests"]);
+}
+
+#[test]
 fn a_store_that_takes_no_pin_act_fails_the_acceptance_after_its_own_act() {
     let p = Process::new();
     p.configure("[configuration_pin.a]\ntext = \"Run the tests\"\n");
