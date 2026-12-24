@@ -218,9 +218,10 @@ fn a_restricted_check_runs_and_reports_its_end() {
     assert_eq!((status, reasons(&report)), (0, vec![]), "{report:?}");
     assert!(report.complete);
 
-    let read = format!("read x < {}", other.display());
+    // Shells end a refused `read` differently, so the script says how.
+    let read = format!("read x < {} || exit 7", other.display());
     let (report, status) = restricted(&root, &earlier, &read).unwrap();
-    assert_ne!(status, 0);
+    assert_eq!(status, 7);
     assert_eq!(reasons(&report), [Reason::Failed]);
 }
 
