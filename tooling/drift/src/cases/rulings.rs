@@ -112,7 +112,7 @@ fn wiring_cases() -> Vec<Case> {
             "not given the stakeholder's rulings",
         ),
         case(
-            "an outcome reused with no ruling applied to it",
+            "a review outcome reused with no ruling applied to it",
             "ENG-37",
             Injection::replace(
                 "scripts/review-verdict.sh",

@@ -106,7 +106,7 @@ fn settling_problems(checkout: &Checkout, work: &Path) -> Result<Vec<String>, St
 
     settle_kept(&third.join(review_run::REVIEW), &rulings)?;
     problems.extend(settled_problems(
-        "a review that reuses an outcome",
+        "a review that reuses a review outcome",
         &outcome(&third)?,
     ));
 
@@ -229,7 +229,7 @@ pub fn wiring_problems(job: &str) -> Vec<String> {
         ),
         (
             &["review-run -- previous verdict", RULINGS, "previous settle"],
-            "a review that reuses an outcome does not settle it by the stakeholder's rulings",
+            "a review that reuses a review outcome does not settle it by the stakeholder's rulings",
         ),
         (
             &["review-eval -- scrub", "--path review/raised.json"],
