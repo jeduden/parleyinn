@@ -5,7 +5,7 @@ use record::id::Seq;
 use testkit::TempDir;
 
 use super::*;
-use crate::act::{Act, record_in};
+use crate::act::{Act, event};
 use crate::home::Home;
 use crate::purge::{Scope, Selected, carry_out, select};
 
@@ -46,14 +46,20 @@ fn fixture() -> Fixture {
 
 impl Fixture {
     /// Records, in `writer`, an ask for the run seat `seat` to join
-    /// `room`.
+    /// `room`, whether or not an ask may be there.
     fn ask_in(&mut self, writer: WriterId, room: RoomId, seat: SeatId) -> Address {
         let ask = Act::JoinAsk {
             room,
             personal_room_seat: seat,
         };
 
-        record_in(&mut self.store, writer, &ask, &mut OsEntropy).unwrap()
+        self.append(writer, &ask)
+    }
+
+    fn append(&mut self, writer: WriterId, act: &Act) -> Address {
+        let event = event(act, &mut OsEntropy).unwrap();
+
+        self.store.append(writer, &[event]).unwrap()[0]
     }
 
     /// The ask for the run to join the created room, as a principal
@@ -278,7 +284,7 @@ fn a_join_naming_no_ask_of_this_nodes_principal_for_that_run_and_room_adds_no_ro
         f.ask_in(f.created.writer, room, stranger),
         f.ask_in(other.writer, room, seat),
         f.ask_in(f.run.writer, room, seat),
-        record_in(&mut f.store, f.created.writer, &act, &mut OsEntropy).unwrap(),
+        f.append(f.created.writer, &act),
         Address::new(f.created.writer, Seq::new(99).unwrap()),
         Address::new(f.created.writer, Seq::FIRST),
     ];

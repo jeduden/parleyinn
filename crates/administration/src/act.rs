@@ -622,21 +622,29 @@ pub fn record(
     act: &Act,
     entropy: &mut dyn Entropy,
 ) -> Result<Address, AdminError> {
-    record_in(store, node.device_writer(), act, entropy)
+    record_in(store, node, node.device_writer(), act, entropy)
 }
 
-/// Records `act` in `writer`, the writer of this node's device seat in
-/// the room the act acts on (OWN-02).
+/// Records `act` in `writer`, the writer of `node`'s device seat in the
+/// room the act acts on (OWN-02).
 ///
 /// # Errors
 ///
-/// As [`record`].
+/// As [`record`], and when `writer` is the writer of no device seat of
+/// `node`: no other seat holds an act of its principal (I8).
 pub fn record_in(
     store: &mut Store,
+    node: &Node,
     writer: WriterId,
     act: &Act,
     entropy: &mut dyn Entropy,
 ) -> Result<Address, AdminError> {
+    let seat = store.seat(writer)?;
+    if !seat.is_some_and(|s| node.this().certified(&s, SeatKind::Device)) {
+        return Err(AdminError::Node(
+            "no act is recorded in a writer that is not one of this node's device seats",
+        ));
+    }
     let event = event(act, entropy)?;
     let addresses = store.append(writer, &[event])?;
 

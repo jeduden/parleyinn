@@ -123,7 +123,7 @@ impl Taking {
         stderr: &mut dyn Write,
     ) -> Result<Address, u8> {
         self.permit(ctx, operation, act, stderr)?;
-        act::record_in(&mut self.store, writer, act, &mut OsEntropy)
+        act::record_in(&mut self.store, &self.node, writer, act, &mut OsEntropy)
             .map_err(|e| failed(operation, &e, stderr))
     }
 }

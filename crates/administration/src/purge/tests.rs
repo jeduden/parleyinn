@@ -1,5 +1,5 @@
 use super::*;
-use crate::act::{Act, event};
+use crate::act::{Act, event, record_in};
 use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use crate::purge::kept::KeptActs;
@@ -906,7 +906,7 @@ fn a_purged_create_room_act_is_read_as_no_principal_act() {
     let mut f = fixture();
     let seat = created(&mut f);
     let act = pin_add(&seat.room.to_string());
-    let pin = crate::act::record_in(&mut f.store, seat.writer, &act, &mut OsEntropy).unwrap();
+    let pin = record_in(&mut f.store, &f.node, seat.writer, &act, &mut OsEntropy).unwrap();
     let got = selected(&f, &Scope::Room(seat.room));
     assert_eq!(got.plans[0].tombstone.acts.len(), 2);
     carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();

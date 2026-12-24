@@ -669,7 +669,7 @@ impl Asked {
             personal_room_seat: seat,
         };
         let writer = self.created.writer;
-        let at = record_in(&mut self.store, writer, &act, &mut OsEntropy).unwrap();
+        let at = record_in(&mut self.store, &self.node, writer, &act, &mut OsEntropy).unwrap();
 
         ask_at(&self.store, self.node.this(), at).unwrap().unwrap()
     }

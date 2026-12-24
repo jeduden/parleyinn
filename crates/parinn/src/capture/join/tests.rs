@@ -1,4 +1,4 @@
-use administration::act::{Act, record_in};
+use administration::act::{Act, event};
 use administration::join::{JoinedSeat, joined_seats};
 use record::id::{SeatId, WriterId};
 use store::StoredSeat;
@@ -51,13 +51,14 @@ impl Served {
     }
 
     /// Records, in `writer`, an ask for the run seat `seat` to join the
-    /// created room.
+    /// created room, whether or not an ask may be there.
     fn ask_in(&self, writer: WriterId, seat: SeatId) {
         let ask = Act::JoinAsk {
             room: self.created.room,
             personal_room_seat: seat,
         };
-        record_in(&mut self.store(), writer, &ask, &mut OsEntropy).unwrap();
+        let event = event(&ask, &mut OsEntropy).unwrap();
+        self.store().append(writer, &[event]).unwrap();
     }
 
     fn joined(&self) -> Vec<JoinedSeat> {

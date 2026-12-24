@@ -82,7 +82,14 @@ impl Runs {
             text: text.to_owned(),
         };
 
-        record_in(&mut self.store, device.writer, &act, &mut OsEntropy).unwrap()
+        self.record(device, &act)
+    }
+
+    /// Records `act` in the device seat `device`.
+    fn record(&mut self, device: &StoredSeat, act: &Act) -> Address {
+        let (store, node) = (&mut self.store, &self.node);
+
+        record_in(store, node, device.writer, act, &mut OsEntropy).unwrap()
     }
 
     /// Has the run whose run seat in the personal room is `run` join the
@@ -93,7 +100,7 @@ impl Runs {
             room: device.room,
             personal_room_seat: run.seat,
         };
-        let address = record_in(&mut self.store, device.writer, &act, &mut OsEntropy).unwrap();
+        let address = self.record(device, &act);
         let ask = join::ask_at(&self.store, self.node.this(), address)
             .unwrap()
             .unwrap();

@@ -385,7 +385,8 @@ fn pins_in_two_rooms() -> (TempDir, Store, Node, StoredSeat) {
             priority: 1,
             text: text.to_owned(),
         };
-        act::record_in(&mut store, writer, &pin, &mut OsEntropy).unwrap();
+        let event = act::event(&pin, &mut OsEntropy).unwrap();
+        store.append(writer, &[event]).unwrap();
     }
 
     (dir, store, node, created)

@@ -264,6 +264,36 @@ fn no_run_leaves_no_risk_open_and_any_run_leaves_every_risk_open() {
     assert_eq!(open.runs, [seat.writer]);
 }
 
+/// Only this node's device seats hold its principal's acts (OWN-02, I8).
+#[test]
+fn an_act_is_recorded_in_no_writer_but_one_of_this_node_s_device_seats() {
+    let mut s = started();
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let run = s
+        .node
+        .certify_run_seat(&mut s.store, &key, &mut OsEntropy)
+        .unwrap();
+    let created = s
+        .node
+        .create_room(&s.home, &mut s.store, "release", &mut OsEntropy)
+        .unwrap();
+    let act = Act::CaptureOff;
+
+    for writer in [run.writer, WriterId::derive(&[9; 32])] {
+        let before = s.store.head(writer).unwrap();
+        let refused = record_in(&mut s.store, &s.node, writer, &act, &mut OsEntropy);
+        assert!(matches!(refused, Err(AdminError::Node(_))), "{refused:?}");
+        assert_eq!(s.store.head(writer).unwrap(), before);
+    }
+    for writer in [s.node.device_writer(), created.writer] {
+        let at = record_in(&mut s.store, &s.node, writer, &act, &mut OsEntropy).unwrap();
+        assert_eq!(
+            (at.writer, Some(at.seq)),
+            (writer, s.store.head(writer).unwrap())
+        );
+    }
+}
+
 #[test]
 fn a_run_that_joined_a_room_leaves_its_risks_open_once() {
     let mut s = started();
@@ -280,7 +310,7 @@ fn a_run_that_joined_a_room_leaves_its_risks_open_once() {
         room: created.room,
         personal_room_seat: run.seat,
     };
-    let address = record_in(&mut s.store, created.writer, &act, &mut OsEntropy).unwrap();
+    let address = record_in(&mut s.store, &s.node, created.writer, &act, &mut OsEntropy).unwrap();
     let ask = join::ask_at(&s.store, s.node.this(), address)
         .unwrap()
         .unwrap();
