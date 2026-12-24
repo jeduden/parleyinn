@@ -305,6 +305,7 @@ fn a_pin_only_some_candidate_runs_qualify_for_is_named_and_never_restored() {
             under_other(),
             "- [constraint] of every run".to_owned(),
             format!("Room {} (personal): no pins restored", personal()),
+            format!("Room {some}: no pins restored"),
         ]
     );
     let w = writer();
@@ -322,6 +323,28 @@ by id and room id: 2"
     );
     assert_eq!((built.held, built.refused), (1, 1));
     assert_eq!((built.omitted_count, built.ambiguous_count), (1, 2));
+}
+
+/// The next block after a join names the room, whichever run it may be
+/// for (LANE-27).
+#[test]
+fn a_room_only_some_candidate_run_has_had_a_seat_in_is_named_without_any_pin() {
+    let run = RunRooms {
+        of_some_runs: [other()].into(),
+        earlier: BTreeSet::new(),
+        ..rooms()
+    };
+
+    let built = pin_lines(&[], &run, u64::MAX);
+
+    assert_eq!(
+        texts(&built.lines),
+        [
+            format!("Room {} (personal): no pins restored", personal()),
+            format!("Room {}: no pins restored", other()),
+        ]
+    );
+    assert_eq!((built.ambiguous_count, built.omitted.len()), (0, 0));
 }
 
 #[test]
