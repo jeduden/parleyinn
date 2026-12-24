@@ -20,6 +20,7 @@ use crate::interdiff::{
 };
 use crate::plan::Plan;
 use crate::reading::diff_file;
+use crate::rulings::Rulings;
 use crate::{REVIEW, run_id};
 
 /// Where, under the work directory, the pull request's diff against
@@ -52,8 +53,8 @@ pub struct Chosen {
 }
 
 /// The round the review in `workdir` is: from the previous review's
-/// record `prior` names, its findings `findings` and the diff. Whatever
-/// does not read is told to `progress` and makes a full round.
+/// record `prior` names, its open findings `findings` and the diff.
+/// Whatever does not read is told to `progress` and makes a full round.
 pub fn choose(
     workdir: &Path,
     prior: Option<&Prior>,
@@ -147,9 +148,13 @@ pub struct Rounded {
 }
 
 /// The round of the review in `workdir`, `plan` narrowed to it when it is
-/// an interdiff round. `after`, when given, says the round follows an
-/// interdiff round of this run, with whether a record did not read in
-/// it: a full round, read of nothing.
+/// an interdiff round. A finding of the previous review's `previous` that
+/// `rulings` settled is not open, so it makes no interdiff round; one that
+/// another finding makes carries it, or has it checked again, like any
+/// other, since no agent may read what depends on a ruling (ENG-37).
+/// `after`, when given, says the round follows an interdiff round of this
+/// run, with whether a record did not read in it: a full round, read of
+/// nothing.
 ///
 /// # Errors
 ///
@@ -159,6 +164,7 @@ pub fn of(
     prior: Option<&Prior>,
     plan: &mut Plan,
     previous: Option<&[Tracked]>,
+    rulings: &Rulings,
     after: Option<bool>,
     progress: &(dyn Fn(&str) + Sync),
 ) -> Result<Rounded, String> {
@@ -168,14 +174,18 @@ pub fn of(
             unreadable,
             now: choose(workdir, None, None, progress).now,
         },
-        None => choose(workdir, prior, previous, progress),
+        None => {
+            let open = previous.map(|found| rulings.open(found));
+            choose(workdir, prior, open.as_deref(), progress)
+        }
     };
     let mut restore = Vec::new();
     let mut mode = chosen.mode;
     let mut nothing = false;
     if let Mode::Interdiff(interdiff) = &mut mode {
-        let open = previous.unwrap_or_default();
-        let applied = apply(workdir, plan, interdiff, open, progress)?;
+        // Every one of them, whatever a ruling says.
+        let found = previous.unwrap_or_default();
+        let applied = apply(workdir, plan, interdiff, found, progress)?;
         // A round no specialist is left to run, with no open finding to
         // carry, rechecks nothing: it is a full round.
         nothing = applied.plan.dispatch.is_empty() && applied.orphaned.is_empty();

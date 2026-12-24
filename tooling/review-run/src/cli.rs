@@ -252,7 +252,7 @@ fn prepare(
     };
     let rulings = settle::read(args.rulings.as_deref())?;
     let (prior, prev) = (args.round.as_ref(), previous.as_deref());
-    let rounded = round::of(workdir, prior, &mut plan, prev, after, progress)?;
+    let rounded = round::of(workdir, prior, &mut plan, prev, &rulings, after, progress)?;
     let round::Rounded {
         mode,
         now,

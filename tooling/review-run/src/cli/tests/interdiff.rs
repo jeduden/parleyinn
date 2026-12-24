@@ -3,6 +3,7 @@
 //! other open findings, says its mode, and follows an interdiff round
 //! that leaves nothing blocking with a full round in the same run.
 
+use super::rulings::ruled;
 use super::*;
 
 use crate::findings::Tracked;
@@ -186,28 +187,92 @@ fn an_interdiff_round_with_nothing_blocking_is_followed_by_a_full_round_of_the_h
     );
 }
 
-#[test]
-fn a_carried_finding_a_ruling_settled_leaves_the_interdiff_round_to_its_full_round() {
+/// Reviews a pull request whose previous review left a blocking finding
+/// on each of `on`, a stakeholder ruling having settled the one on
+/// `src/b.rs` since: its work directory, how many agents ran, what it
+/// printed and what it added to the job summary.
+fn after_a_ruling(on: &[&str]) -> (TempDir, usize, String, String) {
     let dir = workdir();
     changed(dir.path());
     let hold = TempDir::new().unwrap();
-    let prior = previous(hold.path(), &["src/b.rs"]);
-    let handle = blocking("src/b.rs").fid.handle();
-    let rulings = hold.path().join("rulings.json");
-    let text = format!(
-        r#"{{"comments": [{{"at": "2026-01-01T00:00:00Z",
-            "body": "ruling: {handle} accepted — it may stand"}}], "refused": 0}}"#
-    );
-    fs::write(&rulings, text).unwrap();
-    let flag = format!("--rulings={}", rulings.display());
+    let prior = previous(hold.path(), on);
+    let rulings = ruled(hold.path(), &blocking("src/b.rs").fid.handle());
+    let summary = dir.path().join("summary.md");
+    let to = format!("--summary={}", summary.display());
     let host = FakeHost::new(fake::either);
-    let extra = [&prior.0, &prior.1, "--round-ancestor=yes", &flag];
+    let extra = [&prior.0, &prior.1, "--round-ancestor=yes", &rulings, &to];
 
     let (code, out, err) = run_with(&host, dir.path(), &extra);
 
     assert_eq!(code, EXIT_OK, "{err}");
+    let summary = fs::read_to_string(summary).unwrap();
+    (dir, host.agents().len(), out, summary)
+}
+
+#[test]
+fn a_previous_review_whose_only_blocking_finding_a_ruling_settled_goes_straight_to_a_full_round() {
+    let (_, ran, out, summary) = after_a_ruling(&["src/b.rs"]);
+
+    assert!(
+        out.starts_with("verdict=approve\nround=full\nround_unreadable=0\n"),
+        "{out}"
+    );
+    assert_eq!(ran, 3, "the full round's agents alone: {summary}");
+    assert!(
+        summary.contains("full round: the previous review left no open blocking finding"),
+        "{summary}"
+    );
+}
+
+#[test]
+fn an_interdiff_round_that_leaves_only_a_ruled_finding_carried_is_followed_by_its_full_round() {
+    // The one on `src/a.rs` is open, and no agent raises it again.
+    let (_, ran, out, summary) = after_a_ruling(&["src/a.rs", "src/b.rs"]);
+
     assert!(out.starts_with("verdict=approve\nround=full\n"), "{out}");
-    assert_eq!(host.agents().len(), 2 + 3, "{err}");
+    assert_eq!(ran, 2 + 3, "{summary}");
+    for said in [
+        "interdiff round: 1 file(s) dispatched",
+        "full round: the interdiff round left no open blocking finding",
+    ] {
+        assert!(summary.contains(said), "{summary}");
+    }
+}
+
+#[test]
+fn an_interdiff_round_carries_a_ruled_finding_like_any_other_and_lists_it_settled() {
+    let (dir, ran, out, _) = after_a_ruling(&["src/b.rs", "src/c.rs"]);
+
+    assert!(
+        out.starts_with("verdict=request_changes\nround=interdiff\n"),
+        "{out}"
+    );
+    assert!(out.contains("\nsettled=1\n"), "{out}");
+    assert_eq!(ran, 2);
+    let outcome = read(dir.path(), OUTCOME);
+    let carried: Vec<(&str, &str)> = outcome["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["path"] != "src/a.rs")
+        .map(|f| (f["severity"].as_str().unwrap(), f["body"].as_str().unwrap()))
+        .collect();
+    let [b, c] = ["src/b.rs", "src/c.rs"].map(|path| blocking(path).fid.handle());
+    let settled = format!(
+        "[{b}] settled, rejected by a stakeholder ruling: carried: a long line hides a bug"
+    );
+    let open = format!("[{c}] carried: a long line hides a bug");
+    assert_eq!(
+        carried,
+        [("nit", settled.as_str()), ("blocking", open.as_str())]
+    );
+    // Kept as it was found, so the next review has both to carry.
+    let kept: Vec<Tracked> =
+        serde_json::from_value(read(dir.path(), crate::findings::FINDINGS)).unwrap();
+    for path in ["src/b.rs", "src/c.rs"] {
+        let t = kept.iter().find(|t| t.fid.path == path).unwrap();
+        assert_eq!(*t, blocking(path));
+    }
 }
 
 #[test]

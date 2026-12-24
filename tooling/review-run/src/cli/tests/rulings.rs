@@ -35,7 +35,7 @@ fn handle() -> String {
 }
 
 /// Writes a ruling on `handle` under `dir`, and its flag.
-fn ruled(dir: &Path, handle: &str) -> String {
+pub(super) fn ruled(dir: &Path, handle: &str) -> String {
     let file = dir.join("rulings.json");
     let body = format!("ruling: {handle} rejected — the line is short");
     let text = serde_json::json!({

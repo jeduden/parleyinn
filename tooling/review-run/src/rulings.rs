@@ -19,6 +19,8 @@ use review_gate::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::findings::Tracked;
+
 /// Where, under the work directory, the review keeps its outcome as
 /// raised, before any ruling settled a finding of it.
 pub const RAISED: &str = "review/raised.json";
@@ -107,6 +109,18 @@ impl Rulings {
     #[must_use]
     pub fn on(&self, handle: Option<&str>) -> Option<Kind> {
         self.of.get(handle?).copied()
+    }
+
+    /// Those of `findings`, which a review kept, that are open: no
+    /// ruling settled them, so they may still make the next review an
+    /// interdiff round (ENG-47).
+    #[must_use]
+    pub fn open(&self, findings: &[Tracked]) -> Vec<Tracked> {
+        findings
+            .iter()
+            .filter(|t| self.on(t.handle().as_deref()).is_none())
+            .cloned()
+            .collect()
     }
 }
 

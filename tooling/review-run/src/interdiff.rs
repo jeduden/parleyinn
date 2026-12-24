@@ -2,14 +2,14 @@
 //! the review keeps, beside its tracked findings, a [`Round`], the head
 //! it reviewed and a digest of each file's diff, and the next
 //! review compares its own diff with that record file by file. Files
-//! whose digest is unchanged are not dispatched and their open
-//! findings are carried; the rest are. The choice between that
-//! interdiff round and a full one is [`decide`], a function of the
-//! record, the previous findings and the two diffs alone, no model and
-//! no clock. A digest holds a file's added and removed lines and
-//! not its context, hunk places or index lines (`review-bundle`'s
-//! `file_changes`), so a merge of main that does not alter a file
-//! leaves it unchanged.
+//! whose digest is unchanged are not dispatched and their findings are
+//! carried; the rest are. The choice between that interdiff round and a
+//! full one is [`decide`], a function of the record, the previous
+//! findings no stakeholder ruling settled (ENG-37) and the two diffs
+//! alone, no model and no clock. A digest holds a file's added and
+//! removed lines and not its context, hunk places or index lines
+//! (`review-bundle`'s `file_changes`), so a merge of main that does not
+//! alter a file leaves it unchanged.
 //!
 //! An interdiff round never approves: the review runs the full round on
 //! the head once an interdiff round leaves no open blocking finding
@@ -75,7 +75,8 @@ pub fn digests(diff: &str) -> BTreeMap<String, String> {
 pub enum Why {
     /// No previous review of the pull request, or none that kept a round.
     NoPrevious,
-    /// The previous review left no open blocking finding.
+    /// The previous review left no open blocking finding: it had none,
+    /// or a stakeholder ruling settled each (ENG-37).
     NoOpenBlocking,
     /// The previous round kept no digests, so no file is known
     /// to be unchanged.
@@ -170,8 +171,8 @@ impl Mode {
 }
 
 /// The mode of the review of a diff whose digests are `now`, given
-/// the previous review's `round`, its `findings` and whether its head is
-/// an ancestor of this head or equal to it (`ancestor`).
+/// the previous review's `round`, its open `findings` and whether its
+/// head is an ancestor of this head or equal to it (`ancestor`).
 #[must_use]
 pub fn decide(
     round: Option<&Round>,
@@ -203,8 +204,9 @@ pub fn decide(
     Mode::Interdiff(Interdiff { dispatch, carried })
 }
 
-/// The previous review's open findings on the files an interdiff round
-/// carries, as they stood.
+/// The previous review's findings on the files an interdiff round
+/// carries, as they stood, those a stakeholder ruling settled since
+/// among them.
 #[must_use]
 pub fn carried_findings<'a>(findings: &'a [Tracked], interdiff: &Interdiff) -> Vec<&'a Tracked> {
     findings
@@ -213,8 +215,10 @@ pub fn carried_findings<'a>(findings: &'a [Tracked], interdiff: &Interdiff) -> V
         .collect()
 }
 
-/// The previous review's open findings on the files an interdiff round
-/// dispatches, which their specialists check again.
+/// The previous review's findings on the files an interdiff round
+/// dispatches, which their specialists check again, those a stakeholder
+/// ruling settled since among them: no agent may read what depends on
+/// one (ENG-37).
 #[must_use]
 pub fn rechecked_findings<'a>(findings: &'a [Tracked], interdiff: &Interdiff) -> Vec<&'a Tracked> {
     findings

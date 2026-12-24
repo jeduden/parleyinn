@@ -1,6 +1,8 @@
 use review_gate::REVIEW_PATH;
 
 use super::*;
+use crate::findings::REVIEW_RUN;
+use crate::findings::identity::Fid;
 
 const A: &str = "0a1b2c3d4e5f";
 const B: &str = "ffffffffffff";
@@ -251,4 +253,32 @@ fn an_outcome_is_raised_with_what_a_ruling_can_settle_apart() {
         kept,
         [(A.to_owned(), a, Some(stall)), (B.to_owned(), b, None),]
     );
+}
+
+/// A blocking finding on `path` a review kept, `agent`'s.
+fn kept(agent: &str, path: &str) -> Tracked {
+    Tracked {
+        fid: Fid::new(path, vec![], "x"),
+        line: 3,
+        severity: BLOCKING.to_owned(),
+        agent: agent.to_owned(),
+        body: "x".to_owned(),
+        first_seen_run: "h".to_owned(),
+        seen_count: 1,
+        blocking_streak: 1,
+        file: None,
+    }
+}
+
+#[test]
+fn a_kept_finding_is_open_unless_a_ruling_that_can_settle_it_did() {
+    let (a, b) = (kept("review-code", "a.rs"), kept("review-code", "b.rs"));
+    let own = kept(REVIEW_RUN, REVIEW_PATH);
+    let found = [a.clone(), b.clone(), own.clone()];
+    let ruled = [&a, &own].map(|t| format!("ruling: {} rejected — wrong", t.fid.handle()));
+
+    let open = rulings(&[&ruled[0], &ruled[1]]).open(&found);
+
+    assert_eq!(open, [b, own]);
+    assert_eq!(Rulings::default().open(&found), found);
 }

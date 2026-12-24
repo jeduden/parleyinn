@@ -53,11 +53,11 @@ pub(super) fn follow(
         .map(|(f, agent)| findings::handle_of(agent, &identity::of_finding(f)))
         .collect();
     if let Some(i) = p.mode.interdiff() {
-        let open = previous.unwrap_or_default();
-        interdiff::carry(&mut tracking, &mut outcome, open, i);
+        let before = previous.unwrap_or_default();
+        interdiff::carry(&mut tracking, &mut outcome, before, i);
         // A carried finding keeps the handle it had, whatever its text
         // says of it now.
-        let carried = interdiff::carried_findings(open, i);
+        let carried = interdiff::carried_findings(before, i);
         handles.extend(carried.into_iter().map(findings::Tracked::handle));
     }
     outcome.summary.push_str(&findings::summary(&tracking));

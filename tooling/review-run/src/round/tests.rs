@@ -336,6 +336,7 @@ fn an_interdiff_round_carries_the_findings_on_a_dropped_file_it_cannot_dispatch(
         Some(&prior),
         &mut plan,
         Some(&[tracked("gone.rs")]),
+        &Rulings::default(),
         None,
         &|_| {},
     )
@@ -409,7 +410,9 @@ fn a_round_following_an_interdiff_round_is_full_and_says_whether_a_record_did_no
     write(dir.path(), DIFF, &section("a.rs", "b"));
 
     for unreadable in [false, true] {
-        let got = of(dir.path(), None, &mut plan, None, Some(unreadable), &|_| {}).unwrap();
+        let none = Rulings::default();
+        let after = Some(unreadable);
+        let got = of(dir.path(), None, &mut plan, None, &none, after, &|_| {}).unwrap();
 
         assert_eq!(got.mode, Mode::Full(Why::AfterInterdiff));
         assert_eq!(got.unreadable, unreadable);
@@ -463,6 +466,7 @@ fn an_interdiff_round_left_with_no_specialist_and_nothing_to_carry_is_a_full_rou
         Some(&prior),
         &mut plan,
         Some(&[tracked("a.rs")]),
+        &Rulings::default(),
         None,
         &|l| said.lock().unwrap().push(l.to_owned()),
     )
@@ -474,4 +478,76 @@ fn an_interdiff_round_left_with_no_specialist_and_nothing_to_carry_is_a_full_rou
     assert!(said.lock().unwrap()[0].contains("would dispatch no file"));
     let diff = fs::read_to_string(dir.path().join("review/diffs/lang-rust.diff")).unwrap();
     assert!(diff.contains("b.rs"), "the diff stays whole");
+}
+
+/// A stakeholder ruling on `found`.
+fn ruling_on(found: &Tracked) -> Rulings {
+    let body = format!(
+        "ruling: {} accepted — it may stand",
+        found.handle().unwrap()
+    );
+    let comment = serde_json::json!({"at": "2026-01-01T00:00:00Z", "body": body});
+    Rulings::parse(&serde_json::json!({"comments": [comment], "refused": 0}).to_string()).unwrap()
+}
+
+#[test]
+fn a_previous_review_whose_every_blocking_finding_a_ruling_settled_makes_a_full_round() {
+    let dir = TempDir::new().unwrap();
+    let mut plan = review(dir.path());
+    let whole = plan.clone();
+    write(dir.path(), DIFF, &section("a.rs", "new"));
+    let prior = record(dir.path(), &section("a.rs", "old"));
+    let found = [tracked("a.rs")];
+
+    let got = of(
+        dir.path(),
+        Some(&prior),
+        &mut plan,
+        Some(&found),
+        &ruling_on(&found[0]),
+        None,
+        &|_| {},
+    )
+    .unwrap();
+
+    assert_eq!(got.mode, Mode::Full(Why::NoOpenBlocking));
+    assert!(!got.unreadable && got.restore.is_empty());
+    assert_eq!(plan, whole);
+}
+
+#[test]
+fn a_ruling_changes_nothing_an_interdiff_round_carries_or_tells_its_specialists() {
+    let (a, b) = (tracked("a.rs"), tracked("b.rs"));
+    let mut seen = Vec::new();
+    // One finding is on a file the round dispatches, one on a file it
+    // carries: a ruling on either leaves the other to hold the round.
+    for rulings in [Rulings::default(), ruling_on(&a), ruling_on(&b)] {
+        let dir = TempDir::new().unwrap();
+        let mut plan = review(dir.path());
+        let diff = |a: &str| format!("{}{}", section("a.rs", a), section("b.rs", "y"));
+        write(dir.path(), DIFF, &diff("x"));
+        let prior = record(dir.path(), &diff("old"));
+
+        let got = of(
+            dir.path(),
+            Some(&prior),
+            &mut plan,
+            Some(&[a.clone(), b.clone()]),
+            &rulings,
+            None,
+            &|_| {},
+        )
+        .unwrap();
+
+        let context = fs::read_to_string(dir.path().join("review/context/lang-rust.md")).unwrap();
+        assert!(
+            context.contains("`a.rs:4` (blocking): breaks I4"),
+            "{context}"
+        );
+        seen.push((got.mode, plan, context));
+    }
+
+    assert_eq!(seen[0].0.name(), "interdiff");
+    assert_eq!(seen[1], seen[0]);
+    assert_eq!(seen[2], seen[0]);
 }
