@@ -92,13 +92,25 @@ fn scratch_with_touched_crates(gates: &str, touched: &[&str]) -> TempDir {
     dir
 }
 
+/// `program`, to run in the scratch repository under `dir` with the
+/// `HOME` beside it, and without the variables by which a git hook points
+/// git at the checkout it runs in (ENG-14).
+fn in_scratch(dir: &Path, program: &str) -> Command {
+    let mut command = Command::new(program);
+    command
+        .current_dir(dir.join("repo"))
+        .env("HOME", dir.join("home"))
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_WORK_TREE");
+    command
+}
+
 fn git(dir: &Path, args: &[&str]) {
-    let done = Command::new("git")
+    let done = in_scratch(dir, "git")
         .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
         .args(["-c", "commit.gpgsign=false"])
         .args(args)
-        .current_dir(dir.join("repo"))
-        .env("HOME", dir.join("home"))
         .status()
         .expect("git runs");
     assert!(done.success(), "git {args:?}");
@@ -112,10 +124,8 @@ fn ci_local(dir: &Path) -> String {
 /// Runs the script from the bash command `parent`, which gets the
 /// script and its arguments as `$0` and `$@`, and returns what it prints.
 fn ci_local_from(dir: &Path, parent: &str) -> String {
-    let out = Command::new("bash")
+    let out = in_scratch(dir, "bash")
         .args(["-c", parent, "scripts/ci-local.sh", "--base", "HEAD"])
-        .current_dir(dir.join("repo"))
-        .env("HOME", dir.join("home"))
         .env_remove("CARGO_TARGET_DIR")
         .env_remove("PARINN_RELEASE_CORE")
         .env_remove("PARINN_CALIBRATE")
@@ -139,6 +149,36 @@ fn noted<'a>(out: &'a str, name: &str, state: &str) -> Option<&'a str> {
         let (is, note) = rest.trim_start().split_once(' ')?;
         (named == name && is == state).then(|| note.trim())
     })
+}
+
+/// A git hook starts what it runs with variables that point git at the
+/// hook's own checkout, which no test may change (ENG-14). Here a decoy
+/// repository stands in for that checkout, and a test that runs both git
+/// and the script is run with those variables set.
+#[test]
+fn under_a_git_hook_these_tests_leave_its_checkout_alone() {
+    let decoy = TempDir::new().expect("temp dir");
+    let checkout = decoy.path().join("repo");
+    fs::create_dir(&checkout).expect("checkout");
+    git(decoy.path(), &["init", "--quiet"]);
+    let index = checkout.join(".git/index");
+
+    let out = Command::new(std::env::current_exe().expect("this test executable"))
+        .arg("--exact")
+        .arg("an_added_line_with_no_unit_hits_is_named_in_a_warning_that_fails_nothing")
+        .env("GIT_DIR", checkout.join(".git"))
+        .env("GIT_INDEX_FILE", &index)
+        .env("GIT_WORK_TREE", &checkout)
+        .output()
+        .expect("the test runs");
+
+    assert!(!index.exists(), "git add wrote to the decoy's index");
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        printed.contains("test result: ok. 1 passed"),
+        "{printed}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
