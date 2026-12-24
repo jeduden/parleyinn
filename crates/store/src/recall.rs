@@ -241,8 +241,10 @@ fn clause(reach: &RecallReach) -> (&'static str, String) {
 }
 
 /// The counts of the events `reach` reaches. A compaction is a `system`
-/// line of subtype `compact_boundary` the harness wrote; one in the
-/// payload store is read whole, as its preview may end before either.
+/// line of subtype `compact_boundary` the harness wrote, however its JSON
+/// spells that: of the lines kept inline, each that spells the subtype out
+/// or holds a `\u` escape is parsed. One in the payload store is read
+/// whole, as its preview may end before either.
 pub(crate) fn stats(store: &Store, reach: &RecallReach) -> Result<Stats, StoreError> {
     let (filter, argument) = clause(reach);
     let sql = format!(
@@ -255,7 +257,8 @@ pub(crate) fn stats(store: &Store, reach: &RecallReach) -> Result<Stats, StoreEr
         "SELECT e.writer, e.seq, e.content, e.payload
          FROM events e JOIN seats s ON s.writer = e.writer
          WHERE {filter} AND e.provenance = 'harness_text'
-             AND (e.payload IS NOT NULL OR e.content LIKE '%compact_boundary%')"
+             AND (e.payload IS NOT NULL OR instr(e.content, 'compact_boundary') > 0
+                 OR instr(e.content, '\\u') > 0)"
     ))?;
     let rows = statement.query_map([&argument], |r| {
         Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))

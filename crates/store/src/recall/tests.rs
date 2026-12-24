@@ -107,6 +107,7 @@ fn counts_cover_the_events_of_the_writers_or_the_rooms_reached() {
         seat(&mut store, writer(1), room(1));
         seat(&mut store, writer(2), room(2));
         let boundary = json!({"type": "system", "subtype": "compact_boundary"}).to_string();
+        let escaped = boundary.replace("boundary", "bound\\u0061ry");
         let aside = json!({"type": "system", "subtype": "other"}).to_string();
         store
             .append(
@@ -119,6 +120,7 @@ fn counts_cover_the_events_of_the_writers_or_the_rooms_reached() {
                         json!({"tool": "t"}),
                     ),
                     line(&boundary, Provenance::HarnessText),
+                    line(&escaped, Provenance::HarnessText),
                     line(&aside, Provenance::HarnessText),
                     line(&boundary, Provenance::Web),
                     line("not json compact_boundary", Provenance::HarnessText),
@@ -140,9 +142,9 @@ fn counts_cover_the_events_of_the_writers_or_the_rooms_reached() {
         assert_eq!(
             first,
             Stats {
-                events: 7,
+                events: 8,
                 recalls: 1,
-                compactions: 1
+                compactions: 2
             },
             "threshold {threshold}"
         );
@@ -154,7 +156,7 @@ fn counts_cover_the_events_of_the_writers_or_the_rooms_reached() {
                 compactions: 0
             }
         );
-        assert_eq!(both.events, 8);
+        assert_eq!(both.events, 9);
         assert_eq!(none, Stats::default());
     }
 }
