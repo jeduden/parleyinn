@@ -16,10 +16,11 @@ fn quarantined() -> (Process, String) {
 }
 
 /// What `operation` says of version `version` of `pin`.
-fn notice(operation: &str, pin: &str, version: usize) -> String {
+fn said_of(operation: &str, pin: &str, version: usize) -> String {
     format!(
         "parinn {operation}: pin {pin} does not restore by version {version}: \
-         a quarantine covers it; see parinn quarantine list\n"
+         a quarantine covers that version; see parinn pin list and parinn \
+         quarantine list\n"
     )
 }
 
@@ -30,7 +31,7 @@ fn an_added_pin_that_a_quarantine_covers_is_said_not_to_restore() {
     let (code, out, err) = p.invoke(&["pin", "add", "Run the tests"], &DEV);
 
     let pin = out.trim().strip_prefix("pinned at ").unwrap();
-    assert_eq!((code, err), (EXIT_OK, notice("pin add", pin, 1)));
+    assert_eq!((code, err), (EXIT_OK, said_of("pin add", pin, 1)));
 }
 
 #[test]
@@ -40,7 +41,7 @@ fn an_edit_that_a_quarantine_covers_is_said_not_to_restore() {
     let (code, out, err) = p.invoke(&["pin", "edit", &pin, "Ask first"], &DEV);
 
     assert_eq!((code, out), (EXIT_OK, format!("edited {pin}\n")));
-    assert_eq!(err, notice("pin edit", &pin, 2));
+    assert_eq!(err, said_of("pin edit", &pin, 2));
 }
 
 #[test]
@@ -51,7 +52,7 @@ fn an_intent_that_a_quarantine_covers_is_said_not_to_restore() {
     let (code, out, err) = p.invoke(&["intent", "set", &room, "Ship it"], &DEV);
 
     let pin = out.trim().strip_prefix("intent set, pinned at ").unwrap();
-    assert_eq!((code, err), (EXIT_OK, notice("intent set", pin, 1)));
+    assert_eq!((code, err), (EXIT_OK, said_of("intent set", pin, 1)));
 }
 
 #[test]
@@ -64,7 +65,7 @@ fn a_configuration_pin_that_a_quarantine_covers_is_said_not_to_restore() {
     let shown: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!((code, &shown["pinned"]), (EXIT_OK, &1.into()));
     let pin = &listed(&p)[1]["address"];
-    let said = notice("configuration accept", pin.as_str().unwrap(), 1);
+    let said = said_of("configuration accept", pin.as_str().unwrap(), 1);
     assert_eq!(err, said);
 }
 

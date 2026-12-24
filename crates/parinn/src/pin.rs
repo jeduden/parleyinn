@@ -406,7 +406,8 @@ fn say_if_excluded(
         let _ = writeln!(
             stderr,
             "parinn {operation}: pin {} does not restore by version {}: \
-             a quarantine covers it; see parinn quarantine list",
+             a quarantine covers that version; see parinn pin list and parinn \
+             quarantine list",
             Address::new(pin.writer, pin.seq),
             pin.version()
         );
