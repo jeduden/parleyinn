@@ -459,7 +459,7 @@ Feature: Provenance and trust (PRV)
     And every setting and managed-policy listing ParleyInn reads is at its most permissive
     When ParleyInn starts for the first time
     Then the device key is a composite of an Ed25519 key and an ML-DSA-87 key, and its fingerprint covers both
-    And each principal key, token key, confirmation key, sandbox signer and CI key the node accepts is such a composite too
+    And each principal key, token key, confirmation key, sandbox signer key and CI key the node accepts is such a composite too
     And its seat certificates and key events carry both signatures over the same bytes, naming the algorithm set
     And the seat certificate of a composite seat key, or a seat-key rotation carrying the replaced seat key's own Ed25519 and post-quantum signatures beside the new key's, covers both its public keys
     And a seat certificate or seat-key rotation that leaves either public key out is rejected, counted and audited
@@ -478,7 +478,7 @@ Feature: Provenance and trust (PRV)
     And a short-term seal, one Ed25519 signature over this node's own writer, is accepted and reads "short-term sealed"
     And a seat key's Ed25519 countersignature of a seat certificate is accepted only beside both signatures of that certificate
     And a sealed range another node or a paired phone made whose head only a short-term seal covers is rejected, counted and audited
-    And "parinn result-receipt check" refuses an Ed25519-only receipt or token certificate, and a line of the device key list without its ML-DSA-87 key, counted and named
+    And "parinn result-receipt check" refuses a receipt, a token certificate or a line of the device key list that is Ed25519-only, counted and named
     And an accepted line of the device key list carries both public keys, each naming its algorithm
     And a recorded I2 security review of this requirement exists before it ships
 
