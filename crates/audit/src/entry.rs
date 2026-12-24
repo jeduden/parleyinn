@@ -477,7 +477,7 @@ pub enum Occurrence<'a> {
     /// A backup of the home is about to be written to `destination`,
     /// recorded first so that none goes unrecorded, which a purge
     /// lists as a copy it did not erase (ADM-06, SEC-31); it feeds no
-    /// counter, as nothing degraded. The path is the person's own; the
+    /// counter, as nothing degraded. The path is the principal's own; the
     /// caller refuses one redaction changes or [`holds_path`] does not
     /// take.
     BackupStarted { destination: &'a str },

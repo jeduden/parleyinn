@@ -2,7 +2,7 @@
 //! records, or that the log cannot be read, never an empty list in its
 //! place (I6). A backup is recorded before it is written, so one cut
 //! short is listed too; one that failed and was removed again is not.
-//! One the person removed or moved since is still listed where it was
+//! One the principal removed or moved since is still listed where it was
 //! written.
 
 use std::collections::BTreeSet;

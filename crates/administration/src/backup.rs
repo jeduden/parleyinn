@@ -1,5 +1,5 @@
-//! Where a backup is written (ADM-06): a new directory of the person's,
-//! outside the home, that only its owner can read.
+//! Where a backup is written (ADM-06): a new directory of the
+//! principal's, outside the home, that only its owner can read.
 
 use std::fmt;
 use std::fs;

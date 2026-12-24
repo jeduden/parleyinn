@@ -1,14 +1,14 @@
 //! A consistent copy of the store (ADM-06): `store.db`, the search index
 //! and the payloads the copied events name, as they stood at one moment.
 //! Other processes wait to write while both databases are copied, not
-//! while they are synced nor while most payloads are copied: those held
-//! when the copy starts are copied before, and under the write lock those
-//! written since are added and those purged since removed. Each database
-//! is written afresh by `VACUUM INTO`, so nothing a purge erased goes
-//! with it (SEC-31). The copy holds each event's commitment key with its
-//! content, and none of the seat, device, token, recovery or at-rest
-//! keys, which the store never holds (SEC-10). Prompt commitments are
-//! erased from it with their keys, which stay on this node (PRV-08).
+//! while they are synced to disk nor while most payloads are copied:
+//! those held when the copy starts are copied before, and under the write
+//! lock those written since are added and those purged since removed.
+//! Each database is written afresh by `VACUUM INTO`, so nothing a purge
+//! erased goes with it (SEC-31). The copy holds each event's commitment
+//! key with its content, and none of the seat, device, token, recovery or
+//! at-rest keys, which the store never holds (SEC-10). Prompt commitments
+//! are erased from it with their keys, which stay on this node (PRV-08).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -56,7 +56,7 @@ impl Store {
         let taken = meanwhile()?;
         lock.execute_batch("ROLLBACK").map_err(StoreError::from)?;
         for database in &databases {
-            sync(database)?;
+            sync_file(database)?;
         }
 
         Ok(taken)
@@ -86,7 +86,7 @@ impl Store {
 
     /// Copies the store's database into `dir`, but for its prompt
     /// commitments, and the search index's when it is attached; gives
-    /// back the files, still to be synced.
+    /// back the files, still to be synced to disk.
     fn copy_databases(&self, dir: &Path) -> Result<Vec<PathBuf>, StoreError> {
         let store = dir.join(STORE);
         self.vacuum_into("main", &store)?;
@@ -154,8 +154,9 @@ fn not_text(what: &str) -> StoreError {
     StoreError::Io(io::Error::other(format!("{what}'s path is not text")))
 }
 
-/// Syncs `file`, opened for writing, as Windows syncs no other.
-fn sync(file: &Path) -> Result<(), StoreError> {
+/// Syncs `file` to disk: it is opened for writing, as Windows syncs no
+/// other.
+fn sync_file(file: &Path) -> Result<(), StoreError> {
     fs::OpenOptions::new()
         .write(true)
         .open(file)
