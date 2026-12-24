@@ -4,6 +4,9 @@
 use super::*;
 use part4::{audit_text, store_sql};
 
+/// What each refusal of an older format tells the person to do.
+const REMEDY: &str = "move the parinn home aside and regenerate it";
+
 /// What `parinn status --json` counts as `algorithm_refused`.
 fn counted(p: &Process) -> u64 {
     let (_, out, _) = p.invoke(&["status", "--json"], &DEV);
@@ -30,7 +33,7 @@ fn verify_refuses_and_counts_an_untagged_certificate() {
     let (code, _, err) = p.invoke(&["verify"], &DEV);
 
     assert_eq!(code, EXIT_INTEGRITY, "{err}");
-    assert!(err.contains("regenerate the store"), "{err}");
+    assert!(err.contains(REMEDY), "{err}");
     assert!(audit_text(&p).contains("algorithm_refused"));
     // `status` opens the node, so the certificates are put back first.
     store_sql(
@@ -61,7 +64,7 @@ fn an_untagged_device_key_is_refused_and_counted_by_verify_and_ingest() {
         let (code, _, err) = p.invoke(args, &DEV);
 
         assert_eq!(code, EXIT_FAILURE, "{command}: {err}");
-        assert!(err.contains("regenerate the store"), "{command}: {err}");
+        assert!(err.contains(REMEDY), "{command}: {err}");
         assert!(audit_text(&p).contains("algorithm_refused"), "{command}");
         std::fs::write(&key, &tagged).unwrap();
         assert_eq!(counted(&p), 1, "{command}");
@@ -83,7 +86,11 @@ fn a_start_on_a_classical_recovery_key_commitment_is_refused_and_counted() {
     let (code, _, err) = p.invoke(&["ingest", "--path", &transcript], &DEV);
 
     assert_eq!(code, EXIT_FAILURE, "{err}");
-    assert!(err.contains("regenerate the store"), "{err}");
+    assert!(
+        err.contains("a recovery key digest names no algorithm set"),
+        "{err}"
+    );
+    assert!(err.contains(REMEDY), "{err}");
     assert!(audit_text(&p).contains("algorithm_refused"));
     // `status` opens the node, so the key event is put back first.
     store_sql(

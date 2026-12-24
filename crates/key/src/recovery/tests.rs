@@ -106,16 +106,18 @@ fn an_entry_that_lacks_a_seed_or_names_another_algorithm_is_an_algorithm_refusal
     for (text, said) in [
         (
             format!("ed25519:{one}"),
-            "a recovery key lacks ml-dsa-87, as one of an older format does; regenerate the store",
+            "a recovery key's algorithm set lacks ml-dsa-87; if an older parinn wrote it, move the \
+             parinn home aside and regenerate it",
         ),
         (
             format!("ml-dsa-87:{two}"),
-            "a recovery key lacks ed25519, as one of an older format does; regenerate the store",
+            "a recovery key's algorithm set lacks ed25519; if an older parinn wrote it, move the \
+             parinn home aside and regenerate it",
         ),
         (
             one.clone(),
             "untagged recovery key seed: it names no signature algorithm, as an older format does \
-             not; regenerate the store",
+             not; move the parinn home aside and regenerate it",
         ),
         (
             format!("ed25519:{one},rsa:{two}"),
@@ -175,18 +177,20 @@ fn a_digest_round_trips_through_its_value() {
 #[test]
 fn a_digest_of_an_older_format_or_another_algorithm_set_is_an_algorithm_refusal() {
     let sha_384 = format!("sha384:{}", "a".repeat(96));
-    let untagged = "untagged recovery key digest: it names no signature algorithm, as an older \
-                    format does not; regenerate the store";
+    let bare = "a recovery key digest names no algorithm set, as an older format's does not; move \
+                the parinn home aside and regenerate it";
     for (value, said) in [
-        (json!("a".repeat(64)), untagged),
-        (json!(sha_384), untagged),
+        (json!("a".repeat(64)), bare),
+        (json!(sha_384), bare),
         (
             json!({"algorithm_set": ["ed25519"], "digest": sha_384}),
-            "a recovery key lacks ml-dsa-87, as one of an older format does; regenerate the store",
+            "a recovery key's algorithm set lacks ml-dsa-87; if an older parinn wrote it, move the \
+             parinn home aside and regenerate it",
         ),
         (
             json!({"algorithm_set": [], "digest": sha_384}),
-            "a recovery key lacks ed25519, as one of an older format does; regenerate the store",
+            "a recovery key's algorithm set lacks ed25519; if an older parinn wrote it, move the \
+             parinn home aside and regenerate it",
         ),
         (
             json!({"algorithm_set": ["ed25519", "rsa"], "digest": sha_384}),

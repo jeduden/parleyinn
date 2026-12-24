@@ -199,7 +199,7 @@ impl RecoveryDigest {
     pub fn from_value(value: &Value) -> Result<Self, KeyError> {
         const WHAT: &str = "recovery key digest";
         if value.is_string() {
-            return Err(KeyError::Untagged(WHAT));
+            return Err(KeyError::NoAlgorithmSet(WHAT));
         }
         let malformed = |why: String| KeyError::Malformed(format!("{WHAT}: {why}"));
         let algorithms = value["algorithm_set"]

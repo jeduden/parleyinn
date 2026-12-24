@@ -247,13 +247,13 @@ fn a_key_event_that_commits_to_a_classical_recovery_key_is_an_algorithm_refusal(
     for (recovery, said) in [
         (
             json!("a".repeat(64)),
-            "recovery: untagged recovery key digest: it names no signature algorithm, as an older \
-             format does not; regenerate the store",
+            "recovery: a recovery key digest names no algorithm set, as an older format's does not; \
+             move the parinn home aside and regenerate it",
         ),
         (
             json!({"algorithm_set": ["ed25519"], "digest": digest}),
-            "recovery: a recovery key lacks ml-dsa-87, as one of an older format does; regenerate \
-             the store",
+            "recovery: a recovery key's algorithm set lacks ml-dsa-87; if an older parinn wrote it, \
+             move the parinn home aside and regenerate it",
         ),
     ] {
         let mut value = event.to_value();

@@ -887,7 +887,11 @@ fn a_start_on_a_minted_key_event_of_an_older_format_is_an_algorithm_refusal() {
             matches!(&err, AdminError::Key(e) if e.is_algorithm_refusal()),
             "{err}"
         );
-        assert!(err.to_string().contains("regenerate the store"), "{err}");
+        assert_eq!(
+            err.to_string(),
+            "recovery: a recovery key digest names no algorithm set, as an older format's does not; \
+             move the parinn home aside and regenerate it"
+        );
     }
 }
 

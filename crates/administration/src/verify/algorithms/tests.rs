@@ -21,7 +21,7 @@ fn an_untagged_key_or_a_stripped_signature_list_in_a_certificate_is_refused() {
             "seat_key",
             json!(untagged),
             "seat_key: untagged public key: it names no signature algorithm, as an older format \
-             does not; regenerate the store",
+             does not; move the parinn home aside and regenerate it",
         ),
         (
             "signatures",
@@ -133,5 +133,12 @@ fn a_minted_key_event_that_commits_to_a_classical_recovery_key_is_refused() {
 
     assert_eq!(err.class(), "key_event");
     assert!(matches!(err, VerifyError::Algorithm { .. }), "{err}");
-    assert!(err.to_string().contains("regenerate the store"), "{err}");
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "the key event at {} is refused: recovery: a recovery key digest names no algorithm \
+             set, as an older format's does not; move the parinn home aside and regenerate it",
+            err.address().unwrap()
+        )
+    );
 }

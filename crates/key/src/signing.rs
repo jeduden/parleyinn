@@ -24,6 +24,11 @@ const RECEIPT_LABEL: &[u8] = b"parinn signature v1\0";
 /// The label a key's fingerprint is derived under.
 const FINGERPRINT: &[u8] = b"parinn key fingerprint v1\0";
 
+/// What to do with a home of an older format, none of which is migrated
+/// before 1.0.0: the whole home, since a store made anew holds no device
+/// seat that the kept device key certified.
+const MOVE_ASIDE: &str = "move the parinn home aside and regenerate it";
+
 /// What can go wrong with a key or a signature.
 #[derive(Debug)]
 pub enum KeyError {
@@ -37,13 +42,16 @@ pub enum KeyError {
     Malformed(String),
     /// A stored key or signature names no algorithm.
     Untagged(&'static str),
+    /// The digest of a composite key names no algorithm set, as an older
+    /// format's does not.
+    NoAlgorithmSet(&'static str),
     /// A stored key or signature names an algorithm the registry lacks.
     UnknownAlgorithm(String),
     /// A stored key or signature names a registered algorithm this
     /// parinn does not implement for it.
     UnimplementedAlgorithm(SignatureAlgorithm),
-    /// A composite key, or the algorithm set its digest names, lacks an
-    /// algorithm of its set, as one of an older format does.
+    /// The algorithm set of a composite key, or the one its digest names,
+    /// lacks an algorithm the key signs with.
     MissingAlgorithm {
         what: &'static str,
         algorithm: SignatureAlgorithm,
@@ -92,6 +100,7 @@ impl KeyError {
     pub fn is_algorithm_refusal(&self) -> bool {
         match self {
             Self::Untagged(_)
+            | Self::NoAlgorithmSet(_)
             | Self::UnknownAlgorithm(_)
             | Self::UnimplementedAlgorithm(_)
             | Self::MissingAlgorithm { .. }
@@ -139,7 +148,11 @@ impl fmt::Display for KeyError {
             Self::Untagged(what) => write!(
                 f,
                 "untagged {what}: it names no signature algorithm, as an older format does not; \
-                 regenerate the store"
+                 {MOVE_ASIDE}"
+            ),
+            Self::NoAlgorithmSet(what) => write!(
+                f,
+                "a {what} names no algorithm set, as an older format's does not; {MOVE_ASIDE}"
             ),
             Self::UnknownAlgorithm(name) => write!(f, "unknown signature algorithm {name:?}"),
             Self::UnimplementedAlgorithm(algorithm) => write!(
@@ -155,7 +168,7 @@ impl fmt::Display for KeyError {
             ),
             Self::MissingAlgorithm { what, algorithm } => write!(
                 f,
-                "a {what} lacks {}, as one of an older format does; regenerate the store",
+                "a {what}'s algorithm set lacks {}; if an older parinn wrote it, {MOVE_ASIDE}",
                 algorithm.as_str()
             ),
             Self::Expansion(source) => write!(f, "expand a post-quantum key: {source}"),
