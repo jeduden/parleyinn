@@ -21,8 +21,8 @@
 #
 # --base REF reviews only what changed since REF, for the fix cycle. Only
 # committed work is reviewed: uncommitted tracked changes stop the run. A change to a path CODEOWNERS assigns
-# blocks until a stakeholder comment consents: --consent FILE (the JSON
-# the workflow collects) shows the review with that comment. --resume
+# blocks until a stakeholder's /consent covers its diff: --consent FILE (the
+# JSON the workflow collects) shows the review with it. --resume
 # reruns only what the last run left without an accepted report, and
 # what changed since, when it reviewed the same head and definitions;
 # otherwise it is a full run, and says why.
@@ -120,7 +120,7 @@ mkdir -p review/reports
 run mdsmith help patterns -f json > review/mdsmith-patterns.json
 tool review-bundle -- --base . --head pr-head --diff pr.diff \
   --consent stakeholder-comments.json --out review > class.txt
-tool review-eval -- plan --base . --head pr-head --consent stakeholder-comments.json --out review/eval-plan.json
+tool review-eval -- plan --base . --head pr-head --consent stakeholder-comments.json --diff pr.diff --out review/eval-plan.json
 # A staged token's directory is refused to every agent, and what they
 # write is scrubbed of the token.
 credential=()
