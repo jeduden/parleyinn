@@ -1,9 +1,10 @@
 //! `parinn landmark list [--json]` (LMK-01): the spans of the runs this
 //! node records, each an address range with what started it and whether
 //! it is closed, derived from the record on every call. It shows
-//! structural fields alone, never a line's text, and leaves out each span
-//! that holds a quarantined event (SEC-12), counting it; landmarks join
-//! it with LMK-02.
+//! structural fields alone, never a line's text. A quarantine changes no
+//! span: each says how many of its events are quarantined, and one that
+//! holds any withholds its run's name, which its lines give (SEC-12,
+//! LMK-04). Landmarks join it with LMK-02.
 
 use std::io::Write;
 
@@ -72,10 +73,6 @@ pub(crate) fn landmark(
             "recorded run ends do not read and close no span",
         ),
         (
-            listed.quarantined,
-            "spans left out, holding quarantined events",
-        ),
-        (
             listed.purged,
             "purged transcript lines start and name no span",
         ),
@@ -88,13 +85,12 @@ pub(crate) fn landmark(
     written(writeln!(stdout, "{}", shown(&listed, as_json)), stderr)
 }
 
-/// What the list shows, and what it leaves out or cannot read.
+/// What the list shows, and what it cannot read.
 struct Listed {
-    spans: Vec<Span>,
+    /// Each span, with how many of its events are quarantined.
+    spans: Vec<(Span, usize)>,
     /// Recorded run ends that did not read.
     unread: usize,
-    /// Spans left out for holding a quarantined event.
-    quarantined: usize,
     /// Transcript lines a purge erased, whose marks are gone.
     purged: usize,
 }
@@ -117,77 +113,80 @@ impl From<AdminError> for ReadError {
     }
 }
 
-/// The spans of the runs `node` records itself, but those holding a
-/// quarantined event.
+/// The spans of the runs `node` records itself.
 fn listed(store: &Store, node: &Node) -> Result<Listed, ReadError> {
     let keys = DeviceKeys::load(store, &node.device().public())?;
     let held = run_end::recorded(store, &keys)?;
     let read = run_end::spans(store, &keys, &held.ends)?;
     let quarantine = Quarantine::load(store, node.personal_room())?;
-    let total = read.spans.len();
-    let spans = if quarantine.set().is_empty() {
-        read.spans
-    } else {
-        unquarantined(read.spans, &quarantine)?
-    };
+    let mut spans = Vec::new();
+    for span in read.spans {
+        let quarantined = quarantined(&span, &quarantine)?;
+        spans.push((span, quarantined));
+    }
 
     Ok(Listed {
-        quarantined: total - spans.len(),
         spans,
         unread: held.unread,
         purged: read.purged,
     })
 }
 
-/// The spans of `spans` that hold no event `quarantine` does.
-fn unquarantined(spans: Vec<Span>, quarantine: &Quarantine<'_>) -> Result<Vec<Span>, AdminError> {
-    let mut kept = Vec::new();
-    'spans: for span in spans {
-        let seqs = std::iter::successors(Some(span.from), |s| s.next());
-        for seq in seqs.take_while(|s| *s <= span.to) {
-            if quarantine.holds(Address::new(span.writer, seq))? {
-                continue 'spans;
-            }
-        }
-        kept.push(span);
+/// How many events of `span` `quarantine` holds.
+fn quarantined(span: &Span, quarantine: &Quarantine<'_>) -> Result<usize, AdminError> {
+    let mut held = 0;
+    let seqs = std::iter::successors(Some(span.from), |s| s.next());
+    for seq in seqs.take_while(|s| *s <= span.to) {
+        held += usize::from(quarantine.holds(Address::new(span.writer, seq))?);
     }
 
-    Ok(kept)
+    Ok(held)
 }
 
 /// The list as printed: one object, or a line for each span.
 fn shown(listed: &Listed, as_json: bool) -> String {
     let spans = &listed.spans;
     let address = |span: &Span, seq| Address::new(span.writer, seq).to_string();
+    let run = |span: &Span, quarantined| match quarantined {
+        0 => span.run.shown(),
+        _ => span.run.withheld(),
+    };
     if as_json {
         let spans: Vec<_> = spans
             .iter()
-            .map(|s| {
+            .map(|(s, quarantined)| {
                 json!({
-                    "run": s.run.shown(),
+                    "run": run(s, *quarantined),
                     "writer": s.writer.to_string(),
                     "from": address(s, s.from),
                     "to": address(s, s.to),
                     "start": s.start.as_str(),
                     "closed": s.closed,
+                    "quarantined": quarantined,
                 })
             })
             .collect();
-        return json!({"spans": spans, "quarantined": listed.quarantined, "purged": listed.purged})
-            .to_string();
+        return json!({"spans": spans, "purged": listed.purged}).to_string();
     }
     if spans.is_empty() {
-        let left_out = listed.quarantined + listed.purged > 0;
-        let none = if left_out { "listed" } else { "recorded" };
+        let none = if listed.purged > 0 {
+            "listed"
+        } else {
+            "recorded"
+        };
         return format!("no span is {none}");
     }
 
     spans
         .iter()
-        .map(|s| {
+        .map(|(s, quarantined)| {
+            let held = match quarantined {
+                0 => String::new(),
+                n => format!(", {n} quarantined"),
+            };
             format!(
-                "{} {}-{} {} {}",
-                s.run.shown(),
+                "{} {}-{} {} {}{held}",
+                run(s, *quarantined),
                 address(s, s.from),
                 s.to,
                 s.start.as_str(),

@@ -49,4 +49,7 @@ fn a_run_name_is_shown_as_it_is_only_where_it_is_a_structural_field() {
     assert_eq!(run("s-1", Some("a2")).shown(), "s-1/a2");
     assert_eq!(run("s", Some("a\u{1b}\n")).shown(), "<field:4107f4f6>");
     assert_eq!(run(&"s".repeat(81), None).shown(), "<field:4cfabab2>");
+    // Withheld, no name is shown as it is.
+    assert_eq!(run("s", None).withheld(), "<field:043a7187>");
+    assert_eq!(run("s", Some("a\u{1b}\n")).withheld(), "<field:4107f4f6>");
 }

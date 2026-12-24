@@ -39,6 +39,14 @@ impl RunKey {
     pub fn shown(&self) -> String {
         sanitize(&self.name(), DEFAULT_LIMIT).as_str().to_owned()
     }
+
+    /// The name withheld, the digest a structural field's replacement
+    /// holds in its place: what a view shows beside quarantined events,
+    /// which contribute no text (LMK-03, LMK-04).
+    #[must_use]
+    pub fn withheld(&self) -> String {
+        sanitize(&self.name(), 0).as_str().to_owned()
+    }
 }
 
 /// The run a transcript's lines belong to unless they name another.

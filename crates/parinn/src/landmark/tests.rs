@@ -19,11 +19,11 @@ fn span(closed: bool) -> Span {
     }
 }
 
-fn listed(spans: Vec<Span>) -> Listed {
+/// The list of `spans`, each with how many quarantined events it holds.
+fn listed(spans: Vec<(Span, usize)>) -> Listed {
     Listed {
         spans,
         unread: 0,
-        quarantined: 0,
         purged: 0,
     }
 }
@@ -32,7 +32,7 @@ fn listed(spans: Vec<Span>) -> Listed {
 fn each_span_is_shown_with_its_range_start_and_state() {
     let writer = WriterId::derive(&[1; 32]);
 
-    let text = shown(&listed(vec![span(true), span(false)]), false);
+    let text = shown(&listed(vec![(span(true), 0), (span(false), 0)]), false);
 
     assert_eq!(
         text,
@@ -43,7 +43,7 @@ fn each_span_is_shown_with_its_range_start_and_state() {
     );
     assert_eq!(shown(&listed(Vec::new()), false), "no span is recorded");
     let json: serde_json::Value =
-        serde_json::from_str(&shown(&listed(vec![span(true)]), true)).unwrap();
+        serde_json::from_str(&shown(&listed(vec![(span(true), 0)]), true)).unwrap();
     assert_eq!(
         json,
         serde_json::json!({"spans": [{
@@ -53,16 +53,43 @@ fn each_span_is_shown_with_its_range_start_and_state() {
             "to": format!("{writer}:3"),
             "start": "user_turn",
             "closed": true,
-        }], "quarantined": 0, "purged": 0})
+            "quarantined": 0,
+        }], "purged": 0})
     );
 }
 
 #[test]
-fn spans_left_out_are_not_called_no_span_recorded() {
-    let mut left_out = listed(Vec::new());
-    left_out.quarantined = 2;
+fn a_span_holding_quarantined_events_says_how_many_and_withholds_its_run_s_name() {
+    let mut named = span(true);
+    named.run.agent_id = None;
+    let writer = named.writer;
+    let list = listed(vec![(named.clone(), 0), (named, 2)]);
 
-    assert_eq!(shown(&left_out, false), "no span is listed");
+    let text = shown(&list, false);
+
+    assert_eq!(
+        text,
+        format!(
+            "s {writer}:1-3 user_turn closed\n\
+             <field:043a7187> {writer}:1-3 user_turn closed, 2 quarantined"
+        )
+    );
+    let json: serde_json::Value = serde_json::from_str(&shown(&list, true)).unwrap();
+    let spans: Vec<_> = json["spans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["run"].as_str().unwrap(), s["quarantined"].as_u64()))
+        .collect();
+    assert_eq!(spans, [("s", Some(0)), ("<field:043a7187>", Some(2))]);
+}
+
+#[test]
+fn a_list_whose_lines_were_purged_does_not_say_no_span_is_recorded() {
+    let mut erased = listed(Vec::new());
+    erased.purged = 2;
+
+    assert_eq!(shown(&erased, false), "no span is listed");
 }
 
 #[test]
@@ -128,10 +155,11 @@ fn an_ingested_transcript_s_spans_are_listed() {
 }
 
 #[test]
-fn a_span_holding_a_quarantined_event_is_left_out_and_counted() {
-    let (process, device) = ingested(TYPED);
+fn a_quarantine_changes_no_span_and_each_counts_the_events_it_holds() {
+    let second = TYPED.replace("hi", "again");
+    let (process, device) = ingested(&format!("{TYPED}{second}"));
     let writer = run_writer(&process, &device);
-    let range = format!("{writer}:1-1");
+    let range = format!("{writer}:2-2");
     let (code, _, err) = process.invoke(
         &[
             "quarantine",
@@ -146,14 +174,15 @@ fn a_span_holding_a_quarantined_event_is_left_out_and_counted() {
     assert_eq!(code, crate::EXIT_OK, "{err}");
 
     let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
-    assert_eq!(code, crate::EXIT_OK, "{err}");
-    assert_eq!(out, "no span is listed\n");
+
+    assert_eq!((code, err.as_str()), (crate::EXIT_OK, ""));
     assert_eq!(
-        err,
-        "parinn landmark list: 1 spans left out, holding quarantined events\n"
+        out,
+        format!(
+            "t {writer}:1-1 turn closed\n\
+             <field:e3b98a4d> {writer}:2-2 turn open, 1 quarantined\n"
+        )
     );
-    let (_, json, _) = process.invoke(&["landmark", "list", "--json"], &DEV);
-    assert_eq!(json, "{\"purged\":0,\"quarantined\":1,\"spans\":[]}\n");
 }
 
 #[test]
@@ -170,22 +199,6 @@ fn a_quarantine_that_does_not_read_fails_the_list() {
 
     assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""), "{err}");
     assert!(err.contains("ingested run writer"), "{err}");
-}
-
-#[test]
-fn a_span_holding_none_of_the_quarantined_events_is_listed() {
-    let second = TYPED.replace("hi", "again");
-    let (process, device) = ingested(&format!("{TYPED}{second}"));
-    let writer = run_writer(&process, &device);
-    let range = format!("{writer}:2-2");
-    let (code, _, err) = process.invoke(&["quarantine", "add", "--range", &range], &DEV);
-    assert_eq!(code, crate::EXIT_OK, "{err}");
-
-    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
-
-    assert_eq!(code, crate::EXIT_OK, "{err}");
-    assert_eq!(out, format!("t {writer}:1-1 turn closed\n"));
-    assert!(err.contains("1 spans left out"), "{err}");
 }
 
 #[test]
