@@ -61,7 +61,7 @@ fn a_finding_s_handle_is_short_stable_and_its_identity_s_alone() {
     let a = of_finding(&finding("src/a.rs", 3, "x — I2 — lang-rust"));
     let handle = a.handle();
 
-    assert_eq!(handle.len(), HANDLE_LEN);
+    assert_eq!((handle.len(), HANDLE_LEN), (16, 16));
     assert!(handle.bytes().all(|b| b.is_ascii_hexdigit()), "{handle}");
     let moved = of_finding(&finding("src/a.rs", 90, "X. — I2 — other"));
     assert_eq!(moved.handle(), handle);

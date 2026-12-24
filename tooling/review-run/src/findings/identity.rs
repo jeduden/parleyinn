@@ -10,10 +10,10 @@ use review_gate::Finding;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-/// How many hex digits a finding's handle has: short enough to type,
-/// and too many for a pull request to name a file so that its finding
-/// takes the handle of one already ruled on.
-pub const HANDLE_LEN: usize = 12;
+/// How many hex digits a finding's handle has, 64 bits: short enough to
+/// copy into a comment, and too many for an author to search for a file
+/// name whose finding takes the handle of one already ruled on.
+pub const HANDLE_LEN: usize = 16;
 
 /// One finding's identity.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
