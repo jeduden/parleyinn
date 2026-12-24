@@ -222,7 +222,7 @@ fn a_rule_that_cannot_be_walked_halts_at_the_scan_limit() {
 }
 
 /// A buffer for the part `part` that holds nothing yet.
-fn buffer(part: Span) -> Buffer {
+fn buffer(part: ByteSpan) -> Buffer {
     Buffer {
         part,
         searched: Vec::new(),

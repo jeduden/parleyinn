@@ -26,7 +26,7 @@ use crate::windows::{Window, Windows};
 use crate::{Match, Redactor, SCAN_LIMIT_FACTOR, index};
 
 /// Where a part of the text starts and ends.
-type Span = (u64, u64);
+type ByteSpan = (u64, u64);
 
 /// The most matches held at a time: 6 MiB of them, twice while the walks'
 /// are merged with the buffer's, and 14 MiB more once each has its rule's
@@ -79,7 +79,7 @@ struct Finder<'r> {
     /// The most matches held at a time.
     most: usize,
     /// The stretches between two matches that are to be scanned yet.
-    parts: Vec<Span>,
+    parts: Vec<ByteSpan>,
 }
 
 impl<'r> Finder<'r> {
@@ -115,7 +115,7 @@ impl<'r> Finder<'r> {
     fn scan<R: Read + Seek>(
         &mut self,
         text: &mut Windows<'_, R>,
-        part: Span,
+        part: ByteSpan,
         whole: bool,
     ) -> Result<(), Halt> {
         takes(&mut self.allowance, part.1 - part.0)?;
@@ -189,7 +189,7 @@ impl<'r> Finder<'r> {
     fn walk<R: Read + Seek>(
         &mut self,
         text: &mut Windows<'_, R>,
-        part: Span,
+        part: ByteSpan,
         whole: bool,
     ) -> Result<Vec<Match>, Halt> {
         let mut matches = Vec::new();
@@ -219,7 +219,7 @@ impl<'r> Finder<'r> {
         text: &mut Windows<'_, R>,
         window: &Window,
         (rule, walk): (usize, &mut Walk<'r>),
-        part: Span,
+        part: ByteSpan,
         matches: &mut Vec<Match>,
     ) -> Result<bool, Halt> {
         loop {
@@ -323,7 +323,7 @@ impl<'r> Finder<'r> {
 
     /// Leaves the stretch `between` two matches to be scanned as a text of
     /// its own: at once when the buffer holds it, else as a part to come.
-    fn leave(&mut self, scene: Scene<'_>, between: Span) -> Result<(), Halt> {
+    fn leave(&mut self, scene: Scene<'_>, between: ByteSpan) -> Result<(), Halt> {
         let (from, to) = between;
         if from < scene.base {
             self.parts.push(between);
@@ -339,7 +339,7 @@ impl<'r> Finder<'r> {
 
 /// What is held of a part of the text while it is searched.
 struct Buffer {
-    part: Span,
+    part: ByteSpan,
     /// Each rule searched for in it, with where its next match is searched
     /// from.
     searched: Vec<(usize, u64)>,
