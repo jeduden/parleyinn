@@ -88,7 +88,7 @@ fn doctor_fix_shows_each_change_makes_it_and_goes_on_to_diagnose() {
         (code, out.as_str(), err),
         (
             EXIT_OK,
-            "{\"acts_owed_audit_entry\":[],\"commands\":[],\"recovery_key\":\"kept\",\"risen\":{}}\n",
+            "{\"acts_owed_audit_entry\":[],\"audit_log_unfinished\":[],\"commands\":[],\"recovery_key\":\"kept\",\"risen\":{}}\n",
             shown
         )
     );

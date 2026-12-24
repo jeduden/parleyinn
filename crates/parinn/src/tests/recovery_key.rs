@@ -60,7 +60,7 @@ fn doctor_fails_on_a_missing_recovery_key_whatever_was_acknowledged() {
     assert_eq!(code, EXIT_FAILURE);
     assert_eq!(
         out,
-        "{\"acts_owed_audit_entry\":[],\"commands\":[],\"recovery_key\":\"missing\",\"risen\":{}}\n"
+        "{\"acts_owed_audit_entry\":[],\"audit_log_unfinished\":[],\"commands\":[],\"recovery_key\":\"missing\",\"risen\":{}}\n"
     );
     assert_eq!(
         err,
