@@ -20,7 +20,7 @@ use crate::World;
 use crate::administration::configure;
 use crate::live::{lines_read, store, wait_until};
 use crate::record::{last_run, run_core, run_core_at_terminal, run_core_with};
-use crate::record_hooks::{prompt_submit, session_path, session_start};
+use crate::record_hooks::{prompt_submit, run_hook_in_a_harness, session_path, session_start};
 use crate::record_live::{live, serve};
 
 /// The harness session the hook runs for, when no step names a transcript.
@@ -204,13 +204,8 @@ fn expected(pins: &[&str]) -> String {
 /// The restore block the `SessionStart` hook returns for a session of
 /// the run that began as `source`.
 fn restore_block_of(w: &mut World, source: &str) -> Result<String, String> {
-    let input = session_start(w, RUN, source)?.to_string();
-    run_core_with(
-        w,
-        &["hook", "SessionStart"],
-        Some(input.as_bytes()),
-        &[("PARINN_TEST_HOOK_BUDGET_MS", "20000")],
-    )?;
+    let input = session_start(w, RUN, source)?;
+    run_hook_in_a_harness(w, "SessionStart", &input)?;
     let out = last_run(w)?;
     if !out.status.success() {
         return Err(format!("the hook exited {}", out.status));

@@ -254,29 +254,46 @@ fn executable(path: &Path, body: &str) -> Result<(), String> {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())
 }
 
+/// Writes a stand-in harness into `dir`, a script named `claude` that
+/// runs `next` as its child with its own arguments and input, and returns
+/// its path.
+fn stand_in_harness(dir: &Path, next: &Path) -> Result<PathBuf, String> {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = dir.join("claude");
+    // The script does not end in the command it runs, so no shell replaces
+    // itself with it and it stays in the ancestry.
+    let next = next.display();
+    let body = format!("#!/bin/sh\n\"{next}\" \"$@\"\nstatus=$?\nexit $status\n");
+    executable(&path, &body)?;
+
+    Ok(path)
+}
+
+/// Runs the hook handler `hook` on `input` below a harness process of its
+/// own, so its session binding is that harness's: no MCP server a later
+/// step starts takes it, tests run from inside a harness included.
+pub fn run_hook_in_a_harness(w: &mut World, hook: &str, input: &Value) -> Result<(), String> {
+    let core = testkit::core_executable()?;
+    let harness = stand_in_harness(&w.home.join("fake-harness"), &core)?;
+
+    run_below(w, &harness, hook, input)
+}
+
 /// Runs the hook handler `hook` on `input` as a harness started by a
 /// run's tool call in another harness would: below two harness
 /// processes, each a script named `claude`.
 pub fn run_nested_hook(w: &mut World, hook: &str, input: &Value) -> Result<(), String> {
     let fake = w.home.join("fake-harness");
-    let (outer, inner) = (fake.join("outer"), fake.join("inner"));
-    fs::create_dir_all(&outer).map_err(|e| e.to_string())?;
-    fs::create_dir_all(&inner).map_err(|e| e.to_string())?;
-    // Neither script ends in the command it runs, so no shell replaces
-    // itself with it and both stay in the ancestry.
-    let script = |next: &str| format!("#!/bin/sh\n\"{next}\" \"$@\"\nstatus=$?\nexit $status\n");
     let core = testkit::core_executable()?;
-    executable(&inner.join("claude"), &script(&core.display().to_string()))?;
-    executable(
-        &outer.join("claude"),
-        &script(&inner.join("claude").display().to_string()),
-    )?;
-    crate::record::run_program_with(
-        w,
-        &outer.join("claude"),
-        &["hook", hook],
-        Some(input.to_string().as_bytes()),
-        &[],
-    )?;
+    let inner = stand_in_harness(&fake.join("inner"), &core)?;
+    let outer = stand_in_harness(&fake.join("outer"), &inner)?;
+    run_below(w, &outer, hook, input)?;
     answered_empty(w)
+}
+
+/// Runs the hook handler `hook` on `input` below the stand-in `harness`.
+fn run_below(w: &mut World, harness: &Path, hook: &str, input: &Value) -> Result<(), String> {
+    let input = input.to_string();
+
+    crate::record::run_program_with(w, harness, &["hook", hook], Some(input.as_bytes()), &[])
 }
