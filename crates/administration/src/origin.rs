@@ -14,6 +14,9 @@
 //! change replaced: after a node identity change (REC-24) the replaced
 //! key's writers read `peer`, and so do the new key's until a confirm
 //! counted under PRV-16 names its inception, which no M1 command makes.
+//! Only a change that begins a device seat of the personal room replaces
+//! a key. What a device seat in any other room says, such as another
+//! node's a copy brings, replaces none.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -64,9 +67,9 @@ pub struct KeySet {
 impl KeySet {
     /// The key set `store` holds for the node whose device key is
     /// `node_key`: that key alone, and only while its device seat begins
-    /// with its `minted` and no node identity change replaced it. A
-    /// device log of another node's, held in the store, is no key of
-    /// this one's.
+    /// with its `minted` and no node identity change that begins a device
+    /// seat of the same room, the personal room, replaced it. A device
+    /// log of another node's, held in the store, is no key of this one's.
     ///
     /// # Errors
     ///
@@ -74,7 +77,8 @@ impl KeySet {
     pub fn load(store: &Store, node_key: &PublicKey) -> Result<Self, StoreError> {
         let fingerprint = node_key.fingerprint();
         let mut device = None;
-        let mut replaced = false;
+        // The rooms whose device seats begin with a change from the key.
+        let mut replaced_in = BTreeSet::new();
         for seat in store.seats()? {
             let Some(cert) = SeatCertificate::from_value(&seat.certificate)
                 .ok()
@@ -84,13 +88,16 @@ impl KeySet {
             };
             let first = store.event(Address::new(seat.writer, Seq::FIRST))?;
             if cert.certifying_key == *node_key && begins_genesis(first.as_ref(), node_key) {
-                device = Some(seat.writer);
+                device = Some((seat.writer, cert.room));
             }
-            replaced |= identity_change(first.as_ref())
-                .is_some_and(|change| change.replaces == fingerprint);
+            if identity_change(first.as_ref()).is_some_and(|c| c.replaces == fingerprint) {
+                replaced_in.insert(cert.room);
+            }
         }
         let mut records = BTreeMap::new();
-        let device = device.filter(|_| !replaced);
+        let device = device
+            .filter(|(_, room)| !replaced_in.contains(room))
+            .map(|(writer, _)| writer);
         if let Some(writer) = device {
             records.insert(fingerprint, certificate_records(&store.log(writer)?));
         }
