@@ -311,7 +311,7 @@ fn review_carries_spend(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^a stakeholder ruling, a code owner's unedited comment that no app posted, settles the findings it names by their finding handle, in a review and in one that reuses a review outcome with no agent run: the posted review shows the finding handle of each finding an agent raised, a settled finding is a nit and never stalled, a full round approves once no other finding blocks, no ruling settles the finding on an agent that did not run, the rulings are kept outside the trees the agents read, and each comment that starts as one and settles nothing, anyone else's included, is counted in the job summary with why$"
+    regex = r"^a stakeholder ruling, a code owner's unedited comment that no app posted, settles the findings it names by their finding handle, in a review and in one that reuses a review outcome with no agent run: the posted review shows the finding handle of each finding an agent raised, a settled finding is a nit and never stalled, a full round approves once no other finding blocks, no ruling settles the finding on an agent that did not run, the rulings are kept from every agent, outside the trees they read, and each comment that starts as one and settles nothing, anyone else's included, is counted in the job summary with why$"
 )]
 fn a_ruling_settles_a_finding(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;

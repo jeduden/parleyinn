@@ -152,9 +152,9 @@ deterministic findings again, and wait for a running review, cancelling none.
 A code owner's comment, unedited and posted through no app, that says only
 `ruling: <handle> accepted|rejected — <reason>` (any dash) MUST be a stakeholder
 ruling, which settles only the findings with that finding handle; the posted
-review MUST show the handle of each finding an agent raised on the change.
-Every review MUST read the stakeholder rulings again by code alone, pass no
-agent a word of one, list a settled finding as a `nit`, never stalled (ENG-38),
+review MUST show one on each finding an agent raised on the change and no other.
+Every review MUST read the stakeholder rulings again by code alone, keep them
+from every agent, list a settled finding as a `nit`, never stalled (ENG-38),
 approve from a full round (ENG-47) when nothing else blocks, and say in its job
 summary how many comments that start as a ruling settled nothing and why (I6).
 A stakeholder's comment MUST change nothing an agent reads, its round aside
