@@ -336,7 +336,12 @@ impl<'r> Finder<'r> {
         let text = &scene.text[index(from - scene.base)..index(to - scene.base)];
 
         self.redactor
-            .find(text, from, &mut self.allowance, &mut self.found)
+            .find(
+                text,
+                from,
+                &mut self.allowance,
+                (self.most, &mut self.found),
+            )
             .ok_or(Halt::Limited)
     }
 }

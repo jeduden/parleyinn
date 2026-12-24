@@ -60,7 +60,7 @@ fn matches_that_overlap_are_one_of_the_first_whichever_way_they_are_found() {
 fn held(patterns: &[&str], text: &str) -> Vec<Match> {
     let mut allowance = text.len() as u64 * SCAN_LIMIT_FACTOR;
     let mut found = Vec::new();
-    let read = redactor(patterns).find(text, 0, &mut allowance, &mut found);
+    let read = redactor(patterns).find(text, 0, &mut allowance, (usize::MAX, &mut found));
     read.unwrap();
     found.sort_unstable();
 

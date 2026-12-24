@@ -177,7 +177,8 @@ impl Redactor {
     pub fn redact_text(&self, text: &str) -> Redacted {
         let mut allowance = (text.len() as u64).saturating_mul(SCAN_LIMIT_FACTOR);
         let mut found = Vec::new();
-        if self.find(text, 0, &mut allowance, &mut found).is_none() {
+        let all = (usize::MAX, &mut found);
+        if self.find(text, 0, &mut allowance, all).is_none() {
             return limited();
         }
         found.sort_unstable();
@@ -197,13 +198,13 @@ impl Redactor {
     /// word boundary hidden by a principal's pattern after it). A match is
     /// never scanned again, and each rescan is of strictly less text, so
     /// it settles. Every scan takes the text it reads off `allowance`; none
-    /// when that is not enough.
+    /// when that is not enough, or when `found` would hold more than `most`.
     fn find(
         &self,
         text: &str,
         base: u64,
         allowance: &mut u64,
-        found: &mut Vec<Match>,
+        (most, found): (usize, &mut Vec<Match>),
     ) -> Option<()> {
         let mut parts = vec![(text, base)];
         while let Some((part, base)) = parts.pop() {
@@ -212,6 +213,9 @@ impl Redactor {
             }
             *allowance = allowance.checked_sub(part.len() as u64)?;
             let matches = self.matches(part, base);
+            if found.len() + matches.len() > most {
+                return None;
+            }
             let mut before = part;
             for m in matches.iter().rev() {
                 parts.push((&before[index(m.end - base)..], m.end));

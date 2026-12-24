@@ -297,10 +297,24 @@ fn redact_line_replaces_only_the_string_that_reached_the_scan_limit() {
 /// read, in order, and what is left of those.
 fn found(r: &Redactor, text: &str, mut allowance: u64) -> Option<(Vec<Match>, u64)> {
     let mut found = Vec::new();
-    r.find(text, 100, &mut allowance, &mut found)?;
+    r.find(text, 100, &mut allowance, (usize::MAX, &mut found))?;
     found.sort_unstable();
 
     Some((found, allowance))
+}
+
+/// SEC-05 bounds the matches held, so those past the most are never added.
+#[test]
+fn find_adds_no_more_matches_than_may_be_held() {
+    let r = redactor(&["ACME"]);
+    let of = |most| {
+        let mut found = vec![];
+        let done = r.find("ACME ACME", 0, &mut 100, (most, &mut found));
+        (done.is_some(), found.len())
+    };
+
+    assert_eq!(of(2), (true, 2));
+    assert_eq!(of(1), (false, 0));
 }
 
 #[test]
