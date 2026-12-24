@@ -9,6 +9,7 @@ use std::time::Duration;
 use crate::component::{Component, Kind};
 use crate::host::{Command, Host};
 use crate::log::{self, RunLog};
+use crate::skill;
 use crate::world::{PR_HEAD, World};
 
 /// The command line that runs an agent.
@@ -239,6 +240,11 @@ pub fn command_over(
     args.extend(["--disallowedTools".to_owned(), DISALLOWED.to_owned()]);
     args.extend(["--settings".to_owned(), SETTINGS.to_owned()]);
     args.extend([BUDGET_FLAG.to_owned(), budget_usd(component.kind)]);
+    // The command line preloads no skill into a session's agent, so the
+    // run is handed their text.
+    if let Some(skills) = skill::prompt(&component.skills) {
+        args.extend(["--append-system-prompt".to_owned(), skills]);
+    }
     match component.kind {
         Kind::Specialist | Kind::Generalist => {
             args.extend(["--agent".to_owned(), component.name.clone()]);
