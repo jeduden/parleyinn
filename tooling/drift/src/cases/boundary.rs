@@ -261,6 +261,21 @@ pub(super) fn privacy_cases() -> Vec<Case> {
             ),
             "PATH=/usr/bin:/bin",
         ),
+        case(
+            "the result receipt action adding a credential to parinn's environment",
+            PRIVACY,
+            Injection::replace(
+                "actions/result-receipt/action.yml",
+                "HOME=\"$DIR/home\" \\",
+                "HOME=\"$DIR/home\" GH_TOKEN=\"$GH_TOKEN\" \\",
+            ),
+            cargo_test(
+                "engineering",
+                "boundary",
+                "the_action_gives_parinn_no_job_variable",
+            ),
+            "GH_TOKEN",
+        ),
     ]
 }
 

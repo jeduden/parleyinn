@@ -28,6 +28,7 @@ fn component(kind: Kind, name: &str, strict_lines: bool) -> Component {
         max_turns: 20,
         tools: Vec::new(),
         strict_lines,
+        skills: Vec::new(),
     }
 }
 

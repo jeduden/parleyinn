@@ -1,7 +1,7 @@
 ---
 id: 2612210710
 title: "Move agent instructions into skills the review loads"
-status: "🔲"
+status: "🔳"
 summary: >-
   Agents name the skills they minimally employ, and the shared
   procedures and checklists move from the agent files and docs/agents
@@ -26,7 +26,7 @@ agent. `persona-review`, `test-review`, `test-shape`, `ci-review` and
 `reviewer-shape` fan out to agents. The `srs-*`, `domain-model*`,
 `lang-*`, `performance` and `review-*` agents have no skill.
 
-Today 74 agents share text through mdsmith includes of
+Today 72 agents share text through mdsmith includes of
 `docs/agents/*.md` (516 lines); the other lines are per-agent content.
 
 Blocker. The review's world is a worktree of main with the component
@@ -35,6 +35,15 @@ files copied beside it; instruction files, `.claude/` among them, move
 out of `pr-head/` as text. The agents hold only Read, Grep and Glob.
 A skill a pull request changes never loads beside its agent, and an
 agent that names a skill would run without it.
+
+Found in phase 1. Claude Code (2.1.312, the pinned version) preloads a
+front matter `skills:` list only into a subagent, never into the
+session's own agent (`claude --agent`, how the review runs each one), and
+`--disable-slash-commands` stops it in a subagent too. Copying a skill
+beside its agent is therefore not enough: the harness appends each named
+skill's `SKILL.md` text to the run with `--append-system-prompt`. A skill
+a skill-run subagent consults (`persona-review`) still preloads natively,
+so one comma-separated `skills:` line serves both.
 
 Reuse. `review_eval::added::copy` already places a pull request's added
 files in the world, and `review-bundle` already reads the agents'
@@ -47,13 +56,13 @@ approves each path CODEOWNERS names.
 
 ## Tasks
 
-1. RED: a world test in `tooling/review-eval` holds an agent that names
+1. [x] RED: a world test in `tooling/review-eval` holds an agent that names
    a skill and expects the skill in the world, from the evaluated tree;
    a skill the agent does not name stays out. Both fail as it is.
-2. The agent front matter gains a `skills:` list; the loader refuses a
+2. [x] The agent front matter gains a `skills:` list; the loader refuses a
    name with no skill, counting it (I6).
-3. `review-eval`'s world and `review-run` copy each named skill from the
-   evaluated tree beside the agent; the cases that cover a skill's
+3. [x] `review-eval`'s world and `review-run` copy each named skill from the
+   evaluated tree beside the agent and append its text to the run; a skill's
    change plan the components that name it.
 4. Pilot: the nine persona agents and the four test-engineer agents name
    skills holding what `docs/agents/persona-review.md` and their shared
@@ -73,9 +82,9 @@ approves each path CODEOWNERS names.
 
 ## Acceptance Criteria
 
-- [ ] An agent that names a skill runs with it in the review, the
+- [x] An agent that names a skill runs with it in the review, the
       evaluation and the local review.
-- [ ] A skill a pull request changes plans the cases of every agent that
+- [x] A skill a pull request changes plans the cases of every agent that
       names it.
 - [ ] The persona and test-engineer agents name their skills, and their
       cases pass.

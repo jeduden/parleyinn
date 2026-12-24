@@ -399,8 +399,14 @@ fn review_run_stalls(w: &mut World) -> Result<(), String> {
     ))
 }
 
-#[then(regex = r"^its agents can write nothing: review-run allows them Read, Glob and Grep alone$")]
+#[then(
+    regex = r"^its agents can write nothing: review-run allows them Read, Glob and Grep alone, each runs with the text of the skills its definition names, and one naming a missing skill does not run$"
+)]
 fn agents_write_nothing(w: &mut World) -> Result<(), String> {
+    let dir = testkit::TempDir::new().map_err(|e| e.to_string())?;
+    outcome(engineering::review_evaluation::named_skill_loads(
+        dir.path(),
+    )?)?;
     outcome(
         eng(w)
             .flow
