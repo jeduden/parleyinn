@@ -44,8 +44,9 @@ pub(super) fn left(entries: &[Entry]) -> Vec<String> {
     let mut left: Vec<&str> = Vec::new();
     for entry in entries {
         left.extend(entry.started_backup());
-        let removed = entry.removed_backup();
-        if let Some(latest) = left.iter().rposition(|dest| Some(*dest) == removed) {
+        if let Some(removed) = entry.removed_backup()
+            && let Some(latest) = left.iter().rposition(|dest| *dest == removed)
+        {
             left.remove(latest);
         }
     }
