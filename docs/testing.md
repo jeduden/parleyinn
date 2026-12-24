@@ -189,9 +189,9 @@ turns from shard to shard, so a drift in a runner's speed lands on both.
 `benchmark` pools the samples; the head's gate writes its report into the
 job summary and fails naming each benchmark that regressed more than 10%
 with significance. Each shard is one stratum: a sample is ranked only
-against its own runner's, so the runners' speed differences never blunt
-the test. A benchmark too slow for the budget runs nightly instead. Until
-the suite reaches `main`, the base has none; the gate reports the head's.
+against its own runner's. When both sides build the same programs, byte
+for byte, neither is slower: one shard samples nothing and `benchmark`
+compares them and passes. Too slow a benchmark runs nightly instead.
 
 ## Adding or writing a scenario
 
