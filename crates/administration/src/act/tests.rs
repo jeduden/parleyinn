@@ -618,11 +618,12 @@ fn a_pin_add_is_a_widening_act_with_its_text_verbatim() {
 fn a_recorded_pin_add_reads_back_as_a_qualifying_pin() {
     let mut s = started();
     record(&mut s.store, &s.node, &pin_add(), &mut OsEntropy).unwrap();
+    let acts = acts(&s.store, &s.node).unwrap();
 
-    let pins = crate::pin::pins(&acts(&s.store, &s.node).unwrap());
+    let qualifying = crate::pin::qualifying(&s.store, &s.node, &acts).unwrap();
 
-    assert_eq!(pins.len(), 1);
-    assert!(crate::pin::restores(&pins[0].pin_type));
+    assert_eq!(qualifying.len(), 1);
+    assert_eq!(qualifying, crate::pin::pins(&acts));
 }
 
 #[test]
