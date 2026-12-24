@@ -14,51 +14,81 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use coverage::cli::OUT_DIR;
+use coverage::measure::crate_file_name;
+use coverage::report::{Row, unit_line};
 use testkit::TempDir;
 
 /// Stands in for `cargo run -p coverage -- --crate NAME` as the unit
 /// coverage gate: writes the crate's report, in which only line 3 of its
-/// `lib.rs` has hits, and prints the tool's line amid other output.
-const UNIT_COVERAGE: &str = "coverage-unit|fast|-|crate|mkdir -p target/coverage && \
-    printf 'SF:%s\\nDA:1,0\\nDA:2,0\\nDA:3,1\\nend_of_record\\n' \
-    \"$PWD/crates/{crate}/src/lib.rs\" > target/coverage/unit-{crate}.lcov && \
-    echo 'test result: ok. 3 passed' && \
-    echo '{crate}: 99.6% of its lines (3451/3464) run by its unit tests' && \
-    echo '  crates/{crate}/src/lib.rs: 1-2'|=\n";
+/// `lib.rs` has hits, and prints the tool's line amid other output, at
+/// 99.6% for the crate `a` and 50.0% for any other. The tool itself words
+/// the line and names the file, so a change to either that
+/// `scripts/ci-local.sh` does not follow fails here.
+fn unit_coverage_gate() -> String {
+    let line = |ran| {
+        unit_line(&Row {
+            name: "{crate}".into(),
+            own_lines: 3464,
+            by_layer: [ran, 0, 0],
+            ..Row::default()
+        })
+    };
+    format!(
+        "coverage-unit|fast|-|crate|mkdir -p {OUT_DIR} && \
+         printf 'SF:%s\\nDA:1,0\\nDA:2,0\\nDA:3,1\\nend_of_record\\n' \
+         \"$PWD/crates/{{crate}}/src/lib.rs\" > {} && \
+         echo 'test result: ok. 3 passed' && \
+         case {{crate}} in a) echo '{}' ;; *) echo '{}' ;; esac && \
+         echo '  crates/{{crate}}/src/lib.rs: 1-2'|=\n",
+        unit_coverage_report("{crate}"),
+        line(3451),
+        line(1732)
+    )
+}
 
-/// A scratch repository holding the scripts, `gates` and an untouched
-/// crate `a`, and the `HOME` beside it.
+/// The path the unit coverage gate writes the report of the crate `name`
+/// to, from the repository's root.
+fn unit_coverage_report(name: &str) -> String {
+    format!("{OUT_DIR}/{}", crate_file_name(name))
+}
+
+/// A scratch repository holding the scripts, `gates` and the untouched
+/// crates `a` and `b`, and the `HOME` beside it.
 fn scratch(gates: &str) -> TempDir {
     let dir = TempDir::new().expect("temp dir");
     let repo = dir.path().join("repo");
     fs::create_dir_all(repo.join("scripts")).expect("scripts");
-    fs::create_dir_all(repo.join("crates/a/src")).expect("crate");
     fs::create_dir(dir.path().join("home")).expect("home");
     for script in ["scripts/ci-local.sh", "scripts/uncovered-added.sh"] {
         fs::copy(testkit::repo_root().join(script), repo.join(script)).expect(script);
     }
     fs::write(repo.join("scripts/ci-gates.txt"), gates).expect("gates");
     fs::write(repo.join("Cargo.toml"), "[workspace]\n").expect("manifest");
-    fs::write(
-        repo.join("crates/a/Cargo.toml"),
-        "[package]\nname = \"a\"\n",
-    )
-    .expect("package");
-    fs::write(repo.join("crates/a/src/lib.rs"), "fn one() {}\n").expect("source");
+    for name in ["a", "b"] {
+        let krate = repo.join("crates").join(name);
+        fs::create_dir_all(krate.join("src")).expect("crate");
+        let package = format!("[package]\nname = \"{name}\"\n");
+        fs::write(krate.join("Cargo.toml"), package).expect("package");
+        fs::write(krate.join("src/lib.rs"), "fn one() {}\n").expect("source");
+    }
     git(dir.path(), &["init", "--quiet"]);
     git(dir.path(), &["add", "scripts", "Cargo.toml", "crates"]);
     git(dir.path(), &["commit", "--quiet", "-m", "base"]);
     dir
 }
 
-/// [`scratch`], with lines 2 and 3 added to its crate `a` since the base.
-fn scratch_with_touched_crate(gates: &str) -> TempDir {
+/// [`scratch`], with lines 2 and 3 added to each of `touched` since the
+/// base.
+fn scratch_with_touched_crates(gates: &str, touched: &[&str]) -> TempDir {
     let dir = scratch(gates);
-    fs::write(
-        dir.path().join("repo/crates/a/src/lib.rs"),
-        "fn one() {}\nfn two() {}\nfn three() {}\n",
-    )
-    .expect("change");
+    for name in touched {
+        fs::write(
+            dir.path().join(format!("repo/crates/{name}/src/lib.rs")),
+            "fn one() {}\nfn two() {}\nfn three() {}\n",
+        )
+        .expect("change");
+    }
     dir
 }
 
@@ -155,35 +185,56 @@ fn a_gate_run_under_an_agent_harness_sees_no_harness_process_above_it() {
 
 #[test]
 fn unit_coverage_runs_for_a_touched_crate_and_the_summary_shows_its_percentage() {
-    let dir = scratch_with_touched_crate(UNIT_COVERAGE);
+    let dir = scratch_with_touched_crates(&unit_coverage_gate(), &["a"]);
 
     let out = ci_local(dir.path());
 
     let note = noted(&out, "coverage-unit:a", "ran").expect("the gate ran for the crate");
     assert!(note.ends_with(" s lines 99.6%"), "{note:?} in {out}");
-    let report = dir.path().join("repo/target/coverage/unit-a.lcov");
+    let report = dir.path().join("repo").join(unit_coverage_report("a"));
     assert!(report.is_file(), "{{crate}} did not become a: {out}");
 }
 
 #[test]
 fn an_added_line_with_no_unit_hits_is_named_in_a_warning_that_fails_nothing() {
-    let dir = scratch_with_touched_crate(UNIT_COVERAGE);
+    let dir = scratch_with_touched_crates(&unit_coverage_gate(), &["a"]);
 
     let out = ci_local(dir.path());
 
     assert_eq!(
         noted(&out, "a", "WARNING"),
         Some(
-            "CI also counts the integration and e2e layers; these added lines \
-             are uncovered by the unit layer: crates/a/src/lib.rs:2"
+            "CI also counts other crates' unit tests and the integration and e2e \
+             layers; these added lines are uncovered by the crate's own unit \
+             tests: crates/a/src/lib.rs:2"
         ),
         "{out}"
     );
 }
 
 #[test]
-fn a_unit_coverage_report_an_earlier_run_left_is_not_read() {
-    let dir = scratch_with_touched_crate(UNIT_COVERAGE);
+fn each_touched_crate_gets_its_own_percentage_and_its_own_warning() {
+    let dir = scratch_with_touched_crates(&unit_coverage_gate(), &["a", "b"]);
+
+    let out = ci_local(dir.path());
+
+    for (name, percentage) in [("a", "99.6%"), ("b", "50.0%")] {
+        let ran = noted(&out, &format!("coverage-unit:{name}"), "ran").unwrap_or_default();
+        assert!(
+            ran.ends_with(&format!(" s lines {percentage}")),
+            "{name}: {out}"
+        );
+        let warning = noted(&out, name, "WARNING").unwrap_or_default();
+        assert!(
+            warning.ends_with(&format!(" tests: crates/{name}/src/lib.rs:2")),
+            "{name}: {out}"
+        );
+    }
+}
+
+#[test]
+fn a_stale_unit_coverage_report_is_not_read() {
+    let dir = scratch_with_touched_crates(&unit_coverage_gate(), &["a"]);
     ci_local(dir.path());
     let gates = dir.path().join("repo/scripts/ci-gates.txt");
     fs::write(gates, "coverage-unit|fast|-|crate|true|=\n").expect("gates");
@@ -201,9 +252,12 @@ fn a_unit_coverage_report_an_earlier_run_left_is_not_read() {
 
 #[test]
 fn another_crate_gate_leaves_a_unit_coverage_report_in_place() {
-    let dir = scratch_with_touched_crate(&format!(
-        "{UNIT_COVERAGE}later|fast|-|crate|test -f target/coverage/unit-{{crate}}.lcov|=\n"
-    ));
+    let gates = format!(
+        "{}later|fast|-|crate|test -f {}|=\n",
+        unit_coverage_gate(),
+        unit_coverage_report("{crate}")
+    );
+    let dir = scratch_with_touched_crates(&gates, &["a"]);
 
     ci_local(dir.path());
 }

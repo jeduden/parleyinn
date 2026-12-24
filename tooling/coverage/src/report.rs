@@ -58,16 +58,11 @@ pub fn tally(plan: &Plan, layers: &[(TestLayer, Lines)], all: &Lines) -> Vec<Row
     rows.into_values().collect()
 }
 
-/// The row of the crate `name`: an empty one when [`tally`] counted no
-/// line of it.
+/// The row of the crate `name`: `None` when [`tally`] found no line of
+/// it, not even one of an entry point.
 #[must_use]
-pub fn row_of(rows: Vec<Row>, name: &str) -> Row {
-    rows.into_iter()
-        .find(|row| row.name == name)
-        .unwrap_or_else(|| Row {
-            name: name.to_owned(),
-            ..Row::default()
-        })
+pub fn row_of(rows: Vec<Row>, name: &str) -> Option<Row> {
+    rows.into_iter().find(|row| row.name == name)
 }
 
 /// `covered` of `lines` as a percentage; no lines counts as all of them.
@@ -153,7 +148,7 @@ pub fn unit_line(row: &Row) -> String {
 /// `unit`, never ran. Each file with one has a line, sorted by path and
 /// named from the workspace root, such as
 /// `  crates/store/src/purge.rs: 12, 40-44`. Entry points are left out,
-/// as [`tally`] leaves them out of the unit measure.
+/// as [`tally`] leaves them out of unit coverage.
 #[must_use]
 pub fn missed_lines(plan: &Plan, name: &str, unit: &Lines) -> String {
     let mut out = String::new();
@@ -161,7 +156,7 @@ pub fn missed_lines(plan: &Plan, name: &str, unit: &Lines) -> String {
         !plan.is_entry_point(file) && plan.crate_of(file).is_some_and(|c| c.name == name)
     });
     for (file, hits) in counted {
-        let missed = ranges(hits);
+        let missed = line_ranges(hits);
         if !missed.is_empty() {
             let path = file.strip_prefix(&plan.root).unwrap_or(file);
             let _ = writeln!(out, "  {}: {missed}", path.display());
@@ -172,8 +167,8 @@ pub fn missed_lines(plan: &Plan, name: &str, unit: &Lines) -> String {
 }
 
 /// The lines in `hits` that never ran, consecutive ones joined into a
-/// range: `12, 40-44`.
-fn ranges(hits: &BTreeMap<u32, u64>) -> String {
+/// line range: `12, 40-44`.
+fn line_ranges(hits: &BTreeMap<u32, u64>) -> String {
     let mut joined: Vec<(u32, u32)> = Vec::new();
     for (line, _) in hits.iter().filter(|(_, n)| **n == 0) {
         match joined.last_mut() {
@@ -200,7 +195,7 @@ pub fn shortfalls(plan: &Plan, rows: &[Row]) -> Vec<String> {
         out.extend(
             TestLayer::ALL
                 .iter()
-                .filter_map(|l| layer_shortfall(plan, row, *l)),
+                .filter_map(|l| layer_shortfall(plan, row, *l, &format!("the {l} test layer"))),
         );
         out.extend(shortfall(
             &row.name,
@@ -214,13 +209,21 @@ pub fn shortfalls(plan: &Plan, rows: &[Row]) -> Vec<String> {
     out
 }
 
-/// How a row falls short of its floor for `layer`: `None` when it meets
-/// it, or has none.
+/// How one crate's own unit tests fall short of its unit floor, and why
+/// CI's unit layer may still meet it: `None` when they meet it, or the
+/// crate has none.
 #[must_use]
-pub fn layer_shortfall(plan: &Plan, row: &Row, layer: TestLayer) -> Option<String> {
+pub fn unit_shortfall(plan: &Plan, row: &Row) -> Option<String> {
+    layer_shortfall(plan, row, TestLayer::Unit, "its own unit tests")
+        .map(|text| format!("{text}; CI also counts the lines another crate's unit tests run"))
+}
+
+/// How a row falls short of its floor for `layer`, whose tests the text
+/// calls `what`: `None` when it meets it, or has none.
+fn layer_shortfall(plan: &Plan, row: &Row, layer: TestLayer, what: &str) -> Option<String> {
     shortfall(
         &row.name,
-        &format!("the {layer} test layer"),
+        what,
         plan.floors_of(&row.name).of(layer),
         row.by_layer[layer as usize],
         row.measured(layer),

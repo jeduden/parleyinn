@@ -174,20 +174,14 @@ fn an_entry_point_counts_only_for_the_end_to_end_layer() {
 }
 
 #[test]
-fn row_of_gives_a_crate_s_row_or_an_empty_one() {
-    assert_eq!(row_of(rows(), "srs"), rows()[1]);
-    assert_eq!(
-        row_of(rows(), "x"),
-        Row {
-            name: "x".into(),
-            ..Row::default()
-        }
-    );
+fn row_of_gives_the_row_of_a_crate_that_has_one() {
+    assert_eq!(row_of(rows(), "srs").as_ref(), Some(&rows()[1]));
+    assert_eq!(row_of(rows(), "x"), None);
 }
 
 #[test]
 fn unit_line_gives_a_crate_s_own_lines_run_by_its_unit_tests() {
-    // 20 lines of an entry point, which the unit measure leaves out.
+    // 20 lines of an entry point, which unit coverage leaves out.
     let line = |own_lines, ran| {
         unit_line(&Row {
             name: "store".into(),
@@ -241,8 +235,8 @@ fn missed_lines_name_a_file_outside_the_workspace_root_in_full() {
 }
 
 #[test]
-fn ranges_join_the_consecutive_lines_that_never_ran() {
-    let of = |hits: &[(u32, u64)]| ranges(&hits.iter().copied().collect());
+fn line_ranges_join_the_consecutive_lines_that_never_ran() {
+    let of = |hits: &[(u32, u64)]| line_ranges(&hits.iter().copied().collect());
 
     assert_eq!(
         of(&[(12, 0), (13, 4), (40, 0), (41, 0), (42, 0), (44, 0)]),
@@ -269,11 +263,11 @@ fn layer_shortfall_holds_a_crate_to_one_layer_s_floor() {
     let srs = &rows()[1];
 
     assert_eq!(
-        layer_shortfall(&plan(), srs, TestLayer::Unit).as_deref(),
-        Some("coverage: srs is at 66.7% of its lines (2/3) in the unit test layer, want 90%")
+        layer_shortfall(&plan(), srs, TestLayer::Unit, "some tests").as_deref(),
+        Some("coverage: srs is at 66.7% of its lines (2/3) in some tests, want 90%")
     );
     assert_eq!(
-        layer_shortfall(&plan(), srs, TestLayer::Integration),
+        layer_shortfall(&plan(), srs, TestLayer::Integration, "some tests"),
         None,
         "no floor is set for the layer, and another one's is not held"
     );
@@ -282,8 +276,29 @@ fn layer_shortfall_holds_a_crate_to_one_layer_s_floor() {
         ..srs.clone()
     };
     assert_eq!(
-        layer_shortfall(&plan(), &gate, TestLayer::Unit),
+        layer_shortfall(&plan(), &gate, TestLayer::Unit, "some tests"),
         None,
         "the crate's own floor of 50 wins over the default 90"
+    );
+}
+
+#[test]
+fn unit_shortfall_names_a_crate_s_own_unit_tests_and_why_ci_may_differ() {
+    let row = |name: &str| Row {
+        name: name.into(),
+        ..rows()[1].clone()
+    };
+
+    assert_eq!(
+        unit_shortfall(&plan(), &row("srs")).as_deref(),
+        Some(
+            "coverage: srs is at 66.7% of its lines (2/3) in its own unit tests, want 90%; \
+             CI also counts the lines another crate's unit tests run"
+        )
+    );
+    assert_eq!(
+        unit_shortfall(&plan(), &row("gate")),
+        None,
+        "2 of 3 lines meet a floor of 50"
     );
 }

@@ -4,8 +4,8 @@
 # in a minute. By default it runs the fast gates on what the diff
 # against origin/main touches: formatting, clippy, the tests and the
 # unit-line coverage floor of each touched crate (with a warning naming
-# the added lines its unit layer leaves uncovered), the markdown, TOML and
-# workflow checks, the srs and scenario gate tests, the cucumber
+# the added lines its own unit tests leave uncovered), the markdown, TOML
+# and workflow checks, the srs and scenario gate tests, the cucumber
 # scenarios of the requirement ids the diff names, the ENG-34 line
 # limits and the drift cases the touched files inject. --full adds the
 # gates that need room or the network and runs the crate gates on the
@@ -124,14 +124,14 @@ execute() {
 
 # CI's merge counts a line covered by any layer, which a unit-only run
 # cannot see: names the lines the diff adds in crate dir $2 that $3, the
-# unit report of crate $1, shows uncovered, as a warning that never fails
-# the gate.
+# unit coverage report of crate $1, shows uncovered, as a warning that
+# never fails the gate.
 warn_uncovered() {
   local diff="$logs/$1.diff" lines
   git diff -U0 "$mb" -- "$2" > "$diff"
   [ -f "$3" ] || { note "$1" WARNING "no unit coverage report, so the lines the diff adds were not checked"; return 0; }
   lines=$(scripts/uncovered-added.sh "$diff" "$3" "$repo" | paste -sd' ' -)
-  [ -z "$lines" ] || note "$1" WARNING "CI also counts the integration and e2e layers; these added lines are uncovered by the unit layer: $lines"
+  [ -z "$lines" ] || note "$1" WARNING "CI also counts other crates' unit tests and the integration and e2e layers; these added lines are uncovered by the crate's own unit tests: $lines"
 }
 
 while IFS='|' read -r name fit needs scope ci loc <&3; do
@@ -157,8 +157,8 @@ while IFS='|' read -r name fit needs scope ci loc <&3; do
     crate)
       [ "${#crates[@]}" -gt 0 ] || { note "$name" skipped "no touched crate"; continue; }
       for i in "${!crates[@]}"; do
-        c=${crates[$i]}; lcov="target/coverage/unit-$c.lcov"
-        # A report an earlier run left must not pass for this one's.
+        c=${crates[$i]}; lcov="target/coverage/crate-$c.lcov"
+        # A unit coverage report already here must not pass for this gate's.
         [ "$name" != coverage-unit ] || rm -f "$lcov"
         execute "$name:$c" "${loc//\{crate\}/$c}"
         [ "$name" != coverage-unit ] || warn_uncovered "$c" "${dirs[$i]}" "$lcov"

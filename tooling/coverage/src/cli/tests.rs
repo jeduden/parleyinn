@@ -312,7 +312,7 @@ fn run_merges_the_layers_written_and_holds_the_floors() {
 }
 
 /// A workspace of two crates whose policy reads as the real one does:
-/// entry points are left out of the unit measure, and every test layer
+/// entry points are left out of unit coverage, and every test layer
 /// together has a floor above the unit one. `gate` has a unit floor of
 /// its own.
 const TWO_CRATES: &str = r#"{
@@ -359,12 +359,12 @@ fn run_measures_one_crate_by_its_own_unit_tests_alone() {
             "cargo llvm-cov clean --workspace",
             "cargo llvm-cov --no-report -p srs --locked --lib --bins",
             "cargo llvm-cov report --lcov --ignore-filename-regex tests.rs$ -p srs",
-            "write cov/unit-srs.lcov",
+            "write cov/crate-srs.lcov",
         ],
         "no other command runs, no test is counted and no summary is written"
     );
     assert_eq!(
-        host.files.borrow()[Path::new("cov/unit-srs.lcov")],
+        host.files.borrow()[Path::new("cov/crate-srs.lcov")],
         report,
         "the report is written as it came"
     );
@@ -392,12 +392,13 @@ fn run_names_the_lines_a_crate_s_unit_tests_miss_and_holds_its_unit_floor() {
     );
     assert_eq!(
         err,
-        "coverage: srs is at 37.5% of its lines (3/8) in the unit test layer, want 99%\n"
+        "coverage: srs is at 37.5% of its lines (3/8) in its own unit tests, want 99%; \
+         CI also counts the lines another crate's unit tests run\n"
     );
     assert!(
         host.files
             .borrow()
-            .contains_key(Path::new("target/coverage/unit-srs.lcov"))
+            .contains_key(Path::new("target/coverage/crate-srs.lcov"))
     );
 }
 
@@ -415,8 +416,24 @@ fn run_holds_one_crate_to_no_floor_but_its_own_unit_one() {
 }
 
 #[test]
-fn run_counts_a_crate_without_lines_as_covered() {
-    let host = host_of_two_crates("SF:/w/tooling/gate/src/lib.rs\nDA:1,0\n");
+fn run_refuses_a_report_that_lists_no_line_of_the_crate() {
+    let host = host_of_two_crates("SF:/w/tooling/gate/src/lib.rs\nDA:1,1\n");
+
+    let (code, out, err) = invoke(&["--crate", "srs"], &host, None);
+
+    assert_eq!(
+        (code, out.as_str(), err.as_str()),
+        (
+            EXIT_FAILURE,
+            "",
+            "coverage: the lcov report lists no line of \"srs\", so its unit floor was not checked\n"
+        )
+    );
+}
+
+#[test]
+fn run_counts_a_crate_whose_only_lines_are_an_entry_point_s_as_covered() {
+    let host = host_of_two_crates("SF:/w/tooling/srs/src/main.rs\nDA:1,0\n");
 
     let (code, out, err) = invoke(&["--crate", "srs"], &host, None);
 
@@ -472,7 +489,8 @@ fn report_crate_gives_what_to_print_and_the_unit_floor_missed() {
             "srs: 50.0% of its lines (1/2) run by its unit tests\n  tooling/srs/src/lib.rs: 2\n"
                 .to_owned(),
             vec![
-                "coverage: srs is at 50.0% of its lines (1/2) in the unit test layer, want 99%"
+                "coverage: srs is at 50.0% of its lines (1/2) in its own unit tests, want 99%; \
+                 CI also counts the lines another crate's unit tests run"
                     .to_owned()
             ],
         )
@@ -503,7 +521,7 @@ fn run_explains_the_crate_mode() {
         .find(|p| p.starts_with("--crate NAME "))
         .unwrap_or_default();
     for fact in [
-        "DIR/unit-NAME.lcov",
+        "DIR/crate-NAME.lcov",
         "--merge",
         "another crate's unit tests",
         "scripts/ci-local.sh",
@@ -522,6 +540,10 @@ fn run_explains_its_command_line() {
     let (code, out, _) = invoke(&["--help"], &host, None);
     assert_eq!(code, EXIT_OK);
     assert!(out.starts_with("usage: coverage [--out DIR]"));
+    assert!(
+        out.contains(&format!("DIR ({OUT_DIR} by default)")),
+        "{out}"
+    );
 
     for (args, want) in [
         (&["--bogus"][..], r#"unexpected argument "--bogus""#),

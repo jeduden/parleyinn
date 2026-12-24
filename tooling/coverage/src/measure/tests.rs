@@ -180,16 +180,17 @@ fn a_crate_s_commands_select_it_alone() {
 }
 
 #[test]
-fn a_crate_s_file_is_named_for_the_unit_layer_and_the_crate() {
-    assert_eq!(crate_file_name("srs"), "unit-srs.lcov");
+fn a_crate_s_file_is_named_for_the_crate_and_no_layer() {
+    assert_eq!(crate_file_name("srs"), "crate-srs.lcov");
+    assert_eq!(TestLayer::from_name("crate"), None);
 }
 
 #[test]
-fn export_writes_the_report_as_it_came_and_reads_it() {
+fn export_lcov_writes_the_report_as_it_came_and_reads_it() {
     let report = "SF:/w/a.rs\nFN:1,f\nDA:2,3\nend_of_record\n";
     let good = host(&[report]);
 
-    let lines = export(
+    let lines = export_lcov(
         &good,
         &words(&["llvm-cov", "report"]),
         Path::new("out/x.lcov"),
@@ -205,8 +206,17 @@ fn export_writes_the_report_as_it_came_and_reads_it() {
 
     let malformed = host(&["SF:a\nDA:x\n"]);
     assert_eq!(
-        export(&malformed, &[], Path::new("out/x.lcov")).unwrap_err(),
+        export_lcov(&malformed, &[], Path::new("out/x.lcov")).unwrap_err(),
         r#"lcov line 2: malformed record "DA:x""#
+    );
+    assert_eq!(
+        malformed
+            .files
+            .borrow()
+            .get(Path::new("out/x.lcov"))
+            .map(String::as_str),
+        Some("SF:a\nDA:x\n"),
+        "a report that cannot be read is still written, to look into"
     );
 }
 
@@ -238,10 +248,10 @@ fn measure_crate_runs_its_unit_tests_alone_on_a_fresh_build() {
             "cargo llvm-cov clean --workspace",
             "cargo llvm-cov --no-report -p srs --locked --lib --bins",
             "cargo llvm-cov report --lcov --ignore-filename-regex tests.rs$ -p srs",
-            "write out/unit-srs.lcov",
+            "write out/crate-srs.lcov",
         ]
     );
-    assert_eq!(host.files.borrow()[Path::new("out/unit-srs.lcov")], report);
+    assert_eq!(host.files.borrow()[Path::new("out/crate-srs.lcov")], report);
 }
 
 #[test]
@@ -260,7 +270,7 @@ fn measure_crate_stops_at_the_first_failure() {
         "cargo llvm-cov clean --workspace",
         "cargo llvm-cov --no-report -p srs --locked --lib --bins",
         "cargo llvm-cov report --lcov --ignore-filename-regex tests.rs$ -p srs",
-        "write out/unit-srs.lcov",
+        "write out/crate-srs.lcov",
     ];
     for (step, words) in steps.into_iter().enumerate() {
         let host = FakeHost {
@@ -305,28 +315,36 @@ fn merge_layers_reads_what_was_written_and_skips_a_missing_layer() {
 #[test]
 fn merge_layers_passes_the_file_of_one_crate_by() {
     let unit = "SF:/w/a.rs\nDA:1,1\nDA:2,0\n";
-    let host = host(&[]);
-    host.files
-        .borrow_mut()
-        .insert(PathBuf::from("out/unit.lcov"), unit.into());
-    host.files.borrow_mut().insert(
-        PathBuf::from("out/unit-srs.lcov"),
-        "SF:/w/a.rs\nDA:2,5\nSF:/w/b.rs\nDA:1,1\n".into(),
-    );
+    // A layer's own files end so: `e2e-others.lcov`, `e2e-2-of-4.lcov`.
+    for name in ["others", "2-of-4"] {
+        let host = host(&[]);
+        host.files.borrow_mut().extend([
+            (PathBuf::from("out/unit.lcov"), unit.to_owned()),
+            (
+                Path::new("out").join(crate_file_name(name)),
+                "SF:/w/a.rs\nDA:2,5\nSF:/w/b.rs\nDA:1,1\n".to_owned(),
+            ),
+        ]);
 
-    let layers = merge_layers(&host, Path::new("out")).unwrap();
+        let layers = merge_layers(&host, Path::new("out"));
 
-    assert_eq!(layers, [(TestLayer::Unit, lcov::parse(unit).unwrap())]);
-    assert_eq!(
-        *host.calls.borrow(),
-        [
-            "files out",
-            "read out/unit.lcov",
-            "read out/integration.lcov",
-            "read out/e2e.lcov",
-            "write out/all.lcov",
-        ]
-    );
+        assert_eq!(
+            layers,
+            Ok(vec![(TestLayer::Unit, lcov::parse(unit).unwrap())]),
+            "{name}"
+        );
+        assert_eq!(
+            *host.calls.borrow(),
+            [
+                "files out",
+                "read out/unit.lcov",
+                "read out/integration.lcov",
+                "read out/e2e.lcov",
+                "write out/all.lcov",
+            ],
+            "{name}"
+        );
+    }
 }
 
 #[test]

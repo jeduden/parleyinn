@@ -56,10 +56,12 @@ fn others_file_name(layer: TestLayer) -> String {
     format!("{layer}-others.lcov")
 }
 
-/// The file one crate's lcov is written to, such as `unit-store.lcov`:
-/// no layer's file, so [`merge_layers`] passes it by.
-fn crate_file_name(name: &str) -> String {
-    format!("{}-{name}.lcov", TestLayer::Unit)
+/// The file one crate's lcov is written to, such as `crate-store.lcov`.
+/// No test layer is called `crate`, so [`merge_layers`] passes it by,
+/// whatever the crate is called.
+#[must_use]
+pub fn crate_file_name(name: &str) -> String {
+    format!("crate-{name}.lcov")
 }
 
 /// The scenario runner, the one end-to-end target that shards.
@@ -239,7 +241,7 @@ pub fn measure_layer(
 }
 
 /// Measures the crate `name` by its own unit tests alone, on a fresh
-/// build, writing its lcov to `out/unit-<name>.lcov`. The unit layer
+/// build, writing its lcov to `out/crate-<name>.lcov`. The unit layer
 /// measured whole can count more of its lines, those another crate's
 /// unit tests run. The build is fresh because the report reads every
 /// test executable there: another crate's, built before a change to this
@@ -261,7 +263,7 @@ pub fn measure_crate(
     host.cargo(&words(&["llvm-cov", "clean", "--workspace"]))?;
     host.cargo(&crate_test_args(name))?;
 
-    export(
+    export_lcov(
         host,
         &crate_report_args(plan, name),
         &out.join(crate_file_name(name)),
@@ -371,12 +373,12 @@ fn run_layer(
     }
     let path = out.join(part_file_name(layer, part));
 
-    export(host, &report_args(plan), &path).map(Some)
+    export_lcov(host, &report_args(plan), &path).map(Some)
 }
 
 /// Writes the lcov the cargo command `args` exports to `path`, as it
 /// came, and returns what it parsed.
-fn export(host: &dyn Host, args: &[String], path: &Path) -> Result<Lines, String> {
+fn export_lcov(host: &dyn Host, args: &[String], path: &Path) -> Result<Lines, String> {
     let text = host.cargo_output(args)?;
     host.write(path, &text)?;
 

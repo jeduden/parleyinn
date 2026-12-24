@@ -10,7 +10,7 @@ use crate::measure::{
     Part, Shard, measure, measure_crate, measure_layer, merge_layers, part_file_name,
 };
 use crate::plan::{Plan, TestLayer};
-use crate::report::{layer_shortfall, missed_lines, row_of, shortfalls, table, tally, unit_line};
+use crate::report::{missed_lines, row_of, shortfalls, table, tally, unit_line, unit_shortfall};
 use crate::shape;
 
 /// Every crate measured meets the floors it is held to.
@@ -19,6 +19,9 @@ pub const EXIT_OK: u8 = 0;
 pub const EXIT_FAILURE: u8 = 1;
 /// The command line is wrong.
 pub const EXIT_USAGE: u8 = 2;
+
+/// The directory the lcov files go to unless `--out` names another.
+pub const OUT_DIR: &str = "target/coverage";
 
 const USAGE: &str =
     "usage: coverage [--out DIR] [--layer NAME [--shard K/N | --others] | --crate NAME | --merge]
@@ -39,7 +42,7 @@ the scenario runner and writes DIR/e2e-others.lcov. --merge adds the N
 files and the others up as e2e.lcov and fails when one is missing.
 
 --crate NAME runs one crate's own unit tests alone, writes
-DIR/unit-NAME.lcov, prints the lines they miss, and fails when the
+DIR/crate-NAME.lcov, prints the lines they miss, and fails when the
 crate is below its unit floor. It counts lines as --merge does, but
 CI's unit layer also counts the ones another crate's unit tests run.
 scripts/ci-local.sh runs it on each crate a change touches.";
@@ -114,7 +117,7 @@ pub fn run(
 
 /// Reads `--out DIR` and the mode; `None` asks for the usage.
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<(PathBuf, Mode)>, String> {
-    let mut out = PathBuf::from("target/coverage");
+    let mut out = PathBuf::from(OUT_DIR);
     let mut mode = Mode::Measure;
     let mut shard = None;
     let mut others = false;
@@ -231,7 +234,9 @@ fn report(
 
 /// Measures the crate `name` by its own unit tests, and returns how many
 /// of its lines they run, the lines they miss, and the shortfall when it
-/// is below its unit floor.
+/// is below its unit floor. A report that lists no line of the crate is
+/// an error: counted as 0 of 0 lines, a lost report would meet the unit
+/// floor (I6).
 fn report_crate(
     host: &dyn Host,
     plan: &Plan,
@@ -240,11 +245,12 @@ fn report_crate(
 ) -> Result<(String, Vec<String>), String> {
     let layers = [(TestLayer::Unit, measure_crate(host, plan, name, out)?)];
     let [(_, unit)] = &layers;
-    let row = row_of(tally(plan, &layers, unit), name);
+    let row = row_of(tally(plan, &layers, unit), name).ok_or_else(|| {
+        format!("the lcov report lists no line of {name:?}, so its unit floor was not checked")
+    })?;
     let text = format!("{}\n{}", unit_line(&row), missed_lines(plan, name, unit));
-    let shortfall = layer_shortfall(plan, &row, TestLayer::Unit);
 
-    Ok((text, shortfall.into_iter().collect()))
+    Ok((text, unit_shortfall(plan, &row).into_iter().collect()))
 }
 
 #[cfg(test)]
