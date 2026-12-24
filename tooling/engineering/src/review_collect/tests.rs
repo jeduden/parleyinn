@@ -65,6 +65,22 @@ fn a_collect_script_that_keeps_another_comment_as_a_ruling_is_named() {
 }
 
 #[test]
+fn a_collect_script_that_keeps_the_rulings_where_an_agent_may_read_them_is_named() {
+    let kept = "> \"$RUNNER_TEMP/rulings.json\"";
+    let both = format!("| tee rulings.json {kept}");
+    for to in ["> rulings.json", &both, "> /dev/null"] {
+        let got = rulings_with(kept, to);
+
+        assert_eq!(got.len(), 1, "{to}: {got:?}");
+        assert!(got[0].starts_with(COLLECT), "{to}: {got:?}");
+        assert!(
+            got[0].contains("alone, outside the trees the agents read"),
+            "{to}: {got:?}"
+        );
+    }
+}
+
+#[test]
 fn a_script_that_is_not_there_fails_the_check() {
     let empty = testkit::TempDir::new().unwrap();
     let work = testkit::TempDir::new().unwrap();
