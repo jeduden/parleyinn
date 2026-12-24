@@ -12,8 +12,8 @@ use key::random::{Entropy, draw};
 use provenance::{Classified, Classifier};
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
-use record::id::WriterId;
-use record::recall_result::{self, NamedEvent};
+use record::id::{Address, WriterId};
+use record::recall_result;
 use redaction::Redactor;
 use serde_json::{Value, json};
 use store::{HeldContent, NewEvent, Place, Source, Store};
@@ -194,8 +194,8 @@ impl<'a> Planner<'a> {
                 }
                 None => (None, read.redactor.redact_line(line.text)),
             };
-            let named = named_events(class_of(&classified), &redacted.text, long.as_mut())?;
-            let copied = copied(store, &named)?;
+            let class = class_of(&classified);
+            let copied = copied(store, class, &redacted.text, long.as_mut())?;
             let decision = if copied == Some(Copied::Recalled) {
                 Decision::RecallResultRefused
             } else {
@@ -472,27 +472,24 @@ enum Copied {
     Possibly,
 }
 
-/// The events the envelopes of a line of `class` name (SEC-31): `text`,
-/// its redacted text, or the whole of `long`, of which `text` is only the
-/// head. No recall result is that long, so what a long line names it may
-/// only hold a copy of.
-fn named_events(
+/// What a line of `class` holds of the events a purge erased: `text`, its
+/// redacted text, or the whole of `long`, of which `text` is only the
+/// head. No recall result is that long, so a long line possibly holds a
+/// copy and is never one. None when no envelope in it names an erased
+/// event.
+fn copied(
+    store: &Store,
     class: &Provenance,
     text: &str,
     long: Option<&mut LongText>,
-) -> Result<Vec<NamedEvent>, IngestError> {
-    match long {
-        Some(long) => long.named_events(),
-        None => Ok(recall_result::named_events(class, text)),
+) -> Result<Option<Copied>, IngestError> {
+    let erased = |address: Address| Ok(store.event_facts(address)?.is_some_and(|f| f.erased));
+    if let Some(long) = long {
+        return Ok(long.names_any(&erased)?.then_some(Copied::Possibly));
     }
-}
-
-/// What a line that names the events `named` in its envelopes holds of
-/// the events a purge erased; none when it names none of them.
-fn copied(store: &Store, named: &[NamedEvent]) -> Result<Option<Copied>, IngestError> {
     let mut copied = None;
-    for named in named {
-        if store.event_facts(named.address)?.is_some_and(|f| f.erased) {
+    for named in recall_result::named_events(class, text) {
+        if erased(named.address)? {
             if named.recalled {
                 return Ok(Some(Copied::Recalled));
             }

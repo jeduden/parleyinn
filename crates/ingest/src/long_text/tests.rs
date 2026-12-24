@@ -1,6 +1,8 @@
 use std::io::{Read, Seek, SeekFrom};
 
 use record::digest::Digest;
+use record::id::{RoomId, Seq, WriterId};
+use serde_json::json;
 use testkit::TempDir;
 
 use super::*;
@@ -146,5 +148,39 @@ fn a_line_not_redacted_is_said_as_the_change_read_or_spool_that_failed() {
     assert!(matches!(
         unread(path, false, full),
         IngestError::Spool(e) if e.to_string() == "full"
+    ));
+}
+
+/// SEC-31: one address held, one erased, each named in an item of its own.
+#[test]
+fn a_long_line_names_an_erased_event_only_when_an_envelope_does() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t.jsonl");
+    let (writer, room) = (
+        WriterId::derive(&[1; 32]),
+        RoomId::derive(&[1; 32], &[1; 16]),
+    );
+    let at = |n| Address::new(writer, Seq::new(n).unwrap());
+    let erased = |address: Address| match address.seq.get() {
+        3 => Err(IngestError::Empty("store".into())),
+        n => Ok(n == 2),
+    };
+    let named = |key: &str, seqs: &[u64]| {
+        let item = |n: &u64| json!({"address": at(*n).full(&room)});
+        let items: Vec<_> = seqs.iter().map(item).collect();
+        // Past the first read of the spool.
+        let line = json!({"a": "x".repeat(READ), "b": {"items": items}, key: 1}).to_string();
+        std::fs::write(&path, format!("{line}\n")).unwrap();
+        let redacted = LongText::redact(&path, dir.path(), &long(&line), &redactor());
+
+        redacted.unwrap().0.names_any(&erased)
+    };
+
+    assert!(named("parinn_envelope", &[1, 2]).unwrap());
+    assert!(!named("parinn_envelope", &[1]).unwrap());
+    assert!(!named("other", &[1, 2]).unwrap(), "in no envelope");
+    assert!(matches!(
+        named("parinn_envelope", &[3]),
+        Err(IngestError::Empty(_))
     ));
 }

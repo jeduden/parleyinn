@@ -243,20 +243,17 @@ fn a_text_too_long_to_hold_names_the_same_events_a_piece_at_a_time() {
         // A piece at a time, from just before the envelope for the small
         // ones, which are slow.
         let from = if size < 100 { filler.len() } else { 0 };
-        let mut naming = Naming::default();
+        let (mut pieces, mut named) = (Pieces::default(), BTreeSet::new());
         for piece in text.as_bytes()[from..].chunks(size) {
-            naming.push(piece);
+            named.extend(pieces.take(piece));
+            assert!(pieces.before.len() <= ITEM, "it holds no more of the text");
         }
 
-        let named = naming.finish();
-        let possible = |address| NamedEvent {
-            address,
-            recalled: false,
-        };
-        assert_eq!(named, [possible(b), possible(a)], "{size}");
+        assert_eq!(named, [a, b].into(), "{size}");
+        assert!(pieces.enveloped());
     }
 
-    let mut naming = Naming::default();
-    naming.push(format!("{{\"address\":\"{first}\"}}").as_bytes());
-    assert_eq!(naming.finish(), [], "no envelope holds it");
+    let mut bare = Pieces::default();
+    let named = bare.take(format!("{{\"address\":\"{first}\"}}").as_bytes());
+    assert_eq!((named, bare.enveloped()), ([a].into(), false));
 }

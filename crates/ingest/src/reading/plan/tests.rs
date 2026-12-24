@@ -1,4 +1,4 @@
-use record::id::{Address, RoomId, Seq};
+use record::id::{RoomId, Seq};
 
 use super::*;
 use crate::reading::found::Tally;
@@ -357,8 +357,7 @@ fn a_recall_result_of_an_erased_event_is_a_copy_and_any_other_line_naming_it_onl
     let own = Provenance::Mcp("parinn".to_owned());
     let of = |class: &Provenance, text: &str| {
         let pair = testkit::transcript::mcp_pair("mcp__parinn__event_get", 1, text).unwrap();
-        let named = named_events(class, &pair[1].to_string(), None).unwrap();
-        copied(&store, &named).unwrap()
+        copied(&store, class, &pair[1].to_string(), None).unwrap()
     };
 
     let erased = envelope(&[(1, "")]);

@@ -8,7 +8,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use record::recall_result::{NamedEvent, Naming};
+use record::id::Address;
+use record::recall_result::Pieces;
 use redaction::stream::{Chunking, StreamError};
 use redaction::{Redacted, Redactor};
 use store::search_index::DEFAULT_CAP;
@@ -97,23 +98,32 @@ impl LongText {
             .map_err(IngestError::Spool)
     }
 
-    /// The events its envelopes name, each as a possible copy (SEC-31).
+    /// Whether an envelope in it names an event that `erased` says a
+    /// purge erased, so that it may hold a copy (SEC-31).
     ///
     /// # Errors
     ///
-    /// Fails when the spool cannot be read.
-    pub(crate) fn named_events(&mut self) -> Result<Vec<NamedEvent>, IngestError> {
-        let mut naming = Naming::default();
-        let mut buffer = vec![0; READ];
+    /// Fails when the spool cannot be read or `erased` does.
+    pub(crate) fn names_any(
+        &mut self,
+        erased: &dyn Fn(Address) -> Result<bool, IngestError>,
+    ) -> Result<bool, IngestError> {
+        let (mut pieces, mut buffer) = (Pieces::default(), vec![0; READ]);
+        let mut named = false;
         self.spool
             .seek(SeekFrom::Start(0))
             .map_err(IngestError::Spool)?;
         loop {
             let n = self.spool.read(&mut buffer).map_err(IngestError::Spool)?;
             if n == 0 {
-                return Ok(naming.finish());
+                return Ok(false);
             }
-            naming.push(&buffer[..n]);
+            for address in pieces.take(&buffer[..n]) {
+                named = named || erased(address)?;
+            }
+            if named && pieces.enveloped() {
+                return Ok(true);
+            }
         }
     }
 

@@ -62,40 +62,36 @@ pub fn named_events(class: &Provenance, text: &str) -> Vec<NamedEvent> {
 /// nine times over.
 const ITEM: usize = 4 << 10;
 
-/// The events the envelopes in a line too long to hold name in their
-/// items (SEC-05), read as its text comes. One call returns a bounded
+/// The text of a line too long to hold (SEC-05), taken a piece at a time
+/// for the events the envelopes in it name. One call returns a bounded
 /// text (RCL-03), so no recall result is that long: the line may hold a
-/// copy of each, and no more is told.
+/// copy of each event it names, and no more is told.
 #[derive(Debug, Default)]
-pub struct Naming {
-    /// The last bytes that came: an item may have begun in them.
-    held: Vec<u8>,
-    /// Whether an envelope's key came.
+pub struct Pieces {
+    /// The last bytes taken.
+    before: Vec<u8>,
     enveloped: bool,
-    named: BTreeSet<Address>,
 }
 
-impl Naming {
-    /// Takes the next `bytes` of the text.
-    pub fn push(&mut self, bytes: &[u8]) {
-        self.held.extend_from_slice(bytes);
-        let text = String::from_utf8_lossy(&self.held);
+impl Pieces {
+    /// Takes the next `piece`, and returns the events the items name that
+    /// end in it or just before it. It keeps none of them, as a line may
+    /// name any number.
+    pub fn take(&mut self, piece: &[u8]) -> BTreeSet<Address> {
+        self.before.extend_from_slice(piece);
+        let text = String::from_utf8_lossy(&self.before);
         self.enveloped |= text.contains(ENVELOPE_KEY);
-        self.named.extend(quoted(&text));
-        self.held.drain(..self.held.len().saturating_sub(ITEM));
-    }
-
-    /// The events named, as [`named_events`] gives them.
-    #[must_use]
-    pub fn finish(self) -> Vec<NamedEvent> {
-        let named = self.named.into_iter().filter(|_| self.enveloped);
+        let named = quoted(&text).collect();
+        self.before.drain(..self.before.len().saturating_sub(ITEM));
 
         named
-            .map(|address| NamedEvent {
-                address,
-                recalled: false,
-            })
-            .collect()
+    }
+
+    /// Whether an envelope's key came: without one, no envelope names
+    /// what an item did.
+    #[must_use]
+    pub fn enveloped(&self) -> bool {
+        self.enveloped
     }
 }
 
