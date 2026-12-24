@@ -64,6 +64,15 @@ impl Fixture {
         mark(&mut self.store, &self.node, now, &mut OsEntropy).unwrap()
     }
 
+    /// What applying `policies` at `now` did, which must not fail.
+    fn applied(&mut self, policies: &[Policy], now: u64) -> Applied {
+        let mut applied = Applied::default();
+        let (store, node) = (&mut self.store, &self.node);
+        apply(store, node, policies, now, &mut OsEntropy, &mut applied).unwrap();
+
+        applied
+    }
+
     fn aged(&self, policies: &[Policy], now: u64) -> Vec<(u64, u64, String)> {
         aged(&self.store, self.node.personal_room(), policies, now)
             .unwrap()
@@ -289,20 +298,13 @@ fn applying_marks_the_time_then_purges_what_a_window_has_passed_naming_the_polic
     f.lines(&[Provenance::Web, Provenance::User]);
     let policies = [policy(Provenance::Web, 30)];
 
-    let first = apply(&mut f.store, &f.node, &policies, T0, &mut OsEntropy).unwrap();
+    let first = f.applied(&policies, T0);
     assert_eq!(
         first,
         Applied::default(),
         "the mark dates the events; nothing is old yet"
     );
-    let later = apply(
-        &mut f.store,
-        &f.node,
-        &policies,
-        T0 + 31 * DAY,
-        &mut OsEntropy,
-    )
-    .unwrap();
+    let later = f.applied(&policies, T0 + 31 * DAY);
 
     let done = later.purged.unwrap();
     assert_eq!(ranges(&done), [(1, 1)]);
@@ -325,7 +327,7 @@ fn with_no_policy_applying_records_no_mark_and_removes_nothing() {
     f.lines(&[Provenance::Web]);
     let before = f.store.head(f.node.device_writer()).unwrap();
 
-    let applied = apply(&mut f.store, &f.node, &[], T0 + 900 * DAY, &mut OsEntropy).unwrap();
+    let applied = f.applied(&[], T0 + 900 * DAY);
 
     assert_eq!(applied, Applied::default());
     assert_eq!(f.store.head(f.node.device_writer()).unwrap(), before);
@@ -349,16 +351,9 @@ fn a_range_a_purge_refuses_is_reported_not_purged() {
     position.seen = 10;
     f.store.advance(source.id, &position).unwrap();
     let policies = [policy(Provenance::Web, 1)];
-    apply(&mut f.store, &f.node, &policies, T0, &mut OsEntropy).unwrap();
+    f.applied(&policies, T0);
 
-    let applied = apply(
-        &mut f.store,
-        &f.node,
-        &policies,
-        T0 + 3 * DAY,
-        &mut OsEntropy,
-    )
-    .unwrap();
+    let applied = f.applied(&policies, T0 + 3 * DAY);
 
     assert_eq!(applied.purged, None);
     assert_eq!(
@@ -370,26 +365,63 @@ fn a_range_a_purge_refuses_is_reported_not_purged() {
     assert!(f.store.log(f.ingest.writer).unwrap()[0].content.is_some());
 }
 
+/// A random source that fails after this many draws.
+struct Draws(u32);
+
+impl Entropy for Draws {
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), key::KeyError> {
+        self.0 = self
+            .0
+            .checked_sub(1)
+            .ok_or_else(|| key::KeyError::Malformed("entropy".into()))?;
+        OsEntropy.fill(out)
+    }
+}
+
 #[test]
 fn a_failure_to_draw_a_key_stops_the_application() {
-    struct Dry;
-    impl Entropy for Dry {
-        fn fill(&mut self, _: &mut [u8]) -> Result<(), key::KeyError> {
-            Err(key::KeyError::Malformed("entropy".into()))
-        }
-    }
     let mut f = fixture();
+    let policies = [policy(Provenance::Web, 1)];
+    let mut applied = Applied::default();
 
-    assert!(
-        apply(
-            &mut f.store,
-            &f.node,
-            &[policy(Provenance::Web, 1)],
-            T0,
-            &mut Dry
-        )
-        .is_err()
+    let e = apply(
+        &mut f.store,
+        &f.node,
+        &policies,
+        T0,
+        &mut Draws(0),
+        &mut applied,
     );
+
+    assert!(e.is_err());
+    assert_eq!(applied, Applied::default());
+}
+
+/// ADM-07: whatever aged out goes in one purge, so a failure before it
+/// leaves every range whole for the next ingest, none erased and not
+/// reported.
+#[test]
+fn a_key_that_cannot_be_drawn_for_one_range_leaves_every_range_whole() {
+    let mut f = fixture();
+    f.lines(&[Provenance::Web, Provenance::User, Provenance::Web]);
+    let policies = [policy(Provenance::Web, 30)];
+    f.applied(&policies, T0);
+    let mut applied = Applied::default();
+
+    // Enough for the time mark and the first range's tombstone.
+    let e = apply(
+        &mut f.store,
+        &f.node,
+        &policies,
+        T0 + 31 * DAY,
+        &mut Draws(2),
+        &mut applied,
+    );
+
+    assert!(e.is_err());
+    assert_eq!(applied, Applied::default());
+    let log = f.store.log(f.ingest.writer).unwrap();
+    assert!(log.iter().all(|e| e.content.is_some()));
 }
 
 /// SEC-22, SEC-31: whatever aged out goes in one purge, each range under
@@ -416,14 +448,7 @@ fn applying_purges_all_that_aged_out_at_once_and_the_copies_of_it() {
         policy(Provenance::HarnessText, 2),
     ];
 
-    let applied = apply(
-        &mut f.store,
-        &f.node,
-        &policies,
-        T0 + 3 * DAY,
-        &mut OsEntropy,
-    )
-    .unwrap();
+    let applied = f.applied(&policies, T0 + 3 * DAY);
 
     let done = applied.purged.unwrap();
     assert_eq!(ranges(&done), [(1, 1), (3, 3), (4, 4)]);
@@ -471,10 +496,10 @@ fn applying_erases_an_aged_prompt_commitment_though_no_event_has_aged_out() {
     let mut f = fixture();
     prompted(&mut f.store, "nowhere", "unmatched", T0);
     let policies = [policy(Provenance::User, 1), policy(Provenance::Web, 1)];
-    let mut at = |now| apply(&mut f.store, &f.node, &policies, now, &mut OsEntropy).unwrap();
 
-    assert_eq!(at(T0 + DAY).purged, None, "not older than its window");
-    let applied = at(T0 + 3 * DAY);
+    let early = f.applied(&policies, T0 + DAY);
+    assert_eq!(early.purged, None, "not older than its window");
+    let applied = f.applied(&policies, T0 + 3 * DAY);
 
     let done = applied.purged.unwrap();
     assert_eq!(
@@ -482,5 +507,6 @@ fn applying_erases_an_aged_prompt_commitment_though_no_event_has_aged_out() {
         (0, 0, 1)
     );
     assert_eq!(applied.behind, [policies[0].key.clone()]);
-    assert_eq!(at(T0 + 4 * DAY).purged, None, "nothing is left to erase");
+    let again = f.applied(&policies, T0 + 4 * DAY);
+    assert_eq!(again.purged, None, "nothing is left to erase");
 }

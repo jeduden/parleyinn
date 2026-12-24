@@ -32,13 +32,13 @@ phases:
     status: "🔲"
   - n: 8
     title: "Refused segments are recorded"
-    status: "🔲"
+    status: "✅"
   - n: 9
     title: "Merge closed segments"
     status: "✅"
   - n: 10
     title: "Backup create, verify and reinstate"
-    status: "🔲"
+    status: "🔳"
   - n: 11
     title: "Backup restore keeps every later removal"
     status: "🔲"
@@ -212,9 +212,18 @@ index.
 
 ## Phase 8: Refused segments are recorded
 
-A segment of an unsupported version, or with a second event at one
-(writer, seq), is refused, audited, recorded once and left unchanged.
-REC-21, PEER-10 in part, ADM-05's refusals.
+A segment of an unsupported version is refused, audited, recorded once
+and left unchanged, and `parinn verify` reports a second event at one
+(writer, seq). REC-21, PEER-10 in part, ADM-05's refusals.
+
+Done: `@REC-21` passes under cucumber. Unit tests prove the rest. Every
+command that opens a store of a newer or older schema version, and every
+hook handler, refuses it, audits and counts that, and leaves it unchanged.
+`parinn verify` reports a refused second event at one (writer, seq) as
+`refused` and marks no writer. Nothing brings a second history in before
+phase 10's restore, so recording that refusal as an event (REC-21) moved
+there. `@ADM-05` and `@PEER-10` stay `@pending`, waiting as the rows above
+say.
 
 ## Phase 9: Merge closed segments
 
@@ -231,8 +240,18 @@ adjacent closed segments into one, so a writer holds far fewer than 48.
 `parinn backup create` without keys, and `parinn backup restore` as a
 widening principal act that verifies the copy, then reinstates it as
 received events. It refuses a claimed writer of this node and a second
-event at one seq. ADM-06 in part, PRV-09's and PEER-10's restore
-refusals, SEC-10's backup clause.
+event at one seq, each recorded as a segment refusal event (REC-21).
+ADM-06 in part, PRV-09's and PEER-10's restore refusals, SEC-10's backup
+clause.
+
+So far `parinn backup create DIR` has landed. It writes the store, its
+search index and payloads included, and the audit log into a new
+directory. None of the home's keys goes with them. It checks the copy
+as `parinn verify` does. Named end-to-end tests compare every event and
+look for keys (SEC-10's and PRV-08's backup clauses). A purge lists each
+backup the audit log records, as it erases nothing from one (SEC-31's
+list clause). Still open are the structural backup event PRV-01 names,
+`parinn backup restore`, the round trip and both restore refusals.
 
 ## Phase 11: Backup restore keeps every later removal
 

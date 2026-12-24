@@ -97,9 +97,14 @@ pub(crate) fn words(text: &str) -> Vec<String> {
 
 /// Runs the person's command `text`. A command that erases or
 /// quarantines is run at a terminal, once the runs it names are
-/// recorded and the open residual risks accepted.
+/// recorded and the open residual risks accepted, and one that adds,
+/// edits or unpins a pin at a terminal, as its act needs (OWN-12).
 pub fn person_runs(w: &mut World, text: &str) -> Result<(), String> {
     let args = words(text);
+    if args.first().is_some_and(|v| v == "pin") && args.get(1).is_some_and(|v| v != "list") {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        return run_core_at_terminal(w, &args);
+    }
     let erasing = args.first().is_some_and(|v| v == "purge")
         || (args.first().is_some_and(|v| v == "quarantine")
             && args.get(1).is_some_and(|v| v != "list"));

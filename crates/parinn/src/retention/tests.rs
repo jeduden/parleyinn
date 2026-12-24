@@ -8,6 +8,7 @@ use super::*;
 use crate::hook_handlers::tests::{hook, user_prompt_submit};
 use crate::purge::erased::tests::{done, plan, writer};
 use crate::purge::tests::counted;
+use crate::purge::tests::prompt_commitments::back_up;
 use crate::tests::{DEV, NOW, Process, audited, transcript_in};
 use crate::{EXIT_OK, settings};
 
@@ -187,6 +188,19 @@ impl Entropy for Dry {
     }
 }
 
+/// A random source that fails after this many draws.
+struct Draws(u32);
+
+impl Entropy for Draws {
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), key::KeyError> {
+        if self.0 == 0 {
+            return Dry.fill(out);
+        }
+        self.0 -= 1;
+        OsEntropy.fill(out)
+    }
+}
+
 #[test]
 fn a_failure_to_apply_the_policies_is_audited_and_counted_and_stops_nothing() {
     let mut p = Process::new();
@@ -204,10 +218,47 @@ fn a_failure_to_apply_the_policies_is_audited_and_counted_and_stops_nothing() {
             &node,
             &in_force.resolved.settings,
             &mut Dry,
+            &mut Vec::new(),
         );
     });
 
     assert_eq!(counted(&p, "retention_failed").len(), 1);
+}
+
+/// ADM-07, SEC-31: whatever aged out goes in one purge. When a key for a
+/// tombstone cannot be drawn nothing is purged, so nothing is said to
+/// be; the next pass purges it all, audits each range and lists the
+/// backups it left.
+#[test]
+fn a_purge_under_the_policies_goes_whole_or_not_at_all_and_lists_the_backups() {
+    let mut p = Process::new();
+    p.manage(EVERY_ROOM);
+    transcript_in(&p, "-w-a", "a.jsonl", b"one\n");
+    transcript_in(&p, "-w-b", "b.jsonl", b"two\n");
+    p.invoke(&["ingest", "--all"], &DEV);
+    let dir = p.dir.path().join("copy");
+    let made = p.invoke(&["backup", "create", dir.to_str().unwrap()], &DEV);
+    assert_eq!(made.0, EXIT_OK, "{}", made.2);
+    let (home, mut store, node) = open(&p);
+    p.now = NOW + 31 * DAY;
+    let mut applied_with = |entropy: &mut dyn Entropy| {
+        let mut err = Vec::new();
+        p.with_context(&DEV, |ctx| {
+            let settings = settings::in_force(ctx, &home, &[]).resolved.settings;
+            apply(ctx, &mut store, &node, &settings, entropy, &mut err);
+        });
+
+        String::from_utf8(err).unwrap()
+    };
+
+    // Enough for the time mark and the first range's tombstone.
+    assert_eq!(applied_with(&mut Draws(2)), "");
+    assert_eq!(counted(&p, "retention_failed").len(), 1);
+    assert!(counted(&p, "retention_purged").is_empty());
+
+    let err = applied_with(&mut OsEntropy);
+    assert_eq!(counted(&p, "retention_purged").len(), 2);
+    assert!(err.contains("backups this purge did not erase"), "{err}");
 }
 
 /// SEC-31, I6: a purge that stands may have left a source it could not
@@ -229,6 +280,7 @@ fn a_failure_to_apply_the_policies_still_audits_the_sources_a_purge_could_not_co
             &node,
             &in_force.resolved.settings,
             &mut Dry,
+            &mut Vec::new(),
         );
     });
 
@@ -260,6 +312,7 @@ fn a_range_the_purge_refuses_is_counted_and_never_erased() {
             &node,
             &in_force.resolved.settings,
             &mut OsEntropy,
+            &mut Vec::new(),
         );
     });
 
@@ -352,6 +405,7 @@ fn a_store_that_would_not_open_is_audited_as_a_retention_failure() {
             Err("the store is gone".to_owned()),
             &none,
             &mut OsEntropy,
+            &mut Vec::new(),
         );
     });
 
@@ -367,6 +421,9 @@ fn ingest_erases_an_aged_prompt_commitment_and_audits_the_policy_behind_it() {
     hook(&mut p, "UserPromptSubmit", |p| {
         user_prompt_submit(p, "s1", "p1", "hello")
     });
+    assert_eq!(p.invoke(&["ingest", "--all"], &DEV).0, EXIT_OK);
+    assert!(counted(&p, "retention_purged").is_empty(), "it is young");
+    back_up(&p);
     p.now = NOW + 31 * DAY;
 
     let (code, _, err) = p.invoke(&["ingest", "--all"], &DEV);

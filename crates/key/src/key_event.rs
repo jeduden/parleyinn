@@ -7,9 +7,9 @@
 //! just before one: the new key's `minted`, in the new device seat.
 //!
 //! A key event carries only its kind, the key's fingerprint, the
-//! digest of its recovery key's public key, the digest of the key
-//! event it follows, the fingerprint of each key it replaces and its
-//! signatures.
+//! digest of its recovery key with the algorithm set that digest
+//! covers, the digest of the key event it follows, the fingerprint of
+//! each key it replaces and its signatures.
 
 use record::canonical;
 use record::chain::SeenHead;
@@ -17,6 +17,7 @@ use record::digest::{Digest, RecordDigest};
 use record::id::{Address, Seq, WriterId};
 use serde_json::{Value, json};
 
+use crate::recovery_key::{RecoveryKeyDigest, RecoveryPublicKeys};
 use crate::signing::verify;
 pub use crate::signing::{DeviceKey, KeyError, PublicKey, Signature, SignatureKind};
 
@@ -68,7 +69,7 @@ pub struct KeyEvent {
     /// The key's fingerprint.
     pub key: Digest,
     /// The digest of its recovery key.
-    pub recovery: Digest,
+    pub recovery_key: RecoveryKeyDigest,
     /// The digest of the key event it follows; none for an inception.
     pub follows: Option<Digest>,
     /// The fingerprint of each key it replaces.
@@ -78,17 +79,17 @@ pub struct KeyEvent {
 
 impl KeyEvent {
     /// The inception `minted` of `device`'s key event log, committing to
-    /// `recovery`, signed by `device`.
+    /// `recovery_key`, signed by `device`.
     ///
     /// # Errors
     ///
     /// Fails only if its body has no canonical encoding, which a key
     /// event's never lacks.
-    pub fn minted(device: &DeviceKey, recovery: &PublicKey) -> Result<Self, KeyError> {
+    pub fn minted(device: &DeviceKey, recovery_key: &RecoveryPublicKeys) -> Result<Self, KeyError> {
         let mut event = Self {
             kind: KeyEventKind::Minted,
             key: device.public().fingerprint(),
-            recovery: recovery.digest(),
+            recovery_key: recovery_key.digest(),
             follows: None,
             replaces: Vec::new(),
             signatures: Vec::new(),
@@ -121,7 +122,7 @@ impl KeyEvent {
         json!({
             "kind": self.kind.as_str(),
             "key": self.key.to_hex(),
-            "recovery": self.recovery.to_hex(),
+            "recovery_key": self.recovery_key.to_value(),
             "follows": self.follows.map(|d| d.to_hex()),
             "replaces": self.replaces.iter().map(Digest::to_hex).collect::<Vec<_>>(),
         })
@@ -166,7 +167,8 @@ impl KeyEvent {
         Ok(Self {
             kind,
             key: digest("key", &value["key"])?,
-            recovery: digest("recovery", &value["recovery"])?,
+            recovery_key: RecoveryKeyDigest::from_value(&value["recovery_key"])
+                .map_err(|e| e.in_field("recovery_key", |_| malformed("recovery_key")))?,
             follows,
             replaces: list("replaces")?
                 .iter()

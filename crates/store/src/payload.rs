@@ -184,6 +184,47 @@ impl Payloads {
         self.disk.read(&self.path_of(name)?)
     }
 
+    /// The name of each payload held, in no order; none when the payload
+    /// store does not exist. A temporary file is no payload.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the payload store cannot be listed.
+    pub fn names(&self) -> io::Result<Vec<String>> {
+        let mut files = self.files()?;
+        files.retain(|name| is_name(name));
+
+        Ok(files)
+    }
+
+    /// The name of each payload there is a file of, whole or the
+    /// temporary one a crash left.
+    ///
+    /// # Errors
+    ///
+    /// As [`names`](Self::names).
+    pub fn names_with_temporary(&self) -> io::Result<BTreeSet<String>> {
+        let files = self.files()?.into_iter();
+        let named = files.map(|f| f.strip_prefix(TEMPORARY).map(str::to_owned).unwrap_or(f));
+
+        Ok(named.filter(|name| is_name(name)).collect())
+    }
+
+    /// The name of each file in the payload store that is text; none
+    /// when the payload store does not exist.
+    fn files(&self) -> io::Result<Vec<String>> {
+        let listing = match fs::read_dir(&self.dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            listing => listing?,
+        };
+        let mut files = Vec::new();
+        for item in listing {
+            files.extend(item?.file_name().into_string().ok());
+        }
+
+        Ok(files)
+    }
+
     /// Removes the payload `name`, and a temporary file a crash left for
     /// it; a payload that is not there is already removed (ADM-07).
     ///
@@ -195,31 +236,6 @@ impl Payloads {
             .remove(&self.dir.join(format!("{TEMPORARY}{name}")))?;
 
         self.disk.remove(&self.path_of(name)?)
-    }
-
-    /// The name of each payload there is a file of, whole or the
-    /// temporary one a crash left; a file that is neither is not named.
-    /// None before the first payload is written.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the payload store cannot be listed.
-    pub fn names(&self) -> io::Result<BTreeSet<String>> {
-        let entries = match fs::read_dir(&self.dir) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
-            Err(e) => return Err(e),
-        };
-        let mut names = BTreeSet::new();
-        for entry in entries {
-            let file = entry?.file_name().to_string_lossy().into_owned();
-            let name = file.strip_prefix(TEMPORARY).unwrap_or(&file);
-            if is_name(name) {
-                names.insert(name.to_owned());
-            }
-        }
-
-        Ok(names)
     }
 
     /// The path of the payload `name`, which must be one.
@@ -235,7 +251,7 @@ impl Payloads {
     }
 }
 
-/// Whether `name` is one [`name`] gives.
+/// Whether `name` is a payload's: 64 lowercase hexadecimal digits.
 fn is_name(name: &str) -> bool {
     name.len() == 64
         && name

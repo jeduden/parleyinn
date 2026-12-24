@@ -514,12 +514,12 @@ fn the_command_that_finishes_a_purge_audits_the_sources_it_could_not_confirm() {
     // What a purge whose finishing step failed leaves journalled.
     let mut store = journalling(&p, "('vacuum', ''), ('unconfirmed', '2')");
 
-    p.with_context(&DEV, |ctx| finish(ctx, &mut store));
+    p.with_context(&DEV, |ctx| finish(ctx, &mut store, &mut Vec::new()));
 
     assert_eq!(counted(&p, "transcript_prefix_unconfirmed").len(), 2);
     assert!(counted(&p, "purge_unfinished").is_empty(), "it finished");
     assert!(!store.purge_pending().unwrap(), "audited, so cleared");
-    p.with_context(&DEV, |ctx| finish(ctx, &mut store));
+    p.with_context(&DEV, |ctx| finish(ctx, &mut store, &mut Vec::new()));
     let again = counted(&p, "transcript_prefix_unconfirmed").len();
     assert_eq!(again, 2, "audited once");
 }
@@ -567,7 +567,7 @@ fn a_source_the_audit_log_takes_no_entry_for_stays_journalled_until_it_does() {
     );
     mend_the_audit_log(&p);
     assert!(counted(&p, "transcript_prefix_unconfirmed").is_empty());
-    p.with_context(&DEV, |ctx| finish(ctx, &mut store));
+    p.with_context(&DEV, |ctx| finish(ctx, &mut store, &mut Vec::new()));
     assert_eq!(counted(&p, "transcript_prefix_unconfirmed").len(), 2);
     assert_eq!(store.unconfirmed().unwrap(), 0);
     assert!(
@@ -597,7 +597,7 @@ fn a_count_of_unconfirmed_sources_that_does_not_read_is_logged_and_audits_none()
     let (p, _) = with_a_run();
     let mut store = journalling(&p, "('unconfirmed', 'three')");
 
-    p.with_context(&DEV, |ctx| finish(ctx, &mut store));
+    p.with_context(&DEV, |ctx| finish(ctx, &mut store, &mut Vec::new()));
 
     assert!(counted(&p, "transcript_prefix_unconfirmed").is_empty());
     assert_eq!(
@@ -990,5 +990,7 @@ fn a_full_address_of_the_writer_s_own_room_is_purged_and_each_kind_kept_is_audit
 }
 
 mod copies;
-mod prompt_commitments;
+pub(crate) mod prompt_commitments;
 mod scopes;
+
+mod backups;

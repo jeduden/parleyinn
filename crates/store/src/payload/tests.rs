@@ -283,7 +283,10 @@ fn a_file_that_cannot_be_removed_says_why() {
 fn each_payload_is_named_once_whole_or_temporary_and_no_other_file_is() {
     let dir = TempDir::new().unwrap();
     let store = Payloads::new(dir.path().join("payloads"), Box::new(OsDisk));
-    assert!(store.names().unwrap().is_empty(), "never made");
+    assert!(
+        store.names_with_temporary().unwrap().is_empty(),
+        "never made"
+    );
     let (whole, left) = (name(&key(1)), name(&key(2)));
     store.write(&whole, b"x").unwrap();
     for file in [
@@ -295,5 +298,42 @@ fn each_payload_is_named_once_whole_or_temporary_and_no_other_file_is() {
         std::fs::write(dir.path().join("payloads").join(file), "x").unwrap();
     }
 
-    assert_eq!(store.names().unwrap(), BTreeSet::from([whole, left]));
+    assert_eq!(
+        store.names_with_temporary().unwrap(),
+        BTreeSet::from([whole, left])
+    );
+}
+
+#[test]
+fn the_payloads_held_are_listed_by_name_without_temporary_files() {
+    let dir = TempDir::new().unwrap();
+    let payloads = Payloads::new(dir.path().join("payloads"), Box::new(OsDisk));
+    assert_eq!(payloads.names().unwrap(), Vec::<String>::new());
+    let held = [name(&key(1)), name(&key(2))];
+    for name in &held {
+        payloads.write(name, b"content").unwrap();
+    }
+    std::fs::write(
+        dir.path()
+            .join("payloads")
+            .join(format!(".tmp-{}", name(&key(3)))),
+        "a crash left this",
+    )
+    .unwrap();
+
+    let mut names = payloads.names().unwrap();
+
+    names.sort();
+    let mut held = held.to_vec();
+    held.sort();
+    assert_eq!(names, held);
+}
+
+#[test]
+fn a_payload_store_that_cannot_be_listed_says_why() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("payloads"), "no directory").unwrap();
+    let payloads = Payloads::new(dir.path().join("payloads"), Box::new(OsDisk));
+
+    assert!(payloads.names().is_err());
 }

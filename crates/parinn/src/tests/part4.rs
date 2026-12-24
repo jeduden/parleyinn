@@ -82,6 +82,14 @@ fn ingest_says_when_it_cannot_audit_a_path_outside_the_roots() {
     );
 }
 
+/// Breaks the chain of `p`'s audit log at its first entry; a log with
+/// more of them still takes an append.
+pub(crate) fn break_audit_chain(p: &Process) {
+    let file = p.parinn_home().join("audit/audit-000001.jsonl");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replacen("\"entry\":1", "\"entry\":7", 1)).unwrap();
+}
+
 /// Every audit entry the home at `p` holds, as text.
 pub(crate) fn audit_text(p: &Process) -> String {
     let dir = p.parinn_home().join("audit");
@@ -406,7 +414,8 @@ fn ingest_puts_a_line_above_the_configured_payload_threshold_in_the_payload_stor
 #[test]
 fn verify_of_a_home_whose_first_start_was_cut_short_before_it_recorded_exits_0() {
     use key::key_store::Entry;
-    use key::signing::{DeviceKey, RecoveryKey, SeatKey};
+    use key::recovery_key::RecoveryKey;
+    use key::signing::{DeviceKey, SeatKey};
     let p = Process::new();
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
     home.create().unwrap();

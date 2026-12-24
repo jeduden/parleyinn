@@ -8,6 +8,13 @@ use serde_json::Value;
 use super::*;
 use crate::hook_handlers::tests::{hook, prompt_matched_twice, user_prompt_submit};
 
+/// Has the person make a backup of the home.
+pub(crate) fn back_up(p: &Process) {
+    let dir = p.dir.path().join("copy");
+    let (code, _, err) = p.invoke(&["backup", "create", dir.to_str().unwrap()], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+}
+
 /// PRV-08: the row of an erased prompt commitment is not damage. A line
 /// that repeats its prompt id later is recorded as the conflict it is.
 #[test]
@@ -44,7 +51,8 @@ fn a_line_repeating_a_purged_prompt_s_id_is_ingested_as_a_conflict_and_the_recor
 }
 
 /// SEC-31: a prompt commitment recorded inside the time window goes with
-/// its key, whether or not a line was ever matched to it.
+/// its key, whether or not a line was ever matched to it. No backup is
+/// named, as none ever holds one (PRV-08).
 #[test]
 fn a_time_window_holding_only_a_prompt_commitment_erases_it_and_the_audit_log_counts_it() {
     let mut p = Process::new();
@@ -52,6 +60,7 @@ fn a_time_window_holding_only_a_prompt_commitment_erases_it_and_the_audit_log_co
         user_prompt_submit(p, "s1", "p1", "hello")
     });
     p.invoke(&["risk-acceptance", "record"], &DEV);
+    back_up(&p);
     let window = ["purge", "--before", "2100-01-01"];
 
     let (code, out, err) = p.invoke(&window, &DEV);

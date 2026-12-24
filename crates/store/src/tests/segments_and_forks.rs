@@ -217,6 +217,21 @@ fn set_segment_version(store: &Store, first: i64, version: i64) {
 }
 
 #[test]
+fn a_segment_of_an_older_format_version_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.append(writer(1), &new_events(1)).unwrap();
+    set_segment_version(&store, 1, 0);
+
+    let err = store.log(writer(1)).unwrap_err();
+
+    assert!(
+        matches!(&err, StoreError::UnsupportedSegment(s) if s.format_version == 0),
+        "{err}"
+    );
+}
+
+#[test]
 fn a_segment_of_an_unsupported_format_version_is_refused_named_and_left_unchanged() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);

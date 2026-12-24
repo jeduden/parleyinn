@@ -25,7 +25,10 @@ impl Store {
     /// under way writes.
     pub(super) fn unnamed_payloads(&self) -> Result<Unnamed, StoreError> {
         let newest = scan::newest(&self.conn)?;
-        let mut names = self.payloads.names().map_err(StoreError::Io)?;
+        let mut names = self
+            .payloads
+            .names_with_temporary()
+            .map_err(StoreError::Io)?;
         remove_named(&self.conn, &mut names, 0)?;
 
         Ok(Unnamed { names, newest })

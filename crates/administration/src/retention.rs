@@ -278,7 +278,8 @@ pub struct Applied {
 /// purges every range and prompt commitment the policies have aged out,
 /// in one purge of the node's own whose tombstones name each range's
 /// policy (SEC-22, SEC-31). With no policy it does nothing: the default
-/// policy keeps everything (REC-15).
+/// policy keeps everything (REC-15). It adds what it did to `applied` as
+/// it goes, so that a range refused before a failure is still reported.
 ///
 /// # Errors
 ///
@@ -290,10 +291,10 @@ pub fn apply(
     policies: &[Policy],
     now: u64,
     entropy: &mut dyn Entropy,
-) -> Result<Applied, AdminError> {
-    let mut applied = Applied::default();
+    applied: &mut Applied,
+) -> Result<(), AdminError> {
     if policies.is_empty() {
-        return Ok(applied);
+        return Ok(());
     }
     mark(store, node, now, entropy)?;
     let mut plans = Vec::new();
@@ -308,7 +309,7 @@ pub fn apply(
     }
     let aged = aged_prompt_commitments(store, policies, now)?;
     if plans.is_empty() && aged.is_empty() {
-        return Ok(applied);
+        return Ok(());
     }
     let mut behind: BTreeSet<String> = aged.iter().map(|(_, p)| p.key.clone()).collect();
     behind.extend(plans.iter().filter_map(|p| p.tombstone.policy.clone()));
@@ -317,7 +318,7 @@ pub fn apply(
     applied.purged = Some(done);
     applied.behind = behind.into_iter().collect();
 
-    Ok(applied)
+    Ok(())
 }
 
 #[cfg(test)]
