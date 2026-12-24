@@ -73,9 +73,7 @@ impl Store {
             .append_chunk(&tx, writer, std::slice::from_ref(act), true)?
             .first()
             .copied();
-        if let Some(address) = address {
-            owe(&tx, address, owed)?;
-        }
+        address.map(|act| owe(&tx, act, owed)).transpose()?;
         tx.commit()?;
 
         Ok(address)

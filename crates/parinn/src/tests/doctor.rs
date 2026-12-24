@@ -110,3 +110,21 @@ fn doctor_names_each_act_owed_its_audit_entry_until_the_next_act_writes_it() {
     assert_eq!(acts.len(), 4, "one entry for each act: {acts:?}");
     assert_eq!(acts[1..3], [first[0].clone(), second[0].clone()]);
 }
+
+#[test]
+fn doctor_fails_on_an_owed_entry_whose_act_it_cannot_read() {
+    let p = Process::new();
+    p.invoke(&["pin", "add", "Run the tests"], &DEV);
+    break_the_audit_log(&p);
+    p.invoke(&["pin", "add", "Ask first"], &DEV);
+    mend_the_audit_log(&p);
+    rusqlite::Connection::open(p.parinn_home().join("store.db"))
+        .unwrap()
+        .execute("UPDATE audit_outbox SET act = 'nowhere'", [])
+        .unwrap();
+
+    let (code, out, err) = p.invoke(&["doctor"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.contains("act of an owed audit entry"), "{err}");
+}
