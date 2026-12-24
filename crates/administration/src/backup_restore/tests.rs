@@ -174,7 +174,7 @@ impl Fixture {
 
     /// Takes the principal act `act` here.
     pub(super) fn act(&mut self, act: &Act) -> Address {
-        record(&mut self.store, &self.node, act, &mut OsEntropy).unwrap()
+        record(&mut self.store, &self.node, act, &[], &mut OsEntropy).unwrap()
     }
 
     /// Pins `text` here, with the pin type `pin_type`.
@@ -227,7 +227,7 @@ impl Fixture {
             &mut self.store,
             &self.node,
             plans,
-            Some(act),
+            Some((act, Vec::new())),
             &mut OsEntropy,
         );
 

@@ -29,6 +29,7 @@ mod integrity;
 mod long_line;
 mod merge;
 mod origin;
+mod outbox;
 pub mod payload;
 mod purge;
 mod recall;
@@ -65,6 +66,7 @@ pub use hook::{
 };
 use insert::{Body, Inserts};
 pub use long_line::{HeldContent, HeldLine, LongText};
+pub use outbox::{Owed, Owing};
 pub use payload::{Disk, OsDisk, PayloadReference, Payloads};
 pub use purge::{Erase, Finished, Purged};
 pub use recall::{EventFacts, HeldHash, RangeEvent, RecallReach, Stats};

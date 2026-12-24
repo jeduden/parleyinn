@@ -332,7 +332,7 @@ fn fixture() -> Fixture {
 
 impl Fixture {
     fn act(&mut self, act: &Act) {
-        record(&mut self.store, &self.node, act, &mut OsEntropy).unwrap();
+        record(&mut self.store, &self.node, act, &[], &mut OsEntropy).unwrap();
     }
 
     fn pin(&mut self, text: &str) {
