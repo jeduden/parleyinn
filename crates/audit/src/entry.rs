@@ -115,6 +115,10 @@ pub enum Counter {
     /// algorithm, or one not registered or not implemented, or its
     /// signature list lacks one (ADR-2612061900, I6).
     AlgorithmRefused,
+    /// The node could not start, for a cause with no counter of its own:
+    /// its store could not be opened or read, say, or holds no device
+    /// seat the home's device key certified (OPS-01, I6).
+    NodeStartFailed,
     /// A transcript source shrank or its consumed prefix changed, and a
     /// new transcript generation started (REC-07).
     NewTranscriptGeneration,
@@ -365,6 +369,7 @@ impl Counter {
             Self::DeviceKeyMissing => "device_key_missing",
             Self::KeyStoreUnavailable => "key_store_unavailable",
             Self::AlgorithmRefused => "algorithm_refused",
+            Self::NodeStartFailed => "node_start_failed",
             Self::NewTranscriptGeneration => "new_transcript_generation",
             Self::RepeatConflicts => "repeat_conflicts",
             Self::RepeatOwnerChosen => "repeat_owner_chosen",

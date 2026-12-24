@@ -1,7 +1,7 @@
 //! The parinn tests of a node that cannot start: whatever starts it says
-//! why, and audits and counts it once (OPS-01, I6).
+//! why, logs it, and audits and counts it once (OPS-01, I6).
 
-use super::part4::store_sql;
+use super::part4::{audit_text, store_sql};
 use super::*;
 
 /// Ingests one line in `p`, which starts its node.
@@ -53,6 +53,130 @@ fn untagged_device_key(p: &Process) {
     let key = p.parinn_home().join("keys/device.key");
     let tagged = std::fs::read_to_string(&key).unwrap();
     std::fs::write(&key, tagged.replace("ed25519:", "")).unwrap();
+}
+
+fn unread_seats(p: &Process) {
+    store_sql(p, "UPDATE seats SET room = 'no room'");
+}
+
+fn no_store(p: &Process) {
+    std::fs::remove_file(p.parinn_home().join("store.db")).unwrap();
+}
+
+/// Leaves a refused segment whose row the start itself spoils as it
+/// records the refusal, so its own look for refused segments then fails.
+fn segment_spoilt_meanwhile(p: &Process) {
+    store_sql(
+        p,
+        "UPDATE segments SET format_version = 99 WHERE writer IN
+             (SELECT writer FROM events WHERE kind = 'transcript_line');
+         CREATE TRIGGER spoil AFTER INSERT ON events WHEN NEW.kind = 'segment_refusal'
+         BEGIN UPDATE segments SET format_version = -1 WHERE format_version = 99; END",
+    );
+}
+
+/// Each damage a start fails for with no counter of its own, and why.
+const FAILURES: [(Damage, &str); 4] = [
+    (junk_store, "the store: file is not a database"),
+    (unread_seats, "the store is corrupt: "),
+    (segment_spoilt_meanwhile, "the store is corrupt: "),
+    (
+        no_store,
+        "the home holds a device key but the store no device seat it certified",
+    ),
+];
+
+/// The one entry of a failed start.
+fn failed_start() -> [(String, String, String); 1] {
+    let entry = ["failed", "node_start_failed", "the node could not start"];
+
+    [entry.map(str::to_owned).into()]
+}
+
+#[test]
+fn an_ingest_that_cannot_start_the_node_says_why_and_counts_it_once() {
+    for (damage, why) in FAILURES {
+        let p = started();
+        damage(&p);
+
+        let (code, out, err) = ingest(&p);
+
+        assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
+        let said = err.lines().last().unwrap_or_default();
+        assert!(said.starts_with(&format!("parinn ingest: {why}")), "{err}");
+        assert_eq!(starts(&p), failed_start(), "{err}");
+    }
+}
+
+/// The MCP server, a recall, a principal act and whatever else starts the
+/// node leave one entry each time it cannot start.
+#[test]
+fn every_command_that_starts_the_node_counts_a_failed_start_once() {
+    let commands: [&[&str]; 8] = [
+        &["mcp"],
+        &["event", "search", "alpha"],
+        &["quarantine", "list"],
+        &["quarantine", "add", "--run", "r"],
+        &["counter", "ack"],
+        &["pin", "list"],
+        &["repository", "bind"],
+        &["uninstall"],
+    ];
+    for (damage, why) in FAILURES {
+        let p = started();
+        damage(&p);
+        let mut expected = Vec::new();
+
+        for command in commands {
+            let (code, _, err) = p.invoke(command, &DEV);
+            expected.extend(failed_start());
+
+            assert_eq!(code, EXIT_FAILURE, "{command:?}: {err}");
+            assert!(err.contains(why), "{command:?}: {err}");
+            assert_eq!(starts(&p), expected, "{command:?}: {err}");
+        }
+    }
+}
+
+#[test]
+fn why_a_node_could_not_start_is_in_the_log_and_not_in_the_audit_entry() {
+    for (damage, why) in FAILURES {
+        let p = started();
+        damage(&p);
+
+        log_with(&p, None, || {
+            ingest(&p);
+        });
+
+        let mut logged = logged_lines(&p);
+        logged.retain(|line| line["msg"] == "node start failed");
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        assert_eq!(logged[0]["level"], "warn");
+        let cause = logged[0]["fields"]["cause"].as_str().unwrap();
+        assert!(cause.starts_with(why), "{cause}");
+        assert!(!audit_text(&p).contains(why), "{why}");
+    }
+}
+
+#[test]
+fn a_failed_start_the_audit_log_cannot_take_is_said() {
+    let said = [
+        (junk_store as Damage, "; audit the node's start: "),
+        (unread_seats, "parinn: audit the node's start: "),
+    ];
+    for (damage, unaudited) in said {
+        let p = started();
+        damage(&p);
+        let audit_dir = p.parinn_home().join("audit");
+        let _ = std::fs::remove_dir_all(&audit_dir);
+        std::fs::write(&audit_dir, "").unwrap();
+        set_mode(&audit_dir, 0o600);
+
+        let (code, _, err) = ingest(&p);
+
+        assert_eq!(code, EXIT_FAILURE, "{err}");
+        assert!(err.contains(unaudited), "{err}");
+    }
 }
 
 #[test]
