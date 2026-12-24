@@ -11,6 +11,18 @@ use store::{IngestedRun, NewEvent, Observation, PromptCommitment};
 /// Has `store` hold a prompt commitment of `id` in `session`, its hook
 /// run at `at`.
 pub(crate) fn prompted(store: &mut Store, session: &str, id: &str, at: u64) {
+    held(store, session, id, Some(id), at);
+}
+
+/// Has `store` hold a prompt commitment of `id` in `session` that no hook
+/// observation dates, as no hook leaves one.
+pub(crate) fn undated(store: &mut Store, session: &str, id: &str) {
+    held(store, session, id, None, 0);
+}
+
+/// Has `store` hold a prompt commitment of `id` in `session` with a hook
+/// observation run at `at` that names the prompt `observed`.
+fn held(store: &mut Store, session: &str, id: &str, observed: Option<&str>, at: u64) {
     let observation = Observation {
         hook: "UserPromptSubmit".to_owned(),
         harness_session: session.to_owned(),
@@ -18,7 +30,7 @@ pub(crate) fn prompted(store: &mut Store, session: &str, id: &str, at: u64) {
         cwd: String::new(),
         offset: None,
         source: None,
-        prompt_id: Some(id.to_owned()),
+        prompt_id: observed.map(str::to_owned),
         attended: true,
         ancestry: None,
         harness: None,
@@ -66,18 +78,19 @@ fn a_scope_takes_the_prompt_commitments_recorded_inside_it() {
     ] {
         prompted(&mut f.store, session, id, at);
     }
+    undated(&mut f.store, "inside", "p4");
     let ids = |scope: Scope, writers: &[WriterId]| -> Vec<String> {
         let names = inside(&f.store, &scope, writers).unwrap();
         names.into_iter().map(|(_, id)| id).collect()
     };
 
     let room = Scope::Room(RoomId::derive(&[1; 32], &[1; 16]));
-    assert_eq!(ids(room, &[subagent, main]), ["p1", "p2"]);
+    assert_eq!(ids(room, &[subagent, main]), ["p1", "p2", "p4"]);
     let none: [&str; 0] = [];
     assert_eq!(ids(Scope::Writer(subagent), &[subagent]), none, "no prompt");
     let before = Scope::before("1970-01-01T00:00:20Z").unwrap();
     assert_eq!(ids(before, &[]), ["p1"], "the one before the window ends");
-    let all = ["p1", "p2", "p3"];
+    let all = ["p1", "p2", "p4", "p3"];
     assert_eq!(ids(Scope::Provenance(Provenance::User), &[]), all);
     assert_eq!(ids(Scope::Provenance(Provenance::Web), &[]), none);
 }

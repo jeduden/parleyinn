@@ -1,7 +1,7 @@
 use super::*;
 use crate::home::Home;
 use crate::node_identity::IdentitySource;
-use crate::purge::prompts::tests::{prompted, recorded_by};
+use crate::purge::prompts::tests::{prompted, recorded_by, undated};
 use key::random::OsEntropy;
 use testkit::TempDir;
 
@@ -518,13 +518,17 @@ fn a_user_policy_takes_the_prompt_commitments_older_than_its_window_in_its_room(
     let mut f = fixture();
     let (here, other) = (f.node.personal_room(), RoomId::derive(&[8; 32], &[8; 16]));
     recorded_by(&mut f.store, f.ingest.writer, "here", None);
+    let unseated = WriterId::derive(&[7; 32]);
+    recorded_by(&mut f.store, unseated, "unseated", None);
     for (session, id, at) in [
         ("here", "old", T0),
         ("here", "young", T0 + 2 * DAY),
         ("nowhere", "unknown", T0),
+        ("unseated", "roomless", T0),
     ] {
         prompted(&mut f.store, session, id, at);
     }
+    undated(&mut f.store, "here", "undated");
     let ids = |policies: &[Policy]| -> Vec<String> {
         let aged = aged_prompt_commitments(&f.store, policies, T0 + 3 * DAY).unwrap();
         aged.into_iter().map(|((_, id), _)| id).collect()
@@ -534,13 +538,19 @@ fn a_user_policy_takes_the_prompt_commitments_older_than_its_window_in_its_room(
         ..policy(class, days)
     };
 
-    assert_eq!(ids(&[policy(Provenance::User, 1)]), ["old", "unknown"]);
+    let every = ids(&[policy(Provenance::User, 1)]);
+    assert_eq!(every, ["old", "unknown", "roomless"], "none without a time");
     assert_eq!(ids(&[of(here, Provenance::User, 1)]), ["old"]);
     let none: [&str; 0] = [];
     assert_eq!(ids(&[of(other, Provenance::User, 1)]), none);
     assert_eq!(ids(&[policy(Provenance::Web, 1)]), none);
     let both = [policy(Provenance::User, 1), of(here, Provenance::User, 9)];
-    assert_eq!(ids(&both), ["unknown"], "the room's own policy covers it");
+    let roomless = ["unknown", "roomless"];
+    assert_eq!(
+        ids(&both),
+        roomless,
+        "the room's own policy covers the rest"
+    );
 }
 
 /// SEC-31: a prompt commitment ages like the prompt it commits to, also

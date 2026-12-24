@@ -226,7 +226,10 @@ pub fn aged(
 /// the policy that did: those older than the window of the policy
 /// covering the `user` class, which is what they commit to, in the room
 /// the main run of its harness session is in, or in every room when no
-/// ingest has recorded that run (SEC-31).
+/// ingest has recorded that run or its writer holds no seat (SEC-31).
+/// The store holds a prompt commitment in one transaction with the hook
+/// observation that dates it and deletes neither, so one without a time
+/// is damage: it has no age, and stays until a purge by scope takes it.
 fn aged_prompt_commitments<'a>(
     store: &Store,
     policies: &'a [Policy],
@@ -241,12 +244,12 @@ fn aged_prompt_commitments<'a>(
     let everywhere = policies
         .iter()
         .find(|p| p.room.is_none() && p.class == Provenance::User);
-    let covering_session = |session: &str| match sessions.get(session) {
-        Some(writers) => writers
-            .iter()
-            .filter_map(|w| rooms.get(w))
-            .find_map(|room| covering(policies, *room, &Provenance::User)),
-        None => everywhere,
+    let covering_session = |session: &str| {
+        let main = sessions.get(session).into_iter().flatten();
+
+        main.filter_map(|w| rooms.get(w))
+            .find_map(|room| covering(policies, *room, &Provenance::User))
+            .or(everywhere)
     };
     let aged = store
         .held_prompt_commitments()?
