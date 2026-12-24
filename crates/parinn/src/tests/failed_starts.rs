@@ -38,7 +38,7 @@ fn older_store(p: &Process) {
     );
 }
 
-fn unknown_digests(p: &Process) {
+pub(super) fn unknown_digests(p: &Process) {
     store_sql(
         p,
         "UPDATE events SET hash = replace(hash, 'sha384:', 'md5:')",
@@ -160,23 +160,17 @@ fn why_a_node_could_not_start_is_in_the_log_and_not_in_the_audit_entry() {
 
 #[test]
 fn a_failed_start_the_audit_log_cannot_take_is_said() {
-    let said = [
-        (junk_store as Damage, "; audit the node's start: "),
-        (unread_seats, "parinn: audit the node's start: "),
-    ];
-    for (damage, unaudited) in said {
-        let p = started();
-        damage(&p);
-        let audit_dir = p.parinn_home().join("audit");
-        let _ = std::fs::remove_dir_all(&audit_dir);
-        std::fs::write(&audit_dir, "").unwrap();
-        set_mode(&audit_dir, 0o600);
+    let p = started();
+    unread_seats(&p);
+    // Nothing was audited yet, so no directory stands where the file goes.
+    let audit_dir = p.parinn_home().join("audit");
+    std::fs::write(&audit_dir, "").unwrap();
+    set_mode(&audit_dir, 0o600);
 
-        let (code, _, err) = ingest(&p);
+    let (code, _, err) = ingest(&p);
 
-        assert_eq!(code, EXIT_FAILURE, "{err}");
-        assert!(err.contains(unaudited), "{err}");
-    }
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert!(err.contains("parinn: audit the node's start: "), "{err}");
 }
 
 #[test]

@@ -1,7 +1,8 @@
 //! The parinn tests, part six: the refusals of a key or signature for
-//! its signature algorithm.
+//! its signature algorithm, and of a stored digest for its hash.
 
 use super::*;
+use failed_starts::unknown_digests;
 use part4::{audit_text, store_sql};
 
 /// What each refusal of an older format tells the person to do.
@@ -101,6 +102,23 @@ fn a_start_on_a_classical_recovery_key_digest_is_refused_and_counted() {
          DROP TABLE kept",
     );
     assert_eq!(counted(&p), 1);
+}
+
+#[test]
+fn verify_refuses_and_counts_a_digest_of_a_hash_the_store_does_not_record() {
+    let p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript(CLEAN_LINE)], &DEV);
+    unknown_digests(&p);
+
+    let (code, _, err) = p.invoke(&["verify"], &DEV);
+
+    assert_eq!(code, EXIT_INTEGRITY, "{err}");
+    assert!(err.contains("a digest of an unknown hash"), "{err}");
+    let detail = "a stored digest of the record is of a hash the store does not record";
+    assert_eq!(
+        unread_acts::counted(&p, "digest_refused"),
+        [("verify".to_owned(), detail.to_owned())]
+    );
 }
 
 #[test]

@@ -307,9 +307,9 @@ fn a_tombstone_shows_the_reason_it_recorded_and_a_word_it_does_not_know_is_refus
 }
 
 /// Whether later events exist is asked of the store, whose failure is
-/// neither the log's end nor a gap.
+/// neither the writer log's end nor a missing range.
 #[test]
-fn a_log_whose_last_event_cannot_be_read_is_a_failed_read() {
+fn a_writer_log_whose_last_event_cannot_be_read_is_a_failed_read() {
     let f = crate::tests::fixture();
     let server = f.server();
     f.sql("ALTER TABLE events RENAME TO moved");
@@ -322,5 +322,9 @@ fn a_log_whose_last_event_cannot_be_read_is_a_failed_read() {
     };
     assert_eq!(what, Unread::Record);
     assert!(cause.contains("no such table"), "{cause}");
-    assert!(server.take_notes().is_empty(), "the answer notes it");
+    let notes = server.take_notes();
+    assert!(
+        notes.is_empty(),
+        "end_of_log notes nothing: the answer does"
+    );
 }
