@@ -633,3 +633,46 @@ fn a_device_seat_that_does_not_read_on_fails_the_key_set_s_refresh() {
     spoil(&held, "DELETE FROM events WHERE provenance = 'x'");
     assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 0);
 }
+
+#[test]
+fn a_writer_read_before_its_seat_is_certified_is_read_once_it_is() {
+    let mut held = Held::reported();
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let writer = WriterId::derive(key.public().as_bytes());
+    let line = NewEvent {
+        kind: EventKind::TranscriptLine,
+        provenance: Provenance::Structural,
+        content: json!({"line": 1, "text": "{\"sessionId\":\"s\"}"}),
+        commitment_key: CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    held.store.append(writer, &[line]).unwrap();
+    let mut tracker = Tracker::default();
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    let first = tracker.cost();
+
+    held.node
+        .certify_run_seat(&mut held.store, &key, &mut OsEntropy)
+        .unwrap();
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    // Its certificate is in the device seat, which gained; the writer
+    // itself gained nothing since.
+    assert_eq!(tracker.cost().events_read, first.events_read + 1);
+}
+
+#[test]
+fn a_writer_of_no_run_of_this_node_is_not_looked_up_until_something_gains() {
+    let mut peer = Held::reported();
+    peer.record(&mut Tracker::default(), "s", &mut OsEntropy)
+        .unwrap();
+    let mut held = Held::new();
+    held.take(&peer);
+    let mut tracker = Tracker::default();
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    let first = tracker.cost();
+
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    assert_eq!(tracker.cost(), first);
+}

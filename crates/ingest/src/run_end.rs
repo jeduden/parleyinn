@@ -398,8 +398,17 @@ fn marked(event: &Stored) -> (Seq, Marks) {
 pub struct Tracker {
     index: Index,
     keys: Option<KeySet>,
-    /// Whether each writer seen to gain is of a run of this node's own.
-    own: BTreeMap<WriterId, bool>,
+    /// The writers found to be of a run of this node's own, and the
+    /// device seats' writers: what a seat is never changes once it is one
+    /// of these.
+    own: BTreeSet<WriterId>,
+    devices: BTreeSet<WriterId>,
+    /// The writers seen to gain that are neither, so far: a seat or a
+    /// certificate record not yet read may still make one a run's of this
+    /// node, so they are asked again when a device seat gains (I10).
+    unsettled: BTreeSet<WriterId>,
+    /// The writers found to be of this node's own runs and not yet read.
+    unread_own: BTreeSet<WriterId>,
     /// The writers left unread until their harness session is asked for.
     parked: BTreeMap<String, BTreeSet<WriterId>>,
     /// The store read up to, as [`Store::writers_since`] tells it.
@@ -438,8 +447,9 @@ impl Tracker {
         self.classify(store, node_key, &grown)?;
         let mut writers: BTreeSet<WriterId> = grown
             .into_iter()
-            .filter(|w| self.own.get(w) == Some(&true))
+            .filter(|w| self.own.contains(w))
             .collect();
+        writers.extend(&self.unread_own);
         for session in harness_sessions {
             writers.extend(self.parked.get(session).into_iter().flatten());
         }
@@ -450,30 +460,43 @@ impl Tracker {
             self.parked.remove(session);
         }
         // Only now, so a failed read asks for the same writers again.
+        self.unread_own.clear();
         self.cursor = cursor;
 
         Ok(())
     }
 
-    /// Finds out which writers of `grown` not seen before are of this
-    /// node's own runs. The key set is loaded once, then only reads what
-    /// its device seat gained, unless a device seat is new.
+    /// Finds out which writers of `grown`, and, once a device seat
+    /// gained, which of those still unsettled, are of this node's own
+    /// runs. The key set is loaded once, then only reads what its device
+    /// seat gained, unless a device seat is new.
     fn classify(
         &mut self,
         store: &Store,
         node_key: &PublicKey,
         grown: &[WriterId],
     ) -> Result<(), StoreError> {
+        let mut device_gained = grown.iter().any(|w| self.devices.contains(w));
         let mut seats = Vec::new();
-        for writer in grown.iter().filter(|w| !self.own.contains_key(w)) {
-            seats.push((*writer, store.seat(*writer)?));
-        }
-        if seats.is_empty() {
-            return Ok(());
+        for writer in grown {
+            if self.own.contains(writer) || self.devices.contains(writer) {
+                continue;
+            }
+            let seat = store.seat(*writer)?;
+            device_gained |= seat.as_ref().is_some_and(is_device_seat);
+            seats.push((*writer, seat));
         }
         let new_device = seats
             .iter()
             .any(|(_, s)| s.as_ref().is_some_and(is_device_seat));
+        if device_gained {
+            for writer in self.unsettled.iter().filter(|w| !grown.contains(w)) {
+                seats.push((*writer, store.seat(*writer)?));
+            }
+        }
+        if seats.is_empty() {
+            return Ok(());
+        }
         let keys = match self.keys.take() {
             Some(mut keys) if !new_device => {
                 keys.refresh(store)?;
@@ -485,8 +508,20 @@ impl Tracker {
             }
         };
         for (writer, seat) in seats {
-            let own = seat.is_some_and(|s| keys.is_own_run(&s));
-            self.own.insert(writer, own);
+            match seat {
+                Some(seat) if is_device_seat(&seat) => {
+                    self.devices.insert(writer);
+                }
+                Some(seat) if keys.is_own_run(&seat) => {
+                    self.own.insert(writer);
+                    self.unread_own.insert(writer);
+                }
+                _ => {
+                    self.unsettled.insert(writer);
+                    continue;
+                }
+            }
+            self.unsettled.remove(&writer);
         }
         self.keys = Some(keys);
 
