@@ -35,12 +35,8 @@ const NAMED: [(&[&str], &[&str], &[&str]); 3] = [
             "test-engineer-integration",
             "test-engineer-end-to-end",
         ],
-        &["test-pyramid", "specialist-findings"],
-        &[
-            "**Unit:** the tests beside the code",
-            "## What a finding says",
-            "## How you answer",
-        ],
+        &["specialist-findings"],
+        &["## What a finding says", "## How you answer"],
     ),
 ];
 

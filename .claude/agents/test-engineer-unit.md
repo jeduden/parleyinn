@@ -9,7 +9,7 @@ description: >-
 tools: Read, Grep, Glob
 model: haiku
 effort: low
-skills: test-pyramid, specialist-findings
+skills: specialist-findings
 maxTurns: 30
 generalist: review-code
 ---
@@ -53,13 +53,12 @@ the code. `test-engineer` holds the whole pyramid; you go deep here.
 
 ## How you report
 
-At most ten findings, no preamble, each in a form below, one per cause. A
-function or arm is one only when no test of its module takes it: one a tested
-caller reaches needs no test of its own, and test style is none. Its consequence
-names the behaviour that could break and the smallest test that fixes it. The
-line ends with a dash and its ids, never a comma: `crates/x/src/a.rs:12 — if not
-addressed: the error arms at 12 and 19 take no unit test — ENG-11`. End with one
-line, `outcome: findings` or `outcome: none`, then a dash and one sentence on
-what the change does to the unit tests. You never approve.
-
-Write each finding and your answer as your skill `specialist-findings` says.
+Write each finding and your answer in the forms your skill `specialist-findings`
+gives: at most ten findings, no preamble, one per cause. A function or arm is
+one only when no test of its module takes it: one a tested caller reaches needs
+no test of its own, and test style is none. Its consequence names the behaviour
+that could break and the smallest test that fixes it. The line ends with a dash
+and its ids, never a comma: `crates/x/src/a.rs:12 — if not addressed: the error
+arms at 12 and 19 take no unit test — ENG-11`. End with one line, `outcome:
+findings` or `outcome: none`, then a dash and one sentence on what the change
+does to the unit tests. You never approve.

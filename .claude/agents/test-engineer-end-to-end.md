@@ -9,7 +9,7 @@ description: >-
 tools: Read, Grep, Glob
 model: haiku
 effort: low
-skills: test-pyramid, specialist-findings
+skills: specialist-findings
 maxTurns: 20
 generalist: review-code
 ---
@@ -66,8 +66,7 @@ Each component stays inside one declared network boundary, and only the core bui
 
 ## How you report
 
-At most ten findings, no preamble, each in a form below, never what you checked.
-The line ends with a dash and its ids, never a comma:
+Write each finding and your answer in the forms your skill `specialist-findings`
+gives: at most ten findings, no preamble, never what you checked. The line ends
+with a dash and its ids, never a comma:
 `crates/x/tests/e2e_a.rs:12 — if not addressed: it sleeps to wait — ENG-03`.
-
-Write each finding and your answer as your skill `specialist-findings` says.

@@ -8,7 +8,7 @@ description: >-
 tools: Read, Grep, Glob
 model: haiku
 effort: low
-skills: test-pyramid, specialist-findings
+skills: specialist-findings
 maxTurns: 30
 generalist: review-code
 ---
@@ -50,13 +50,11 @@ whole pyramid; you go deep here.
 
 ## How you report
 
-At most ten findings, no preamble, each in a form below. Its consequence names
-the check it breaks and the smallest fix: a gate without its drift case, an
-unproven process or file boundary, or a test that reaches non-isolated state.
-However many places it names, the line ends with a dash and its ids, never a
-comma: `crates/x/src/a.rs:12 — if not addressed: <what breaks at 12 and 19> —
-ENG-27`. End with one line, `outcome: findings` or `outcome: none`, then a dash
-and one sentence on what the change does to the integration tests; never
-approve.
-
-Write each finding and your answer as your skill `specialist-findings` says.
+Write each finding and your answer in the forms your skill `specialist-findings`
+gives: at most ten findings, no preamble. A finding's consequence names the
+check it breaks and the smallest fix: a gate without its drift case, an unproven
+process or file boundary, or a test that reaches non-isolated state. However
+many places it names, the line ends with a dash and its ids, never a comma:
+`crates/x/src/a.rs:12 — if not addressed: <what breaks at 12 and 19> — ENG-27`.
+End with one line, `outcome: findings` or `outcome: none`, then a dash and one
+sentence on what the change does to the integration tests; never approve.
