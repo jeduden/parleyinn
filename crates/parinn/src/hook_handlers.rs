@@ -411,7 +411,7 @@ impl<'j> Recording<'j> {
             .then(|| Store::open(&self.home.store()).and_then(Store::without_checkpoint_on_close))
             .transpose()
             .map_err(|e| self.unopened(&e))?;
-        let Some(acts) = self.acts_while_capturing(opened.as_ref()) else {
+        let Some(acts) = self.acts_while_capturing(opened.as_ref())? else {
             return Ok(());
         };
         let in_force = settings::in_force_loaded(loaded, &acts);

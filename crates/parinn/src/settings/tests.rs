@@ -8,7 +8,7 @@ use record::id::Seq;
 use serde_json::json;
 
 use super::*;
-use crate::tests::{DEV, Process, audited};
+use crate::tests::{DEV, Process, audited, store_sql};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 fn accept(settings: serde_json::Value) -> Recorded {
@@ -259,7 +259,7 @@ fn recorded_acts_reports_a_store_whose_node_is_gone() {
 }
 
 /// What [`acts_and_capture`] reads of `p`'s home.
-fn capture_of(p: &Process) -> (Vec<Recorded>, bool) {
+fn capture_of(p: &Process) -> Result<(Vec<Recorded>, bool), String> {
     let home = p_home(p);
     let store = Store::open(&home.store()).unwrap();
 
@@ -278,7 +278,7 @@ fn capture_is_off_once_uninstall_turned_it_off_with_the_device_key_or_without() 
         let (code, _, err) = p.invoke(args, &DEV);
         assert_eq!(code, EXIT_OK, "{err}");
 
-        let (acts, on) = capture_of(&p);
+        let (acts, on) = capture_of(&p).unwrap();
 
         assert_eq!((acts.len(), on), (read, false), "{args:?}");
     }
@@ -292,35 +292,38 @@ fn capture_is_on_while_no_act_turned_it_off_with_the_device_key_or_without() {
     let home = p_home(&p);
     home.create().unwrap();
     drop(Store::open(&home.store()).unwrap());
-    assert_eq!(capture_of(&p), (Vec::new(), true));
+    assert_eq!(capture_of(&p), Ok((Vec::new(), true)));
 
     p.invoke(&["counter", "ack"], &DEV);
-    let (acts, on) = capture_of(&p);
+    let (acts, on) = capture_of(&p).unwrap();
     assert_eq!((acts.len(), on), (1, true));
 
     std::fs::remove_file(p.parinn_home().join("keys/device.key")).unwrap();
-    assert_eq!(capture_of(&p), (Vec::new(), true));
+    assert_eq!(capture_of(&p), Ok((Vec::new(), true)));
 }
 
-/// I9, I6: what does not read turns nothing off, so a hook handler goes on
-/// and the store it cannot hold in fails counted.
-#[test]
-fn capture_counts_as_on_in_a_store_that_does_not_read() {
-    for table in ["seats", "events"] {
-        let p = Process::new();
-        p.invoke(&["uninstall", "--remove", "device-key"], &DEV);
-        let home = p_home(&p);
-        let store = Store::open(&home.store()).unwrap();
-        assert!(!acts_and_capture(&home, &store).1);
-        rusqlite::Connection::open(home.store())
-            .unwrap()
-            .execute_batch(&format!("DROP TABLE {table}"))
-            .unwrap();
+/// What leaves a store that opens with a device seat whose acts do not
+/// read: its seats' rows, its certificate, or the acts' own.
+pub(crate) const UNREADABLE_ACTS: [&str; 3] = [
+    "UPDATE seats SET certificate = '{'",
+    "UPDATE seats SET certificate = '{}'",
+    "UPDATE events SET content = CAST(x'ff' AS TEXT) WHERE kind = 'principal_act'",
+];
 
-        assert_eq!(
-            acts_and_capture(&home, &store),
-            (Vec::new(), true),
-            "{table}"
-        );
+/// I6: a device seat whose acts do not read may have turned capture off,
+/// so whether it is on is an error to say, never on.
+#[test]
+fn whether_capture_is_on_is_an_error_where_a_device_seat_s_acts_do_not_read() {
+    for uninstall in [&["uninstall"][..], &["uninstall", "--remove", "device-key"]] {
+        for unreadable in UNREADABLE_ACTS {
+            let p = Process::new();
+            p.invoke(uninstall, &DEV);
+            assert!(!capture_of(&p).unwrap().1);
+            store_sql(&p, unreadable);
+
+            let read = capture_of(&p);
+
+            assert!(read.is_err(), "{uninstall:?}, {unreadable}: {read:?}");
+        }
     }
 }

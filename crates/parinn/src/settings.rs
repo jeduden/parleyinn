@@ -5,10 +5,10 @@
 
 use std::path::PathBuf;
 
+use administration::AdminError;
 use administration::act::{Recorded, accepted_settings, acts, capture_is_on, capture_is_on_in};
 use administration::home::Home;
 use administration::node::Node;
-use administration::origin::is_device_seat;
 use audit::entry::{Counter, Kind, Occurrence};
 use configuration::key::{Kind as ValueKind, key};
 use configuration::layer::LayerValues;
@@ -16,6 +16,7 @@ use configuration::source::{CONFIGURATION, repository_configuration};
 use configuration::{
     IgnoredKey, Loaded, Reason, Resolved, Settings, SettingsLayer, Sources, Value, load,
 };
+use key::certificate::{SeatCertificate, SeatKind};
 use serde_json::{Map, json};
 use store::Store;
 
@@ -76,13 +77,23 @@ pub(crate) fn acts_in(home: &Home, store: &Store) -> Result<Vec<Recorded>, Strin
 /// key, as once `parinn uninstall --remove device-key` ran, a home does
 /// not say which device seat is the node's current one, so any that last
 /// turned capture off keeps it off.
-pub(crate) fn acts_and_capture(home: &Home, store: &Store) -> (Vec<Recorded>, bool) {
+///
+/// # Errors
+///
+/// Fails with why when those device seats' acts do not read either, so
+/// that whether capture is on is not known (I6).
+pub(crate) fn acts_and_capture(
+    home: &Home,
+    store: &Store,
+) -> Result<(Vec<Recorded>, bool), String> {
     match acts_in(home, store) {
         Ok(acts) => {
             let on = capture_is_on(&acts);
-            (acts, on)
+            Ok((acts, on))
         }
-        Err(_) => (Vec::new(), on_by_every_device_seat(store)),
+        Err(_) => on_by_every_device_seat(store)
+            .map(|on| (Vec::new(), on))
+            .map_err(|e| e.to_string()),
     }
 }
 
@@ -95,22 +106,23 @@ pub(crate) fn capture_is_on_in_home(ctx: &Context) -> bool {
         let home = ctx.home().ok()?;
         let store = Store::open_read_only_made(&home.store()).ok()??;
 
-        Some(acts_and_capture(&home, &store).1)
+        Some(acts_and_capture(&home, &store).ok()?.1)
     };
 
     read().unwrap_or(true)
 }
 
-/// Whether no device seat of `store` last turned capture off. What does
-/// not read turns nothing off: the caller goes on, and what it holds next
-/// in that store fails counted (I6, I9).
-fn on_by_every_device_seat(store: &Store) -> bool {
-    store
-        .seats()
-        .unwrap_or_default()
-        .iter()
-        .filter(|seat| is_device_seat(seat))
-        .all(|seat| capture_is_on_in(store, seat.writer).unwrap_or(true))
+/// Whether no device seat of `store` last turned capture off. It fails on
+/// a seat whose certificate does not read, which may be a device seat's.
+fn on_by_every_device_seat(store: &Store) -> Result<bool, AdminError> {
+    let mut on = true;
+    for seat in store.seats()? {
+        if SeatCertificate::from_value(&seat.certificate)?.seat_kind == SeatKind::Device {
+            on &= capture_is_on_in(store, seat.writer)?;
+        }
+    }
+
+    Ok(on)
 }
 
 /// The settings the last accepted configuration set, each still a

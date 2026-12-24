@@ -988,4 +988,4 @@ mod refused_stores;
 
 pub(crate) use part2::{audited, junk_store, owner_only_dirs};
 pub(crate) use part3::{log_with, logged_lines, recorded};
-pub(crate) use part4::{audit_text, break_audit_chain};
+pub(crate) use part4::{audit_text, break_audit_chain, store_sql};

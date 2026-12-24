@@ -17,12 +17,22 @@ impl Recording<'_> {
     /// force; none while they turn capture off, so that this handler holds
     /// and audits nothing of its hook input (ADM-02). Before there is a
     /// store no act turned it off.
-    pub(super) fn acts_while_capturing(&self, store: Option<&Store>) -> Option<Vec<Recorded>> {
-        let (acts, on) = store.map_or((Vec::new(), true), |store| {
-            settings::acts_and_capture(self.home, store)
-        });
+    ///
+    /// # Errors
+    ///
+    /// Fails when whether capture is on does not read: the handler may not
+    /// take it as on, so it holds nothing, and counts that (I6).
+    pub(super) fn acts_while_capturing(
+        &self,
+        store: Option<&Store>,
+    ) -> Result<Option<Vec<Recorded>>, &'static str> {
+        let Some(store) = store else {
+            return Ok(Some(Vec::new()));
+        };
+        let (acts, on) = settings::acts_and_capture(self.home, store)
+            .map_err(|_| "whether capture is on could not be read")?;
 
-        on.then_some(acts)
+        Ok(on.then_some(acts))
     }
 
     /// What an opened `store` is owed before this handler holds its own:

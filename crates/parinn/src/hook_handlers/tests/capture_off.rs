@@ -5,6 +5,8 @@ use administration::act::{Act, record};
 use administration::node::Node;
 
 use super::*;
+use crate::settings::tests::UNREADABLE_ACTS;
+use crate::tests::store_sql;
 
 /// How `parinn uninstall` turns capture off: keeping the device key, and
 /// removing it, after which the acts themselves no longer read.
@@ -109,4 +111,48 @@ fn once_capture_is_on_again_a_hook_handler_holds_what_it_observes() {
     let held = held(&p);
     assert_eq!(held.len(), 1, "{held:?}");
     assert_eq!(held[0].observation.harness_session, "s1");
+}
+
+/// I6: where the device seat's acts do not read, `parinn uninstall` may
+/// have turned capture off, so a handler holds nothing, counts that it did
+/// not, and goes on to its restore block, which reads those acts too.
+#[test]
+fn a_hook_handler_that_cannot_read_whether_capture_is_on_holds_nothing_and_counts_it() {
+    for uninstall in UNINSTALLS {
+        for unreadable in UNREADABLE_ACTS {
+            let mut p = Process::new();
+            at_terminal(&p, uninstall);
+            store_sql(&p, unreadable);
+            let before = entries(&p).len();
+
+            let ran = hook(&mut p, "SessionStart", |p| {
+                session_start(p, "s1", "compact")
+            });
+
+            assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
+            assert_eq!(held(&p).len(), 0, "{uninstall:?}, {unreadable}");
+            let audited = entries(&p).split_off(before);
+            let counters: Vec<_> = audited.iter().filter_map(|(c, _)| c.as_deref()).collect();
+            assert_eq!(counters, ["hook_failed", "restore_failed"], "{audited:?}");
+            assert_eq!(audited[0].1, "whether capture is on could not be read");
+        }
+    }
+}
+
+/// The acts of a home whose device key is gone do not read as its node's,
+/// but its device seats' do: while none turned capture off it still holds.
+#[test]
+fn without_its_device_key_a_home_holds_what_a_hook_handler_observes_while_capture_is_on() {
+    let mut p = Process::new();
+    at_terminal(&p, &["counter", "ack"]);
+    fs::remove_file(p.parinn_home().join("keys").join("device.key")).unwrap();
+    let before = entries(&p);
+
+    let ran = hook(&mut p, "SessionStart", |p| {
+        session_start(p, "s1", "startup")
+    });
+
+    assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
+    assert_eq!(held(&p).len(), 1);
+    assert_eq!(entries(&p), before);
 }
