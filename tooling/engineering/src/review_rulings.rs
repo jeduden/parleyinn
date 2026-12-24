@@ -73,7 +73,9 @@ fn text(dir: &Path, rel: &str) -> Result<String, String> {
 
 /// The outcome the review in `dir` wrote, read as the gate reads it.
 fn outcome(dir: &Path) -> Result<ReviewOutcome, String> {
-    review_gate::parse_outcome(&text(dir, review_run::OUTCOME)?).map_err(|e| e.to_string())
+    let text = text(dir, review_run::OUTCOME)?;
+    review_gate::parse_outcome(&text)
+        .map_err(|e| format!("{}: {e}", dir.join(review_run::OUTCOME).display()))
 }
 
 /// Writes the stakeholder's comments `said`, the oldest first, and how

@@ -61,6 +61,37 @@ fn a_job_that_collects_the_comments_after_its_review_or_never_is_named() {
 }
 
 #[test]
+fn an_outcome_that_is_missing_or_does_not_read_is_named_with_why() {
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join(review_run::OUTCOME);
+    let at = file.display();
+
+    assert_eq!(
+        outcome(dir.path()).unwrap_err(),
+        format!("read {at}: No such file or directory (os error 2)")
+    );
+    fs::create_dir(dir.path().join(review_run::REVIEW)).unwrap();
+    fs::write(&file, "{").unwrap();
+    let err = outcome(dir.path()).unwrap_err();
+    let malformed = format!("{at}: review: malformed review outcome: ");
+    assert!(err.starts_with(&malformed), "{err}");
+}
+
+#[test]
+fn rulings_that_cannot_be_written_are_named_with_why() {
+    let dir = TempDir::new().unwrap();
+    let nowhere = dir.path().join("none");
+
+    assert_eq!(
+        rule_on(&nowhere, &[]).unwrap_err(),
+        format!(
+            "write {}/rulings.json: No such file or directory (os error 2)",
+            nowhere.display()
+        )
+    );
+}
+
+#[test]
 fn an_outcome_that_hides_a_handle_or_settles_nothing_is_named() {
     let of = |verdict: &str, severity: &str, body: &str| ReviewOutcome {
         verdict: verdict.to_owned(),
