@@ -233,7 +233,10 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
             selected: scope.as_deref(),
             counter: None,
         };
-        ctx.audit(&said).map_err(unnoted)?;
+        ctx.audit(&said).map_err(|e| {
+            backups::warn(ctx, stderr);
+            unnoted(e)
+        })?;
     }
     audit_refusals(ctx, &selection.kept);
     audit_undated(ctx, selection.undated);

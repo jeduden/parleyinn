@@ -4,9 +4,10 @@
 //! copy as `parinn verify` checks a record. It records no principal act
 //! (§9.5), only an audit entry naming the copy, written before the copy
 //! is, so that a purge lists every backup (SEC-31): none is written when
-//! the entry cannot be, or when the redaction patterns its path needs
-//! are unknown. A backup that fails is removed; its entry stays. Every
-//! failure is audited and counted (I6).
+//! the log cannot take the entry with the whole path as it is, which it
+//! cannot when redaction would change it (SEC-08). A backup that fails
+//! is removed, and the log then says so. Every failure is audited and
+//! counted (I6).
 
 use std::error::Error;
 use std::fmt;
@@ -19,7 +20,7 @@ use administration::home::Home;
 use administration::node::verifying_key;
 use administration::verify::{Report, VerifyError};
 use audit::AuditError;
-use audit::entry::{Counter, Kind, Occurrence};
+use audit::entry::{Counter, Kind, Occurrence, holds_path};
 use audit::log::Log;
 use key::signing::PublicKey;
 use serde_json::json;
@@ -36,6 +37,8 @@ const OP: &str = "backup create";
 enum Failure {
     /// The redaction patterns the destination's path needs are unknown.
     Patterns(String),
+    /// The audit log cannot hold the destination's path as it is.
+    Unnameable,
     /// The audit log took no entry for the backup.
     Unrecorded(Box<dyn Error>),
     Store(StoreError),
@@ -47,6 +50,9 @@ impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Patterns(why) => write!(f, "{why}, so no backup is written"),
+            Self::Unnameable => f.write_str(
+                "the audit log cannot hold this directory's path as it is, so a purge could not name the backup: name another directory",
+            ),
             Self::Unrecorded(e) => write!(
                 f,
                 "the audit log took no entry for the backup, so none is written: {e}"
@@ -61,7 +67,7 @@ impl fmt::Display for Failure {
 impl Error for Failure {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Patterns(_) => None,
+            Self::Patterns(_) | Self::Unnameable => None,
             Self::Unrecorded(e) => Some(e.as_ref()),
             Self::Store(e) => Some(e),
             Self::Audit(e) => Some(e),
@@ -150,10 +156,12 @@ fn create(ctx: &Context, asked: &Asked, stdout: &mut dyn Write, stderr: &mut dyn
             return failed(OP, &e, stderr);
         }
     };
-    if let Err(why) = noted(ctx, &home, &dest).and_then(|()| copy(&home, &store, &dest)) {
-        count(ctx, Kind::Failed, "the backup could not be written", stderr);
-        remove(&dest, stderr);
-        return failed(OP, &why, stderr);
+    let named = match noted(ctx, &home, &dest) {
+        Ok(named) => named,
+        Err(why) => return undone(ctx, &dest, None, &why, stderr),
+    };
+    if let Err(why) = copy(&home, &store, &dest) {
+        return undone(ctx, &dest, Some(named), &why, stderr);
     }
     match checked(&dest, &key) {
         Ok(report) => written(writeln!(stdout, "{}", said(asked, &dest, &report)), stderr),
@@ -201,21 +209,23 @@ fn copy(home: &Home, store: &Store, dest: &Path) -> Result<(), Failure> {
     })
 }
 
-/// Records in the audit log that `dest` is to hold a backup, its path
-/// redacted as a log line is (SEC-08).
-fn noted(ctx: &Context, home: &Home, dest: &Path) -> Result<(), Failure> {
+/// Records in the audit log that `dest` is to hold a backup, by its
+/// whole path as it is, and returns that path; one the log cannot hold,
+/// or redaction would change (SEC-08), is refused.
+fn noted<'a>(ctx: &Context, home: &Home, dest: &'a Path) -> Result<&'a str, Failure> {
     let settings = LogSettings {
         managed: ctx.managed_policy.clone(),
         os_user: ctx.os_user,
     };
     let redactor = log_redactor(home, &settings).map_err(Failure::Patterns)?;
-    let shown = redactor.redact_text(&dest.display().to_string()).text;
+    let destination = dest
+        .to_str()
+        .filter(|path| holds_path(path) && redactor.redact_text(path).text == **path)
+        .ok_or(Failure::Unnameable)?;
+    ctx.audit(&Occurrence::BackedUp { destination })
+        .map_err(Failure::Unrecorded)?;
 
-    ctx.audit(&Occurrence::BackedUp {
-        destination: &shown,
-    })
-    .map(drop)
-    .map_err(Failure::Unrecorded)
+    Ok(destination)
 }
 
 /// Verifies the copy at `dest`: its record, its derived artifacts and
@@ -227,11 +237,35 @@ fn checked(dest: &Path, key: &PublicKey) -> Result<Report, Failure> {
     Ok(report)
 }
 
-/// Removes the directory a failed backup made, saying so when it cannot.
-fn remove(dest: &Path, stderr: &mut dyn Write) {
-    if let Err(e) = fs::remove_dir_all(dest) {
+/// Counts a backup that could not be written and removes what is at
+/// `dest`. Where the audit log `named` the backup before, it then
+/// records that it is gone, so that a purge does not list it.
+fn undone(
+    ctx: &Context,
+    dest: &Path,
+    named: Option<&str>,
+    why: &Failure,
+    stderr: &mut dyn Write,
+) -> u8 {
+    count(ctx, Kind::Failed, "the backup could not be written", stderr);
+    if remove(dest, stderr)
+        && let Some(destination) = named
+    {
+        audit(ctx, &Occurrence::BackupRemoved { destination }, stderr);
+    }
+
+    failed(OP, why, stderr)
+}
+
+/// Removes the directory a failed backup made; whether it is gone,
+/// saying so when it is not.
+fn remove(dest: &Path, stderr: &mut dyn Write) -> bool {
+    let removed = fs::remove_dir_all(dest);
+    if let Err(e) = &removed {
         let _ = writeln!(stderr, "parinn {OP}: remove {}: {e}", dest.display());
     }
+
+    removed.is_ok()
 }
 
 /// Audits and counts a backup that failed.
@@ -242,7 +276,13 @@ fn count(ctx: &Context, kind: Kind, detail: &'static str, stderr: &mut dyn Write
         operation: OP,
         detail,
     };
-    if let Err(e) = ctx.audit(&occurrence) {
+    audit(ctx, &occurrence, stderr);
+}
+
+/// Audits `occurrence` of a backup that failed, saying so when the log
+/// does not take it.
+fn audit(ctx: &Context, occurrence: &Occurrence, stderr: &mut dyn Write) {
+    if let Err(e) = ctx.audit(occurrence) {
         let _ = writeln!(stderr, "parinn {OP}: audit the failure: {e}");
     }
 }

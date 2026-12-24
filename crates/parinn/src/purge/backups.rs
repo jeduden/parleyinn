@@ -1,11 +1,15 @@
 //! The backups a purge does not erase (SEC-31): each one the audit log
 //! records, or that the log cannot be read, never an empty list in its
-//! place (I6). A backup is recorded before it is written, so one that
-//! failed or has since been removed is listed too.
+//! place (I6). A backup is recorded before it is written, so one cut
+//! short is listed too; one that failed and was removed again is not.
+//! One the person removed or moved since is still listed where it was
+//! written.
 
+use std::collections::BTreeSet;
 use std::io::Write;
 
 use audit::AuditError;
+use audit::entry::Entry;
 use audit::log::Log;
 use serde_json::{Value, json};
 
@@ -27,17 +31,28 @@ pub(crate) fn recorded(ctx: &Context) -> Backups {
     });
     crate::logged("list the backups a purge leaves", entries.as_ref());
     match entries {
-        Ok(entries) => {
-            let mut listed: Vec<String> = Vec::new();
-            for dest in entries.iter().filter_map(|e| e.backup_destination()) {
-                if !listed.iter().any(|l| l == dest) {
-                    listed.push(dest.to_owned());
-                }
-            }
-            Backups::Listed(listed)
-        }
+        Ok(entries) => Backups::Listed(left(&entries)),
         Err(why) => Backups::Unread(why),
     }
+}
+
+/// Where `entries` record a backup that was not removed after it failed:
+/// each destination once, in the order first recorded. A removal undoes
+/// the latest backup started there alone, as an earlier one may have
+/// been moved away.
+pub(super) fn left(entries: &[Entry]) -> Vec<String> {
+    let mut left: Vec<&str> = Vec::new();
+    for entry in entries {
+        left.extend(entry.started_backup());
+        let removed = entry.removed_backup();
+        if let Some(latest) = left.iter().rposition(|dest| Some(*dest) == removed) {
+            left.remove(latest);
+        }
+    }
+    let mut seen = BTreeSet::new();
+    left.retain(|dest| seen.insert(*dest));
+
+    left.into_iter().map(str::to_owned).collect()
 }
 
 impl Backups {

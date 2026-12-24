@@ -105,15 +105,22 @@ fn a_backup_says_what_it_holds_as_json() {
 }
 
 #[test]
-fn a_secret_in_the_path_is_redacted_in_the_audit_log() {
+fn a_path_the_audit_log_cannot_hold_as_it_is_is_refused_and_not_recorded() {
     let p = recorded();
     let secret = format!("ghp_{}", "a1B2c3D4e5".repeat(4));
 
-    let (code, _, err) = create_in(&p, &p.dir.path().join(&secret), &[]);
+    for name in [secret.as_str(), "two\nlines"] {
+        let (code, _, err) = create_in(&p, &p.dir.path().join(name), &[]);
 
-    assert_eq!(code, 0, "{err}");
-    let last = entries(&p).pop().unwrap();
-    assert!(!last.detail.contains(&secret), "{}", last.detail);
+        assert_eq!(code, EXIT_FAILURE, "{err}");
+        assert!(err.contains("a purge could not name the backup"), "{err}");
+        assert!(!p.dir.path().join(name).exists());
+    }
+
+    assert_eq!(failures(&p), ["the backup could not be written"; 2]);
+    let kept = entries(&p);
+    assert!(kept.iter().all(|e| e.kind != BACKUP), "{kept:?}");
+    assert!(kept.iter().all(|e| !e.detail.contains(&secret)));
 }
 
 #[test]
@@ -178,9 +185,8 @@ fn a_refused_directory_is_counted_and_left_as_it_is() {
     assert_eq!(fs::read_to_string(target(&p)).unwrap(), "mine");
 }
 
-#[test]
-fn a_copy_that_cannot_be_written_is_counted_and_removed() {
-    let p = recorded();
+/// Leaves a purge pending in `p`'s store, which fails a copy of it.
+fn pend_purge(p: &Process) {
     let db = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS purge_journal (id INTEGER PRIMARY KEY,
@@ -188,6 +194,12 @@ fn a_copy_that_cannot_be_written_is_counted_and_removed() {
          INSERT INTO purge_journal (kind, target) VALUES ('payload', 'x')",
     )
     .unwrap();
+}
+
+#[test]
+fn a_copy_that_cannot_be_written_is_counted_and_removed() {
+    let p = recorded();
+    pend_purge(&p);
 
     let (code, _, err) = create_in(&p, &target(&p), &[]);
 
@@ -220,7 +232,7 @@ fn removing_what_is_not_there_is_said() {
     let dir = testkit::TempDir::new().unwrap();
     let mut err = Vec::new();
 
-    remove(&dir.path().join("gone"), &mut err);
+    assert!(!remove(&dir.path().join("gone"), &mut err));
 
     let err = String::from_utf8(err).unwrap();
     assert!(err.starts_with("parinn backup create: remove "), "{err}");
@@ -264,19 +276,16 @@ fn unknown_redaction_patterns_fail_the_backup_and_record_no_destination() {
 }
 
 #[test]
-fn a_backup_that_fails_after_its_entry_stays_recorded() {
+fn a_backup_that_fails_after_its_entry_is_recorded_as_removed() {
     let p = recorded();
-    let db = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS purge_journal (id INTEGER PRIMARY KEY,
-             kind TEXT NOT NULL, target TEXT NOT NULL, UNIQUE (kind, target)) STRICT;
-         INSERT INTO purge_journal (kind, target) VALUES ('payload', 'x')",
-    )
-    .unwrap();
+    pend_purge(&p);
 
     create_in(&p, &target(&p), &[]);
 
-    assert!(entries(&p).iter().any(|e| e.kind == BACKUP));
+    let kept = entries(&p);
+    let started = kept.iter().filter_map(Entry::started_backup).next();
+    assert!(started.unwrap().ends_with("copy"), "{kept:?}");
+    assert_eq!(kept.last().unwrap().removed_backup(), started);
 }
 
 #[test]
@@ -299,4 +308,5 @@ fn a_failure_keeps_its_cause() {
     let unrecorded = Failure::Unrecorded("full".into());
     assert!(unrecorded.source().is_some());
     assert!(Failure::Patterns("unknown".into()).source().is_none());
+    assert!(Failure::Unnameable.source().is_none());
 }

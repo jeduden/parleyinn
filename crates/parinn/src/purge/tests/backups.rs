@@ -3,9 +3,12 @@
 
 use std::fs;
 
+use audit::entry::{Entry, Occurrence};
+use record::digest::Digest;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::purge::backups::left;
 
 const PURGE: [&str; 3] = ["purge", "--writer", "A1"];
 
@@ -78,6 +81,40 @@ fn a_purge_says_when_the_audit_log_cannot_be_read_for_backups() {
             assert!(got["backups_unread"].is_string(), "{out}");
         }
     }
+}
+
+#[test]
+fn a_failed_backup_that_was_removed_is_not_listed_but_any_other_there_is() {
+    let entry = |occurrence| Entry::next(&occurrence, 1, 0, Digest::ZERO).unwrap();
+    let started = |destination| entry(Occurrence::BackedUp { destination });
+    let removed = |destination| entry(Occurrence::BackupRemoved { destination });
+
+    let failed = [started("/a"), started("/b"), removed("/b"), started("/c")];
+    assert_eq!(left(&failed), ["/a", "/c"]);
+
+    // The first backup at /a was moved away before the second failed.
+    let moved = [started("/a"), started("/b"), started("/a"), removed("/a")];
+    assert_eq!(left(&moved), ["/a", "/b"]);
+
+    let again = [started("/a"), removed("/a"), started("/b"), started("/a")];
+    assert_eq!(left(&again), ["/b", "/a"]);
+    assert_eq!(left(&[started("/a"), started("/a")]), ["/a"]);
+}
+
+#[test]
+fn a_purge_the_audit_log_took_no_note_of_still_answers_for_the_backups() {
+    let (p, writer) = with_a_run();
+    backed_up(&p, "one");
+    break_the_audit_log(&p);
+
+    let (code, _, err) = p.invoke(&["purge", "--range", &format!("{writer}:1-4")], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("the audit log took no note of it"), "{err}");
+    assert!(
+        err.contains("the audit log could not be read, so the backups"),
+        "{err}"
+    );
 }
 
 #[test]

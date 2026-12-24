@@ -425,10 +425,9 @@ impl Counter {
     }
 }
 
-/// What one entry reports. Every field but a backup's
-/// destination is text ParleyInn ships, or a
-/// settings key's name, so no record content or secret can reach the
-/// log.
+/// What one entry reports. Every field is text ParleyInn ships, a
+/// settings key's name or a backup's destination, so no record content
+/// or secret can reach the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Occurrence<'a> {
     Degraded {
@@ -478,9 +477,14 @@ pub enum Occurrence<'a> {
     /// A backup of the home is about to be written to `destination`,
     /// recorded first so that none goes unrecorded, which a purge
     /// lists as a copy it did not erase (ADM-06, SEC-31); it feeds no
-    /// counter, as nothing degraded. The path is the person's own,
-    /// redacted by the caller.
+    /// counter, as nothing degraded. The path is the person's own; the
+    /// caller refuses one redaction changes or [`holds_path`] does not
+    /// take.
     BackedUp { destination: &'a str },
+    /// A backup that failed was removed from `destination` again, so a
+    /// purge no longer lists it; its failure has an entry of its own,
+    /// which feeds the counter.
+    BackupRemoved { destination: &'a str },
     /// A purge erased the content of the range `scope`, for `reason`,
     /// `by` the principal act or retention policy `behind` it; a
     /// retention policy's purge feeds `counter` (ADM-07, SEC-22). The
@@ -505,11 +509,14 @@ pub const RECALL_EXTENDED: &str = "recall_extended";
 
 /// The kind of an entry noting an injected restore block.
 pub const INJECTION: &str = "injection";
-/// The kind of an entry recording a backup.
+
+/// The kind of an entry recording a backup, or that a failed one was
+/// removed.
 pub const BACKUP: &str = "backup";
 
-/// What a backup entry's detail says before its destination.
-const BACKUP_AT: &str = "backup started at ";
+/// What a backup entry's detail says before the destination.
+const BACKUP_STARTED: &str = "backup started at ";
+const BACKUP_REMOVED: &str = "failed backup removed from ";
 
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
@@ -531,17 +538,27 @@ fn selecting(scope: &str) -> String {
     format!(", selected by {scope}")
 }
 
-/// A backup entry's detail: `path` as it is when it is a line of no
-/// more than 4096 bytes, else a fixed phrase in its place.
-fn backed_up(path: &str) -> String {
-    let line = !path.is_empty() && path.len() <= 4096 && !path.chars().any(char::is_control);
-    let shown = if line {
+/// Whether a backup entry holds the destination `path` as it is: a line
+/// of at most 4096 bytes. An entry shows a fixed phrase in place of any
+/// other, which names no backup a person could find.
+#[must_use]
+pub fn holds_path(path: &str) -> bool {
+    !path.is_empty() && path.len() <= 4096 && !path.chars().any(char::is_control)
+}
+
+/// A backup entry's kind, no counter, its operation and its detail,
+/// which says `said` of the destination `path`.
+fn backup_fields(
+    said: &str,
+    path: &str,
+) -> (&'static str, Option<&'static str>, &'static str, String) {
+    let shown = if holds_path(path) {
         path
     } else {
         "a path an entry does not hold"
     };
 
-    format!("{BACKUP_AT}{shown}")
+    (BACKUP, None, "backup create", format!("{said}{shown}"))
 }
 
 /// `key` as an entry may hold it: as it is when it holds only the
@@ -633,9 +650,8 @@ impl Entry {
             Occurrence::Injected { operation, detail } => {
                 (INJECTION, None, operation, detail.to_owned())
             }
-            Occurrence::BackedUp { destination } => {
-                (BACKUP, None, "backup create", backed_up(destination))
-            }
+            Occurrence::BackedUp { destination } => backup_fields(BACKUP_STARTED, destination),
+            Occurrence::BackupRemoved { destination } => backup_fields(BACKUP_REMOVED, destination),
             Occurrence::Purged {
                 scope,
                 reason,
@@ -670,12 +686,24 @@ impl Entry {
         Ok(entry)
     }
 
-    /// The destination a backup entry holds, as its detail shows it;
-    /// none for an entry of another kind.
+    /// The destination of the backup this entry records as started;
+    /// none for any other entry.
     #[must_use]
-    pub fn backup_destination(&self) -> Option<&str> {
+    pub fn started_backup(&self) -> Option<&str> {
+        self.backup(BACKUP_STARTED)
+    }
+
+    /// The destination this entry records a failed backup as removed
+    /// from; none for any other entry.
+    #[must_use]
+    pub fn removed_backup(&self) -> Option<&str> {
+        self.backup(BACKUP_REMOVED)
+    }
+
+    /// The destination a backup entry's detail names after `said`.
+    fn backup(&self, said: &str) -> Option<&str> {
         (self.kind == BACKUP)
-            .then(|| self.detail.strip_prefix(BACKUP_AT))
+            .then(|| self.detail.strip_prefix(said))
             .flatten()
     }
 
