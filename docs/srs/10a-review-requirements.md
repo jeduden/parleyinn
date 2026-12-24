@@ -304,8 +304,10 @@ requests changes and the posted review says why.
 
 A generalist MUST read its specialists' reports from those files (ENG-40), not
 from text another agent passes on, and alone weighs each finding `blocking` or
-`nit`, a request never blocking; a finding line of its answer the tool that runs
-the review (ENG-28) cannot read MUST be a blocking finding, never dropped.
+`nit`, a request never blocking; a finding line of its answer that gives its
+severity before its place MUST be read as the finding it states, and one the
+tool that runs the review (ENG-28) cannot read, whichever it gives first, MUST
+be a blocking finding, never dropped.
 A line of its answer at a place that gives `dropped` or `none` MUST be read as
 the dropped line it states and counted in the review outcome's summary; a
 finding of a severity other than `blocking` or `nit` MUST be kept as blocking,

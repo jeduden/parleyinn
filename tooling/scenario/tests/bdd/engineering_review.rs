@@ -193,10 +193,17 @@ fn review_run_keeps_an_unknown_id_in_no_form(w: &mut World) -> Result<(), String
 }
 
 #[then(
-    regex = r"^review-run names a generalist's finding line it cannot read in a blocking finding, never dropped, so the review requests changes$"
+    regex = r"^review-run reads a generalist's finding line that gives its severity before its place as the finding it states, so one of severity blocking requests changes at its place and a nit there approves, and names a finding line it cannot read, whichever it gives first, in a blocking finding, never dropped, so the review requests changes$"
 )]
 fn review_run_names_an_unread_line(w: &mut World) -> Result<(), String> {
-    refusals(w, &[Part::Weighing])
+    refusals(w, &[Part::Weighing])?;
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    outcome(
+        engineering::review_severities::review_run_reads_severity_first(
+            eng(w).checkout()?,
+            work.path(),
+        ),
+    )
 }
 
 #[then(

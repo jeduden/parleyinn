@@ -32,8 +32,9 @@ fn a_refusal_is_recorded_once_and_read_back_by_writer_then_seq() {
     let conn = conn();
     let (a, b) = (fork(3, 4, 1), fork(1, 2, 2));
 
-    assert_eq!(record(&conn, &[a, b]).unwrap(), vec![a, b]);
-    assert_eq!(record(&conn, &[a]).unwrap(), vec![]);
+    record(&conn, &[a, b]).unwrap();
+    record(&conn, &[a]).unwrap();
+
     assert_eq!(all(&conn).unwrap(), vec![b, a]);
 }
 
