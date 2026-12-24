@@ -57,7 +57,9 @@ pub fn named_events(class: &Provenance, text: &str) -> Vec<NamedEvent> {
         .collect()
 }
 
-/// The most bytes an item's key and address take, however escaped.
+/// How many bytes before a piece are read with it again, as an item may
+/// have begun in them: more than its key and address take, escaped up to
+/// nine times over.
 const ITEM: usize = 4 << 10;
 
 /// The events the envelopes in a line too long to hold name in their

@@ -2,13 +2,13 @@ use std::path::PathBuf;
 
 use audit::log::Log;
 use mcp::tool_call::Runs;
-use record::id::{Address, Seq};
 use serde_json::json;
 use store::Observation;
 use testkit::TempDir;
 
 use super::*;
 
+mod repeated;
 mod roots;
 mod unscanned;
 
@@ -695,39 +695,6 @@ fn a_test_can_move_live_ingest_s_clock_through_a_file_in_the_home() {
 }
 
 #[test]
-fn a_refusal_a_hold_and_a_release_of_repeated_lines_are_counted_by_the_live_ingest() {
-    let f = Fixture::new();
-    let other = f.projects().join("other.jsonl");
-    std::fs::write(&other, line(1, None)).unwrap();
-    let mut ingested = ingest::ingest_path(
-        &f.home,
-        &other,
-        &Redactor::new(&[]).unwrap().0,
-        &mut OsEntropy,
-    )
-    .unwrap();
-    ingested.refused = 2;
-    ingested.recall_results_refused = 1;
-    ingested.possible_copies = vec![Address::new(ingested.writer, Seq::FIRST)];
-    ingested.hold_started = true;
-    ingested.released = 1;
-
-    f.running(None, None).audit_ingested(&ingested);
-
-    assert_eq!(
-        f.counted(),
-        [
-            "repeat_of_purged_refused",
-            "repeat_of_purged_refused",
-            "repeat_of_purged_refused",
-            "possible_copy_of_purged_kept",
-            "repeat_held",
-            "repeat_released"
-        ]
-    );
-}
-
-#[test]
 fn a_transcript_another_server_serves_is_one_this_server_does_not() {
     let f = Fixture::new();
     let (mine, theirs) = (f.main(), f.projects().join("other.jsonl"));
@@ -900,25 +867,6 @@ fn a_marker_link_or_fifo_is_neither_followed_nor_waited_on() {
 
     assert_eq!(answer.expect("served waited on a FIFO marker"), [f.main()]);
     drop(marker);
-}
-
-#[test]
-fn each_line_unchecked_against_purged_lines_is_counted_by_the_live_ingest() {
-    let f = Fixture::new();
-    let other = f.projects().join("other.jsonl");
-    std::fs::write(&other, line(1, None)).unwrap();
-    let mut ingested = ingest::ingest_path(
-        &f.home,
-        &other,
-        &Redactor::new(&[]).unwrap().0,
-        &mut OsEntropy,
-    )
-    .unwrap();
-    ingested.unchecked = 1;
-
-    f.running(None, None).audit_ingested(&ingested);
-
-    assert_eq!(f.counted(), ["repeat_of_purged_unchecked"]);
 }
 
 #[test]

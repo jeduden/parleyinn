@@ -699,15 +699,15 @@ pub fn carry_out(
     prompts: &[PromptCommitmentName],
     entropy: &mut dyn Entropy,
 ) -> Result<Done, AdminError> {
-    let mut naming = EnvelopeLines::new();
+    let mut lines = EnvelopeLines::new();
     let mut tries = 1;
     loop {
         // A purge that erases no event leaves no copy to look for.
         let (copies, scan) = if plans.is_empty() {
             (Copies::default(), None)
         } else {
-            naming.read_on(store)?;
-            (naming.copies(store, plans)?, Some(&naming.scan))
+            lines.read_on(store)?;
+            (lines.copies(store, plans)?, Some(&lines.scan))
         };
         let mut all = plans.to_vec();
         all.extend(copies.plans.iter().cloned());
@@ -722,7 +722,7 @@ pub fn carry_out(
             purged => purged?,
         };
         let mut appended = purged.appended.into_iter();
-        naming.unread.extend(purged.unread);
+        lines.unread.extend(purged.unread);
 
         return Ok(Done {
             act: act.as_ref().and_then(|_| appended.next()),
@@ -733,7 +733,7 @@ pub fn carry_out(
             possible_copies: copies.possible,
             prompt_commitments: purged.prompt_commitments,
             unreferenced: purged.unreferenced,
-            unread: naming.unread.len() as u64,
+            unread: lines.unread.len() as u64,
             finished: purged.finished,
             finish_failure: purged.finish_failure,
         });

@@ -6,7 +6,6 @@
 
 use administration::purge::Done;
 use audit::entry::{Chosen, Counter, Erased, Kind, Occurrence};
-
 use record::id::Address;
 
 use super::{OP, SHOWN, listed, range_of};
