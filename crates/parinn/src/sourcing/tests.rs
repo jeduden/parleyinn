@@ -45,7 +45,8 @@ fn each_finding_of_a_transcript_source_is_audited_once() {
     assert_eq!(counted(&p, "repeat_owner_chosen"), 1);
     assert_eq!(counted(&p, "repeat_held"), 1);
     assert_eq!(counted(&p, "repeat_released"), 3);
-    assert_eq!(counted(&p, "repeat_of_purged_refused"), 2 + 3);
+    assert_eq!(counted(&p, "repeat_of_purged_refused"), 2);
+    assert_eq!(counted(&p, "recall_result_of_purged_refused"), 3);
     assert_eq!(counted(&p, "repeat_of_purged_unchecked"), 2);
     let kept: Vec<String> = audited(&p)
         .into_iter()
@@ -70,6 +71,7 @@ fn an_ingest_that_found_nothing_audits_nothing() {
         "repeat_held",
         "repeat_released",
         "repeat_of_purged_refused",
+        "recall_result_of_purged_refused",
         "repeat_of_purged_unchecked",
         "possible_copy_of_purged_kept",
     ] {

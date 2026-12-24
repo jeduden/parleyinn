@@ -280,6 +280,8 @@ fn a_purge_of_one_event_leaves_no_canary_token_in_any_file_of_the_home() {
     );
     assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
     act(home, &["verify"]);
+    // The harness's own transcript is not ParleyInn's to change (SEC-31).
+    assert_eq!(std::fs::read_to_string(&transcript).unwrap(), text);
     // The harness's transcript still holds both, and the agent asks for
     // the same result again: none of them comes back.
     text.push_str(&recalled(RECALL, 3, &address, &secret));
@@ -287,7 +289,7 @@ fn a_purge_of_one_event_leaves_no_canary_token_in_any_file_of_the_home() {
     act(home, &["ingest", "--path", &path]);
     act(home, &["rebuild"]);
     assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
-    assert_eq!(audited(home, "repeat_of_purged_refused"), 1);
+    assert_eq!(audited(home, "recall_result_of_purged_refused"), 1);
     act(home, &["verify"]);
 }
 

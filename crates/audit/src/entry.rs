@@ -153,10 +153,12 @@ pub enum Counter {
     /// Held repeated lines were released into their own run's writer,
     /// after 30 s or once their owner's transcript was gone (REC-04).
     RepeatReleased,
-    /// A repeated line whose `uuid` names a purged event, or a recall
-    /// result naming one, was refused, never recorded (REC-04, REC-17,
-    /// SEC-31).
+    /// A repeated line whose `uuid` names a purged event was refused,
+    /// never recorded (REC-04, REC-17, SEC-31).
     RepeatOfPurgedRefused,
+    /// A line whose recall result names a purged event was refused, never
+    /// recorded (SEC-31).
+    RecallResultOfPurgedRefused,
     /// A line was recorded with no kept `uuid` and the byte length of a
     /// purged line kept without one: it may repeat that line, and was
     /// not checked against it (REC-07).
@@ -415,6 +417,7 @@ impl Counter {
             Self::RepeatHeld => "repeat_held",
             Self::RepeatReleased => "repeat_released",
             Self::RepeatOfPurgedRefused => "repeat_of_purged_refused",
+            Self::RecallResultOfPurgedRefused => "recall_result_of_purged_refused",
             Self::RepeatOfPurgedUnchecked => "repeat_of_purged_unchecked",
             Self::PossibleCopyOfPurgedKept => "possible_copy_of_purged_kept",
             Self::TranscriptGenerationWaits => "transcript_generation_waits",

@@ -63,7 +63,7 @@ fn a_recall_result_of_a_purged_event_read_later_is_refused_and_audited() {
     let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript(&copy)], &DEV);
 
     assert_eq!(code, EXIT_OK, "{err}");
-    let refused = counted(&p, "repeat_of_purged_refused");
+    let refused = counted(&p, "recall_result_of_purged_refused");
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(
         refused[0].starts_with("refused a line whose recall result names a purged event, in"),

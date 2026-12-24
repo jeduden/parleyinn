@@ -129,7 +129,7 @@ pub(crate) fn audit_purged_lines(
             ingested.recall_results_refused,
             keyed(
                 Kind::Rejected,
-                Counter::RepeatOfPurgedRefused,
+                Counter::RecallResultOfPurgedRefused,
                 "refused a line whose recall result names a purged event, in",
             ),
         ),

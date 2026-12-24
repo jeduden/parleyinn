@@ -92,6 +92,10 @@ fn each_counter_of_ingest_and_repeats_has_its_name() {
         (Counter::RepeatReleased, "repeat_released"),
         (Counter::RepeatOfPurgedRefused, "repeat_of_purged_refused"),
         (
+            Counter::RecallResultOfPurgedRefused,
+            "recall_result_of_purged_refused",
+        ),
+        (
             Counter::RepeatOfPurgedUnchecked,
             "repeat_of_purged_unchecked",
         ),
