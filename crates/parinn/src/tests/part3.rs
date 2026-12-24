@@ -733,8 +733,7 @@ pub(crate) fn log_with(
         LogSettings { managed, os_user },
         || NOW,
     ));
-    let dispatch = tracing::Dispatch::from(log.clone());
-    tracing::dispatcher::with_default(&dispatch, logging);
+    crate::log_destination::tests::logging_to(log.clone(), logging);
     log
 }
 

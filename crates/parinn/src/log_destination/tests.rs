@@ -1,4 +1,8 @@
 use std::ffi::OsString;
+use std::sync::LazyLock;
+
+use tracing::Dispatch;
+use tracing::subscriber::NoSubscriber;
 
 use super::{carried, command_structured_log, set_to_stderr};
 use crate::LogSettings;
@@ -29,9 +33,17 @@ fn log_as(p: &Process, settings: LogSettings, command: &str) {
         settings,
         || NOW,
     );
-    tracing::dispatcher::with_default(&tracing::Dispatch::new(log), || {
-        tracing::info!("logged");
-    });
+    logging_to(log, || tracing::info!("logged"));
+}
+
+/// Runs `logging` with `log` as its thread's log. While `log` is the only
+/// one, tracing asks just the thread that first reaches a log line, and
+/// keeps its answer: a test without a log, run beside this one, would
+/// take the line from it. With a second one tracing asks each log.
+pub(crate) fn logging_to(log: impl Into<Dispatch>, logging: impl FnOnce()) {
+    static SECOND: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(NoSubscriber::default()));
+    LazyLock::force(&SECOND);
+    tracing::dispatcher::with_default(&log.into(), logging);
 }
 
 #[test]
@@ -105,4 +117,27 @@ fn carried_work_logs_where_the_thread_that_handed_it_on_does() {
     });
 
     assert_eq!(logged_lines(&p)[0]["msg"], "from a thread");
+}
+
+/// Tests run beside each other, and one without a log may be the first
+/// to reach a log line another one expects in its own.
+#[test]
+fn a_log_line_first_reached_without_a_log_still_reaches_the_log_of_a_test() {
+    fn log_line() {
+        tracing::info!("reached by both");
+    }
+    let (p, ..) = homed();
+
+    crate::tests::log_with(&p, None, || {
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            log_line();
+            done.send(()).unwrap();
+        });
+        wait.recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        log_line();
+    });
+
+    assert_eq!(logged_lines(&p).len(), 1);
 }
