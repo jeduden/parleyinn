@@ -123,3 +123,20 @@ fn a_read_from_anywhere_gives_the_line_s_bytes_there() {
     assert_eq!(got, line[line.len() - 3..]);
     assert!(source.is(true, digest(&line)));
 }
+
+#[test]
+fn a_seek_before_the_line_is_refused_and_moves_nothing() {
+    let line = clean();
+    let mut source = Stable::new(Cursor::new(line.clone()), line.len() as u64);
+    source.seek(SeekFrom::Start(2)).unwrap();
+
+    for before in [SeekFrom::Current(-3), SeekFrom::End(i64::MIN)] {
+        let refused = source.seek(before).unwrap_err();
+
+        assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    let mut got = [0; 1];
+    source.read_exact(&mut got).unwrap();
+    assert_eq!(got, line[2..3]);
+}
