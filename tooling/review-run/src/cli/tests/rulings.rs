@@ -16,6 +16,15 @@ fn blocking(c: &review_eval::host::Command) -> Result<review_eval::host::Output,
     fake::answer(c, &[LINE], LINE)
 }
 
+/// [`blocking`], the generalist keeping that finding at a second line too.
+fn twice(c: &review_eval::host::Command) -> Result<review_eval::host::Output, String> {
+    if fake::prompt_of(c).contains("a specialist") {
+        return fake::specialist(c);
+    }
+    let both = format!("{}\n{LINE}", LINE.lines().next().unwrap()).replacen(":3", ":9", 1);
+    fake::answer(c, &[&both], &both)
+}
+
 /// [`blocking`], with one specialist that never starts.
 fn one_silent(c: &review_eval::host::Command) -> Result<review_eval::host::Output, String> {
     if fake::agent_of(c) == "test-engineer-unit" {
@@ -102,6 +111,35 @@ fn a_ruled_finding_is_settled_and_the_review_approves_and_keeps_it_as_raised() {
     assert!(
         notes.contains(&format!("## Settled\n\n- [{}]", handle())),
         "{notes}"
+    );
+}
+
+#[test]
+fn one_ruling_is_meant_to_settle_and_count_each_finding_of_the_identity_its_handle_names() {
+    let dir = workdir();
+    let hold = TempDir::new().unwrap();
+    let flag = ruled(hold.path(), &handle());
+
+    let out = reviewed(dir.path(), twice, &[&flag]);
+
+    assert!(out.starts_with("verdict=approve\n"), "{out}");
+    assert!(out.contains("\nsettled=2\n"), "{out}");
+    let raised = read(dir.path(), RAISED);
+    let both: Vec<_> = raised["rulable"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["handle"].as_str().unwrap(), &r["finding"]["line"]))
+        .collect();
+    assert_eq!(
+        both,
+        [(handle().as_str(), &9.into()), (&handle(), &3.into())]
+    );
+    let outcome = read(dir.path(), OUTCOME);
+    let listed = outcome["findings"].as_array().unwrap();
+    assert!(
+        listed.iter().all(|f| f["severity"] == "nit") && listed.len() == 2,
+        "{listed:?}"
     );
 }
 

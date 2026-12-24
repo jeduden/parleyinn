@@ -151,6 +151,30 @@ fn an_outcome_no_ruling_names_shows_each_handle_and_how_to_rule() {
 }
 
 #[test]
+fn a_handle_stands_first_before_a_text_that_is_empty_or_opens_with_a_bracket() {
+    let accepted = rulings(&[&format!("ruling: {A} accepted — x")]);
+    for text in ["", &format!("[{B}] x"), "[x](y) z"] {
+        let mut r = rulable(A, BLOCKING);
+        r.finding.body = text.to_owned();
+        r.stalled = Some(finding("a.rs", BLOCKING, text));
+        let kept = raised(vec![r], Vec::new());
+        let bodies = |rulings: &Rulings| -> Vec<String> {
+            let found = kept.settle(rulings).outcome.findings;
+            found.into_iter().map(|f| f.body).collect()
+        };
+
+        let shown = format!("[{A}] {text}");
+        assert_eq!(bodies(&Rulings::default()), [shown.clone(), shown]);
+        assert_eq!(
+            bodies(&accepted),
+            [format!(
+                "[{A}] settled, accepted by a stakeholder ruling: {text}"
+            )]
+        );
+    }
+}
+
+#[test]
 fn a_ruling_of_either_kind_settles_its_finding_and_its_stall_so_the_outcome_approves() {
     for kind in ["accepted", "rejected"] {
         let mut r = rulable(A, BLOCKING);
