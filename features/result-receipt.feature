@@ -96,7 +96,7 @@ Feature: Engineering quality: result receipts (ENG)
     Given a check whose entry on the default branch declares what ENG-42 asks for reuse
     And a watch program of the repository that writes the check's file-access report, and a core that only reads it
     When the check passes watched, and passes again as a restricted check of its input list
-    Then the report holds what it opened, looked up, probed and listed, and each program it started with its interpreter and loader
+    Then the report holds what it opened, looked up, probed and listed, with a file's size where no digest tells it, and each program it started with its interpreter and loader
     And its pass is stored by the contents of the files it rests on, and its tool result holds the input list's digest
     When another tree holds every fact of the input list
     Then the pass answers the check as a reused pass, marked as reused, naming the run it came from, with its evidence class unraised

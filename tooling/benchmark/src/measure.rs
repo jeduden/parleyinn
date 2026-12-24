@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 use crate::fixture;
 use crate::suite::{Benchmark, Fixture, HOOK_LINES};
 
+mod restore_block;
+
 /// How long one sample may take before it is an error.
 pub const DEADLINE: Duration = Duration::from_secs(10);
 
@@ -46,10 +48,12 @@ pub struct Planned {
 
 /// What the samples of a run share, made the first time a benchmark
 /// needs it and removed when dropped: each generated clone, by the core
-/// that planned its check and its size.
+/// that planned its check and its size, and each home holding pins, by
+/// the core that took them and its counts of pins and quarantines.
 #[derive(Debug, Default)]
 pub struct Shared {
     planned: RefCell<BTreeMap<(PathBuf, usize, u64), Rc<Planned>>>,
+    prepared: RefCell<BTreeMap<(PathBuf, usize, usize), Rc<restore_block::Prepared>>>,
 }
 
 impl Shared {
@@ -67,6 +71,24 @@ impl Shared {
         }
         let made = Rc::new(plan_clone(program, files, bytes)?);
         self.planned.borrow_mut().insert(key, Rc::clone(&made));
+
+        Ok(made)
+    }
+
+    /// The home `program` prepared with `pins` pins and `quarantines`
+    /// quarantines, made now if no sample made it yet.
+    fn prepared(
+        &self,
+        program: &Path,
+        pins: usize,
+        quarantines: usize,
+    ) -> Result<Rc<restore_block::Prepared>, String> {
+        let key = (program.to_path_buf(), pins, quarantines);
+        if let Some(made) = self.prepared.borrow().get(&key) {
+            return Ok(Rc::clone(made));
+        }
+        let made = Rc::new(restore_block::prepare(program, pins, quarantines)?);
+        self.prepared.borrow_mut().insert(key, Rc::clone(&made));
 
         Ok(made)
     }
@@ -142,34 +164,14 @@ fn plan_clone(program: &Path, files: usize, bytes: u64) -> Result<Planned, Strin
 ///
 /// # Errors
 ///
-/// As [`time_program`].
+/// As [`time_program_answering`].
 pub fn output_of(
     program: &Path,
     args: &[&str],
     env: &[(&str, PathBuf)],
     deadline: Duration,
 ) -> Result<String, String> {
-    let mut command = Command::new(program);
-    command
-        .args(args)
-        .envs(env.iter().map(|(k, v)| (*k, v.as_os_str())))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let (printed, read) = mpsc::channel();
-    waited(program, args, deadline, move || {
-        let started = Instant::now();
-        let status = command.spawn().and_then(|mut child| {
-            let mut out = String::new();
-            let piped = child.stdout.take();
-            piped.map_or(Ok(0), |mut s| s.read_to_string(&mut out))?;
-            let _ = printed.send(out);
-            child.wait()
-        });
-        (started.elapsed(), status)
-    })?;
-
-    Ok(read.try_recv().unwrap_or_default())
+    time_program_answering(program, args, env, Vec::new(), deadline).map(|(_, printed)| printed)
 }
 
 /// Times one sample of `benchmark` against the core executable
@@ -211,6 +213,14 @@ pub fn time_benchmark(
         Fixture::HookInput { hook } => retried(ATTEMPTS, settle, || {
             hook_sample(program, benchmark, hook, deadline)
         }),
+        Fixture::RestoreBlock { pins, quarantines } => {
+            let prepared = shared
+                .prepared(program, pins, quarantines)
+                .map_err(|e| format!("prepare the fixture of {}: {e}", benchmark.name))?;
+            retried(ATTEMPTS, settle, || {
+                restore_block::sample(program, benchmark, &prepared, pins, deadline)
+            })
+        }
         Fixture::PlannedCheck { hook, files, bytes } => {
             let planned = shared.planned(program, files, bytes)?;
             retried(ATTEMPTS, settle, || {
@@ -426,6 +436,55 @@ pub fn time_program_fed(
         });
         (started.elapsed(), status)
     })
+}
+
+/// Times `program` as [`time_program_fed`] does, its stdout read until
+/// it closes: the time and what it printed.
+///
+/// # Errors
+///
+/// As [`time_program`]; an unsuccessful exit's error ends with the last
+/// line the program printed.
+pub fn time_program_answering(
+    program: &Path,
+    args: &[&str],
+    env: &[(&str, PathBuf)],
+    input: Vec<u8>,
+    deadline: Duration,
+) -> Result<(Duration, String), String> {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .envs(env.iter().map(|(k, v)| (*k, v.as_os_str())))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let (printed, read) = mpsc::channel();
+    let took = waited(program, args, deadline, move || {
+        let started = Instant::now();
+        let status = command.spawn().and_then(|mut child| {
+            // As in [`time_program_fed`]; the pipe closes as it drops.
+            let _ = child.stdin.take().map(|mut stdin| stdin.write_all(&input));
+            let mut out = String::new();
+            let piped = child.stdout.take();
+            piped.map_or(Ok(0), |mut s| s.read_to_string(&mut out))?;
+            let _ = printed.send(out);
+            child.wait()
+        });
+        (started.elapsed(), status)
+    });
+    let printed = read.try_recv().unwrap_or_default();
+
+    match (took, last_line(&printed)) {
+        (Ok(took), _) => Ok((took, printed)),
+        (Err(e), Some(line)) => Err(format!("{e}: {line}")),
+        (Err(e), None) => Err(e),
+    }
+}
+
+/// The last line of `printed` that is not blank, trimmed.
+fn last_line(printed: &str) -> Option<&str> {
+    printed.lines().map(str::trim).rfind(|l| !l.is_empty())
 }
 
 /// The time `run`, on a thread of its own, says its program took, by

@@ -41,7 +41,7 @@ impl Pins {
 
         Ok(Self {
             listed: pin::pins(&acts),
-            qualifying: pin::qualifying(&taking.store, &taking.node, &acts)?,
+            qualifying: pin::qualifying(&taking.store, &taking.node, &acts)?.to_vec(),
         })
     }
 
