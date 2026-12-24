@@ -3,7 +3,7 @@
 //! (the schema is in the crate's documentation).
 //!
 //! An entry is one run log, `review/logs/<name>[.<part>][.first|.asked].jsonl`:
-//! an `.asked` log is the question a generalist was asked again; a `.first` log is an attempt that was not accepted and ran once
+//! an `.asked` log is the question a generalist was asked once more; a `.first` log is an attempt that was not accepted and ran once
 //! more, its retry the log without it. Its timing is the log file's: it
 //! ended when the file was last written and started its result's
 //! duration before, or when the file was made when no result came. Its
@@ -78,7 +78,9 @@ pub struct AgentRun {
     /// The part of a specialist's split diff, from one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub part: Option<usize>,
-    /// The attempt, from one; none ran when it is zero.
+    /// Which of its agent's runs this is, from one: a first attempt, its
+    /// retry, or the question it was asked once more (ENG-41); none ran
+    /// when it is zero.
     pub attempt: u32,
     pub model: String,
     pub effort: String,
@@ -141,7 +143,7 @@ pub enum Which {
     First,
     /// The last attempt, the one the review read.
     Last,
-    /// The question a generalist was asked again, to write in form the
+    /// The question a generalist was asked once more, to write in form the
     /// finding lines the review could not read (ENG-41).
     Asked,
 }

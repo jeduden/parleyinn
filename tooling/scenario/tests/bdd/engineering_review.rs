@@ -193,7 +193,7 @@ fn review_run_keeps_an_unknown_id_in_no_form(w: &mut World) -> Result<(), String
 }
 
 #[then(
-    regex = r"^review-run reads a generalist's finding line that gives its severity before its place as the finding it states, so one of severity blocking requests changes at its place and a nit there approves, and names a finding line it cannot read, whichever it gives first, in a blocking finding, never dropped, so the review requests changes, once it asked the generalist one time more, in the same review, to write that line again in form: a nit so written at its place approves with the question's cost in the review's spend, and a blocking one written again as a nit is not taken$"
+    regex = r"^review-run reads a generalist's finding line that gives its severity before its place as the finding it states, so one of severity blocking requests changes at its place and a nit there approves, and names a finding line it cannot read, whichever it gives first, in a blocking finding, never dropped, so the review requests changes, once it asked the generalist once more, in the same review, to write that line again in form: a nit so written at its place approves with the question's cost in the review's spend, and a blocking one written again as a nit is not taken$"
 )]
 fn review_run_names_an_unread_line(w: &mut World) -> Result<(), String> {
     refusals(w, &[Part::Weighing])?;

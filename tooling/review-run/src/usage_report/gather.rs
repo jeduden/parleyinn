@@ -96,7 +96,12 @@ fn run_of(workdir: &Path, stem: Stem, log: &RunLog, notes: &mut Vec<String>) -> 
     }
     RunUse {
         tier: tier(kind).to_owned(),
-        handed: handed(workdir, &stem, kind, &files, notes),
+        // The question is handed the lines it asks for, none of these.
+        handed: if stem.attempt == crate::restate::ASKED {
+            Handed::default()
+        } else {
+            handed(workdir, &stem, kind, &files, notes)
+        },
         agent: stem.agent,
         part: stem.part,
         attempt: stem.attempt,

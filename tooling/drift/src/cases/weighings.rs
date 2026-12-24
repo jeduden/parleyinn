@@ -13,7 +13,7 @@
 //! prose, read or not, so the review approves over it; and a generalist
 //! never asked to write such a line in form, one that writes it as a
 //! lesser finding taken at its word, and a question its pull request's
-//! budget does not count.
+//! cost cap does not count.
 
 use super::*;
 
@@ -173,7 +173,7 @@ fn severity_first_cases() -> Vec<Case> {
     ]
 }
 
-/// The drifts of the one question a generalist is asked again.
+/// The drifts of the one question a generalist is asked once more.
 fn restated_cases() -> Vec<Case> {
     vec![
         case(
@@ -199,7 +199,7 @@ fn restated_cases() -> Vec<Case> {
             "not written again in form, does not request changes",
         ),
         case(
-            "review-run leaving the question out of the pull request's budget",
+            "review-run leaving the question out of the pull request's cost cap",
             "ENG-41",
             Injection::replace(
                 "tooling/review-run/src/restate.rs",

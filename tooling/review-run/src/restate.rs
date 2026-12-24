@@ -1,4 +1,4 @@
-//! The one question a generalist is asked again (ENG-41): a finding line
+//! The one question a generalist is asked once more (ENG-41): a finding line
 //! of its weighing the review cannot read blocks the review for its form
 //! alone, and a review run again for it pays for every agent. So the
 //! same generalist is asked once more, in the same review, to write
@@ -6,8 +6,8 @@
 //! capped at [`runner::RESTATE_BUDGET_USD`], started only when that fits
 //! in the pull request's cost cap and charged to it. A line it writes
 //! again is taken only when it reads, keeps the severity the first one
-//! gave and is at the place that one named ([`keeps`]), so asking can
-//! turn no finding into a lesser one. Any other line stays as it was
+//! gave, its source and the place that one named ([`keeps`]), and would
+//! take no other line's place, so asking can lessen or lose no finding. Any other line stays as it was
 //! answered and blocks the review; nothing is asked twice.
 
 use review_eval::component::{self, Kind};
@@ -134,8 +134,8 @@ pub fn prompt(name: &str, lines: &[&str]) -> String {
 }
 
 /// `weighing` with each line the review cannot read replaced by the line
-/// of `answer` that writes it again, when that one [`keeps`] it, and how
-/// many were. An answer that holds another number of lines at a place
+/// of `answer` that writes it again, when that one [`keeps`] it and no
+/// other line that stands is the same finding, and how many were. An answer that holds another number of lines at a place
 /// than was asked for pairs with none, so none is taken.
 #[must_use]
 pub fn mend(weighing: &str, answer: &str) -> (String, usize) {
@@ -148,6 +148,9 @@ pub fn mend(weighing: &str, answer: &str) -> (String, usize) {
         return (weighing.to_owned(), 0);
     }
     let mut again = again.into_iter();
+    // Which finding each line that stands is about: a line about the
+    // same one would take its place when the weighing is settled.
+    let mut stand: Vec<_> = weighing.lines().filter_map(report::identity).collect();
     let mut taken = 0;
     let lines: Vec<&str> = weighing
         .lines()
@@ -155,12 +158,14 @@ pub fn mend(weighing: &str, answer: &str) -> (String, usize) {
             if !report::unread(line) {
                 return line;
             }
-            match again.next().filter(|new| keeps(line, new)) {
-                Some(new) => {
+            let new = again.next().unwrap_or_default().trim();
+            match report::identity(new) {
+                Some(id) if keeps(line, new) && !stand.contains(&id) => {
+                    stand.push(id);
                     taken += 1;
-                    new.trim()
+                    new
                 }
-                None => line,
+                _ => line,
             }
         })
         .collect();
@@ -171,7 +176,7 @@ pub fn mend(weighing: &str, answer: &str) -> (String, usize) {
 /// Whether `new` writes `line`, one the review cannot read, again as the
 /// finding it states: it reads as a finding of the severity `line` gives,
 /// at a place `line` names, when it names one, its path spelled whole or
-/// short.
+/// short, from a source `line` holds.
 #[must_use]
 pub fn keeps(line: &str, new: &str) -> bool {
     let Some(finding) = report::finding(new) else {
@@ -183,8 +188,10 @@ pub fn keeps(line: &str, new: &str) -> bool {
         let named = in_repository(named);
         *number == finding.line && (tail_of(path, named) || tail_of(named, path))
     });
+    let sourced =
+        report::source_of(new).is_some_and(|source| line.to_lowercase().contains(&source));
 
-    finding.severity == severity(line) && (named.is_empty() || there)
+    finding.severity == severity(line) && (named.is_empty() || there) && sourced
 }
 
 /// The severity `line`, one the review cannot read, gives: blocking when
@@ -199,11 +206,16 @@ fn severity(line: &str) -> &'static str {
     if blocks { BLOCKING } else { NIT }
 }
 
-/// Each place `line` names: a word of it that is a file and a line.
+/// Each place `line` names: a part of it that is one, and a word of it
+/// that is a file and a line.
 fn places(line: &str) -> Vec<(String, usize)> {
-    line.split_whitespace()
+    let words = (line.split_whitespace())
         .filter_map(|word| place(trimmed(word)))
-        .filter(|(path, _)| path.contains(['/', '.']))
+        .filter(|(path, _)| path.contains(['/', '.']));
+
+    (split_dashes(bare(line)).into_iter())
+        .filter_map(place)
+        .chain(words)
         .collect()
 }
 

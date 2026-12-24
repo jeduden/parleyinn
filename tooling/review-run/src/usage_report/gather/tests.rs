@@ -378,3 +378,24 @@ fn paths_outside_the_work_directory_are_one_counted_note_for_the_run() {
         ]
     );
 }
+
+#[test]
+fn the_question_a_generalist_is_asked_once_more_is_handed_no_bundle() {
+    let dir = TempDir::new().unwrap();
+    put(dir.path(), BUNDLE, "a bundle");
+    for file in ["review-code.jsonl", "review-code.asked.jsonl"] {
+        put(
+            dir.path(),
+            &format!("review/logs/{file}"),
+            &log("/w", &[], None),
+        );
+    }
+
+    let runs = runs(dir.path(), &mut Vec::new());
+
+    let handed: Vec<_> = runs
+        .iter()
+        .map(|r| (r.attempt.as_str(), r.handed.bundle_bytes))
+        .collect();
+    assert_eq!(handed, [("asked", 0), ("final", 8)]);
+}

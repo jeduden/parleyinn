@@ -397,7 +397,7 @@ fn listed<T>(entries: impl Iterator<Item = io::Result<T>>, dir: &Path) -> Result
 
 /// Whether the log file named `file` is one of agent `name`'s that
 /// `reuse` keeps: its own, its first attempt's, the question's it
-/// was asked again, or a kept part's.
+/// was asked once more, or a kept part's.
 fn is_log_of(file: &str, name: &str, reuse: &Reuse) -> bool {
     let Some(rest) = file.strip_prefix(name).and_then(|r| r.strip_prefix('.')) else {
         return false;

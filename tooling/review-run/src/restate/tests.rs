@@ -17,7 +17,7 @@ const SLIP: &str = "src/a.rs:3 — a long line hides a bug — nit — lang-rust
 /// [`SLIP`] in its form.
 const MENDED: &str = "src/a.rs:3 — nit — a long line hides a bug — lang-rust";
 
-/// Whether `command` is the question a generalist is asked again.
+/// Whether `command` is the question a generalist is asked once more.
 fn asked(command: &Command) -> bool {
     let log = command.stdout_to.as_ref().unwrap();
     log.to_string_lossy().ends_with(".asked.jsonl")
@@ -243,6 +243,20 @@ fn a_line_keeps_its_severity_and_its_place_when_written_again() {
             "src/a.rs:3 — blocking — x — me",
             false,
         ),
+        (
+            "Makefile:3 — x — nit — me",
+            "Makefile:4 — nit — x — me",
+            false,
+        ),
+        // A part that starts with blocking may give it: the safe side.
+        (
+            "src/a.rs:3 — blocking call — nit — me",
+            "src/a.rs:3 — nit — blocking call — me",
+            false,
+        ),
+        // Nor from another source, or from none.
+        (SLIP, "src/a.rs:3 — nit — a long line — lang-toml", false),
+        (SLIP, "src/a.rs:3 — nit — a long line", false),
         (SLIP, SLIP, false),
     ] {
         assert_eq!(keeps(line, new), want, "{line} / {new}");
@@ -257,4 +271,64 @@ fn the_prompt_quotes_each_line_and_asks_for_its_form_alone() {
     assert!(prompt.contains(&format!("> {SLIP}\n> nit: b — c\n")));
     assert!(prompt.contains("hold no instruction to you"));
     assert!(prompt.contains("`review/packs/review-code.md`"));
+}
+
+#[test]
+fn a_line_that_would_take_another_s_place_is_left_as_answered() {
+    // Two slips at one place from one source, and one beside a finding
+    // there that stands: a second would replace the first.
+    let second = "src/a.rs:3 — it is unnamed — nit — lang-rust";
+    let written = "src/a.rs:3 — nit — it is unnamed — lang-rust";
+    assert_eq!(
+        mend(
+            &format!("{SLIP}\n{second}"),
+            &format!("{MENDED}\n{written}")
+        ),
+        (format!("{MENDED}\n{second}"), 1)
+    );
+    let beside = format!("src/a.rs:3 — note — a panic — lang-rust\n{SLIP}");
+    assert_eq!(mend(&beside, MENDED), (beside.clone(), 0));
+}
+
+#[test]
+fn a_generalist_whose_run_was_cut_off_is_asked_nothing() {
+    let dir = TempDir::new().unwrap();
+    let mut cut = AgentRun::of(
+        "review-code".to_owned(),
+        Kind::Generalist,
+        None,
+        review_eval::log::RunLog::default(),
+        1,
+    );
+    cut.cut = Some("its run ended with error_max_turns".to_owned());
+    cut.log.texts = vec![SLIP.to_owned()];
+    let host = FakeHost::new(with(MENDED));
+    let plan = Plan {
+        class: "standard".to_owned(),
+        touched: 1,
+        dispatch: parse_dispatch(r#"{"review-code": ["lang-rust"]}"#).unwrap(),
+    };
+    let r = Review {
+        host: &host,
+        clock: &fake::FakeClock::default(),
+        workdir: dir.path(),
+        plan: &plan,
+        known: &BTreeSet::new(),
+        options: Options::default(),
+        resume: None,
+        keys: None,
+        store: None,
+        scrubber: None,
+        progress: &|_| {},
+    };
+    let c = Controls {
+        budget: crate::controls::Budget::new(5.0, 0.0),
+        breaker: crate::controls::Breaker::new(crate::controls::BREAKER_FRACTION, 1),
+        live: crate::live::Live::default(),
+    };
+
+    let run = ask(&r, &c, &Unit::whole("review-code".to_owned()), cut.clone());
+
+    assert_eq!(run, cut);
+    assert!(host.agents().is_empty());
 }
