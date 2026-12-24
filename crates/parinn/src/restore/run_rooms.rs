@@ -4,18 +4,25 @@
 //! A hook names its harness session alone. After a compaction the block
 //! may so be for any of that harness session's runs, its candidate runs:
 //! no hook input or transcript names the run that compacts (ASM-06). No
-//! run records a sandbox state yet, so no transcript line ends that
-//! ambiguity either once a subagent's run is in the record (INJ-05,
-//! PRV-08).
+//! run carries a sandbox state yet, so no transcript line ends that
+//! ambiguity either once the harness started a subagent (INJ-05, PRV-08).
+//!
+//! A subagent's run may compact before ingest has recorded any of it, as
+//! where the MCP server stopped. Its transcript is there by then, so one
+//! the record holds no run of is a candidate run too.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
+use std::path::Path;
+use std::{fs, io};
 
 use administration::AdminError;
 use administration::join;
 use administration::node::ThisNode;
+use ingest::run::{Defaults, RunKey, subagents};
 use record::id::{RoomId, WriterId};
 use restore_block::RunRooms;
-use store::{Store, StoreError};
+use store::{IngestedRun, Store};
 
 use super::At;
 
@@ -28,8 +35,12 @@ pub(super) fn run_rooms(
     at: At,
     harness_session: Option<&str>,
 ) -> Result<RunRooms, AdminError> {
+    let runs = match harness_session {
+        Some(name) => store.runs_of(name)?,
+        None => store.ingested_runs()?,
+    };
     let mut seats = Vec::new();
-    for writers in candidate_runs(store, at, harness_session)? {
+    for writers in candidate_runs(&runs, at, harness_session) {
         seats.push(join::personal_room_seats(store, node, &writers)?);
     }
     let every = seats.iter().flatten().copied().collect();
@@ -43,10 +54,14 @@ pub(super) fn run_rooms(
             of_run.map(|j| j.room).collect()
         })
         .collect();
-    let (seated, of_some_runs) = joined
+    let (mut seated, mut of_some_runs): (BTreeSet<RoomId>, _) = joined
         .iter()
         .map(|j| j.room)
         .partition(|room| rooms.iter().all(|of_run| of_run.contains(room)));
+    if at == At::Compaction && !seated.is_empty() && has_unrecorded_subagent(&runs) {
+        // A run the record does not hold has joined no room.
+        of_some_runs.append(&mut seated);
+    }
 
     Ok(RunRooms {
         personal: node.personal_room,
@@ -57,20 +72,16 @@ pub(super) fn run_rooms(
     })
 }
 
-/// The writers of each run a block at `at` may be for. At a start and on
-/// a prompt that is the main agent's alone, which may not be in the
-/// record yet; after a compaction it is every run of `harness_session`
-/// in the record. A hook that names no harness session may be of any run
-/// the record holds.
+/// The writers of each run of `runs`, those of `harness_session` in the
+/// record, that a block at `at` may be for. At a start and on a prompt
+/// that is the main agent's alone, which may not be in the record yet;
+/// after a compaction it is every one. A hook that names no harness
+/// session may be of any run the record holds.
 fn candidate_runs(
-    store: &Store,
+    runs: &[IngestedRun],
     at: At,
     harness_session: Option<&str>,
-) -> Result<Vec<Vec<WriterId>>, StoreError> {
-    let runs = match harness_session {
-        Some(name) => store.runs_of(name)?,
-        None => store.ingested_runs()?,
-    };
+) -> Vec<Vec<WriterId>> {
     let any = at == At::Compaction || harness_session.is_none();
     let main = harness_session.unwrap_or_default().to_owned();
     let mut writers = BTreeMap::from([(main, Vec::new())]);
@@ -79,7 +90,51 @@ fn candidate_runs(
         of_run.push(run.writer);
     }
 
-    Ok(writers.into_values().collect())
+    writers.into_values().collect()
+}
+
+/// Whether a harness session of `runs` has the transcript of a subagent
+/// none of them is the run of. One whose subagents' directory cannot be
+/// listed may have.
+fn has_unrecorded_subagent(runs: &[IngestedRun]) -> bool {
+    let recorded: BTreeSet<RunKey> = runs.iter().map(key).collect();
+    let main = runs.iter().filter(|r| r.agent_id.is_none());
+    let directories: BTreeSet<_> = main.map(|r| subagents(Path::new(&r.path))).collect();
+
+    directories.iter().any(|directory| {
+        transcripts(directory).map_or_else(
+            |error| {
+                tracing::warn!(error = %error, "list a harness session's subagents");
+                true
+            },
+            |found| found.iter().any(|run| !recorded.contains(run)),
+        )
+    })
+}
+
+/// The run of `run`, as its transcript names it.
+fn key(run: &IngestedRun) -> RunKey {
+    RunKey {
+        agent_id: run.agent_id.clone(),
+        harness_session: run.harness_session.clone(),
+    }
+}
+
+/// The run of each transcript in `directory`; none without one.
+fn transcripts(directory: &Path) -> io::Result<Vec<RunKey>> {
+    let listing = match fs::read_dir(directory) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        listing => listing?,
+    };
+    let mut found = Vec::new();
+    for entry in listing {
+        let path = entry?.path();
+        if path.extension().is_some_and(|e| e == "jsonl") {
+            found.push(Defaults::of(&path).own());
+        }
+    }
+
+    Ok(found)
 }
 
 #[cfg(test)]

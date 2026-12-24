@@ -1,4 +1,6 @@
 use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
 
 use record::id::RoomId;
 
@@ -121,4 +123,48 @@ fn a_hook_that_names_no_harness_session_may_be_of_any_run() {
         let found = rooms_of(&runs, at, None);
         assert_eq!(found, (NONE, joined.into()), "{at:?}");
     }
+}
+
+/// Writes an empty file at `path`, its directory made.
+fn write(path: &Path) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, "").unwrap();
+}
+
+/// The harness has started a subagent whose run ingest has not recorded:
+/// the compaction may be its own, and it has joined no room.
+#[test]
+fn a_compaction_may_be_of_a_subagent_whose_transcript_ingest_has_not_reached() {
+    let mut runs = Runs::new();
+    let (main, room) = (runs.run(SESSION, None), runs.room());
+    let joined = runs.join(&main, &room);
+    let subagents = runs.transcript(SESSION, Some("a1"));
+    let beside = subagents.with_file_name("agent-a1.meta.json");
+    write(&beside);
+    write(&runs.transcript("s2", Some("a1")));
+    assert_eq!(rooms(&runs, At::Compaction), ([joined].into(), NONE));
+
+    write(&subagents);
+
+    assert_eq!(rooms(&runs, At::Compaction), (NONE, [joined].into()));
+    for at in [At::Start, At::Prompt] {
+        assert_eq!(rooms(&runs, at), ([joined].into(), NONE), "{at:?}");
+    }
+    // Once its run is in the record, that tells which rooms it joined.
+    let subagent = runs.run(SESSION, Some("a1"));
+    assert_eq!(rooms(&runs, At::Compaction), (NONE, [joined].into()));
+    runs.join(&subagent, &room);
+    assert_eq!(rooms(&runs, At::Compaction), ([joined].into(), NONE));
+}
+
+#[test]
+fn a_directory_of_subagents_that_cannot_be_listed_may_hide_one() {
+    let mut runs = Runs::new();
+    let (main, room) = (runs.run(SESSION, None), runs.room());
+    let joined = runs.join(&main, &room);
+    let subagents = runs.transcript(SESSION, Some("a1"));
+
+    write(subagents.parent().unwrap());
+
+    assert_eq!(rooms(&runs, At::Compaction), (NONE, [joined].into()));
 }

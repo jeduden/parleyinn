@@ -38,3 +38,13 @@ fn only_a_subagents_directory_names_a_subagent() {
     assert_eq!(unnamed.own().agent_id, None);
     assert_eq!(Defaults::of(Path::new("")).own().harness_session, "");
 }
+
+#[test]
+fn a_harness_session_s_subagents_have_their_transcripts_in_its_own_directory() {
+    let found = subagents(Path::new("/p/-w-a/s1.jsonl"));
+
+    assert_eq!(found, Path::new("/p/-w-a/s1/subagents"));
+    let subagent = Defaults::of(&found.join("agent-a1.jsonl")).own();
+    assert_eq!(subagent.agent_id.as_deref(), Some("a1"));
+    assert_eq!(subagent.harness_session, "s1");
+}

@@ -12,6 +12,8 @@ use record::id::{Address, RoomId};
 use store::{IngestedRun, Store, StoredSeat};
 use testkit::TempDir;
 
+use std::path::PathBuf;
+
 /// The harness session most tests are about.
 pub(crate) const SESSION: &str = "s1";
 
@@ -56,13 +58,25 @@ impl Runs {
         self.store
             .add_run(&IngestedRun {
                 writer: seat.writer,
-                path: format!("/t/{}.jsonl", seat.writer),
+                path: self.transcript(name, agent).display().to_string(),
                 harness_session: name.to_owned(),
                 agent_id: agent.map(str::to_owned),
             })
             .unwrap();
 
         seat
+    }
+
+    /// Where the harness writes the transcript of the main run of the
+    /// harness session `name`, or of its subagent `agent`. No file is
+    /// there until a test writes it.
+    pub(crate) fn transcript(&self, name: &str, agent: Option<&str>) -> PathBuf {
+        let dir = self.dir.path().join("t");
+
+        match agent {
+            Some(id) => dir.join(format!("{name}/subagents/agent-{id}.jsonl")),
+            None => dir.join(format!("{name}.jsonl")),
+        }
     }
 
     /// Creates a room, and gives this node's device seat in it.

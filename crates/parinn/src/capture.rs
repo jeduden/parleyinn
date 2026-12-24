@@ -146,14 +146,6 @@ struct Bound {
     main: PathBuf,
 }
 
-impl Bound {
-    /// The directory a subagent's transcript of the session lies in.
-    fn subagents(&self) -> PathBuf {
-        let stem = self.main.file_stem().unwrap_or_default();
-        self.main.with_file_name(stem).join("subagents")
-    }
-}
-
 /// What live ingest needs, owned, so it runs on a thread of its own.
 pub(crate) struct Capture {
     pub(crate) home: Home,
@@ -357,7 +349,7 @@ impl Running {
                 continue;
             }
             found.push(bound.main.clone());
-            let Ok(listing) = fs::read_dir(bound.subagents()) else {
+            let Ok(listing) = fs::read_dir(ingest::run::subagents(&bound.main)) else {
                 continue;
             };
             let mut subagents: Vec<PathBuf> = listing

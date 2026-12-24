@@ -9,7 +9,7 @@
 //! (ASM-03): the transcript's own run is its harness session's main run,
 //! or that subagent's run.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -82,6 +82,15 @@ impl Defaults {
             None => self.own(),
         }
     }
+}
+
+/// The directory with the transcript of each subagent of the harness
+/// session whose main run's transcript is at `main`.
+#[must_use]
+pub fn subagents(main: &Path) -> PathBuf {
+    let harness_session = main.file_stem().unwrap_or_default();
+
+    main.with_file_name(harness_session).join("subagents")
 }
 
 #[cfg(test)]
