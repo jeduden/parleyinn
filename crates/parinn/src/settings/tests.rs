@@ -302,8 +302,8 @@ fn capture_is_on_while_no_act_turned_it_off_with_the_device_key_or_without() {
     assert_eq!(capture_of(&p), Ok((Vec::new(), true)));
 }
 
-/// What leaves a store that opens with a device seat whose acts do not
-/// read: its seats' rows, its certificate, or the acts' own.
+/// Statements that each leave a store open, but its device seat's acts
+/// unread: no seat's row reads, no certificate does, or no act does.
 pub(crate) const UNREADABLE_ACTS: [&str; 3] = [
     "UPDATE seats SET certificate = '{'",
     "UPDATE seats SET certificate = '{}'",

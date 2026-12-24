@@ -144,7 +144,8 @@ fn a_hook_handler_that_cannot_read_whether_capture_is_on_holds_nothing_and_count
 #[test]
 fn without_its_device_key_a_home_holds_what_a_hook_handler_observes_while_capture_is_on() {
     let mut p = Process::new();
-    at_terminal(&p, &["counter", "ack"]);
+    // An ingest makes a run seat too, which has no say in it.
+    at_terminal(&p, &["ingest", "--path", &p.transcript("a\n")]);
     fs::remove_file(p.parinn_home().join("keys").join("device.key")).unwrap();
     let before = entries(&p);
 

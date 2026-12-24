@@ -766,7 +766,7 @@ fn a_room_purge_leaves_quarantines_and_acts_standing_without_their_text() {
     );
 }
 
-/// A fixture whose room is purged since an act turned capture off.
+/// A fixture whose room was purged after an act turned capture off.
 fn purged_with_capture_off() -> Fixture {
     let mut f = fixture();
     take(&mut f, &Act::CaptureOff);
