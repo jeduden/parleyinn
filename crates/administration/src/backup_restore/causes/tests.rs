@@ -152,10 +152,41 @@ fn a_tombstone_over_another_event_than_the_one_held_here_advises_no_purge() {
     other.append("offered");
     other.purge_range(range(b.ingest.writer, 4, 4));
 
-    let plan = ready(a.plan(&other.copy()));
+    let named = refused(a.plan(&other.copy()));
 
-    assert_eq!(plan.refused_segments.len(), 1);
-    assert_eq!(plan.reinstated.ranges.len(), 1, "the act and its tombstone");
+    // The purge act cites the event the tombstone names.
+    let lacking = Refusal::CitesLackingEvent {
+        citing: Address::new(b.node.device_writer(), Seq::new(5).unwrap()),
+        cited: Address::new(b.ingest.writer, Seq::new(4).unwrap()),
+    };
+    assert_eq!(named, [lacking]);
+}
+
+#[test]
+fn an_event_that_cites_a_refused_one_refuses_the_whole_once_for_each_writer_cited() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    let [first, second] = [b.ingest.writer, b.ingest_seat().writer];
+    let device = b.node.device_writer();
+    let mut other = b.twin("b");
+    b.append("held here");
+    b.write(second, "held here");
+    a.reinstate(&b.copy());
+    other.append("offered");
+    other.write(second, "offered");
+    // Each of the two device events cites both writers' newest.
+    let pin = other.pin("fact", "cites both");
+    other.append("offered after it");
+    other.pin("fact", "cites one of them again");
+
+    let named = refused(a.plan(&other.copy()));
+
+    assert_eq!(pin.writer, device);
+    let mut lacking = [(first, 4), (second, 1)].map(|(writer, seq)| Refusal::CitesLackingEvent {
+        citing: pin,
+        cited: Address::new(writer, Seq::new(seq).unwrap()),
+    });
+    lacking.sort_by_key(|r| r.key());
+    assert_eq!(named, lacking);
 }
 
 /// A purge act of `scope` that erased nothing here.

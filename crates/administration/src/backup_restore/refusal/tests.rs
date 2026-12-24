@@ -114,6 +114,26 @@ fn a_writer_that_cannot_be_reinstated_is_named() {
 }
 
 #[test]
+fn an_event_that_cites_one_not_held_names_both_and_advises_a_new_home() {
+    let cited = Address::new(writer(2), Seq::new(7).unwrap());
+
+    says(
+        &Refusal::CitesLackingEvent {
+            citing: act(),
+            cited,
+        },
+        "refused: an event of the copy cites one this node would not hold",
+        &cited.to_string(),
+        &format!(
+            "event {} of the copy cites event {cited}, which this node neither holds nor would \
+             reinstate, so its record would not pass verify: to recall what the copy holds, make \
+             this backup restore in a new home: PARINN_HOME names its directory",
+            act()
+        ),
+    );
+}
+
+#[test]
 fn a_purge_of_this_node_names_the_purge_to_take_where_the_copy_was_taken() {
     let room = RoomId::derive(&[1; 32], &[3; 16]);
 

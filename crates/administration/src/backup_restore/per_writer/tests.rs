@@ -148,8 +148,9 @@ fn a_second_event_at_one_seq_of_another_node_refuses_that_writer_alone() {
     let mut other = b.twin("b");
     b.append("reinstated here");
     a.reinstate(&b.copy());
-    other.append("offered");
     let seat = other.ingest_seat();
+    // Last, so that no event of its room cites it.
+    other.append("offered");
     let copy = other.copy();
 
     let plan = ready(a.plan(&copy));

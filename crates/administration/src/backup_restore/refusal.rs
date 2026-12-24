@@ -43,6 +43,11 @@ pub enum Refusal {
     /// The run named `run` is quarantined here by that name alone, which
     /// `writer`, its writer in the copy, does not keep once reinstated.
     QuarantinedRun { run: String, writer: WriterId },
+    /// The event at `citing`, which would be reinstated, cites the one at
+    /// `cited` of the copy, which this node neither holds nor would
+    /// reinstate, as its segment is refused: the record holds each event
+    /// that one of its own cites (REC-10).
+    CitesLackingEvent { citing: Address, cited: Address },
     /// `writer` shares its search index slot with `with`, and the index
     /// holds the events of one of the two alone (REC-11).
     SharedIndexSlot { writer: WriterId, with: WriterId },
@@ -74,17 +79,21 @@ impl Refusal {
             Self::QuarantinedRun { .. } => {
                 "refused: a run of the copy is quarantined here by its name alone"
             }
+            Self::CitesLackingEvent { .. } => {
+                "refused: an event of the copy cites one this node would not hold"
+            }
             Self::SharedIndexSlot { .. } => {
                 "refused: the search index holds the events of only one of two writers"
             }
         }
     }
 
-    /// The writer, range or act the audit entry's key names.
+    /// The writer, range or event the audit entry's key names.
     #[must_use]
     pub fn key(&self) -> Option<String> {
         Some(match self {
             Self::QuarantineInForce { act } | Self::PurgedHere { act, .. } => act.to_string(),
+            Self::CitesLackingEvent { cited, .. } => cited.to_string(),
             Self::PurgedInTheCopy {
                 writer,
                 first,
@@ -160,6 +169,13 @@ impl fmt::Display for Refusal {
                 "run {run} is quarantined here by its name, which its writer {writer} does not \
                  keep once reinstated: run parinn quarantine add --writer {writer} --reason TEXT \
                  first"
+            ),
+            Self::CitesLackingEvent { citing, cited } => write!(
+                f,
+                "event {citing} of the copy cites event {cited}, which this node neither holds \
+                 nor would reinstate, so its record would not pass verify: to recall what the \
+                 copy holds, make this backup restore in a new home: PARINN_HOME names its \
+                 directory"
             ),
             Self::SharedIndexSlot { writer, with } => write!(
                 f,

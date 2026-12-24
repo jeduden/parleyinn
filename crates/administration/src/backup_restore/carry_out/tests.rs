@@ -311,6 +311,26 @@ fn a_home_that_would_not_verify_is_left_as_it_was() {
 }
 
 #[test]
+fn a_refused_writer_that_nothing_cites_keeps_no_other_from_being_reinstated() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    let mut other = b.twin("b");
+    b.append("reinstated here");
+    restored(&mut a, &b.copy());
+    let seat = other.ingest_seat();
+    other.append("offered");
+    let copy = other.copy();
+    let plan = ready(a.plan(&copy));
+    assert_eq!(plan.refused_segments.len(), 1);
+    let held = a.store.log(b.ingest.writer).unwrap();
+
+    let done = carried_out(&mut a, &copy, &plan);
+
+    assert_eq!(done.arrivals.len(), 1);
+    assert_eq!(a.store.seat(seat.writer).unwrap(), Some(seat));
+    assert_eq!(a.store.log(b.ingest.writer).unwrap(), held);
+}
+
+#[test]
 fn a_seat_whose_certificate_record_is_refused_is_not_reinstated_without_it() {
     let (mut a, mut b) = (fixture("a"), fixture("b"));
     let mut rolled_back = b.twin("b");

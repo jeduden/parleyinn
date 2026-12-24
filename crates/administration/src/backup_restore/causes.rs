@@ -1,15 +1,17 @@
 //! The causes that refuse a whole backup restore for what would be
 //! reinstated (ADM-06): reinstating it would take a quarantine or a purge
 //! out of effect, or bring one into effect, that no principal act here
-//! took (SEC-12, ADM-07), or leave a writer out of the search index
-//! (REC-11).
+//! took (SEC-12, ADM-07), leave an event citing one the record lacks
+//! (REC-10), or leave a writer out of the search index (REC-11).
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
+use record::digest::RecordDigest;
 use record::event::EventKind;
-use record::id::{Address, WriterId};
+use record::id::{Address, Seq, WriterId};
 use store::search_index::share_a_slot;
-use store::{Reinstated, Store, StoreError, StoredSeat};
+use store::{Reinstated, SeenHead, Store, StoreError, StoredSeat};
 
 use super::{Refusal, nodes};
 use crate::AdminError;
@@ -29,6 +31,7 @@ pub(super) fn find(
     let mut found = quarantines_in_force(store, copy)?;
     found.extend(purged_in_the_copy(store, copy, taken)?);
     found.extend(acts_here(store, node, copy, taken)?);
+    found.extend(cited_events_lacking(store, copy, taken)?);
     found.extend(shared_index_slots(store, taken)?);
 
     Ok(found)
@@ -226,6 +229,63 @@ fn holds_writer(set: &QuarantineSet, seat: &StoredSeat) -> bool {
         Selector::Room(room) => *room == seat.room,
         _ => false,
     })
+}
+
+/// The writers whose events those of `taken` cite though this node neither
+/// holds them, by their hash, nor would reinstate them: each once, by the
+/// first event found to cite it. Every event cites the newest of the other
+/// writers of its room, so one refused segment may keep its whole node out.
+fn cited_events_lacking(
+    store: &Store,
+    copy: &Store,
+    taken: &Reinstated,
+) -> Result<Vec<Refusal>, AdminError> {
+    let ranges: BTreeMap<_, _> = taken.ranges.iter().map(|r| (r.writer, r)).collect();
+    let mut held = Held::new(store);
+    let mut found = BTreeMap::new();
+    for range in &taken.ranges {
+        for (seq, head) in copy.cited_heads(range.writer, range.first, range.last)? {
+            let cited = head.address;
+            let taken_too = ranges
+                .get(&cited.writer)
+                .is_some_and(|r| r.first <= cited.seq && cited.seq <= r.last);
+            if taken_too || found.contains_key(&cited.writer) || held.holds(&head)? {
+                continue;
+            }
+            let citing = Address::new(range.writer, seq);
+            found.insert(cited.writer, Refusal::CitesLackingEvent { citing, cited });
+        }
+    }
+
+    Ok(found.into_values().collect())
+}
+
+/// The hashes of the events a store holds, each writer's read once.
+struct Held<'s> {
+    store: &'s Store,
+    hashes: BTreeMap<WriterId, BTreeMap<Seq, RecordDigest>>,
+}
+
+impl<'s> Held<'s> {
+    fn new(store: &'s Store) -> Self {
+        let hashes = BTreeMap::new();
+
+        Self { store, hashes }
+    }
+
+    /// Whether the store holds the event `head` names, by its hash.
+    fn holds(&mut self, head: &SeenHead) -> Result<bool, StoreError> {
+        let writer = head.address.writer;
+        let hashes = match self.hashes.entry(writer) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(unread) => {
+                let held = self.store.hashes(writer)?;
+                unread.insert(held.into_iter().map(|h| (h.seq, h.hash)).collect())
+            }
+        };
+
+        Ok(hashes.get(&head.address.seq) == Some(&head.head))
+    }
 }
 
 /// The writers that would be reinstated and share a search index slot
