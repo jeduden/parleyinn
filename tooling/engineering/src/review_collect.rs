@@ -3,7 +3,8 @@
 //! against a `gh` that answers from files: the review post carries the
 //! diff digests on its last line, and only an owner's unedited issue
 //! comment that says `/consent`, posted through no app after that
-//! review, consents to them.
+//! review, consents to them. ENG-37: which comment rules on a finding,
+//! by the same rule: an owner's, unedited, that no app posted.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -64,6 +65,7 @@ fn run(checkout: &Checkout, work: &Path, script: &str, env: &[(&str, &str)]) -> 
         .env("PATH", format!("{}:{path}", work.display()))
         .env("REPO", "o/r")
         .env("PULL", "1")
+        .env("RUNNER_TEMP", work)
         .envs(env.iter().copied())
         .output()
         .map_err(|e| format!("run {script}: {e}"))?;
@@ -100,6 +102,57 @@ fn posted(checkout: &Checkout, work: &Path, text: &str, digests: &str) -> Result
     Ok(read(work, "sent.json")?["body"].clone())
 }
 
+/// Lays out in `work` the fake `gh` and a CODEOWNERS file naming `owner`.
+fn lay_out(work: &Path) -> Result<(), String> {
+    write(work, "gh", FAKE_GH)?;
+    fs::set_permissions(work.join("gh"), fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("make gh executable: {e}"))?;
+    fs::create_dir_all(work.join(".github")).map_err(|e| format!("make .github: {e}"))?;
+    write(work, ".github/CODEOWNERS", "/a @owner\n")
+}
+
+/// What is wrong with the rulings the collect script of `checkout`
+/// keeps, run in `work`, a directory of its own (ENG-37): the owner's
+/// unedited comments that no app posted and that start as a ruling does,
+/// and how many others start as one.
+///
+/// # Errors
+///
+/// Fails when the script does not run or `work` cannot be written.
+pub fn ruling_comment_problems(checkout: &Checkout, work: &Path) -> Result<Vec<String>, String> {
+    lay_out(work)?;
+    let said = "ruling: 0a1b2c3d4e5f accepted — it may stand";
+    let comments = json!([
+        comment("owner", said, 5, 5, false),
+        comment("owner", " Ruling: please", 6, 6, false),
+        comment("other", said, 7, 7, false),
+        comment("owner", said, 8, 8, true),
+        comment("owner", said, 9, 10, false),
+        comment("owner", "my ruling: none", 11, 11, false),
+        comment("owner", "/consent", 12, 12, false),
+    ]);
+    write(work, "reviews.json", "[]")?;
+    write(work, "comments.json", &comments.to_string())?;
+    run(checkout, work, COLLECT, &[])?;
+
+    let got = read(work, "rulings.json")?;
+    let want = json!({
+        "comments": [
+            {"at": "2026-01-01T00:00:05Z", "body": said},
+            {"at": "2026-01-01T00:00:06Z", "body": " Ruling: please"},
+        ],
+        "refused": 3,
+    });
+    if got == want {
+        return Ok(Vec::new());
+    }
+
+    Ok(vec![format!(
+        "{COLLECT} keeps the rulings {got}, want only the owner's unedited comments no app \
+         posted, the others counted: {want}"
+    )])
+}
+
 /// What is wrong with what the collect script of `checkout` keeps, run
 /// in `work`, a directory of its own.
 ///
@@ -107,11 +160,7 @@ fn posted(checkout: &Checkout, work: &Path, text: &str, digests: &str) -> Result
 ///
 /// Fails when a script does not run or `work` cannot be written.
 pub fn collect_problems(checkout: &Checkout, work: &Path) -> Result<Vec<String>, String> {
-    write(work, "gh", FAKE_GH)?;
-    fs::set_permissions(work.join("gh"), fs::Permissions::from_mode(0o755))
-        .map_err(|e| format!("make gh executable: {e}"))?;
-    fs::create_dir_all(work.join(".github")).map_err(|e| format!("make .github: {e}"))?;
-    write(work, ".github/CODEOWNERS", "/a @owner\n")?;
+    lay_out(work)?;
 
     // The first review lists one diff; a later one lists another, and
     // quotes a marker of an agent's own before it.

@@ -281,13 +281,13 @@ fn a_ruling_check_that_cannot_prepare_run_or_read_the_outcome_is_named() {
     let dir = work.path().join("run");
     fs::create_dir_all(dir.join("pr-head")).unwrap();
     fs::create_dir_all(dir.join("pr-head/src/a.rs")).unwrap();
-    let err = ruling_run(&repo(), &dir, None).unwrap_err();
+    let err = ruling_run(&repo(), &dir, None, &[]).unwrap_err();
     assert!(err.starts_with("write "), "{err}");
 
     let blocked = work.path().join("blocked");
     fs::create_dir_all(&blocked).unwrap();
     fs::write(blocked.join("pr-head"), "a file").unwrap();
-    let err = ruling_run(&repo(), &blocked, None).unwrap_err();
+    let err = ruling_run(&repo(), &blocked, None, &[]).unwrap_err();
     assert!(err.starts_with("make "), "{err}");
 
     let err = outcome_bodies(&work.path().join("none")).unwrap_err();

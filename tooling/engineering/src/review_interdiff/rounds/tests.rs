@@ -50,7 +50,7 @@ fn good_outcome() -> ReviewOutcome {
             path: KEPT.to_owned(),
             line: 3,
             severity: "blocking".to_owned(),
-            body: format!("{CARRIED} x"),
+            body: format!("[h] {CARRIED} x"),
         }],
         interdiff: true,
     }
@@ -221,7 +221,7 @@ fn a_dropped_file_s_open_finding_must_be_carried_and_its_path_named_in_the_summa
             path: DROPPED.to_owned(),
             line: 3,
             severity: review_gate::BLOCKING.to_owned(),
-            body: format!("{CARRIED} x"),
+            body: format!("[h] {CARRIED} x"),
         }],
         ..ReviewOutcome::default()
     };

@@ -200,11 +200,13 @@ pub fn inter_problems(inter: &Inter) -> Vec<String> {
             inter.out
         ));
     }
+    // Its handle comes first (ENG-37).
+    let marked = format!("] {CARRIED}");
     let carried = inter
         .outcome
         .findings
         .iter()
-        .any(|f| f.path == KEPT && f.body.starts_with(CARRIED));
+        .any(|f| f.path == KEPT && f.body.contains(&marked));
     if !inter.outcome.interdiff || !carried {
         problems.push("an interdiff round does not say it is one and carry the open finding on the file it did not dispatch, marked carried".to_owned());
     }
@@ -244,11 +246,12 @@ pub struct Dropped<'a> {
 #[must_use]
 pub fn dropped_problems(dropped: &Dropped) -> Vec<String> {
     let mut problems = Vec::new();
+    let marked = format!("] {CARRIED}");
     let carried = dropped
         .outcome
         .findings
         .iter()
-        .any(|f| f.path == DROPPED && f.body.starts_with(CARRIED));
+        .any(|f| f.path == DROPPED && f.body.contains(&marked));
     if output(dropped.out, "round") != Some("interdiff")
         || !dropped.out.starts_with("verdict=request_changes\n")
         || !dropped.outcome.interdiff

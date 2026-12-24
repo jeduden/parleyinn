@@ -179,7 +179,7 @@ fn the_checkout_s_weighing_reuses_a_verdict_for_the_same_head_and_dispatch_alone
 
 #[test]
 fn a_weighing_that_reuses_everything_or_nothing_is_named() {
-    let all = weighing_problems(&|_, _, _| Verdict::Reused);
+    let all = weighing_problems(&|_, _, _, _| Verdict::Reused);
     assert_eq!(
         all,
         [
@@ -190,7 +190,7 @@ fn a_weighing_that_reuses_everything_or_nothing_is_named() {
         ]
     );
 
-    let none = weighing_problems(&|_, _, _| Verdict::Fresh("never".to_owned()));
+    let none = weighing_problems(&|_, _, _, _| Verdict::Fresh("never".to_owned()));
     assert_eq!(
         none,
         ["previous verdict did not reuse a verdict for the same head and dispatch"]

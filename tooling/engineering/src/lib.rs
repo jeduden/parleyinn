@@ -49,6 +49,7 @@ pub mod review_previous;
 pub mod review_refusals;
 pub mod review_reserve;
 pub mod review_resume;
+pub mod review_rulings;
 pub mod review_runs;
 pub mod review_severities;
 pub mod review_spend;

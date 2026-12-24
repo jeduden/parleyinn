@@ -12,6 +12,17 @@ fn the_checkout_s_scripts_keep_only_a_real_consent() {
 }
 
 #[test]
+fn the_checkout_s_script_keeps_only_the_stakeholder_s_rulings() {
+    let checkout = Checkout::new(&testkit::repo_root());
+    let work = testkit::TempDir::new().unwrap();
+
+    assert_eq!(
+        ruling_comment_problems(&checkout, work.path()),
+        Ok(Vec::<String>::new())
+    );
+}
+
+#[test]
 fn a_collect_script_that_keeps_another_comment_is_named() {
     let root = testkit::repo_root();
     let copy = testkit::TempDir::new().unwrap();
@@ -27,6 +38,10 @@ fn a_collect_script_that_keeps_another_comment_is_named() {
 
     assert_eq!(got.len(), 1, "{got:?}");
     assert!(got[0].starts_with(COLLECT), "{got:?}");
+    let work = testkit::TempDir::new().unwrap();
+    let got = ruling_comment_problems(&Checkout::new(copy.path()), work.path()).unwrap();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].contains("keeps the rulings"), "{got:?}");
 }
 
 #[test]

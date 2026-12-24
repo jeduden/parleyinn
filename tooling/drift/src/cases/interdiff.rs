@@ -154,9 +154,9 @@ fn run_cases() -> Vec<Case> {
             "an interdiff round that carries no open finding",
             "ENG-47",
             Injection::replace(
-                CLI,
-                "    if let Some(i) = p.mode.interdiff() {\n        interdiff::carry(",
-                "    if let Some(i) = p.mode.interdiff().filter(|_| false) {\n        interdiff::carry(",
+                "tooling/review-run/src/cli/settle.rs",
+                "    if let Some(i) = p.mode.interdiff() {",
+                "    if let Some(i) = p.mode.interdiff().filter(|_| false) {",
             ),
             check(),
             "carry the open finding",

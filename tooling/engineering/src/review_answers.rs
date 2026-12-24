@@ -290,7 +290,7 @@ pub fn review_rulings(checkout: &Checkout, work: &Path) -> Vec<String> {
     let mut bodies = Vec::new();
     for at in 0..3 {
         let dir = work.join(format!("run{at}"));
-        let ran = ruling_run(checkout, &dir, previous.as_deref());
+        let ran = ruling_run(checkout, &dir, previous.as_deref(), &[]);
         match ran.and_then(|()| outcome_bodies(&dir)) {
             Ok(found) => bodies.push(found),
             Err(e) => return vec![e],
@@ -306,8 +306,14 @@ pub fn review_rulings(checkout: &Checkout, work: &Path) -> Vec<String> {
 }
 
 /// One review under `dir`, whose generalists keep a blocking finding on
-/// the files [`GENERALISTS`] names, given `previous` findings.
-fn ruling_run(checkout: &Checkout, dir: &Path, previous: Option<&str>) -> Result<(), String> {
+/// the files [`GENERALISTS`] names, given `previous` findings and the
+/// flags `extra`.
+pub(crate) fn ruling_run(
+    checkout: &Checkout,
+    dir: &Path,
+    previous: Option<&str>,
+    extra: &[String],
+) -> Result<(), String> {
     review_runs::prepare(checkout, dir)?;
     for (_, path, _) in review_runs::GENERALISTS {
         let file = dir.join(review_eval::world::PR_HEAD).join(path);
@@ -323,6 +329,7 @@ fn ruling_run(checkout: &Checkout, dir: &Path, previous: Option<&str>) -> Result
         "--breaker-fraction=1".to_owned(),
     ];
     args.extend(previous.map(|p| format!("--previous={p}")));
+    args.extend(extra.iter().cloned());
     let host = StoreHost {
         blocking: true,
         ..StoreHost::default()
@@ -349,7 +356,7 @@ fn ruling_problems(bodies: &[Vec<String>]) -> Vec<String> {
     let ruled = |at: usize| {
         bodies[at]
             .iter()
-            .any(|b| b.starts_with(review_run::findings::RULING))
+            .any(|b| b.contains(review_run::findings::RULING))
     };
     let mut problems = Vec::new();
     if ruled(1) {

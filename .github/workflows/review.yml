@@ -105,8 +105,8 @@ jobs:
       - name: Merge the head into main, as landing it would leave main
         if: steps.pull_head.outputs.number != ''
         run: scripts/review-merge-head.sh
-      # A change to a CODEOWNERS path needs the stakeholder's /consent (ENG-21); the script says
-      # which comments count.
+      # A CODEOWNERS path needs the stakeholder's /consent (ENG-21), and a ruling of theirs settles a
+      # finding (ENG-37); the script says which comments count.
       - name: Collect the stakeholder's comments
         if: steps.pull_head.outputs.number != ''
         env:
@@ -170,8 +170,8 @@ jobs:
           PULL: ${{ steps.pull_head.outputs.number }}
         run: scripts/review-spend.sh
       # After a comment, the verdict an earlier review of this head kept under the same dispatch:
-      # only main's review workflow's artifacts. Reused, no agent runs and nothing is spent; the
-      # bundle above has stated the deterministic findings again, the comment among them.
+      # only main's review workflow's artifacts. Reused, no agent runs and nothing is spent: the
+      # bundle above stated the deterministic findings again, and the rulings settle the rest.
       - name: Find the agents' verdict on this head, after a comment
         id: verdict
         if: steps.pull_head.outputs.number != ''
@@ -212,7 +212,7 @@ jobs:
         run: |
           cargo run --locked --quiet --offline -p review-run -- --workdir . --parallel 32 \
             --credential "$RUNNER_TEMP/claude-credential" --spent-before "$SPENT" \
-            --head-sha "$HEAD_SHA" ${PREVIOUS:+--previous "$PREVIOUS"} $ROUND_ARGS > review/run.txt
+            --rulings "$RUNNER_TEMP/rulings.json" --head-sha "$HEAD_SHA" ${PREVIOUS:+--previous "$PREVIOUS"} $ROUND_ARGS > review/run.txt
       # The token-usage report (ENG-46) from the run logs; review-run usage scrubs what it prints and
       # writes of the Claude token itself, and the step below scrubs it again; it only reports.
       - name: Report the review's token usage
@@ -243,9 +243,8 @@ jobs:
         # Each file is read into a variable first, so one jq cannot read
         # fails the step here instead of passing an empty output on.
         run: scripts/review-read-outcome.sh
-      # What the review cost, per agent, as review-run read it from each
-      # run's log: calls, tokens, parts, attempts and cost. It only
-      # reports and never fails the review.
+      # What the review cost, per agent, as review-run read it from each run's log: calls, tokens,
+      # parts, attempts and cost. It only reports and never fails the review.
       - name: Record what the review cost
         if: always() && steps.pull_head.outputs.number != ''
         run: scripts/review-record-cost.sh
@@ -271,6 +270,7 @@ jobs:
             review/agent-runs.jsonl
             review/usage.json
             review/outcome.json
+            review/raised.json
             review/consulted.json
             review/run-id.json
             review/gaps.json
