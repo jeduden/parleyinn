@@ -142,8 +142,9 @@ fn an_outcome_no_ruling_names_shows_each_handle_and_how_to_rule() {
     assert_eq!(got.outcome.verdict, REQUEST_CHANGES_VERDICT);
     assert_eq!(
         got.outcome.summary,
-        "s. A stakeholder settles a finding by a comment of its own, \
-         `ruling: <handle> accepted|rejected — <reason>`, with the handle in brackets."
+        "s. To settle a finding, the stakeholder comments only \
+         `ruling: <handle> accepted|rejected — <reason>`, the handle being the one in brackets: \
+         accepted lets the finding stand, rejected says it is wrong."
     );
     assert_eq!((got.settled, got.stalled), (0, 1));
     assert_eq!(got.lines(), "settled=0\nrulings_ignored=0\n");

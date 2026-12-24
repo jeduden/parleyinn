@@ -280,8 +280,8 @@ impl Raised {
         }
         if to_rule {
             outcome.summary.push_str(&format!(
-                " A stakeholder settles a finding by a comment of its own, `{FORM}`, with the \
-                 handle in brackets."
+                " To settle a finding, the stakeholder comments only `{FORM}`, the handle being \
+                 the one in brackets: accepted lets the finding stand, rejected says it is wrong."
             ));
         }
         if was_blocking && !outcome.interdiff && open_blocking(&outcome) == 0 {
