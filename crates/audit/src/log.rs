@@ -222,7 +222,7 @@ impl Log {
         let mut tail = self.tail()?;
         let mut lines = String::new();
         if !tail.unfinished.is_empty() {
-            let note = Occurrence::Unfinished {
+            let note = Occurrence::UnfinishedEntries {
                 entries: &tail.unfinished,
             };
             let note = chained(&note, tail.last.as_ref(), time)?;

@@ -11,7 +11,7 @@ summary: >-
   one's file, length and SHA-256, counted under `audit_entry_unfinished`
   (OPS-02, I6).
 - Until an entry notes it, `parinn doctor` fails and names the file, with
-  `--json` under `audit_log_unfinished`, and `parinn verify` fails.
+  `--json` under `files_with_unfinished_entry`, and `parinn verify` fails.
 - `parinn verify` fails when an unfinished entry was changed after it was noted.
 - The files before a new audit log file are flushed to disk before it is
   written.

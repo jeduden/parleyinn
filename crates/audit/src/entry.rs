@@ -569,7 +569,7 @@ pub enum Occurrence<'a> {
     /// The log continued after the unfinished `entries`, oldest first,
     /// which it keeps as they are (OPS-02). The detail gives each one's
     /// file, length and hash, never its bytes.
-    Unfinished { entries: &'a [UnfinishedEntry] },
+    UnfinishedEntries { entries: &'a [UnfinishedEntry] },
 }
 
 impl Occurrence<'_> {
@@ -821,7 +821,7 @@ impl Entry {
                 "purge",
                 purge_detail(scope, reason, &format!("{by} {}", shown(behind)), selected),
             ),
-            Occurrence::Unfinished { entries } => unfinished_fields(entries),
+            Occurrence::UnfinishedEntries { entries } => unfinished_fields(entries),
         };
         let mut entry = Self {
             number,
@@ -849,7 +849,7 @@ impl Entry {
     /// log keeps them.
     #[must_use]
     pub fn notes(&self, entries: &[UnfinishedEntry]) -> bool {
-        let note = Occurrence::Unfinished { entries };
+        let note = Occurrence::UnfinishedEntries { entries };
 
         Self::next(&note, self.number, self.time, self.prev_hash).is_ok_and(|e| e == *self)
     }

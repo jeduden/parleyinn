@@ -65,7 +65,8 @@ pub(crate) fn home_counts(
 /// acknowledged, naming each, while the recovery key the node keeps
 /// is not the one its device key's key event commits to (OPS-03),
 /// while a principal act is still owed its audit entry, naming each
-/// (OPS-07), and while the audit log ends in an unfinished entry (OPS-02). It exits 3 on a refused store (ADM-05).
+/// (OPS-07), and while the audit log ends in an unfinished entry
+/// (OPS-02). It exits 3 on a refused store (ADM-05).
 pub(crate) fn doctor(
     args: impl Iterator<Item = String>,
     ctx: &Context,
@@ -127,7 +128,7 @@ pub(crate) fn doctor(
             "commands": commands.json(),
             "recovery_key": recovery_key.as_ref().map(recovery_key_status::name),
             "acts_owed_audit_entry": owing,
-            "audit_log_unfinished": unfinished,
+            "files_with_unfinished_entry": unfinished,
         })
         .to_string()
     } else {
@@ -150,7 +151,7 @@ pub(crate) fn doctor(
 fn unfinished_finding(files: &[String]) -> Option<String> {
     (!files.is_empty()).then(|| {
         format!(
-            "the audit log ends in an entry cut short in {}; the next command that appends an \
+            "the audit log ends in an unfinished entry in {}; the next command that appends an \
              audit entry, such as `parinn counter ack`, continues the log in a new file, and \
              notes and counts it there",
             files.join(", ")

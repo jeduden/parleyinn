@@ -683,7 +683,7 @@ fn an_unfinished_entry_is_noted_by_file_length_and_hash_never_by_its_bytes() {
     ];
 
     let e = Entry::next(
-        &Occurrence::Unfinished { entries: &kept },
+        &Occurrence::UnfinishedEntries { entries: &kept },
         3,
         5,
         Digest::ZERO,
@@ -711,7 +711,7 @@ fn an_entry_notes_only_the_very_unfinished_entries_it_names() {
     let more = [kept[0], UnfinishedEntry::of(2, b"{").unwrap()];
     let shorter = [UnfinishedEntry::of(1, b"{\"ac").unwrap()];
     let e = Entry::next(
-        &Occurrence::Unfinished { entries: &kept },
+        &Occurrence::UnfinishedEntries { entries: &kept },
         3,
         5,
         Digest::ZERO,

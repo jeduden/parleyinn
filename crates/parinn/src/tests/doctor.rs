@@ -43,7 +43,7 @@ fn doctor_fails_while_a_counter_rose_since_the_last_acknowledgement() {
     assert_eq!(code, EXIT_FAILURE);
     assert_eq!(
         out,
-        "{\"acts_owed_audit_entry\":[],\"audit_log_unfinished\":[],\"commands\":[],\"recovery_key\":\"kept\",\"risen\":{\"hook_rejected\":2}}\n"
+        "{\"acts_owed_audit_entry\":[],\"commands\":[],\"files_with_unfinished_entry\":[],\"recovery_key\":\"kept\",\"risen\":{\"hook_rejected\":2}}\n"
     );
 
     p.invoke(&["counter", "ack"], &DEV);
@@ -52,7 +52,7 @@ fn doctor_fails_while_a_counter_rose_since_the_last_acknowledgement() {
         (code, out.as_str()),
         (
             EXIT_OK,
-            "{\"acts_owed_audit_entry\":[],\"audit_log_unfinished\":[],\"commands\":[],\"recovery_key\":\"kept\",\"risen\":{}}\n"
+            "{\"acts_owed_audit_entry\":[],\"commands\":[],\"files_with_unfinished_entry\":[],\"recovery_key\":\"kept\",\"risen\":{}}\n"
         )
     );
 }
@@ -148,14 +148,17 @@ fn doctor_names_an_audit_log_cut_short_until_the_next_entry_continues_it() {
     );
     assert_eq!(
         err,
-        "parinn doctor: the audit log ends in an entry cut short in audit-000001.jsonl; the next \
+        "parinn doctor: the audit log ends in an unfinished entry in audit-000001.jsonl; the next \
          command that appends an audit entry, such as `parinn counter ack`, continues the log in \
          a new file, and notes and counts it there\n"
     );
     let (code, out, _) = p.invoke(&["doctor", "--json"], &DEV);
     let shown: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(code, EXIT_FAILURE);
-    assert_eq!(shown["audit_log_unfinished"], json!(["audit-000001.jsonl"]));
+    assert_eq!(
+        shown["files_with_unfinished_entry"],
+        json!(["audit-000001.jsonl"])
+    );
     assert_eq!(p.invoke(&["status"], &DEV).0, EXIT_OK);
     assert_eq!(p.invoke(&["verify"], &DEV).0, EXIT_INTEGRITY);
 
