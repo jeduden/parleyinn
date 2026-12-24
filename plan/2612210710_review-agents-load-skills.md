@@ -64,7 +64,7 @@ approves each path CODEOWNERS names.
 3. [x] `review-eval`'s world and `review-run` copy each named skill from the
    evaluated tree beside the agent and append its text to the run; a skill's
    change plan the components that name it.
-4. Pilot: the nine persona agents and the four test-engineer agents name
+4. [x] Pilot: the nine persona agents and the four test-engineer agents name
    skills holding what `docs/agents/persona-review.md` and their shared
    checks hold today; the persona and test-engineer cases pass on the
    reviewer's model.
@@ -72,11 +72,14 @@ approves each path CODEOWNERS names.
    language checks) and have their agents name them; then the
    remaining agents.
 
-Phase 2, so far. The persona and test-engineer agents name their
-skills, and `docs/agents/persona-review.md` moved into the
-`persona-procedure` skill. The linter's agent schemas declare the
-`skills:` key. Task 4 stays open until their cases pass in the pull
-request's review.
+Phase 2, done. The persona and test-engineer agents name their skills,
+and `docs/agents/persona-review.md` moved into the `persona-procedure`
+skill. The linter's agent schemas declare the `skills:` key. The review
+of pull request 349 ran the cases of the 13 agents on their own models:
+all 42 pass, in 84 of 84 runs, with 27 slips where the last two weekly
+runs on main had 23 and 25, at the same cost and turns. The
+`agent_skills` test holds each agent to its skills and to the text that
+moved, with its drift cases.
 
 For phase 3:
 
@@ -103,6 +106,6 @@ For phase 3:
       evaluation and the local review.
 - [x] A skill a pull request changes plans the cases of every agent that
       names it.
-- [ ] The persona and test-engineer agents name their skills, and their
+- [x] The persona and test-engineer agents name their skills, and their
       cases pass.
 - [ ] No agent's text is lost: what moved is in a skill.
