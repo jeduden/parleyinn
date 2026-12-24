@@ -482,7 +482,7 @@ impl Store {
         self.seat_rows("WHERE ?1 = ?1", "")
     }
 
-    fn seat_rows(&self, filter: &str, arg: &str) -> Result<Vec<StoredSeat>, StoreError> {
+    pub(crate) fn seat_rows(&self, filter: &str, arg: &str) -> Result<Vec<StoredSeat>, StoreError> {
         let mut statement = self.conn.prepare(&format!(
             "SELECT writer, seat, room, certificate FROM seats {filter} ORDER BY writer"
         ))?;

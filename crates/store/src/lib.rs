@@ -21,6 +21,7 @@
 pub mod hook;
 mod index_and_seats;
 mod integrity;
+mod joins;
 mod merge;
 mod origin;
 pub mod payload;
@@ -56,6 +57,7 @@ use serde_json::Value;
 pub use hook::{
     Held, Observation, PromptCommitment, Side, WorktreeDigest, WorktreeMatch, WorktreeMatchState,
 };
+pub use joins::RecordedTo;
 pub use payload::{Disk, OsDisk, Payloads};
 pub use purge::{Erase, Finished, Purged};
 pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};
