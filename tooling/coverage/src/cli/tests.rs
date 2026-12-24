@@ -218,6 +218,88 @@ fn run_measures_the_end_to_end_targets_beside_the_scenario_runner() {
 }
 
 #[test]
+fn run_builds_the_end_to_end_targets_and_writes_no_lcov() {
+    let host = host_with_bdd("");
+
+    let (code, out, err) = invoke(&["--layer", "e2e", "--build"], &host, None);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert_eq!(out, "built every e2e test target and ran no test\n");
+    assert_eq!(
+        *host.calls.borrow(),
+        [
+            "cargo metadata --format-version 1 --no-deps --locked",
+            "cargo llvm-cov clean --workspace",
+            "cargo llvm-cov --no-report --workspace --locked --test bdd -- --tags @no-scenario",
+            "cargo llvm-cov clean --profraw-only",
+        ]
+    );
+    assert!(host.files.borrow().is_empty());
+
+    let failing = FakeHost {
+        fail_on: Some("--tags"),
+        ..host_with_bdd("")
+    };
+    let (code, out, _) = invoke(&["--build", "--layer=e2e"], &failing, None);
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+}
+
+#[test]
+fn run_measures_a_prebuilt_shard_without_a_clean_build() {
+    let host = host_with_bdd("SF:/w/srs/src/lib.rs\nDA:1,1\n");
+
+    let (code, out, err) = invoke(
+        &["--prebuilt", "--layer", "e2e", "--shard=2/6", "--out=cov"],
+        &host,
+        None,
+    );
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert_eq!(out, "wrote cov/e2e-2-of-6.lcov\n");
+    let calls = host.calls.borrow();
+    assert!(!calls.iter().any(|c| c.contains("clean --workspace")));
+}
+
+#[test]
+fn run_refuses_a_build_or_a_prebuilt_it_cannot_use() {
+    let host = host("");
+    let alone = "--build goes without --shard, --others and --prebuilt";
+
+    for (args, want) in [
+        (&["--build"][..], "--build goes with --layer e2e"),
+        (
+            &["--layer", "unit", "--build"],
+            "--build goes with --layer e2e",
+        ),
+        (&["--merge", "--build"], "--build goes with --layer e2e"),
+        (&["--layer", "e2e", "--build", "--shard", "1/2"], alone),
+        (&["--layer", "e2e", "--build", "--others"], alone),
+        (&["--layer", "e2e", "--build", "--prebuilt"], alone),
+        (&["--prebuilt"], "--prebuilt goes with --shard"),
+        (
+            &["--layer", "e2e", "--prebuilt"],
+            "--prebuilt goes with --shard",
+        ),
+        (
+            &["--layer", "e2e", "--others", "--prebuilt"],
+            "--prebuilt goes with --shard",
+        ),
+        (
+            &["--layer", "unit", "--shard", "1/2", "--prebuilt"],
+            "--shard goes with --layer e2e",
+        ),
+    ] {
+        let (code, _, err) = invoke(args, &host, None);
+        assert_eq!(code, EXIT_USAGE, "{args:?}");
+        assert!(
+            err.starts_with(&format!("coverage: {want}\n")),
+            "{args:?}: {err}"
+        );
+    }
+    assert!(host.calls.borrow().is_empty());
+}
+
+#[test]
 fn run_refuses_the_others_it_cannot_use() {
     let host = host("");
 
@@ -511,10 +593,11 @@ fn run_explains_the_crate_mode() {
 
     assert_eq!(code, EXIT_OK);
     assert_eq!(
-        out.lines().next(),
-        Some(
-            "usage: coverage [--out DIR] [--layer NAME [--shard K/N | --others] | --crate NAME | --merge]"
-        )
+        out.split("\n\n").next(),
+        Some(concat!(
+            "usage: coverage [--out DIR] [--layer NAME [--shard K/N [--prebuilt] | --others | --build]\n",
+            "                             | --crate NAME | --merge]"
+        ))
     );
     let paragraph = out
         .split("\n\n")
@@ -526,6 +609,20 @@ fn run_explains_the_crate_mode() {
         "another crate's unit tests",
         "scripts/ci-local.sh",
     ] {
+        assert!(paragraph.contains(fact), "{fact}: {paragraph}");
+    }
+}
+
+#[test]
+fn run_explains_the_build_and_the_prebuilt_shard() {
+    let (code, out, _) = invoke(&["--help"], &host(""), None);
+
+    assert_eq!(code, EXIT_OK);
+    let paragraph = out
+        .split("\n\n")
+        .find(|p| p.starts_with("--build, "))
+        .unwrap_or_default();
+    for fact in ["--layer e2e", "writes no lcov", "--prebuilt, for --shard"] {
         assert!(paragraph.contains(fact), "{fact}: {paragraph}");
     }
 }
