@@ -776,6 +776,30 @@ fn spans_read_page_by_page_are_those_of_the_whole_logs() {
 }
 
 #[test]
+fn lines_parinn_ingest_takes_from_a_served_transcript_lie_between_two_spans_of_the_server_s() {
+    let mut held = Held::new();
+    let mut seats = RunSeats::default();
+    let lines = vec![reply("s", None); 8];
+    let served = held.ingest_live("s.jsonl", &lines[..3], &mut seats);
+    let ingested = held.ingest("s.jsonl", &lines[..5]);
+    held.ingest_live("s.jsonl", &lines, &mut seats);
+    let listed = |held: &Held| -> Vec<(WriterId, u64, u64, bool)> {
+        let spans = held.spans().unwrap().spans;
+        let shape = |s: &Span| (s.writer, s.from.get(), s.to.get(), s.closed);
+        spans.iter().map(shape).collect()
+    };
+    let (first, taken) = ((served, 1, 3, true), (ingested, 1, 2, true));
+
+    assert_eq!(listed(&held), [first, taken, (served, 4, 6, false)]);
+
+    held.observe(served, "SessionEnd", "s", 1);
+    held.record(&mut Tracker::default(), "s", &mut OsEntropy)
+        .unwrap();
+
+    assert_eq!(listed(&held), [first, taken, (served, 4, 7, true)]);
+}
+
+#[test]
 fn each_line_a_purge_erased_is_counted_parsed_or_not() {
     let mut held = Held::new();
     let main = held.ingest_reported("s");

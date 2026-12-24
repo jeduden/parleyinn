@@ -1,13 +1,13 @@
 //! A run's spans (LMK-01), derived from the record alone (I10): in each
 //! writer, a new span starts at each turn, each compaction, each
-//! subagent start and end, each new transcript generation and after a
-//! run end. What its first line itself starts names it, and only where
-//! that is nothing, the boundary it falls on: so a turn has one name
-//! whether or not a run end was recorded before it. Which lines end a
-//! subagent the logs themselves tell, so a run no MCP server served is
-//! split as one it did serve. A span is open while its run has no later
-//! span and no run end names its last event. Nothing here reads a file, a
-//! clock or randomness.
+//! subagent start and end, each new transcript generation, after a run
+//! end and where the run's lines come back from another writer. What its
+//! first line itself starts names it, and only where that is nothing, the
+//! boundary it falls on: so a turn has one name whether or not a run end
+//! was recorded before it. Which lines end a subagent the logs themselves
+//! tell, so a run no MCP server served is split as one it did serve. A
+//! span is open while its run has no later span and no run end names its
+//! last event. Nothing here reads a file, a clock or randomness.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,8 +28,9 @@ pub struct Log {
 /// Why a span starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
-    /// The first of its run's events in its writer, where its first line
-    /// starts nothing itself.
+    /// The first of its run's events in its writer, or the first line
+    /// after some that another writer of its run holds, where its first
+    /// line starts nothing itself.
     Writer,
     UserTurn,
     ToolTurn,
@@ -77,22 +78,37 @@ pub struct Span {
     pub closed: bool,
 }
 
-/// One writer's span still being read.
-struct Open {
+/// A span as read off its writer's log.
+struct Taken {
     span: Span,
     /// The highest line number its writer had read by its first line, or
     /// has so far while it holds none.
     reached: u64,
     /// Whether it holds a transcript line.
     lined: bool,
+    /// Whether it starts only because its writer's line numbers skip some
+    /// there: it is part of the span before it unless another writer's
+    /// comes between the two.
+    skipped: bool,
+}
+
+impl Taken {
+    /// Where it stands among all spans: in its run's, by the highest line
+    /// number its writer had read when it started, which keeps each
+    /// writer's in the order of its events.
+    fn place(&self) -> (&RunKey, u64, WriterId, Seq) {
+        let span = &self.span;
+
+        (&span.run, self.reached, span.writer, span.from)
+    }
 }
 
 /// One writer's log as its spans are read off it, an event at a time.
 pub(crate) struct WriterSpans {
     writer: WriterId,
     run: RunKey,
-    done: Vec<(u64, Span)>,
-    open: Option<Open>,
+    done: Vec<Taken>,
+    open: Option<Taken>,
     line: Option<u64>,
     /// The highest line number read: a new transcript generation goes
     /// back to an earlier line, and this never does.
@@ -125,10 +141,7 @@ pub(crate) struct Spans {
     subagent_ends: BTreeSet<Address>,
     /// The events a run end names as a run's last.
     lasts: BTreeSet<Address>,
-    /// Each span with the highest line number its writer had reached when
-    /// it started: it orders the spans of a run's writers, and keeps each
-    /// writer's in the order of its events.
-    spans: Vec<(u64, Span)>,
+    spans: Vec<Taken>,
 }
 
 impl Spans {
@@ -170,10 +183,9 @@ impl Spans {
         if let Some(named) = &marks.run {
             read.run = named.clone();
         }
-        let again = marks
-            .line
-            .zip(read.line)
-            .is_some_and(|(now, last)| now <= last);
+        let numbers = marks.line.zip(read.line);
+        let again = numbers.is_some_and(|(now, last)| now <= last);
+        let skips = numbers.is_some_and(|(now, last)| now.saturating_sub(last) > 1);
         let ended = read.ended;
         let boundary = if moved {
             Some(Start::Writer)
@@ -185,6 +197,10 @@ impl Spans {
             None
         };
         let start = self.starts(address, marks).or(boundary);
+        // Whether another writer holds a line skipped shows only once
+        // every log is read.
+        let skipped = skips && start.is_none() && read.open.as_ref().is_some_and(|o| o.lined);
+        let start = start.or(skipped.then_some(Start::Writer));
         read.line = marks.line.or(read.line);
         read.reached = read.reached.max(marks.line.unwrap_or(0));
         read.ended = self.lasts.contains(&address);
@@ -200,10 +216,9 @@ impl Spans {
             (Some(_), None) => false,
         };
         if split {
-            read.done
-                .extend(read.open.take().map(|o| (o.reached, o.span)));
+            read.done.extend(read.open.take());
         }
-        let o = read.open.get_or_insert_with(|| Open {
+        let o = read.open.get_or_insert_with(|| Taken {
             span: Span {
                 run: read.run.clone(),
                 writer: read.writer,
@@ -214,6 +229,7 @@ impl Spans {
             },
             reached: 0,
             lined: false,
+            skipped,
         });
         o.span.to = seq;
         if !o.lined {
@@ -225,31 +241,33 @@ impl Spans {
     /// Keeps the spans of a writer read to its end.
     pub(crate) fn finish(&mut self, read: WriterSpans) {
         self.spans.extend(read.done);
-        self.spans.extend(read.open.map(|o| (o.reached, o.span)));
+        self.spans.extend(read.open);
     }
 
     /// Every span, closed where a run end or a later span says, in run
     /// order and then the order of their lines, a writer's in the order
     /// of its events.
     pub(crate) fn arranged(mut self) -> Vec<Span> {
-        self.spans.sort_by(|(a_line, a), (b_line, b)| {
-            (&a.run, a_line, a.writer, a.from).cmp(&(&b.run, b_line, b.writer, b.from))
-        });
+        self.spans.sort_by(|a, b| a.place().cmp(&b.place()));
+        let mut spans: Vec<Span> = Vec::new();
+        for Taken { span, skipped, .. } in self.spans {
+            match spans.last_mut() {
+                // No other writer's span comes between the two, so none
+                // holds a line skipped.
+                Some(before) if skipped && before.writer == span.writer => before.to = span.to,
+                _ => spans.push(span),
+            }
+        }
         let mut last_of_run: BTreeMap<RunKey, usize> = BTreeMap::new();
-        for (i, (_, span)) in self.spans.iter().enumerate() {
+        for (i, span) in spans.iter().enumerate() {
             last_of_run.insert(span.run.clone(), i);
         }
+        for (i, span) in spans.iter_mut().enumerate() {
+            span.closed = last_of_run.get(&span.run) != Some(&i)
+                || self.lasts.contains(&Address::new(span.writer, span.to));
+        }
 
-        let lasts = self.lasts;
-        self.spans
-            .into_iter()
-            .enumerate()
-            .map(|(i, (_, mut span))| {
-                span.closed = last_of_run.get(&span.run) != Some(&i)
-                    || lasts.contains(&Address::new(span.writer, span.to));
-                span
-            })
-            .collect()
+        spans
     }
 }
 

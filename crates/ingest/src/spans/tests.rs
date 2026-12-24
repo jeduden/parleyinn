@@ -397,6 +397,165 @@ fn a_writer_whose_lines_move_to_another_run_starts_that_run_s_span() {
     assert_eq!(runs, ["s", "s/a"]);
 }
 
+/// The transcript lines `numbers` of the run of `agent`.
+fn lines(agent: Option<&str>, numbers: &[u64]) -> Vec<Marks> {
+    let line = |number: &u64| Marks {
+        run: Some(run(agent)),
+        ..line(*number)
+    };
+
+    numbers.iter().map(line).collect()
+}
+
+/// Each span's writer and the seqs it lies between.
+fn placed(spans: &[Span]) -> Vec<(WriterId, u64, u64)> {
+    spans
+        .iter()
+        .map(|s| (s.writer, s.from.get(), s.to.get()))
+        .collect()
+}
+
+#[test]
+fn a_span_starts_where_a_run_s_lines_come_back_to_a_writer_they_left() {
+    // `parinn ingest` took lines 4 and 5 of a transcript a server reads.
+    let logs = [
+        log(1, lines(None, &[1, 2, 3, 6, 7, 8])),
+        log(2, lines(None, &[4, 5])),
+    ];
+    let end = RunEnd {
+        last: at(1, 6),
+        cause: Cause::HarnessSessionEnd,
+        ended_by: None,
+    };
+
+    for (ends, closed) in [(vec![], false), (vec![end], true)] {
+        let spans = derive(&logs, &ends);
+
+        let writers: Vec<_> = spans.iter().map(|s| s.writer).collect();
+        assert_eq!(writers, [writer(1), writer(2), writer(1)]);
+        assert_eq!(
+            shape(&spans),
+            [
+                (1, 3, "writer_start", true),
+                (1, 2, "writer_start", true),
+                (4, 6, "writer_start", closed),
+            ]
+        );
+    }
+}
+
+#[test]
+fn lines_no_other_writer_of_the_run_holds_split_no_span() {
+    for (other, holds) in [
+        ("no other writer", vec![]),
+        ("a writer of another run", lines(Some("a"), &[4, 5])),
+        ("a writer of the run, later lines", lines(None, &[9])),
+    ] {
+        let logs = [log(1, lines(None, &[1, 2, 3, 6, 7, 8])), log(2, holds)];
+
+        let spans = derive(&logs, &[]);
+
+        let served: Vec<_> = placed(&spans)
+            .into_iter()
+            .filter(|(by, ..)| *by == writer(1))
+            .collect();
+        assert_eq!(served, [(writer(1), 1, 6)], "{other}");
+    }
+}
+
+#[test]
+fn a_run_s_spans_are_its_lines_in_order_split_where_they_move_to_another_writer() {
+    // Every way six lines can fall to a run's two writers, to another
+    // run's, or to none.
+    for way in 0..4_usize.pow(6) {
+        let holders: Vec<usize> = (0..6).map(|n| way / 4_usize.pow(n) % 4).collect();
+        let held = |by: usize| -> Vec<u64> {
+            let numbered = (1..).zip(&holders);
+            numbered
+                .filter(|(_, h)| **h == by)
+                .map(|(n, _)| n)
+                .collect()
+        };
+        let logs = [
+            log(0, lines(None, &held(0))),
+            log(1, lines(None, &held(1))),
+            log(2, lines(Some("a"), &held(2))),
+        ];
+        let mut want: Vec<(WriterId, u64, u64)> = Vec::new();
+        let mut seqs = [0; 2];
+        for by in holders.iter().filter(|h| **h < 2) {
+            seqs[*by] += 1;
+            let holder = writer(u8::try_from(*by).unwrap());
+            match want.last_mut() {
+                Some((last, _, to)) if *last == holder => *to = seqs[*by],
+                _ => want.push((holder, seqs[*by], seqs[*by])),
+            }
+        }
+
+        let spans = derive(&logs, &[]);
+
+        let run: Vec<Span> = spans
+            .into_iter()
+            .filter(|s| s.run.agent_id.is_none())
+            .collect();
+        assert_eq!(placed(&run), want, "lines held by {holders:?}");
+        let open: Vec<usize> = (0..run.len()).filter(|i| !run[*i].closed).collect();
+        let last: Vec<usize> = run.len().checked_sub(1).into_iter().collect();
+        assert_eq!(open, last, "lines held by {holders:?}");
+    }
+}
+
+#[test]
+fn a_refused_line_changes_nothing_of_what_starts_at_the_line_after_it() {
+    let end = RunEnd {
+        last: at(1, 2),
+        cause: Cause::HarnessSessionEnd,
+        ended_by: None,
+    };
+    let other = Marks {
+        run: Some(run(Some("a"))),
+        ..line(4)
+    };
+
+    for (first, ends, start) in [
+        (typed(4), vec![], "user_turn"),
+        (line(4), vec![end], "after_run_end"),
+        (other, vec![], "writer_start"),
+    ] {
+        let spans = derive(&[log(1, vec![line(1), line(2), first])], &ends);
+
+        let starts: Vec<_> = spans
+            .iter()
+            .map(|s| (s.from.get(), s.to.get(), s.start.as_str()))
+            .collect();
+        assert_eq!(starts, [(1, 2, "writer_start"), (3, 3, start)]);
+    }
+}
+
+#[test]
+fn a_span_a_run_end_started_keeps_its_name_where_its_first_line_comes_back() {
+    let end = RunEnd {
+        last: at(1, 2),
+        cause: Cause::HarnessSessionEnd,
+        ended_by: None,
+    };
+    let resumed = [lines(None, &[1, 2]), vec![observed(true, 1), line(5)]].concat();
+    let logs = [log(1, resumed), log(2, lines(None, &[3, 4]))];
+
+    let spans = derive(&logs, &[end]);
+
+    let writers: Vec<_> = spans.iter().map(|s| s.writer).collect();
+    assert_eq!(writers, [writer(1), writer(2), writer(1)]);
+    assert_eq!(
+        shape(&spans),
+        [
+            (1, 2, "writer_start", true),
+            (1, 2, "writer_start", true),
+            (3, 4, "after_run_end", false),
+        ]
+    );
+}
+
 #[test]
 fn the_order_the_logs_arrive_in_changes_nothing() {
     let mut logs = vec![log(1, vec![typed(1), line(2)]), log(2, vec![typed(3)])];
