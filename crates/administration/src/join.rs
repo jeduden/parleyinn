@@ -208,7 +208,8 @@ pub fn personal_room_seats(
 ///
 /// # Errors
 ///
-/// Fails when the store does.
+/// Fails when the store does, or when any join cannot be read back: its
+/// run would lose the room's pins without a word (I3, I6).
 pub fn joined_seats(
     store: &Store,
     node: ThisNode,
@@ -219,7 +220,7 @@ pub fn joined_seats(
     }
     let mut found = Vec::new();
     for (seat, content) in store.joined_seats(Some(node.personal_room))? {
-        let joined = content.and_then(|c| JoinedSeat::read(&seat, &c));
+        let joined = content?.and_then(|c| JoinedSeat::read(&seat, &c));
         found.extend(joined.filter(|j| {
             seats.contains(&j.personal_room_seat) && node.certified(&seat, SeatKind::Run)
         }));

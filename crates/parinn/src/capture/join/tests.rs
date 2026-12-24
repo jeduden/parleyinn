@@ -118,15 +118,17 @@ fn an_ask_a_purge_erased_before_this_server_looked_still_joins_its_run() {
 }
 
 #[test]
-fn an_act_that_does_not_read_keeps_no_later_ask_from_its_run() {
+fn an_act_that_does_not_read_is_counted_and_keeps_no_later_ask_from_its_run() {
     let mut s = served();
     s.ask_in(s.created.writer, s.seat);
     s.execute("UPDATE events SET content = '{' WHERE kind = 'principal_act'");
     s.ask_in(s.created.writer, s.seat);
 
     s.running.poll();
+    s.running.poll();
 
     assert_eq!(s.joined().len(), 1);
+    assert_eq!(s.f.counted(), ["join_refused"], "counted once");
 }
 
 #[test]
@@ -137,7 +139,7 @@ fn an_ask_for_a_run_another_server_serves_is_left_to_it() {
 
     s.running.poll();
 
-    assert_eq!(s.store().joined_seats(None).unwrap(), []);
+    assert!(s.store().joined_seats(None).unwrap().is_empty());
     assert!(s.running.asks.waiting.is_empty());
     assert!(s.f.counted().is_empty());
 }

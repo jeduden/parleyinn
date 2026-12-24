@@ -2,6 +2,7 @@ use key::KeyError;
 use key::random::OsEntropy;
 use key::signing::DeviceKey;
 use record::id::Seq;
+use store::StoreError;
 use testkit::TempDir;
 
 use super::*;
@@ -323,6 +324,35 @@ fn a_join_that_does_not_read_or_names_another_room_adds_none() {
     let cert = Fixture::certificate(f.node.device(), room, SeatKind::Run);
     f.forge(&cert, whole);
     assert_eq!(f.joined().len(), 1, "the whole join does");
+}
+
+/// I3, I6: its run would lose the room's pins without a word.
+#[test]
+fn a_join_whose_content_cannot_be_read_back_fails_the_read_and_is_named() {
+    let mut f = fixture();
+    let ask = f.ask();
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let joined = record(
+        &mut f.store,
+        &f.node,
+        &key,
+        f.run.writer,
+        &ask,
+        &mut OsEntropy,
+    )
+    .unwrap();
+    let damage = "UPDATE events SET content = '{' WHERE writer = ?1";
+    rusqlite::Connection::open(f.home.store())
+        .unwrap()
+        .execute(damage, [joined.writer.to_string()])
+        .unwrap();
+
+    let read = joined_seats(&f.store, f.node.this(), &[f.run.seat].into());
+
+    let Err(AdminError::Store(StoreError::Corrupt { address, .. })) = read else {
+        panic!("the join was read: {read:?}");
+    };
+    assert_eq!(address, Some(Address::new(joined.writer, Seq::FIRST)));
 }
 
 #[test]

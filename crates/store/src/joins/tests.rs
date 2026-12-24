@@ -89,7 +89,11 @@ fn the_seats_that_joined_are_those_whose_writer_begins_with_a_join() {
 
     let found = store.joined_seats(None).unwrap();
 
-    assert_eq!(found, [(joined, Some(json!({"n": 1})))]);
+    let [(seat, content)] = found.as_slice() else {
+        panic!("one seat joined: {found:?}");
+    };
+    assert_eq!(*seat, joined);
+    assert_eq!(*content.as_ref().unwrap(), Some(json!({"n": 1})));
 }
 
 #[test]
@@ -116,8 +120,10 @@ fn the_seats_that_joined_leave_out_one_rooms_and_come_by_writer_id() {
     assert_eq!(seats(None).len(), 4);
 }
 
+/// I6: a run's seat derives from its join, so one that cannot be read
+/// back says why, and keeps no other seat from its run.
 #[test]
-fn a_join_whose_content_does_not_read_is_named_with_none() {
+fn a_join_whose_content_does_not_read_back_is_named_with_why() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     for n in [1, 2] {
@@ -125,18 +131,22 @@ fn a_join_whose_content_does_not_read_is_named_with_none() {
         let join = event(EventKind::Join, n.into());
         store.append(writer(n), &[join]).unwrap();
     }
-    let set = |content: Option<&str>, n| {
-        let args = (content, writer(n).to_string());
-        let update = "UPDATE events SET content = ?1 WHERE writer = ?2";
-        store.conn.execute(update, args).unwrap();
-    };
-    set(None, 1);
-    set(Some("{"), 2);
+    let unread = "UPDATE events SET content = '{' WHERE writer = ?1";
+    store.conn.execute(unread, [writer(1).to_string()]).unwrap();
 
     let found = store.joined_seats(None).unwrap();
 
+    let content = |n| &found.iter().find(|(s, _)| s.writer == writer(n)).unwrap().1;
     assert_eq!(found.len(), 2);
-    assert!(found.iter().all(|(_, content)| content.is_none()));
+    assert!(is_corrupt_at(content(1), writer(1), 1), "{found:?}");
+    assert_eq!(*content(2).as_ref().unwrap(), Some(json!({"n": 2})));
+}
+
+/// Whether `content` says that the event of `writer` at `seq` is corrupt.
+fn is_corrupt_at(content: &ReadBack, writer: WriterId, seq: u64) -> bool {
+    let at = Address::new(writer, crate::Seq::new(seq).unwrap());
+
+    matches!(content, Err(StoreError::Corrupt { address: Some(a), .. }) if *a == at)
 }
 
 #[test]
@@ -165,8 +175,8 @@ fn what_was_recorded_past_a_position_is_read_once_whichever_writer_recorded_it()
     let act = |n| event(EventKind::PrincipalAct, n);
     store.append(writer(1), &[act(1)]).unwrap();
     let from = store.recorded_to().unwrap();
-    let nothing = store.recorded_past(from, EventKind::PrincipalAct).unwrap();
-    assert_eq!(nothing, (Vec::new(), from));
+    let (nothing, still) = store.recorded_past(from, EventKind::PrincipalAct).unwrap();
+    assert_eq!((nothing.len(), still), (0, from));
 
     store
         .append(writer(1), &[act(2), event(EventKind::TimeMark, 3)])
@@ -174,16 +184,15 @@ fn what_was_recorded_past_a_position_is_read_once_whichever_writer_recorded_it()
     store.append(writer(2), &[act(4)]).unwrap();
     let (found, next) = store.recorded_past(from, EventKind::PrincipalAct).unwrap();
 
-    let seq = |n| crate::Seq::new(n).unwrap();
     assert_eq!(
-        found,
+        read_back(found),
         [
-            (Address::new(writer(1), seq(2)), Some(json!({"n": 2}))),
-            (Address::new(writer(2), seq(1)), Some(json!({"n": 4}))),
+            (at(1, 2), Some(json!({"n": 2}))),
+            (at(2, 1), Some(json!({"n": 4}))),
         ]
     );
-    let again = store.recorded_past(next, EventKind::PrincipalAct).unwrap();
-    assert_eq!(again, (Vec::new(), next));
+    let (again, still) = store.recorded_past(next, EventKind::PrincipalAct).unwrap();
+    assert_eq!((again.len(), still), (0, next));
     let every = store.recorded_past(RecordedTo::default(), EventKind::PrincipalAct);
     assert_eq!(
         every.unwrap().0.len(),
@@ -206,21 +215,72 @@ fn an_empty_store_has_recorded_nothing_past_its_position() {
     assert_eq!(found.len(), 1);
 }
 
+/// The address of the event of writer `n` at `seq`.
+fn at(n: u8, seq: u64) -> Address {
+    Address::new(writer(n), crate::Seq::new(seq).unwrap())
+}
+
+/// `found`, each content read back.
+fn read_back(found: Vec<AddressedContent>) -> Vec<(Address, Option<Value>)> {
+    let unwrapped = found
+        .into_iter()
+        .map(|(at, content)| (at, content.unwrap()));
+
+    unwrapped.collect()
+}
+
 #[test]
-fn a_recorded_event_a_purge_erased_has_no_content_and_one_that_does_not_read_is_left_out() {
+fn a_recorded_event_a_purge_erased_has_no_content() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     let from = store.recorded_to().unwrap();
     let act = |n| event(EventKind::PrincipalAct, n);
-    store.append(writer(1), &[act(1), act(2), act(3)]).unwrap();
-    let set = |update: &str| store.conn.execute(update, []).unwrap();
-    set("UPDATE events SET content = NULL WHERE seq = 1");
-    set("UPDATE events SET content = '{' WHERE seq = 2");
+    store.append(writer(1), &[act(1), act(2)]).unwrap();
+    let erase = "UPDATE events SET content = NULL WHERE seq = 1";
+    store.conn.execute(erase, []).unwrap();
 
     let (found, _) = store.recorded_past(from, EventKind::PrincipalAct).unwrap();
 
-    let at = |n| Address::new(writer(1), crate::Seq::new(n).unwrap());
-    assert_eq!(found, [(at(1), None), (at(3), Some(json!({"n": 3})))]);
+    let two = Some(json!({"n": 2}));
+    assert_eq!(read_back(found), [(at(1, 1), None), (at(1, 2), two)]);
+}
+
+/// REC-09: content in the payload store is read back like inline content.
+#[test]
+fn a_recorded_events_content_is_read_back_from_the_payload_store() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir).with_payload_threshold(1);
+    let from = store.recorded_to().unwrap();
+    let act = event(EventKind::PrincipalAct, 1);
+    let added = store.append(writer(1), &[act]).unwrap();
+    let stored = store.event(added[0]).unwrap().unwrap();
+    assert!(stored.payload.is_some(), "the act's content is a payload");
+
+    let (found, _) = store.recorded_past(from, EventKind::PrincipalAct).unwrap();
+
+    assert_eq!(read_back(found), [(at(1, 1), Some(json!({"n": 1})))]);
+}
+
+/// I6: an event that cannot be read back says why, and keeps none
+/// recorded after it from a reader.
+#[test]
+fn a_recorded_event_whose_content_does_not_read_back_says_why() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let from = store.recorded_to().unwrap();
+    let act = |n| event(EventKind::PrincipalAct, n);
+    store.append(writer(1), &[act(1), act(2)]).unwrap();
+    let damage = "UPDATE events SET content = '{' WHERE seq = 1";
+    store.conn.execute(damage, []).unwrap();
+
+    let (found, _) = store.recorded_past(from, EventKind::PrincipalAct).unwrap();
+
+    let [(first, unread), (second, read)] = found.as_slice() else {
+        panic!("two acts were recorded: {found:?}");
+    };
+    assert_eq!((*first, *second), (at(1, 1), at(1, 2)));
+    assert!(is_corrupt_at(unread, writer(1), 1), "{unread:?}");
+    assert_eq!(*read.as_ref().unwrap(), Some(json!({"n": 2})));
 }
 
 #[test]

@@ -9,19 +9,23 @@ use super::*;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RecordedTo(i64);
 
-/// An event's address and its content, none once a purge erased it.
-pub type AddressedContent = (Address, Option<Value>);
+/// An event's content read back, none once a purge erased it, or why it
+/// cannot be read back.
+pub type ReadBack = Result<Option<Value>, StoreError>;
+
+/// An event's address and its content read back.
+pub type AddressedContent = (Address, ReadBack);
 
 /// The events of one kind recorded past one position and up to another. A
 /// writer's row takes the next row id and none is ever deleted, so a
 /// later transaction's rows lie past every earlier one's.
-const RECORDED: &str = "SELECT writer, seq, content FROM events
+const RECORDED: &str = "SELECT writer, seq, content, payload FROM events
     WHERE rowid > ?1 AND rowid <= ?2 AND kind = ?3 ORDER BY rowid";
 
 /// The seats whose writer's first event is a join. The cross join keeps
 /// the seats outermost, so a seat of the room left out costs no look at
 /// its writer's log.
-const JOINED: &str = "SELECT s.writer, s.seat, s.room, s.certificate, e.content
+const JOINED: &str = "SELECT s.writer, s.seat, s.room, s.certificate, e.content, e.payload
     FROM seats s CROSS JOIN events e ON e.writer = s.writer AND e.seq = 1
     WHERE s.room IS NOT ?1 AND e.kind = ?2 ORDER BY s.writer";
 
@@ -43,8 +47,8 @@ impl Store {
     }
 
     /// Every seat that joined its room, its writer's first event a join,
-    /// by writer id, each with that join's content: none when it does not
-    /// read. The seats of `outside`, when given, are left out.
+    /// by writer id, each with that join's content read back. The seats
+    /// of `outside`, when given, are left out.
     ///
     /// # Errors
     ///
@@ -52,22 +56,21 @@ impl Store {
     pub fn joined_seats(
         &self,
         outside: Option<RoomId>,
-    ) -> Result<Vec<(StoredSeat, Option<Value>)>, StoreError> {
+    ) -> Result<Vec<(StoredSeat, ReadBack)>, StoreError> {
         let mut statement = self.conn.prepare(JOINED)?;
         let args = params![
             outside.map(|room| room.to_string()),
             EventKind::Join.as_str()
         ];
         let rows = statement.query_map(args, |r| {
-            Ok((
-                index_and_seats::seat_row(r)?,
-                r.get::<_, Option<String>>(4)?,
-            ))
+            Ok((index_and_seats::seat_row(r)?, r.get(4)?, r.get(5)?))
         })?;
         rows.map(|row| {
-            let (seat, content) = row?;
-            let content = content.and_then(|c| serde_json::from_str(&c).ok());
-            Ok((seat.parse()?, content))
+            let (seat, inline, payload): (_, _, Option<String>) = row?;
+            let seat = seat.parse()?;
+            let join = Address::new(seat.writer, Seq::FIRST);
+
+            Ok((seat, self.content(join, inline, payload.as_deref())))
         })
         .collect()
     }
@@ -84,9 +87,8 @@ impl Store {
     }
 
     /// The events of kind `kind` recorded past `from`, in the order the
-    /// store recorded them, each with its content, none once a purge
-    /// erased it, and the position past all it looked at. An event whose
-    /// content does not parse is left out.
+    /// store recorded them, each with its content read back, and the
+    /// position past all it looked at.
     ///
     /// # Errors
     ///
@@ -99,15 +101,11 @@ impl Store {
         let to = self.recorded_to()?;
         let mut statement = self.conn.prepare(RECORDED)?;
         let rows = statement.query_map(params![from.0, to.0, kind.as_str()], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, Option<String>>(2)?,
-            ))
+            Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         })?;
         let mut found = Vec::new();
         for row in rows {
-            let (writer, seq, content) = row?;
+            let (writer, seq, inline, payload): (_, _, _, Option<String>) = row?;
             let address = WriterId::parse(&writer)
                 .ok()
                 .zip(seq_of(seq))
@@ -116,8 +114,8 @@ impl Store {
                     address: None,
                     what: format!("the address of a {} event", kind.as_str()),
                 })?;
-            let parsed = content.map(|c| serde_json::from_str(&c)).transpose().ok();
-            found.extend(parsed.map(|content| (address, content)));
+            let content = self.content(address, inline, payload.as_deref());
+            found.push((address, content));
         }
 
         Ok((found, to))

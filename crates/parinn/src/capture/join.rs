@@ -38,6 +38,12 @@ const UNREAD: Occurrence = Occurrence::Degraded {
     operation: "mcp",
     detail: "the asks for runs to join a room could not be read; the next look tries again",
 };
+const UNREAD_ACT: Occurrence = Occurrence::Degraded {
+    kind: Kind::Failed,
+    counter: Counter::JoinRefused,
+    operation: "mcp",
+    detail: "a principal act could not be read; a join it asks for needs a new ask",
+};
 const FAILED: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
     counter: Counter::JoinRefused,
@@ -100,8 +106,18 @@ impl Running {
             self.join_waiting(&mut store, &node);
         }
         self.asks.read = read;
+        self.audit_unread(&acts);
 
         Ok(())
+    }
+
+    /// Audits each act of `acts` that cannot be read back: it may ask for
+    /// the join of a run whose run seat this server holds.
+    fn audit_unread(&self, acts: &[AddressedContent]) {
+        for why in acts.iter().filter_map(|(_, read)| read.as_ref().err()) {
+            tracing::warn!(error = %why, "read a principal act");
+            self.audit(&UNREAD_ACT);
+        }
     }
 
     /// Joins the run each waiting ask names; one whose join fails waits
@@ -136,8 +152,8 @@ impl Running {
     }
 }
 
-/// The asks among the principal acts `acts`. One a purge erased still
-/// asks: its tombstone keeps what it names (ADM-07).
+/// The asks among the principal acts `acts` that can be read. One a purge
+/// erased still asks: its tombstone keeps what it names (ADM-07).
 fn asks_among(
     store: &Store,
     node: ThisNode,
@@ -145,12 +161,12 @@ fn asks_among(
 ) -> Result<Vec<Ask>, AdminError> {
     let erased: Vec<Address> = acts
         .iter()
-        .filter(|(_, content)| content.is_none())
+        .filter(|(_, content)| matches!(content, Ok(None)))
         .map(|(address, _)| *address)
         .collect();
     let mut asks: Vec<Ask> = acts
         .iter()
-        .filter_map(|(address, content)| Ask::read(*address, content.as_ref()?))
+        .filter_map(|(address, content)| Ask::read(*address, content.as_ref().ok()?.as_ref()?))
         .collect();
     asks.extend(join::asks_at(store, node, &erased)?.into_values());
 

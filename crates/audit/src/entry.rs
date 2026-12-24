@@ -81,7 +81,8 @@ pub enum Counter {
     RoomActRefused,
     /// A run's join was refused, as its principal asked for none, could
     /// not be recorded, or had not taken effect while the ask or the run's
-    /// join request waited (LANE-23, I6).
+    /// join request waited; or an act that may ask for one could not be
+    /// read (LANE-23, I6).
     JoinRefused,
     /// A secret or harness account identifier was redacted before it
     /// was written, once per redaction (SEC-08).
