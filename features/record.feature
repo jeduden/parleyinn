@@ -170,10 +170,12 @@ Feature: Record (REC)
   Scenario: each writer's events form their own hash chain over a header that carries no content
     Given an isolated ParleyInn home
     And a record in which two writers have each appended 20 events, each having seen the other's log, the second writer's clock running an hour behind
+    And a third writer whose one event came after theirs, having seen both logs
     When the person runs "parinn verify"
     Then the command exits 0
     And each event's hash is a collision-resistant hash of prev_hash, its writer's previous event, followed by the canonical encoding of its header
-    And the header contains only the address, kind, provenance class, prev_hash, the heads of the other writers' logs the writer had seen, and the commitment
+    And the header contains only the address, kind, provenance class, prev_hash, the heads of the other writers' logs the writer had seen that no event it had seen already cites, and the commitment
+    And the third writer's event cites the second writer's newest event, and not the first writer's newest, which the second's already cites
     And events of the two writers are ordered by the heads each cites, never by wall-clock time
 
   @REC-11 @P0

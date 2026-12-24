@@ -174,7 +174,8 @@ Each writer's events MUST form their own hash chain: each event stores a
 collision-resistant hash of `prev_hash` and the canonical encoding of its
 header, where `prev_hash` is the writer's previous event and the header contains
 only the address, kind, provenance class, `prev_hash`, the heads of the other
-writers' logs the writer had seen, and the commitment.
+writers' logs the writer had seen that no event it had seen already cites, and
+the commitment.
 Order across writers is causal, never wall-clock.
 
 ### REC-11

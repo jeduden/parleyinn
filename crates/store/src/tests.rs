@@ -250,7 +250,7 @@ fn an_event_keeps_its_content_and_commitment_key_beside_the_header() {
 }
 
 #[test]
-fn the_first_event_of_a_transaction_cites_the_heads_that_advanced_since_its_writer_last_cited() {
+fn the_first_event_of_a_transaction_cites_the_heads_no_event_cites_yet() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     let (a, b) = (writer(1), writer(2));

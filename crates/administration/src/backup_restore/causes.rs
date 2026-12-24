@@ -240,8 +240,9 @@ fn holds_writer(set: &QuarantineSet, seat: &StoredSeat) -> bool {
 
 /// The writers whose events those of `taken` cite though this node neither
 /// holds them, by their hash, nor would reinstate them: each once, by the
-/// first event found to cite it. Every event cites the newest of the other
-/// writers of its room, so one refused segment may keep its whole node out.
+/// first event found to cite it. The cited heads, followed back, lead to
+/// every earlier event of the room, so one refused segment may keep its
+/// whole node out.
 fn cited_events_lacking(
     store: &Store,
     copy: &Store,

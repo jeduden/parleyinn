@@ -233,20 +233,24 @@ fn an_event_that_cites_a_refused_one_refuses_the_whole_once_for_each_writer_cite
     b.append("held here");
     b.write(second, "held here");
     a.reinstate(&b.copy());
+    // Each device event cites the event before it.
     other.append("offered");
+    let cites_first = other.pin("fact", "cites the first writer");
     other.write(second, "offered");
-    // Each of the two device events cites both writers' newest.
-    let pin = other.pin("fact", "cites both");
+    let cites_second = other.pin("fact", "cites the second writer");
     other.append("offered after it");
-    other.pin("fact", "cites one of them again");
+    other.pin("fact", "cites the first writer again");
 
     let named = refused(a.plan(&other.copy()));
 
-    assert_eq!(pin.writer, device);
-    let mut lacking = [(first, 4), (second, 1)].map(|(writer, seq)| Refusal::CitesLackingEvent {
-        citing: pin,
-        cited: Address::new(writer, Seq::new(seq).unwrap()),
-    });
+    assert_eq!(cites_first.writer, device);
+    let mut lacking =
+        [(cites_first, first, 4), (cites_second, second, 1)].map(|(citing, writer, seq)| {
+            Refusal::CitesLackingEvent {
+                citing,
+                cited: Address::new(writer, Seq::new(seq).unwrap()),
+            }
+        });
     lacking.sort_by_key(|r| r.key());
     assert_eq!(named, lacking);
 }

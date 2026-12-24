@@ -164,21 +164,6 @@ impl Store {
         recall::hashes(&self.conn, writer)
     }
 
-    /// The heads of `writer` that events of `device` cited, as pairs of
-    /// the citing event's seq and the seq of the cited event of `writer`,
-    /// in the order they were cited.
-    ///
-    /// # Errors
-    ///
-    /// Fails when SQLite does.
-    pub fn citations(
-        &self,
-        device: WriterId,
-        writer: WriterId,
-    ) -> Result<Vec<(Seq, Seq)>, StoreError> {
-        recall::citations(&self.conn, device, writer)
-    }
-
     /// The heads of other writers the events of `writer` from `first` to
     /// `last` cite (REC-10), each with the seq of the event citing it, in
     /// seq order: what a backup restore of that range needs held here
@@ -622,8 +607,8 @@ impl Store {
     /// transaction, and closes the segment they end in the last: the
     /// core's append. Each transaction reads the writer's newest event,
     /// numbers and chains its events after it, and has its first event
-    /// cite every other writer's head that advanced since the writer
-    /// last cited it. Content above the payload threshold goes to the
+    /// cite every other writer's head that no event cites yet
+    /// (REC-10). Content above the payload threshold goes to the
     /// payload store first. Returns the new events' addresses.
     ///
     /// # Errors

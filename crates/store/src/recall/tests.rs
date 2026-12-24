@@ -477,39 +477,6 @@ fn an_event_shows_its_classes_timestamp_and_erasure() {
 }
 
 #[test]
-fn the_heads_a_device_seat_cited_come_in_the_order_it_cited_them() {
-    let dir = TempDir::new().unwrap();
-    let mut store = open(&dir);
-    seat(&mut store, writer(1), room(1));
-    seat(&mut store, writer(2), room(1));
-    let seq = |n: u64| Seq::new(n).unwrap();
-    store
-        .append(writer(1), &[line("a", Provenance::Web)])
-        .unwrap();
-    store
-        .append(writer(2), &[line("device", Provenance::Structural)])
-        .unwrap();
-    store
-        .append(
-            writer(1),
-            &[line("b", Provenance::Web), line("c", Provenance::Web)],
-        )
-        .unwrap();
-    store
-        .append(writer(2), &[line("device again", Provenance::Structural)])
-        .unwrap();
-    store
-        .append(writer(2), &[line("nothing new", Provenance::Structural)])
-        .unwrap();
-
-    let cited = store.citations(writer(2), writer(1)).unwrap();
-
-    assert_eq!(cited, [(seq(1), seq(1)), (seq(2), seq(3))]);
-    assert!(store.citations(writer(1), writer(2)).unwrap().len() <= 1);
-    assert!(store.citations(writer(2), writer(9)).unwrap().is_empty());
-}
-
-#[test]
 fn a_range_with_a_row_that_does_not_parse_is_corrupt() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
@@ -627,7 +594,8 @@ fn the_heads_a_range_cites_come_with_the_event_that_cites_each() {
     for n in [1, 2, 3] {
         seat(&mut store, writer(n), room(1));
     }
-    // Writer 1 cites both others, then writer 2 again.
+    // Writer 1 cites writer 3, whose event cites writer 2's, then
+    // writer 2 again.
     for n in [2, 3, 1, 1, 2, 1] {
         let event = line("text", Provenance::Web);
         store.append(writer(n), &[event]).unwrap();
@@ -641,11 +609,8 @@ fn the_heads_a_range_cites_come_with_the_event_that_cites_each() {
     let all = store.cited_heads(writer(1), one, three).unwrap();
     let later = store.cited_heads(writer(1), two, three).unwrap();
 
-    let mut first = [(one, newest(2, 1)), (one, newest(3, 1))];
-    first.sort_by_key(|(_, head)| head.address.writer.to_string());
-    assert_eq!(all[..2], first);
-    assert_eq!(all[2..], [(three, newest(2, 2))]);
-    assert_eq!(later, all[2..]);
+    assert_eq!(all, [(one, newest(3, 1)), (three, newest(2, 2))]);
+    assert_eq!(later, all[1..]);
 }
 
 #[test]

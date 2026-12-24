@@ -4,9 +4,10 @@
 //! content, never a clock. An event's hash is SHA-384 over `prev_hash`
 //! followed by the header's canonical encoding (§8.3).
 //!
-//! An event cites the heads its writer saw advance since its previous
-//! event, so a writer's chain carries, event by event, everything it
-//! had seen; an event that saw nothing new cites none.
+//! An event cites the heads its writer had seen that no event it had
+//! seen already cites, so its cited heads, followed back through the
+//! logs they name, lead to everything its writer had seen; an event
+//! that saw nothing new cites none.
 
 use serde_json::{Value, json};
 

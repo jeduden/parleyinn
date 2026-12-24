@@ -103,8 +103,6 @@ const RANGE: &str = "SELECT seq, kind, provenance, commitment,
     FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq";
 /// A row of [`RANGE`]: seq, kind, provenance, commitment, erased.
 type RangeRow = (i64, String, String, String, bool);
-const CITATIONS: &str = "SELECT seq, other_seq FROM event_heads
-    WHERE writer = ?1 AND other_writer = ?2 ORDER BY seq";
 const CITED_HEADS: &str = "SELECT seq, other_writer, other_seq, other_hash FROM event_heads
     WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq, other_writer";
 const HASHES: &str = "SELECT seq, hash, kind,
@@ -249,26 +247,6 @@ pub(crate) fn event_facts(
         })
     })
     .transpose()
-}
-
-/// The heads of `writer` that events of `device` cited, as pairs of the
-/// citing event's seq and the seq of `writer`'s event it cited, in the
-/// order they were cited: the causal order of the two logs (PRV-12).
-pub(crate) fn citations(
-    conn: &Connection,
-    device: WriterId,
-    writer: WriterId,
-) -> Result<Vec<(Seq, Seq)>, StoreError> {
-    let mut statement = conn.prepare(CITATIONS)?;
-    let args = [device.to_string(), writer.to_string()];
-    let rows = statement.query_map(args, |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
-    let mut out = Vec::new();
-    for row in rows {
-        let (citing, cited) = row?;
-        out.extend(crate::seq_of(citing).zip(crate::seq_of(cited)));
-    }
-
-    Ok(out)
 }
 
 /// The heads the events of `writer` from `first` to `last` cite, each with

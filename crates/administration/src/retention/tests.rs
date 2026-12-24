@@ -13,6 +13,7 @@ fn seq(n: u64) -> Seq {
 
 struct Fixture {
     _dir: TempDir,
+    home: Home,
     store: Store,
     node: Node,
     ingest: store::StoredSeat,
@@ -44,6 +45,7 @@ fn fixture() -> Fixture {
 
     Fixture {
         _dir: dir,
+        home,
         store,
         node,
         ingest,
@@ -51,6 +53,14 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
+    /// The writer of one more ingest seat of the node.
+    fn another_ingest_seat(&mut self) -> WriterId {
+        let (home, store) = (&self.home, &mut self.store);
+        let seat = self.node.certify_ingest_seat(home, store, &mut OsEntropy);
+
+        seat.unwrap().writer
+    }
+
     fn lines(&mut self, classes: &[Provenance]) {
         let events: Vec<NewEvent> = classes
             .iter()
@@ -264,6 +274,31 @@ fn the_device_seat_s_own_events_age_from_the_mark_after_them() {
             seq(f.store.head(device).unwrap().unwrap().get() - 1)
         )
     );
+}
+
+#[test]
+fn an_event_ages_from_a_mark_that_follows_it_only_through_another_writer_s_event() {
+    let mut f = fixture();
+    let other = f.another_ingest_seat();
+    let write = |f: &mut Fixture, writer: WriterId| {
+        let event = line(1, Provenance::Web, EventKind::TranscriptLine);
+        f.store.append(writer, &[event]).unwrap();
+    };
+    // Each mark cites the other writer's event, which alone cites the
+    // ingest seat's.
+    for now in [T0, T0 + 40 * DAY] {
+        let ingest = f.ingest.writer;
+        write(&mut f, ingest);
+        write(&mut f, other);
+        f.mark(now).unwrap();
+    }
+    let policies = [policy(Provenance::Web, 30)];
+
+    let first = f.aged(&policies, T0 + 30 * DAY + 1);
+    let both = f.aged(&policies, T0 + 70 * DAY + 1);
+
+    assert_eq!(first, [(1, 1, "retention_policy.*.web".to_owned())]);
+    assert_eq!(both, [(1, 2, "retention_policy.*.web".to_owned())]);
 }
 
 #[test]

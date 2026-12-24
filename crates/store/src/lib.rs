@@ -22,6 +22,7 @@
 //!   transaction and searched under a deadline (REC-11, RCL-02).
 
 mod copy;
+mod heads;
 pub mod hook;
 mod index_and_seats;
 mod insert;
@@ -146,6 +147,7 @@ CREATE TABLE event_heads (
     other_hash TEXT NOT NULL,
     PRIMARY KEY (writer, seq, other_writer)
 ) STRICT, WITHOUT ROWID;
+CREATE INDEX event_heads_by_cited ON event_heads (other_writer, other_seq);
 ";
 
 /// What can go wrong with the store.
@@ -662,7 +664,7 @@ impl Out<'_> {
     ) -> Result<Vec<Address>, StoreError> {
         refuse_unsupported(tx, writer)?;
         let (mut next, mut prev_hash) = newest(tx, writer)?;
-        let mut heads = advanced_heads(tx, writer)?;
+        let mut heads = heads::to_cite(tx, writer)?;
         let mut out = Vec::with_capacity(new_events.len());
         let mut inserts = Inserts::prepare(tx)?;
         // The index opens for the writer's first event: a writer with no
@@ -885,48 +887,6 @@ fn index_chunk(
 /// The columns a preview reads, and those a hit's classes.
 const PREVIEW_ROW: &str = "SELECT content, preview FROM events WHERE writer = ?1 AND seq = ?2";
 const CLASS_ROW: &str = "SELECT kind, provenance FROM events WHERE writer = ?1 AND seq = ?2";
-
-/// Every other writer's newest event, of a writer whose seat is in
-/// `writer`'s room, that lies beyond what `writer` last cited of it. A
-/// writer never cites a head of another room, so no room's record
-/// names another's writers, and a node holding one room verifies its
-/// heads.
-fn advanced_heads(tx: &Transaction<'_>, writer: WriterId) -> Result<Vec<SeenHead>, StoreError> {
-    let mut statement = tx.prepare(
-        "SELECT e.writer, e.seq, e.hash FROM events e
-         JOIN (SELECT writer, max(seq) AS seq FROM events WHERE writer != ?1 GROUP BY writer) n
-           ON e.writer = n.writer AND e.seq = n.seq
-         WHERE (SELECT room FROM seats s WHERE s.writer = e.writer)
-               IS (SELECT room FROM seats s WHERE s.writer = ?1)
-           AND e.seq > coalesce(
-           (SELECT max(other_seq) FROM event_heads h WHERE h.writer = ?1 AND h.other_writer = e.writer), 0)
-         ORDER BY e.writer",
-    )?;
-    let rows = statement.query_map([writer.to_string()], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, i64>(1)?,
-            r.get::<_, String>(2)?,
-        ))
-    })?;
-    rows.map(|row| {
-        let (other, seq, hash) = row?;
-        let address = WriterId::parse(&other)
-            .ok()
-            .zip(seq_of(seq))
-            .map(|(w, s)| Address::new(w, s));
-        let corrupt = || StoreError::Corrupt {
-            address,
-            what: "the head it would cite".to_owned(),
-        };
-        let head = RecordDigest::from_text(&hash).map_err(|error| StoreError::Digest {
-            address,
-            error: Box::new(error),
-        })?;
-        Ok(SeenHead::new(address.ok_or_else(corrupt)?, head))
-    })
-    .collect()
-}
 
 /// Creates the store file, readable only by its owner, before SQLite
 /// opens it, so neither it nor the WAL and shared-memory files SQLite

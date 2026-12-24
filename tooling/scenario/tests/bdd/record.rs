@@ -16,7 +16,7 @@ use ::record::chain::{self, Link};
 use ::record::commitment::CommitmentKey;
 use ::record::digest::RecordDigest;
 use ::record::event::{EventKind, Provenance};
-use ::record::header::FIELD_SET;
+use ::record::header::{FIELD_SET, SeenHead};
 use ::record::id::{Address, WriterId};
 use administration::home::Home;
 use administration::node::Node;
@@ -36,6 +36,8 @@ pub struct RecordSteps {
     /// Each writer the scenario built, in the order it was built, with
     /// the wall-clock time its transcript gave each of its events.
     writers: Vec<(WriterId, Vec<String>)>,
+    /// A writer certified with them that appends after them.
+    third: Option<WriterId>,
     /// Variables a step set in the environment of every command the
     /// scenario starts after it, beside `HOME` and `PARINN_HOME`.
     env: Vec<(String, String)>,
@@ -86,6 +88,11 @@ fn two_writers(w: &mut World, count: usize) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         writers.push((seat.writer, Vec::new()));
     }
+    // The third writer is certified now, so that no certificate record
+    // comes between the two writers' events and its own.
+    let third = node
+        .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
+        .map_err(|e| e.to_string())?;
     // The writers take turns, so each event after the first cites the
     // other writer's newest. The second writer's clock runs an hour
     // behind the first's: by wall-clock time every one of its events
@@ -93,21 +100,67 @@ fn two_writers(w: &mut World, count: usize) -> Result<(), String> {
     for i in 0..count {
         for (n, (writer, times)) in writers.iter_mut().enumerate() {
             let time = format!("2026-10-14T{:02}:00:{i:02}Z", 12 - n);
-            let line = json!({"type": "user", "timestamp": time}).to_string();
-            let new = NewEvent {
-                kind: EventKind::UnparsedLine,
-                provenance: Provenance::Unparsed,
-                content: json!({"line": i + 1, "text": line}),
-                commitment_key: CommitmentKey::from_bytes(
-                    key::random::draw(&mut OsEntropy).map_err(|e| e.to_string())?,
-                ),
-                transcript_timestamp: None,
-            };
+            let new = unparsed_line(i + 1, &time)?;
             store.append(*writer, &[new]).map_err(|e| e.to_string())?;
             times.push(time);
         }
     }
     rec(w).writers = writers;
+    rec(w).third = Some(third.writer);
+    Ok(())
+}
+
+/// The event of transcript line `n`, whose timestamp is `time`.
+fn unparsed_line(n: usize, time: &str) -> Result<NewEvent, String> {
+    let line = json!({"type": "user", "timestamp": time}).to_string();
+
+    Ok(NewEvent {
+        kind: EventKind::UnparsedLine,
+        provenance: Provenance::Unparsed,
+        content: json!({"line": n, "text": line}),
+        commitment_key: CommitmentKey::from_bytes(
+            key::random::draw(&mut OsEntropy).map_err(|e| e.to_string())?,
+        ),
+        transcript_timestamp: None,
+    })
+}
+
+#[given(regex = r"^a third writer whose one event came after theirs, having seen both logs$")]
+fn third_writer(w: &mut World) -> Result<(), String> {
+    let mut store = Store::open(&home(w)?.store()).map_err(|e| e.to_string())?;
+    let third = rec(w).third.ok_or("no third writer is certified")?;
+    let new = unparsed_line(1, "2026-10-14T13:00:00Z")?;
+    store
+        .append(third, &[new])
+        .map(drop)
+        .map_err(|e| e.to_string())
+}
+
+#[then(
+    regex = r"^the third writer's event cites the second writer's newest event, and not the first writer's newest, which the second's already cites$"
+)]
+fn third_cites_the_second_alone(w: &mut World) -> Result<(), String> {
+    let record = logs(w)?;
+    let writers: Vec<WriterId> = rec(w).writers.iter().map(|(writer, _)| *writer).collect();
+    let newest = |n: usize| {
+        let link = record[&writers[n]]
+            .last()
+            .ok_or("a writer holds no event")?;
+        Ok::<_, String>(SeenHead::new(link.header.address, link.hash))
+    };
+    let (first, second) = (newest(0)?, newest(1)?);
+    let store = Store::open(&home(w)?.store()).map_err(|e| e.to_string())?;
+    let third = rec(w).third.ok_or("no third writer is certified")?;
+    let log = store.log(third).map_err(|e| e.to_string())?;
+    let cited: Vec<&[SeenHead]> = log.iter().map(|s| &s.link.header.heads[..]).collect();
+    if cited != [&[second][..]] {
+        return Err(format!("the third writer's events cite {cited:?}"));
+    }
+    let seconds = &record[&second.address.writer];
+    if !seconds.last().is_some_and(|l| l.header.heads == [first]) {
+        return Err("the second writer's newest event does not cite the first's".to_owned());
+    }
+
     Ok(())
 }
 
@@ -324,7 +377,7 @@ fn hash_over_prev_and_header(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^the header contains only the address, kind, provenance class, prev_hash, the heads of the other writers' logs the writer had seen, and the commitment$"
+    regex = r"^the header contains only the address, kind, provenance class, prev_hash, the heads of the other writers' logs the writer had seen that no event it had seen already cites, and the commitment$"
 )]
 fn header_fields(w: &mut World) -> Result<(), String> {
     let want = [

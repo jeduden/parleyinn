@@ -8,13 +8,16 @@
 //! An event ages from the first time mark after it in causal order,
 //! never from a transcript timestamp (REC-15). A time mark is a
 //! structural event the node records in its device seat at intervals
-//! ([`mark`]), and it follows an event in causal order when a device seat
-//! event at or before it cites a head of the event's writer at or past
-//! the event (PRV-12), or, for the device seat's own events, when it
-//! lies after them. An event no mark follows has no age yet.
+//! ([`mark`]), and it follows an event in causal order when the heads the
+//! device seat's events at or before it cite, followed back through the
+//! logs they name, lead to a head of the event's writer at or past the
+//! event (REC-10), or, for the device seat's own events, when it lies
+//! after them. An event no mark follows has no age yet.
 //!
 //! M1 records marks only while a retention policy is set, and applies
 //! the policies when `parinn ingest` runs; the rest of REC-15 is M5's.
+
+use std::collections::BTreeMap;
 
 use key::random::{Entropy, draw};
 use record::commitment::CommitmentKey;
@@ -108,38 +111,40 @@ struct Block {
     time: u64,
 }
 
-/// The blocks of `writer`'s events the marks of `device` date.
-fn blocks(
-    store: &Store,
-    device: WriterId,
-    writer: WriterId,
-    marks: &[(Seq, u64)],
-) -> Result<Vec<Block>, AdminError> {
-    let mut out = Vec::new();
-    let mut before = 0;
-    if writer == device {
-        for (seq, time) in marks {
-            out.push(Block {
-                first: before + 1,
-                last: seq.get() - 1,
-                time: *time,
-            });
-            before = seq.get();
+/// The blocks of each writer's events the marks of `device` date, in seq
+/// order. It follows each head a device seat event cites back through
+/// the logs once, so it reads each cited head of the record at most once.
+fn blocks(store: &Store, device: WriterId) -> Result<BTreeMap<WriterId, Vec<Block>>, AdminError> {
+    let mut out: BTreeMap<WriterId, Vec<Block>> = BTreeMap::new();
+    let mut before = Seq::FIRST;
+    for (mark, time) in marks(store, device)? {
+        // The device seat's own events up to the mark, then every event
+        // they follow that no earlier mark dates.
+        let mut cited = vec![(device, before, mark)];
+        while let Some((writer, first, last)) = cited.pop() {
+            for (_, seen) in store.cited_heads(writer, first, last)? {
+                let Address { writer, seq } = seen.address;
+                if writer == device {
+                    continue;
+                }
+                let dated = out.entry(writer).or_default();
+                let next = dated.last().map_or(1, |b| b.last + 1);
+                if let Some(first) = Seq::new(next).filter(|first| *first <= seq) {
+                    dated.push(Block {
+                        first: next,
+                        last: seq.get(),
+                        time,
+                    });
+                    cited.push((writer, first, seq));
+                }
+            }
         }
-        return Ok(out);
-    }
-    for (citing, cited) in store.citations(device, writer)? {
-        let Some((_, time)) = marks.iter().find(|(seq, _)| *seq >= citing) else {
-            break;
-        };
-        if cited.get() > before {
-            out.push(Block {
-                first: before + 1,
-                last: cited.get(),
-                time: *time,
-            });
-            before = cited.get();
-        }
+        out.entry(device).or_default().push(Block {
+            first: before.get(),
+            last: mark.get() - 1,
+            time,
+        });
+        before = mark.next().unwrap_or(mark);
     }
 
     Ok(out)
@@ -172,7 +177,10 @@ pub fn aged(
     policies: &[Policy],
     now: u64,
 ) -> Result<Vec<Aged>, AdminError> {
-    let devices = device_writers(store, personal)?;
+    let by_device = device_writers(store, personal)?
+        .into_iter()
+        .map(|device| blocks(store, device))
+        .collect::<Result<Vec<_>, _>>()?;
     let mut found = Vec::new();
     for seat in store.seats()? {
         let covered = policies
@@ -181,10 +189,9 @@ pub fn aged(
         let Some(head) = store.head(seat.writer)?.filter(|_| covered) else {
             continue;
         };
-        let mut dated = Vec::new();
-        for device in &devices {
-            let marks = marks(store, *device)?;
-            dated.extend(blocks(store, *device, seat.writer, &marks)?);
+        let mut dated: Vec<&Block> = Vec::new();
+        for blocks in &by_device {
+            dated.extend(blocks.get(&seat.writer).into_iter().flatten());
         }
         let mut run: Option<Aged> = None;
         for event in store.range_events(seat.writer, Seq::FIRST, head)? {
