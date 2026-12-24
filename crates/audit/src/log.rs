@@ -7,7 +7,7 @@
 //! chain to the entry before.
 
 use std::fs::{self, File, TryLockError};
-use std::io::{self, Write as _};
+use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -97,8 +97,10 @@ impl Log {
         Ok(entry)
     }
 
-    /// Copies the log's files into `dir`, made `0700`, each `0600`,
-    /// under the lock appends take, so the copy ends at a whole entry.
+    /// Copies the log's files into `dir`, made `0700`, each `0600`, as
+    /// the log stands when the copy starts, so it ends at a whole entry.
+    /// Appends wait only while the files' lengths are taken: a byte once
+    /// written never changes.
     ///
     /// # Errors
     ///
@@ -106,24 +108,47 @@ impl Log {
     /// cannot be read or written.
     pub fn copy_to(&self, dir: &Path) -> Result<(), AuditError> {
         owner_only_dir().create(dir).map_err(failed(dir))?;
+
+        self.copy_first(&self.lengths()?, dir)
+    }
+
+    /// Each file's number and length, taken at one moment under the lock
+    /// appends take; none when the directory does not exist.
+    fn lengths(&self) -> Result<Vec<(u32, u64)>, AuditError> {
         if !self.dir.exists() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let lock = self.lock()?;
-        for n in self.numbers()? {
-            let path = dir.join(name(n));
-            let text = self.read(n)?;
+        let lengths = self
+            .numbers()?
+            .into_iter()
+            .map(|n| {
+                let path = self.file(n);
+                let length = fs::metadata(&path).map_err(failed(&path))?.len();
+                Ok((n, length))
+            })
+            .collect();
+        drop(lock);
+
+        lengths
+    }
+
+    /// Copies into `dir` as many first bytes of each file as `lengths`
+    /// gives it.
+    fn copy_first(&self, lengths: &[(u32, u64)], dir: &Path) -> Result<(), AuditError> {
+        for &(n, length) in lengths {
+            let (from, to) = (self.file(n), dir.join(name(n)));
+            let mut bytes = File::open(&from).map_err(failed(&from))?.take(length);
             owner_only_file()
                 .write(true)
                 .create_new(true)
-                .open(&path)
+                .open(&to)
                 .and_then(|mut file| {
-                    file.write_all(text.as_bytes())?;
+                    io::copy(&mut bytes, &mut file)?;
                     file.sync_all()
                 })
-                .map_err(failed(&path))?;
+                .map_err(failed(&to))?;
         }
-        drop(lock);
 
         Ok(())
     }

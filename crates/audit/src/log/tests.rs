@@ -326,3 +326,53 @@ fn a_copy_into_a_directory_that_cannot_be_made_names_it() {
 
     assert!(matches!(e, AuditError::Io { .. }), "{e}");
 }
+
+#[test]
+fn a_copy_ends_where_the_log_stood_when_it_started() {
+    let dir = TempDir::new().unwrap();
+    let source = log(&dir);
+    source.append(&FAILED, 1).unwrap();
+    source.append(&IGNORED, 2).unwrap();
+    let dest = dir.path().join("copy");
+    fs::create_dir(&dest).unwrap();
+
+    let lengths = source.lengths().unwrap();
+    let later = source.append(&FAILED, 3).unwrap();
+    source.copy_first(&lengths, &dest).unwrap();
+
+    let copy = Log::new(dest);
+    assert_eq!(later.number, 3);
+    assert_eq!(copy.verify().unwrap().entries, 2);
+}
+
+#[test]
+fn a_copy_holds_every_file_of_a_log_that_rotated() {
+    let dir = TempDir::new().unwrap();
+    let source = log(&dir);
+    source.append(&FAILED, 1).unwrap();
+    // An empty next file takes the next entry, as after a rotation.
+    fs::write(source.file(2), "").unwrap();
+    source.append(&IGNORED, 2).unwrap();
+    let dest = dir.path().join("copy");
+
+    source.copy_to(&dest).unwrap();
+
+    let checked = Log::new(dest).verify().unwrap();
+    assert_eq!((checked.files, checked.entries), (2, 2));
+}
+
+#[test]
+fn a_log_file_gone_since_its_length_was_taken_fails_the_copy() {
+    let dir = TempDir::new().unwrap();
+    let source = log(&dir);
+    source.append(&FAILED, 1).unwrap();
+    let lengths = source.lengths().unwrap();
+    fs::remove_file(source.file(1)).unwrap();
+
+    let e = source.copy_first(&lengths, dir.path()).unwrap_err();
+
+    assert!(
+        matches!(&e, AuditError::Io { path, .. } if *path == source.file(1)),
+        "{e}"
+    );
+}
