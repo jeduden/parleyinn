@@ -321,6 +321,7 @@ fn make_refuses_a_store_of_an_older_schema() {
     assert_ne!(code, EXIT_OK, "{err}");
     assert_eq!(receipt, "", "no receipt is signed");
     assert!(err.contains("parinn result-receipt make: "), "{err}");
+    assert_eq!(counted(&w.p, "store_format_refused").len(), 1);
 }
 
 #[test]

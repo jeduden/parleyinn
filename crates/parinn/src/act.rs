@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use store::Store;
 
 use crate::settings::{InForce, acts_in, in_force, recorded};
-use crate::{Context, EXIT_USAGE, failed, json_flag, written};
+use crate::{Context, EXIT_USAGE, failed, json_flag, refused_store, written};
 
 /// What an act is taken in: the home, its store and node, the acts it
 /// recorded, and the settings in force.
@@ -35,13 +35,14 @@ pub(crate) struct Taking {
 }
 
 impl Taking {
-    /// Opens the home for an act, starting the node when it never has.
+    /// Opens the home for an act, starting the node when it never has. A
+    /// refused store is audited and counted (ADM-05).
     pub(crate) fn open(ctx: &Context) -> Result<Self, String> {
         let home = ctx.home().map_err(|e| e.to_string())?;
         home.create().map_err(|e| e.to_string())?;
         let mut store = Store::open(&home.store())
             .map(|store| store.with_transcripts(ingest::read::transcript))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| refused_store::why(ctx, "start", &e))?;
         let node = crate::open_node(ctx, &home, &mut store, &mut std::io::sink())?;
         let acts = act::acts(&store, &node).map_err(|e| e.to_string())?;
         let settings = in_force(ctx, &home, &acts);
@@ -363,7 +364,7 @@ fn show(ctx: &Context, as_json: bool, stdout: &mut dyn Write, stderr: &mut dyn W
         if !home.store().exists() {
             return Ok((OpenRisks::default(), None));
         }
-        let store = Store::open(&home.store()).map_err(|e| e.to_string())?;
+        let store = Store::open(&home.store()).map_err(|e| refused_store::why(ctx, OP, &e))?;
         let acts = acts_in(&home, &store)?;
         let open = open_residual_risks(&store).map_err(|e| e.to_string())?;
         Ok((open, standing_risk_acceptance(&acts)))

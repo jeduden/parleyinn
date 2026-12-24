@@ -344,26 +344,16 @@ pub(crate) fn audit_parsing(ctx: &Context, ingested: &ingest::Ingested, stderr: 
 
 /// Opens the node before anything is appended: its first start, or the
 /// node identity check every later start makes first (REC-24). A change
-/// is audited and counted. A device key missing from the key store, or
-/// a key store that is locked or cannot be read, refuses the command,
-/// audited and counted (I6).
+/// is audited and counted. A refused store (ADM-05), a device key
+/// missing from the key store, or a key store that is locked or cannot
+/// be read, refuses the command, audited and counted (I6).
 pub(crate) fn start_node(
     ctx: &Context,
     home: &Home,
     stderr: &mut dyn Write,
 ) -> Result<Store, String> {
     home.create().map_err(|e| e.to_string())?;
-    let mut store = Store::open(&home.store()).map_err(|e| {
-        if matches!(
-            e,
-            store::StoreError::Format { .. }
-                | store::StoreError::Newer { .. }
-                | store::StoreError::Older { .. }
-        ) {
-            refused_format(ctx, "ingest", stderr);
-        }
-        e.to_string()
-    })?;
+    let mut store = Store::open(&home.store()).map_err(|e| refused_store::why(ctx, "start", &e))?;
     open_node(ctx, home, &mut store, stderr)?;
     segments::refuse(ctx, &store, "start", stderr).map_err(|e| e.to_string())?;
 

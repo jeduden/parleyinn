@@ -20,7 +20,7 @@ use serde_json::json;
 use store::Store;
 
 use crate::act::{Taking, at_terminal};
-use crate::{Context, EXIT_USAGE, failed, written};
+use crate::{Context, EXIT_USAGE, failed, refused_store, written};
 
 /// How long a look at a clone's git data may take (ENG-03).
 const WITHIN: Duration = Duration::from_secs(10);
@@ -262,22 +262,26 @@ pub(crate) fn repository(
     }
 }
 
+/// `parinn repository show`, as the audit log and a failure name it.
+const SHOW: &str = "repository show";
+
 /// `parinn repository show`.
 fn showing(ctx: &Context, asked: &Asked, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
-    const OP: &str = "repository show";
     match shown_line(ctx, asked) {
         Ok(text) => written(writeln!(stdout, "{text}"), stderr),
-        Err(e) => failed(OP, &e, stderr),
+        Err(e) => failed(SHOW, &e, stderr),
     }
 }
 
 /// What `parinn repository show` prints.
 fn shown_line(ctx: &Context, asked: &Asked) -> Result<String, String> {
     // Read-only: a node that never started, or a store that was never
-    // made, is none, and nothing is created or written.
+    // made, is none, and nothing is created or written but the audit
+    // entry of a refused store.
     let home = ctx.home().map_err(|e| e.to_string())?;
     let kept = if home.store().exists() {
-        let store = Store::open_read_only(&home.store()).map_err(|e| e.to_string())?;
+        let store =
+            Store::open_read_only(&home.store()).map_err(|e| refused_store::why(ctx, SHOW, &e))?;
         Node::find(&home, &store).ok().map(|node| (store, node))
     } else {
         None
