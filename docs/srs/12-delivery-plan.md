@@ -79,7 +79,8 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
   a peer's for M8; for the others, the rows that need a signed sandbox state wait
   for the sandbox slice, those that need a room or the launcher for M7, and
   PRV-02's rows that need another node's
-  key for M8), RCL P0, MEM-01, SEC-01..08, SEC-10 in part (keys kept on the
+  key for M8), RCL P0, MEM-01, SEC-01..08 (SEC-05 whole, its
+  transcript rows and windowed ingest included), SEC-10 in part (keys kept on the
   node; the backup, at-rest key and launch clauses wait for M3, M5 and M7),
   SEC-08 in part (its `parinn purge --run` row waits for ADM-07's run scope in
   M3), SEC-12 in part (quarantine by selector; its flag row
@@ -207,8 +208,7 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 - Scope: Remaining P1 (PRV-07, PIN-05 (no pin candidates while any run on the
   node leaves R3 or R8 open, OQ-40), PIN-09, REC-14..15, SEC-09, SEC-13,
   OPS-04..05, ADM-12, ENG-13, ENG-25, MEM-02), NFR-04 met and NFR-05's target on
-  the reference hardware, an
-  ingest of a resumed source whose cost is linear in what is new, SEC-26 in
+  the reference hardware, an ingest of a resumed source whose cost is linear in what is new, SEC-26 in
   part (the trusted-only export as a widening principal act with its review
   step), SEC-12's flag row (with PRV-07), SEC-17's recorded review and release
   gate, the rest of ENG-22, ENG-23's migration tests, ENG-15's NFR-05 target on

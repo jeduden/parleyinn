@@ -220,7 +220,8 @@ impl Payloads {
     }
 
     /// Writes the payload `name` as `write` writes the temporary file,
-    /// which is removed when that fails: no purge finds one.
+    /// which is removed when that fails, for no purge finds one; when it
+    /// cannot be removed either, the error says that it stays.
     fn put(&self, name: &str, write: &mut dyn FnMut(&Path) -> io::Result<()>) -> io::Result<()> {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);

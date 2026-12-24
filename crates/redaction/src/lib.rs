@@ -169,6 +169,11 @@ impl Redactor {
     /// exception is for secrets, so the caller counts what it holds
     /// back, I6).
     ///
+    /// How many matches it may hold has no limit: SEC-05 lets a string of
+    /// up to 6 MiB be held whole, several times over (ADR-2612231630), and
+    /// limits only what a longer one takes, which [`find`] searches. A
+    /// limit here would replace a whole text that SEC-08 lets be written.
+    ///
     /// `REDACTION_RULE_SET_VERSION` stays as it is: it names the
     /// patterns, which this leaves alone, and a text the rescans
     /// change is one the patterns already matched under the same rule
@@ -199,6 +204,10 @@ impl Redactor {
     /// never scanned again, and each rescan is of strictly less text, so
     /// it settles. Every scan takes the text it reads off `allowance`; none
     /// when that is not enough, or when `found` would hold more than `most`.
+    ///
+    /// A scan's own matches are held before they are counted. Of a stretch
+    /// between two matches they are few: no rule matched a byte of it in
+    /// the text around it, so each can match only at its two ends.
     fn find(
         &self,
         text: &str,
