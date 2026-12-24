@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use administration::home::Home;
 use administration::node::Node;
 use administration::node_identity::IdentitySource;
+use administration::purge::{Planned, Reason, plan};
 use key::KeyError;
 use key::random::{Entropy, OsEntropy};
 use redaction::Redactor;
@@ -740,19 +741,38 @@ fn a_recorded_run_end_that_does_not_read_is_counted_once() {
     let mut held = Held::reported();
     let device = held.node.device_writer();
     let unread = event(EventKind::RunEnd, json!({"cause": "background_end"}));
-    let erased = event(EventKind::RunEnd, json!({}));
-    held.store.append(device, &[unread, erased]).unwrap();
-    held.sql(
-        "UPDATE events SET content = NULL, commitment_key = NULL \
-         WHERE seq = (SELECT max(seq) FROM events WHERE kind = 'run_end') AND kind = 'run_end'",
-    );
+    held.store.append(device, &[unread]).unwrap();
     let mut tracker = Tracker::default();
 
     let count = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
 
     assert_eq!(count, 1);
-    assert_eq!(recorded(&held.store, &held.keys()).unwrap().unread, 2);
-    assert_eq!((tracker.take_unread(), tracker.take_unread()), (2, 0));
+    assert_eq!(recorded(&held.store, &held.keys()).unwrap().unread, 1);
+    assert_eq!((tracker.take_unread(), tracker.take_unread()), (1, 0));
+}
+
+#[test]
+fn a_run_end_whose_content_is_gone_is_counted_and_closes_no_span_until_recorded_anew() {
+    let mut held = Held::reported();
+    let open = |held: &Held| {
+        let spans = held.spans().unwrap().spans;
+        spans.iter().filter(|s| !s.closed).count()
+    };
+    held.record(&mut Tracker::default(), "s", &mut OsEntropy)
+        .unwrap();
+    assert_eq!((held.ends().len(), open(&held)), (1, 1));
+    let device = held.node.device_writer();
+    let at = held.store.head(device).unwrap().unwrap();
+    let refused = plan(&held.store, device, at, at, &Reason::Purged).unwrap();
+    assert!(matches!(refused, Planned::Refused(_)), "a purge keeps it");
+
+    held.sql("UPDATE events SET content = NULL, commitment_key = NULL WHERE kind = 'run_end'");
+
+    let left = recorded(&held.store, &held.keys()).unwrap();
+    assert_eq!((left.ends.len(), left.unread, open(&held)), (0, 1, 2));
+    let mut tracker = Tracker::default();
+    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
+    assert_eq!((tracker.take_unread(), open(&held)), (1, 1));
 }
 
 #[test]
