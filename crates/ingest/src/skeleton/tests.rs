@@ -49,6 +49,30 @@ fn a_string_past_the_bound_is_cut_to_its_start_and_its_digest() {
 }
 
 #[test]
+fn a_string_that_spells_a_cut_never_reads_as_the_string_it_names() {
+    let long = "é".repeat(BOUND);
+    let cut = value(&json!({"text": long}).to_string());
+    // What the cut reads as, written out as a line's own string, and what
+    // that one is cut to, written out in turn.
+    let spelled = cut.to_string();
+    let twice = value(&spelled).to_string();
+
+    let texts = [
+        &json!({"text": long}).to_string(),
+        &spelled,
+        &twice,
+        &json!({"text": "\u{0}cut:"}).to_string(),
+        &json!({"text": "\u{0}cut"}).to_string(),
+    ]
+    .map(|line| value(line)["text"].clone());
+
+    for (i, text) in texts.iter().enumerate() {
+        assert!(!texts[..i].contains(text), "{i}");
+    }
+    assert_eq!(texts[4], "\u{0}cut", "a string that spells no cut is kept");
+}
+
+#[test]
 fn a_cut_keeps_the_marker_of_command_output_wherever_the_string_holds_it() {
     let before = "a".repeat(BOUND + 1);
     for at in [0, PREFIX, BOUND - 5, BOUND + READ - 3, BOUND + 3 * READ] {
