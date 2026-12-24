@@ -174,6 +174,15 @@ fn diff(change: &Change) -> Option<String> {
     })
 }
 
+/// The diff of each of `planned` that changes its file.
+fn diffs(planned: &[Change]) -> String {
+    planned
+        .iter()
+        .filter(|c| c.old != c.new)
+        .filter_map(diff)
+        .collect()
+}
+
 /// An edit of one settings file.
 pub(super) type Edit = fn(Value) -> Result<Value, String>;
 
@@ -330,11 +339,7 @@ pub(crate) fn install(
         Ok(planned) => planned,
         Err(e) => return refused(ctx, OP, "settings unreadable", &e, stderr),
     };
-    let shown: String = planned
-        .iter()
-        .filter(|c| c.old != c.new)
-        .filter_map(diff)
-        .collect();
+    let shown = diffs(&planned);
     if shown.is_empty() {
         return finished(ctx, "already installed", stdout, stderr);
     }

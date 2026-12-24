@@ -1,5 +1,6 @@
 //! `parinn uninstall [--scope user] [--remove NAME|all] [--keep NAME]`
-//! (§9.5): at a terminal, records the widening act turning capture off
+//! (§9.5): at a terminal, shows each settings change it makes and that it
+//! turns capture off (I7), records the widening act turning capture off
 //! (OWN-11), then removes exactly the registrations `parinn install`
 //! added, lists every artifact ParleyInn wrote outside the store with an
 //! offer to remove it, removes the ones the principal named, and audits
@@ -13,9 +14,9 @@ use administration::act::Act;
 use audit::entry::{Counter, Kind, Occurrence};
 use serde_json::Value;
 
-use super::{HOOKS, changes_by, hook_entry, object};
-use crate::act::{Taking, at_terminal};
-use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, written};
+use super::{Change, HOOKS, changes_by, diffs, hook_entry, object};
+use crate::act::{CAPTURE_OFF, Taking, at_terminal};
+use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE, failed, written};
 
 const OP: &str = "uninstall";
 
@@ -23,6 +24,10 @@ const OP: &str = "uninstall";
 /// refuses to uninstall.
 const PLUGIN_REMOVAL: &str =
     "changed nothing; remove the plugin through the harness's own plugin removal";
+
+/// What the act uninstall records stops, said before it is recorded.
+const TURNING_OFF: &str = "turning capture off: this node's hook handlers and MCP servers will \
+                           record none of its runs' events";
 
 /// An artifact ParleyInn wrote outside the store: its name, where it
 /// lies under the ParleyInn home, and whether the name stands for the
@@ -189,6 +194,10 @@ fn run(
         .map_err(|e| super::refused(ctx, OP, "settings unreadable", &e, stderr))?;
     let mut taking = Taking::open(ctx).map_err(|e| failed(OP, &e, stderr))?;
     taking
+        .permit(ctx, OP, &Act::CaptureOff, stderr)
+        .map_err(|code| plugin_removal(code, stderr))?;
+    show(&planned, stdout, stderr)?;
+    taking
         .take(ctx, OP, &Act::CaptureOff, stderr)
         .map_err(|code| plugin_removal(code, stderr))?;
     super::apply_refusing(ctx, OP, &planned, stderr)?;
@@ -196,6 +205,18 @@ fn run(
     drop(taking);
 
     Ok(report(ctx, &root, &planned, &choice, stdout, stderr))
+}
+
+/// Shows the diff of each file `planned` changes, and that capture is
+/// turned off, before anything changes (I7, ADM-02). What stdout does not
+/// take was not shown, so it ends uninstall.
+fn show(planned: &[Change], stdout: &mut dyn Write, stderr: &mut dyn Write) -> Result<(), u8> {
+    let shown = writeln!(stdout, "{}{TURNING_OFF}", diffs(planned)).and_then(|()| stdout.flush());
+
+    match written(shown, stderr) {
+        EXIT_OK => Ok(()),
+        code => Err(code),
+    }
 }
 
 /// Says the usage failure.
@@ -217,7 +238,7 @@ fn plugin_removal(code: u8, stderr: &mut dyn Write) -> u8 {
 fn report(
     ctx: &Context,
     root: &Path,
-    planned: &[super::Change],
+    planned: &[Change],
     choice: &Choice,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
@@ -231,6 +252,7 @@ fn report(
         };
         out.push_str(&format!("registration {}: {state}\n", c.path.display()));
     }
+    out.push_str(&format!("{CAPTURE_OFF}\n"));
     let mut code = 0;
     for artifact in ARTIFACTS {
         let name = artifact.0;
