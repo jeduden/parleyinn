@@ -1,7 +1,11 @@
 //! A backup restore (ADM-06): what of a copy this node reinstates as
 //! received events, what it refuses, and what it records.
 
+mod refusal;
+
 use store::Store;
+
+pub use refusal::Refusal;
 
 use crate::origin;
 use crate::verify::{Report, VerifyError, verify};
