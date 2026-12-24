@@ -138,7 +138,10 @@ fn a_check_that_traces_is_not_stored() {
 #[test]
 fn only_the_variables_asked_for_reach_the_check() {
     let world = World::new();
-    let check = ["sh", "-c", "test \"$ASKED\" = yes && test -z \"$OTHER\""];
+    // Neither of the last two may reach it: `OTHER` was not asked for,
+    // and Cargo set the other one for this process.
+    let script = "test \"$ASKED\" = yes && test -z \"$OTHER$CARGO_PKG_NAME\"";
+    let check = ["sh", "-c", script];
     let report = world.run(
         &["--env", "ASKED"],
         &check,
