@@ -3,9 +3,12 @@
 //! and never changed by a quarantine or its release (I10). In PRV-13's
 //! order an event is `bundle` or `peer` when an arrival event this node
 //! recorded names it, `ingested` in the writer of an ingest seat, then
-//! `witnessed`, else `peer`. M1 records no arrival event (backup restore
-//! M3, peers M8, bundles M9), so only `ingested`, `witnessed` and the
-//! `peer` fallback arise; [`Origin::Bundle`] is reserved for arrival.
+//! `witnessed`, else `peer`. A backup restore records arrival events, but
+//! nothing here reads one yet: no key of this node's own certified a
+//! writer it reinstates, so each reads `peer` without them. So only
+//! `ingested`, `witnessed` and the `peer` fallback arise. The reading
+//! comes with reinstating this node's own writers (M3), then with peers
+//! (M8) and bundles (M9), for which [`Origin::Bundle`] is reserved.
 //!
 //! A writer reads `ingested` or `witnessed` only when a key of this
 //! node's own certified its seat and that key's device seat holds the

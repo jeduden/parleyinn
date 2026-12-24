@@ -143,6 +143,8 @@ pub enum VerifyError {
     /// digest, or one the record holds and the store does not.
     DerivedWorktree { worktree: String },
     /// The store holds schema objects this build does not ship (ADM-09).
+    /// The names are the store's raw words, a copy's too, so whoever shows
+    /// one escapes it first.
     Unshipped { objects: Vec<String> },
     /// The search index differs from what the record derives, or from
     /// the ranking a new one has (ADM-09, I10).

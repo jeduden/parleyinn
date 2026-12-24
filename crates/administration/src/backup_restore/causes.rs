@@ -72,7 +72,8 @@ fn quarantines_in_force(store: &Store, copy: &Store) -> Result<Vec<Refusal>, Adm
 
 /// The events whose content this node holds and a tombstone among `taken`
 /// names, each contiguous range of them once: reinstated, the tombstone
-/// would say of them what is not so here.
+/// would say of them what is not so here. Another writer here may hold
+/// the same content, which no tombstone names: that is not looked for.
 fn purged_in_the_copy(
     store: &Store,
     copy: &Store,
@@ -152,8 +153,11 @@ fn still_held(
 /// The purge acts of this node, under whichever device key it took them,
 /// whose scope covers events that would be reinstated: what the principal
 /// purged here would be back. The copy holds none of them: one it holds
-/// was taken before the copy was. A range purge has no scope; what it
-/// erased is held here still, without its content.
+/// was taken before the copy was. Which transcript lines a scope of time
+/// covers is the copy's unverified word, as a line's timestamp is no part
+/// of its record hash. A range purge has no scope; what it erased is held
+/// here still, without its content, and the content is not looked for in
+/// the events of other writers that the copy would bring.
 fn purged_here(
     store: &Store,
     node: &Node,
@@ -191,7 +195,9 @@ fn purged_here(
 
 /// The runs quarantined here by name whose writers would be reinstated
 /// with nothing to hold them out: which run a writer records is no part
-/// of the record, so a reinstated writer has no run name (SEC-12).
+/// of the record, so a reinstated writer has no run name (SEC-12). The
+/// name a writer has in the copy is the copy's unverified word: a copy
+/// that leaves it out or gives another passes here.
 fn quarantined_runs(
     store: &Store,
     node: &Node,

@@ -2,8 +2,9 @@
 //! reason is recorded once as a segment refusal event in the node's
 //! device seat. Every node start and every hook handler that opens the
 //! store records one of an unsupported format version, so it is there
-//! before any append to that writer is refused; a backup restore records
-//! the ones it refuses of its copy (ADM-06, PRV-09, PEER-10).
+//! before any append to that writer is refused. The command that makes a
+//! backup restore records the ones refused of the copy, not the carrying
+//! out of its plan (ADM-06, PEER-10).
 
 use key::random::{Entropy, draw};
 use record::commitment::CommitmentKey;
@@ -24,7 +25,9 @@ pub enum SegmentRefusalReason {
     /// It is of a format version this parinn does not support (ADM-05).
     UnsupportedVersion,
     /// It holds events this node does not hold, of a writer whose seat
-    /// this node's device key certified (PRV-09).
+    /// this node's device key certified. A backup restore refuses one
+    /// until it can start a new seat and writer for it (ADM-06); PRV-09
+    /// exempts the writers a backup restore reinstates.
     ClaimsWriterOfThisNode,
     /// It holds an event that differs from the one this node holds at
     /// its address (PEER-10).

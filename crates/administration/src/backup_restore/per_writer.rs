@@ -1,6 +1,9 @@
-//! What becomes of each writer of a copy (ADM-06, PRV-09, PEER-10): this
-//! node holds it already, refuses a segment of it, refuses the whole
-//! backup restore, or reinstates what it lacks of it. An event is told by
+//! What becomes of each writer of a copy (ADM-06, PEER-10): this node
+//! holds it already, refuses a segment of it, refuses the whole backup
+//! restore, or reinstates what it lacks of it. More events of a writer
+//! this node's own device key certified are refused only until a backup
+//! restore gives such a writer a new seat (ADM-06): PRV-09 exempts what
+//! a backup restore reinstates from its own refusal. An event is told by
 //! its record hash, which covers every event before it (REC-10), so none
 //! of the content is read to compare two.
 
@@ -114,7 +117,7 @@ impl Sorted {
 
 /// Whether the device key of `node` certified `seat`. The certificate
 /// record is not asked for: a seat this node lost the record of is its
-/// own still (PRV-09).
+/// own still.
 fn certified_by(node: &Node, seat: &StoredSeat) -> Result<bool, AdminError> {
     let certificate = SeatCertificate::from_value(&seat.certificate)?;
 
