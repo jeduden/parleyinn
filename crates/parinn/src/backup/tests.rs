@@ -445,6 +445,39 @@ fn a_copy_that_does_not_pass_verify_exits_3_though_its_event_is_not_recorded() {
     assert!(target(&p).join("store.db").exists());
 }
 
+/// REC-31, I6: the copy is refused under the counters `parinn verify` has.
+#[test]
+fn a_refused_digest_or_algorithm_of_the_copy_is_counted_as_verify_counts_it() {
+    let untagged = "UPDATE events SET hash = replace(hash, 'sha384:', '')
+                    WHERE content LIKE '%kept%'";
+    let certificate = "UPDATE seats SET certificate = replace(certificate, 'ed25519:', '')
+                       WHERE certificate NOT LIKE '%\"device\"%'";
+    for (counter, changed) in [
+        ("digest_refused", untagged),
+        ("algorithm_refused", certificate),
+    ] {
+        let p = recorded();
+        p.invoke(&["ingest", "--path", &p.transcript("one\n")], &DEV);
+        let db = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+        assert_eq!(db.execute(changed, []).unwrap(), 1);
+        drop(db);
+
+        let (verified, _, _) = p.invoke(&["verify"], &DEV);
+        let (code, _, err) = create_in(&p, &target(&p), &[]);
+
+        assert_eq!((verified, code), (EXIT_INTEGRITY, EXIT_INTEGRITY), "{err}");
+        let refused: Vec<_> = audited(&p)
+            .into_iter()
+            .filter(|e| e.counter.as_deref() == Some(counter))
+            .map(|e| (e.operation, e.detail))
+            .collect();
+        let operations: Vec<_> = refused.iter().map(|(by, _)| by.as_str()).collect();
+        assert_eq!(operations, ["verify", OP]);
+        assert_eq!(refused[0].1, refused[1].1);
+        assert!(failures(&p).contains(&"the backup does not pass verify".to_owned()));
+    }
+}
+
 #[test]
 fn a_copy_whose_audit_chain_is_broken_is_kept_counted_and_exits_3() {
     let p = recorded();

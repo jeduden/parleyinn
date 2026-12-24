@@ -50,7 +50,7 @@ use store::{Store, StoreError};
 
 use crate::backup_restore::backup_restore;
 use crate::event::{inline, safe_json};
-use crate::verify_command::checked_shape;
+use crate::verify_command::{checked_shape, count_refused_algorithm};
 use crate::{
     Context, EXIT_FAILURE, EXIT_INTEGRITY, EXIT_USAGE, LogSettings, appending_store, failed,
     log_redactor, open_node, store_failed, written,
@@ -212,6 +212,9 @@ fn create(ctx: &Context, asked: &Asked, stdout: &mut dyn Write, stderr: &mut dyn
         }
         Err(why) => {
             count(ctx, Kind::Failed, "the backup does not pass verify", stderr);
+            if let Failure::Verify(broken) = &why {
+                count_refused_algorithm(ctx, OP, broken, stderr);
+            }
             let said = format!(
                 "the copy at {} was written, but does not pass verify: {why}",
                 dest.display()
