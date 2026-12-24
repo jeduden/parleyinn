@@ -470,6 +470,10 @@ fn errors_explain_themselves() {
         full.to_string(),
         format!("writer {} has no seq left", writer(1))
     );
+    assert_eq!(
+        StoreError::Overtaken.to_string(),
+        "another command changed what this one was planned on first"
+    );
     let io = StoreError::Io(std::io::Error::other("x"));
     assert_eq!(io.to_string(), "the store file: x");
     assert!(std::error::Error::source(&io).is_some());

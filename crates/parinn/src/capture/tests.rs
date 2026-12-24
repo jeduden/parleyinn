@@ -705,6 +705,7 @@ fn a_refusal_a_hold_and_a_release_of_repeated_lines_are_counted_by_the_live_inge
     )
     .unwrap();
     ingested.refused = 2;
+    ingested.copies = 1;
     ingested.hold_started = true;
     ingested.released = 1;
 
@@ -713,6 +714,7 @@ fn a_refusal_a_hold_and_a_release_of_repeated_lines_are_counted_by_the_live_inge
     assert_eq!(
         f.counted(),
         [
+            "repeat_of_purged_refused",
             "repeat_of_purged_refused",
             "repeat_of_purged_refused",
             "repeat_held",
