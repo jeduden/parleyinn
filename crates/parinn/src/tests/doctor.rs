@@ -1,5 +1,6 @@
 //! `parinn doctor` on the counters (OPS-03) and on principal acts still
-//! owed their audit entry (OPS-07).
+//! owed their audit entry (OPS-07), and on an audit log that ends in an
+//! unfinished entry (OPS-02).
 
 use super::*;
 
@@ -42,7 +43,7 @@ fn doctor_fails_while_a_counter_rose_since_the_last_acknowledgement() {
     assert_eq!(code, EXIT_FAILURE);
     assert_eq!(
         out,
-        "{\"acts_owed_audit_entry\":[],\"commands\":[],\"recovery_key\":\"kept\",\"risen\":{\"hook_rejected\":2}}\n"
+        "{\"acts_owed_audit_entry\":[],\"commands\":[],\"files_with_unfinished_entry\":[],\"recovery_key\":\"kept\",\"risen\":{\"hook_rejected\":2}}\n"
     );
 
     p.invoke(&["counter", "ack"], &DEV);
@@ -51,7 +52,7 @@ fn doctor_fails_while_a_counter_rose_since_the_last_acknowledgement() {
         (code, out.as_str()),
         (
             EXIT_OK,
-            "{\"acts_owed_audit_entry\":[],\"commands\":[],\"recovery_key\":\"kept\",\"risen\":{}}\n"
+            "{\"acts_owed_audit_entry\":[],\"commands\":[],\"files_with_unfinished_entry\":[],\"recovery_key\":\"kept\",\"risen\":{}}\n"
         )
     );
 }
@@ -127,4 +128,50 @@ fn doctor_fails_on_an_owed_entry_whose_act_it_cannot_read() {
 
     assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
     assert!(err.contains("act of an owed audit entry"), "{err}");
+}
+
+#[test]
+fn doctor_names_an_audit_log_cut_short_until_the_next_entry_continues_it() {
+    let p = Process::new();
+    p.invoke(&["counter", "ack"], &DEV);
+    let file = p.parinn_home().join("audit/audit-000001.jsonl");
+    let mut cut = std::fs::read(&file).unwrap();
+    cut.extend(b"{\"act\":\"");
+    std::fs::write(&file, &cut).unwrap();
+
+    let (code, out, err) = p.invoke(&["doctor"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert_eq!(
+        out,
+        "no counter rose since the counters were last acknowledged\n"
+    );
+    assert_eq!(
+        err,
+        "parinn doctor: the audit log ends in an unfinished entry in audit-000001.jsonl; the next \
+         command that appends an audit entry, such as `parinn counter ack`, continues the log in \
+         a new file, and notes and counts it there\n"
+    );
+    let (code, out, _) = p.invoke(&["doctor", "--json"], &DEV);
+    let shown: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(code, EXIT_FAILURE);
+    assert_eq!(
+        shown["files_with_unfinished_entry"],
+        json!(["audit-000001.jsonl"])
+    );
+    assert_eq!(p.invoke(&["status"], &DEV).0, EXIT_OK);
+    assert_eq!(p.invoke(&["verify"], &DEV).0, EXIT_INTEGRITY);
+
+    assert_eq!(p.invoke(&["counter", "ack"], &DEV).0, EXIT_OK);
+
+    assert_eq!(std::fs::read(&file).unwrap(), cut, "no byte changed");
+    assert_eq!(p.invoke(&["verify"], &DEV).0, EXIT_OK);
+    let (code, out, err) = p.invoke(&["doctor"], &DEV);
+    assert_eq!((code, err.as_str()), (EXIT_FAILURE, ""));
+    assert_eq!(
+        out,
+        "counter audit_entry_unfinished rose by 1 since the counters were last acknowledged\n"
+    );
+    p.invoke(&["counter", "ack"], &DEV);
+    assert_eq!(p.invoke(&["doctor"], &DEV).0, EXIT_OK);
 }
