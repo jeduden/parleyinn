@@ -23,7 +23,7 @@ Feature: Landmarks (LMK)
     And a sixth subagent whose agent id contains a space
     And another tool's result of "turns-compaction-subagent" names the agent id of the background subagent
     And the store refuses the first run end the MCP server records, and holds one that does not read
-    And the run is served by its harness session's MCP server, and its harness session ends, is resumed, and ends again
+    And the run is served by its harness session's MCP server, and its harness session then ends
     When the person runs "parinn landmark list --json"
     Then a new span starts at each turn of typed input or of a run's tool call, each compaction, each subagent start and end, and where the run's events move to its seat's writer in "L1"
     And a typed line the record does not classify "user", and each subagent's delegated task, starts a span named "turn", never "user_turn", and the message continuing the foreground subagent, although it follows its run's end, one named "tool_turn"
@@ -31,15 +31,18 @@ Feature: Landmarks (LMK)
     And the other tool's result starts no span and ends no subagent's run
     And no span contains events of two writers
     And each run end lies in the node's device seat and names the address its run's last span closes at, its cause and, but for a harness session's end, the line that ended the run
-    And the foreground subagent's last span closes at its subagent end, where its report reaches the parent's transcript, and the run's last span where its harness session ends, each recorded by the MCP server as a structural event
-    And while the harness session is resumed, its latest start observation following its first end observation in hook order, the run's last span is open
-    And the background subagent's last span closes at the completion event of its second background-end line, not at its first, which is interim
-    And the continued subagent's run reopens, and its last span closes again at the completion event of the second background-end line naming the continuing call, not at the first, which is interim
+    And the foreground subagent's last span is closed by its subagent end, its report reaching the parent's transcript, and the run's last span by the end of its harness session, each recorded by the MCP server as a structural event
+    And the background subagent's last span is closed by its second background-end line, not by its first, which is interim
+    And the continued subagent's run reopens, and its last span is closed again by the second background-end line naming the continuing call, not by the first, which is interim
     And no report of the third subagent ends its run, though each starts a span of the parent's run
-    And the fourth subagent's last span closes only where its harness session ends, as nothing in the record orders the lines of two runs
-    And the fifth subagent's last span closes at the completion event of its background-end line, though the run of its own subagent, which another run continued since, is in the middle of a turn
+    And the fourth subagent's last span is closed only by the end of its harness session, as nothing in the record orders the lines of two runs
+    And the fifth subagent's last span is closed by its background-end line, though the run of its own subagent, which another run continued since, is in the middle of a turn
     And the refused run end is counted, audited and recorded once the store takes it, and the one that does not read is counted, audited and closes no span
     And the sixth subagent's run is shown as "<field:HASH8>"
+    When the harness session is resumed and the person runs "parinn landmark list --json"
+    Then the run's last span is open, as the harness session's latest start observation follows its end observation in hook order
+    When the harness session ends again and the person runs "parinn landmark list --json"
+    Then the run's last span is closed by that end, recorded as a second run end
     And after the person runs "parinn rebuild" the span boundaries are identical
     And after a node identity change the list shows the same spans
     And in a home where only "parinn ingest" recorded the same transcripts, a span starts at each subagent start and end too

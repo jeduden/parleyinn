@@ -178,10 +178,12 @@ The envelope and limits of `landmark_list` come with phase 5.
 
 - What ends a subagent's run is read from the record's structure alone,
   never from a transcript timestamp (REC-12). The last tool result naming
-  its agent id decides: the report ends the run, and so does the
-  background-end line naming that result's call, once the run and each
-  run it waits for is at rest. Whether a harness session has ended is
-  read from the hook order of its start and end observations (REC-28).
+  its agent id decides: a report ends the run, and otherwise the last
+  background-end line naming that result's call does, once no call of the
+  run, or of a run it waits for, still runs in the background and the last
+  turn of each is over. Of two calls that each report or start one agent
+  id, none decides. Whether a harness session has ended is read from the
+  hook order of its start and end observations (REC-28).
 - A typed line the record does not classify `user`, such as a nested
   harness session's, and a subagent's delegated task each start a span
   named `turn`, never a user turn (PRV-15).
@@ -203,8 +205,8 @@ Left for later phases:
   anything is quarantined, so phase 5's `landmark_list` needs them kept,
   not re-derived per call (NFR-03).
 - Each line's marks are parsed from its text on every read, unbenchmarked
-  (NFR-04). Whether a run is at rest walks the runs below it each time one
-  of them changes.
+  (NFR-04). Whether a background-end line is interim is read by walking
+  the runs below its run each time one of them changes.
 - The first look for run ends of a resumed harness session reads its runs'
   logs whole, and each look reads the list of every ingested run, as each
   ingest does.
@@ -214,11 +216,15 @@ Left for later phases:
   from which REC-28 records no completion event. Its run ends only with
   its harness session, as does one that held a call run in the background
   and stopped in the middle of a turn.
-- A run at rest whose final background-end line is not written yet can get
-  a run end naming the interim one, and then a second naming the final.
-  So can one whose turn a stop hook of the harness resumes.
-- When a purge erases the turn end of a subagent that held a call run in
-  the background, its end no longer starts a span of its parent's run.
+- A run end recorded before the final background-end line is written names
+  the interim one, and keeps naming it unless the run gains an event: a
+  second run end then follows, as when a stop hook of the harness makes
+  the run go on past its turn end.
+- A purged line says nothing of other lines either. Without the turn end
+  of a subagent that held a call run in the background, no span of its
+  parent's run starts at its end; without its final background-end line,
+  one starts at an interim one; without the line that makes an `Agent`
+  call, none starts at the report.
 - When the last span of a run closes whose end no MCP server recorded is
   open (OQ-50).
 
