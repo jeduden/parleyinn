@@ -1,0 +1,290 @@
+//! A stakeholder ruling settles a finding (ENG-37). A stakeholder rules
+//! by a comment of their own, `ruling: <handle> accepted|rejected —
+//! <reason>`: accepted lets the finding stand, rejected says it is
+//! wrong, and either settles it, so the review lists it as a nit and
+//! raises no stall on it. `scripts/review-collect-comments.sh` keeps the
+//! comments that count and how many others look like one, and code alone
+//! reads them here: no word of one reaches an agent, and its reason is
+//! repeated nowhere. The rulings are read from the comments again on
+//! every review, so the review keeps its findings as raised, [`RAISED`],
+//! and never what a ruling made of them: a ruling whose comment is
+//! deleted or edited stops settling. Only a finding with a handle, one a
+//! reviewing agent raised, can be settled. A comment that settles
+//! nothing is counted and the job's summary says why (I6).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use review_gate::{APPROVE_VERDICT, BLOCKING, Finding, NIT, ReviewOutcome};
+use serde::{Deserialize, Serialize};
+
+/// Where, under the work directory, the review keeps its outcome as
+/// raised, before any ruling settled a finding of it.
+pub const RAISED: &str = "review/raised.json";
+/// How a ruling is written, as the review tells the stakeholder.
+pub const FORM: &str = "ruling: <handle> accepted|rejected — <reason>";
+
+/// What the collecting script keeps of the pull request's comments.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Comments {
+    /// The stakeholder's own, that start as a ruling does.
+    comments: Vec<Comment>,
+    /// How many others start as one: from someone else, posted through
+    /// an app, or edited.
+    refused: usize,
+}
+
+/// One comment of the stakeholder's.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Comment {
+    /// When it was made, an RFC 3339 UTC time.
+    at: String,
+    body: String,
+}
+
+/// What a ruling says of its finding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// The stakeholder lets it stand.
+    Accepted,
+    /// It is wrong.
+    Rejected,
+}
+
+impl Kind {
+    /// The word a ruling says it by.
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Accepted => "accepted",
+            Self::Rejected => "rejected",
+        }
+    }
+}
+
+/// The stakeholder's rulings on a pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Rulings {
+    /// What each finding's last ruling says, by the finding's handle.
+    of: BTreeMap<String, Kind>,
+    /// How many comments start as a ruling and are not the
+    /// stakeholder's own, unedited.
+    refused: usize,
+    /// How many of the stakeholder's are not in [`FORM`].
+    malformed: usize,
+}
+
+impl Rulings {
+    /// Reads the comments the collecting script kept.
+    ///
+    /// # Errors
+    ///
+    /// Fails when they do not read as its shape.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let mut kept: Comments =
+            serde_json::from_str(text).map_err(|e| format!("malformed rulings: {e}"))?;
+        kept.comments.sort_by(|a, b| a.at.cmp(&b.at));
+        let mut out = Self {
+            refused: kept.refused,
+            ..Self::default()
+        };
+        for comment in &kept.comments {
+            match ruling(&comment.body) {
+                Some((handle, kind)) => {
+                    out.of.insert(handle, kind);
+                }
+                None => out.malformed += 1,
+            }
+        }
+
+        Ok(out)
+    }
+
+    /// What the stakeholder ruled on the finding `handle` names.
+    #[must_use]
+    pub fn on(&self, handle: Option<&str>) -> Option<Kind> {
+        self.of.get(handle?).copied()
+    }
+}
+
+/// The handle and the kind `body` rules by, when it is in [`FORM`]: one
+/// line with a reason. The handle may stand in backticks or brackets, as
+/// the review shows it, and the dash may be any a keyboard types.
+fn ruling(body: &str) -> Option<(String, Kind)> {
+    let body = body.trim();
+    if body.contains(['\n', '\r']) {
+        return None;
+    }
+    let (word, rest) = body.split_once(':')?;
+    let (handle, rest) = rest.trim_start().split_once(char::is_whitespace)?;
+    let rest = rest.trim_start();
+    let end = rest.find(|c: char| !c.is_ascii_alphabetic())?;
+    let (said, rest) = rest.split_at(end);
+    let kind = [Kind::Accepted, Kind::Rejected]
+        .into_iter()
+        .find(|k| said.eq_ignore_ascii_case(k.word()))?;
+    let reason = ["—", "–", "--", "-"]
+        .into_iter()
+        .find_map(|dash| rest.trim_start().strip_prefix(dash))?;
+    let handle = handle.trim_matches(['`', '[', ']']).to_lowercase();
+
+    (word.eq_ignore_ascii_case("ruling") && !handle.is_empty() && !reason.trim().is_empty())
+        .then_some((handle, kind))
+}
+
+/// One finding a ruling can settle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rulable {
+    pub handle: String,
+    pub finding: Finding,
+    /// The finding that says it stalled and needs a ruling, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stalled: Option<Finding>,
+}
+
+/// A review's outcome as raised, before any ruling.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Raised {
+    /// The outcome, its findings those no ruling settles alone.
+    pub outcome: ReviewOutcome,
+    /// The findings a ruling can settle.
+    pub rulable: Vec<Rulable>,
+}
+
+/// A review's outcome once the stakeholder's rulings settled what they
+/// name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settled {
+    pub outcome: ReviewOutcome,
+    /// How many findings a ruling settled.
+    pub settled: usize,
+    /// How many findings stalled that no ruling settled.
+    pub stalled: usize,
+    /// How many comments that start as a ruling settled nothing, and
+    /// why.
+    ignored: [(usize, &'static str); 3],
+}
+
+impl Raised {
+    /// Reads an outcome a review kept as raised.
+    ///
+    /// # Errors
+    ///
+    /// Fails when it does not read as its shape.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        serde_json::from_str(text).map_err(|e| format!("malformed raised outcome: {e}"))
+    }
+
+    /// The outcome after `rulings`: each finding one names is a nit that
+    /// says so and raises no stall, every other one a reviewing agent
+    /// raised shows its handle, and the outcome approves when a ruling
+    /// settled a blocking finding, none is left and it is not that of an
+    /// interdiff round, which approves nothing (ENG-47).
+    #[must_use]
+    pub fn settle(&self, rulings: &Rulings) -> Settled {
+        let mut outcome = self.outcome.clone();
+        let (mut settled, mut stalled) = (0, 0);
+        let (mut was_blocking, mut to_rule) = (false, false);
+        for r in &self.rulable {
+            let mut finding = r.finding.clone();
+            if let Some(kind) = rulings.on(Some(&r.handle)) {
+                settled += 1;
+                was_blocking |= finding.severity == BLOCKING;
+                finding.severity = NIT.to_owned();
+                finding.body = format!(
+                    "[{}] settled, {} by a stakeholder ruling: {}",
+                    r.handle,
+                    kind.word(),
+                    finding.body
+                );
+                outcome.findings.push(finding);
+                continue;
+            }
+            to_rule |= finding.severity == BLOCKING;
+            outcome.findings.push(shown(&r.handle, finding));
+            if let Some(stall) = &r.stalled {
+                stalled += 1;
+                outcome.findings.push(shown(&r.handle, stall.clone()));
+            }
+        }
+        if settled > 0 {
+            outcome
+                .summary
+                .push_str(&format!(" Settled by a stakeholder ruling: {settled}."));
+        }
+        if to_rule {
+            outcome.summary.push_str(&format!(
+                " A stakeholder settles a finding by a comment of its own, `{FORM}`, with the \
+                 handle in brackets."
+            ));
+        }
+        if was_blocking && !outcome.interdiff && open_blocking(&outcome) == 0 {
+            APPROVE_VERDICT.clone_into(&mut outcome.verdict);
+        }
+        let held: BTreeSet<&str> = self.rulable.iter().map(|r| r.handle.as_str()).collect();
+        let unknown = rulings
+            .of
+            .keys()
+            .filter(|h| !held.contains(h.as_str()))
+            .count();
+
+        Settled {
+            outcome,
+            settled,
+            stalled,
+            ignored: [
+                (
+                    rulings.refused,
+                    "from no code owner, posted through an app or edited",
+                ),
+                (rulings.malformed, "not in the form of one"),
+                (unknown, "naming no finding of this review"),
+            ],
+        }
+    }
+}
+
+/// `finding` with `handle` before its text, where no agent's text stands.
+fn shown(handle: &str, mut finding: Finding) -> Finding {
+    finding.body = format!("[{handle}] {}", finding.body);
+    finding
+}
+
+/// How many findings of `outcome` are blocking.
+#[must_use]
+pub fn open_blocking(outcome: &ReviewOutcome) -> usize {
+    outcome
+        .findings
+        .iter()
+        .filter(|f| f.severity == BLOCKING)
+        .count()
+}
+
+impl Settled {
+    /// The lines the job's summary takes: how many findings a ruling
+    /// settled, and how many comments that start as one did not, with
+    /// why, and none of their text.
+    #[must_use]
+    pub fn lines(&self) -> String {
+        let ignored: usize = self.ignored.iter().map(|(n, _)| n).sum();
+        let why: Vec<String> = self
+            .ignored
+            .iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, why)| format!("{n} {why}"))
+            .collect();
+        let why = if why.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", why.join("; "))
+        };
+
+        format!("settled={}\nrulings_ignored={ignored}{why}\n", self.settled)
+    }
+}
+
+#[cfg(test)]
+mod tests;

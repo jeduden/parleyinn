@@ -45,6 +45,7 @@ pub mod reading;
 pub mod resume;
 pub mod retry;
 pub mod round;
+pub mod rulings;
 pub mod run;
 pub mod run_id;
 pub mod spend;

@@ -1,0 +1,220 @@
+use review_gate::{REQUEST_CHANGES_VERDICT, REVIEW_PATH};
+
+use super::*;
+
+const A: &str = "0a1b2c3d4e5f";
+const B: &str = "ffffffffffff";
+
+fn finding(path: &str, severity: &str, body: &str) -> Finding {
+    Finding {
+        path: path.to_owned(),
+        line: 3,
+        severity: severity.to_owned(),
+        body: body.to_owned(),
+    }
+}
+
+fn rulable(handle: &str, severity: &str) -> Rulable {
+    Rulable {
+        handle: handle.to_owned(),
+        finding: finding("a.rs", severity, "x — I2"),
+        stalled: None,
+    }
+}
+
+/// An outcome that requests changes on `rulable` and the review's own
+/// findings `own`.
+fn raised(rulable: Vec<Rulable>, own: Vec<Finding>) -> Raised {
+    Raised {
+        outcome: ReviewOutcome {
+            verdict: REQUEST_CHANGES_VERDICT.to_owned(),
+            summary: "s.".to_owned(),
+            findings: own,
+            ..ReviewOutcome::default()
+        },
+        rulable,
+    }
+}
+
+/// The rulings the comments `bodies`, one after another, state.
+fn rulings(bodies: &[&str]) -> Rulings {
+    let comments: Vec<serde_json::Value> = bodies
+        .iter()
+        .enumerate()
+        .map(|(n, body)| serde_json::json!({"at": format!("2026-01-01T00:00:{n:02}Z"), "body": body}))
+        .collect();
+    let text = serde_json::json!({"comments": comments, "refused": 0}).to_string();
+    Rulings::parse(&text).unwrap()
+}
+
+#[test]
+fn a_ruling_names_a_handle_a_kind_and_a_reason() {
+    for (body, want) in [
+        (format!("ruling: {A} accepted — fine"), Kind::Accepted),
+        (
+            format!(" Ruling: `{A}` rejected - wrong\r\n"),
+            Kind::Rejected,
+        ),
+        (format!("ruling:[{A}] Accepted -- fine"), Kind::Accepted),
+        (
+            format!("ruling: {} rejected–no", A.to_uppercase()),
+            Kind::Rejected,
+        ),
+    ] {
+        assert_eq!(ruling(&body), Some((A.to_owned(), want)), "{body}");
+    }
+}
+
+#[test]
+fn a_comment_in_no_form_of_a_ruling_is_none() {
+    for body in [
+        "ruling".to_owned(),
+        "ruling:".to_owned(),
+        format!("ruling: {A}"),
+        format!("ruling: {A} accepted"),
+        format!("ruling: {A} accepted —  "),
+        format!("ruling: {A} accepted fine"),
+        format!("ruling: {A} deferred — later"),
+        format!("ruling: {A} not accepted — x"),
+        "ruling: `` accepted — x".to_owned(),
+        format!("a ruling: {A} accepted — x"),
+        // Two rulings in one comment: neither is dropped unseen.
+        format!("ruling: {A} accepted — x\nruling: {B} rejected — y"),
+    ] {
+        assert_eq!(ruling(&body), None, "{body}");
+    }
+}
+
+#[test]
+fn the_last_ruling_on_a_finding_holds_and_the_others_are_counted() {
+    let text = format!(
+        r#"{{"comments": [
+            {{"at": "2026-01-01T00:00:09Z", "body": "ruling: {A} rejected — y"}},
+            {{"at": "2026-01-01T00:00:01Z", "body": "ruling: {A} accepted — x"}},
+            {{"at": "2026-01-01T00:00:02Z", "body": "ruling: please"}}], "refused": 2}}"#
+    );
+
+    let got = Rulings::parse(&text).unwrap();
+
+    assert_eq!(got.on(Some(A)), Some(Kind::Rejected));
+    assert_eq!((got.on(Some(B)), got.on(None)), (None, None));
+    assert_eq!((got.malformed, got.refused), (1, 2));
+}
+
+#[test]
+fn a_file_of_another_shape_is_refused() {
+    let err = Rulings::parse("[]").unwrap_err();
+    assert!(err.starts_with("malformed rulings: "), "{err}");
+    let err = Raised::parse("{}").unwrap_err();
+    assert!(err.starts_with("malformed raised outcome: "), "{err}");
+}
+
+#[test]
+fn an_outcome_as_raised_reads_back() {
+    let mut r = rulable(A, BLOCKING);
+    r.stalled = Some(finding("a.rs", BLOCKING, "stalled: x"));
+    let kept = raised(vec![r, rulable(B, NIT)], Vec::new());
+
+    let text = serde_json::to_string(&kept).unwrap();
+
+    assert_eq!(Raised::parse(&text).unwrap(), kept);
+}
+
+#[test]
+fn an_outcome_no_ruling_names_shows_each_handle_and_how_to_rule() {
+    let mut r = rulable(A, BLOCKING);
+    r.stalled = Some(finding("a.rs", BLOCKING, "stalled: x"));
+
+    let got = raised(vec![r], Vec::new()).settle(&Rulings::default());
+
+    let bodies: Vec<&str> = got
+        .outcome
+        .findings
+        .iter()
+        .map(|f| f.body.as_str())
+        .collect();
+    assert_eq!(
+        bodies,
+        [format!("[{A}] x — I2"), format!("[{A}] stalled: x")]
+    );
+    assert_eq!(got.outcome.verdict, REQUEST_CHANGES_VERDICT);
+    assert_eq!(
+        got.outcome.summary,
+        "s. A stakeholder settles a finding by a comment of its own, \
+         `ruling: <handle> accepted|rejected — <reason>`, with the handle in brackets."
+    );
+    assert_eq!((got.settled, got.stalled), (0, 1));
+    assert_eq!(got.lines(), "settled=0\nrulings_ignored=0\n");
+}
+
+#[test]
+fn a_ruling_of_either_kind_settles_its_finding_and_its_stall_so_the_outcome_approves() {
+    for kind in ["accepted", "rejected"] {
+        let mut r = rulable(A, BLOCKING);
+        r.stalled = Some(finding("a.rs", BLOCKING, "stalled: x"));
+        let comment = format!("ruling: {A} {kind} — a reason of its own");
+
+        let got = raised(vec![r, rulable(B, NIT)], Vec::new()).settle(&rulings(&[&comment]));
+
+        assert_eq!(got.outcome.verdict, APPROVE_VERDICT);
+        assert_eq!(got.outcome.findings.len(), 2);
+        assert_eq!(got.outcome.findings[0].severity, NIT);
+        assert_eq!(
+            got.outcome.findings[0].body,
+            format!("[{A}] settled, {kind} by a stakeholder ruling: x — I2")
+        );
+        assert_eq!(
+            got.outcome.summary,
+            "s. Settled by a stakeholder ruling: 1."
+        );
+        assert_eq!((got.settled, got.stalled), (1, 0));
+        assert_eq!(got.lines(), "settled=1\nrulings_ignored=0\n");
+    }
+}
+
+#[test]
+fn a_blocking_finding_no_ruling_settled_still_requests_changes() {
+    let comment = format!("ruling: {A} accepted — x");
+    let own = finding(REVIEW_PATH, BLOCKING, "lang-rust did not run");
+
+    for left in [
+        raised(vec![rulable(A, BLOCKING), rulable(B, BLOCKING)], Vec::new()),
+        raised(vec![rulable(A, BLOCKING)], vec![own]),
+    ] {
+        let got = left.settle(&rulings(&[&comment]));
+
+        assert_eq!(got.outcome.verdict, REQUEST_CHANGES_VERDICT);
+        assert_eq!((got.settled, open_blocking(&got.outcome)), (1, 1));
+    }
+}
+
+#[test]
+fn a_settled_nit_or_an_interdiff_round_turns_no_verdict() {
+    let comment = format!("ruling: {A} accepted — x");
+    let nit = raised(vec![rulable(A, NIT)], Vec::new());
+    let mut round = raised(vec![rulable(A, BLOCKING)], Vec::new());
+    round.outcome.interdiff = true;
+
+    for r in [nit, round] {
+        let got = r.settle(&rulings(&[&comment]));
+
+        assert_eq!(got.outcome.verdict, REQUEST_CHANGES_VERDICT);
+        assert_eq!((got.settled, open_blocking(&got.outcome)), (1, 0));
+    }
+}
+
+#[test]
+fn a_ruling_that_settles_nothing_is_counted_with_why_and_none_of_its_text() {
+    let mut given = rulings(&[&format!("ruling: {B} accepted — secret"), "ruling: secret"]);
+    given.refused = 2;
+
+    let got = raised(vec![rulable(A, BLOCKING)], Vec::new()).settle(&given);
+
+    assert_eq!(got.settled, 0);
+    assert_eq!(
+        got.lines(),
+        "settled=0\nrulings_ignored=4 (2 from no code owner, posted through an app or edited; \
+         1 not in the form of one; 1 naming no finding of this review)\n"
+    );
+    assert!(!format!("{:?}", got.outcome).contains("secret"));
+}
