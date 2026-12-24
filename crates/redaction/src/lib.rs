@@ -169,10 +169,10 @@ impl Redactor {
     /// exception is for secrets, so the caller counts what it holds
     /// back, I6).
     ///
-    /// How many matches it may hold has no limit: SEC-05 lets a string of
-    /// up to 6 MiB be held whole, several times over (ADR-2612231630), and
-    /// limits only what a longer one takes, which [`find`] searches. A
-    /// limit here would replace a whole text that SEC-08 lets be written.
+    /// How many matches it holds has no limit: SEC-05 lets a string of up to
+    /// 6 MiB be held whole with every match in it, and limits only a longer
+    /// one, which [`find`] searches. A limit here would replace a text whose
+    /// every secret was found, which SEC-08 lets be written.
     ///
     /// `REDACTION_RULE_SET_VERSION` stays as it is: it names the
     /// patterns, which this leaves alone, and a text the rescans

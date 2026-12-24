@@ -308,7 +308,14 @@ fn a_payload_written_and_read_a_piece_at_a_time_takes_the_same_steps() {
         let gone = payloads.open(&"0".repeat(64)).err().unwrap();
         assert_eq!(gone.kind(), io::ErrorKind::NotFound);
     }
-    assert_eq!(ops.0.lock().unwrap()[0], format!("write+sync .tmp-{name}"));
+    assert_eq!(
+        *ops.0.lock().unwrap(),
+        [
+            format!("write+sync .tmp-{name}"),
+            format!("rename .tmp-{name} {name}"),
+            "sync a".to_owned(),
+        ]
+    );
     let failed = real
         .write_with(&name, &mut |_| Err(io::Error::other("no")))
         .unwrap_err();

@@ -303,7 +303,8 @@ fn found(r: &Redactor, text: &str, mut allowance: u64) -> Option<(Vec<Match>, u6
     Some((found, allowance))
 }
 
-/// SEC-05 bounds the matches held, so those past the most are never added.
+/// SEC-05 bounds the matches held of a string longer than 6 MiB, whose
+/// search gives `find` the most: those past it are never added.
 #[test]
 fn find_adds_no_more_matches_than_may_be_held() {
     let r = redactor(&["ACME"]);
