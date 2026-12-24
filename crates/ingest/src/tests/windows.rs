@@ -50,18 +50,28 @@ fn text(upto: usize) -> String {
     lines.iter().take(upto).map(|l| format!("{l}\n")).collect()
 }
 
-/// `said` with each id masked: a run's seat is minted when its first
-/// line is read, so its ids differ with the window's size.
+/// `said` with each id, in turn, a number: a run's seat is minted when its
+/// first line is read, so its ids differ with the window's size, but not
+/// where each stands again.
 fn masked(said: &str) -> String {
     let mut out = String::new();
+    let mut ids = Vec::new();
     let mut hex = String::new();
     for c in said.chars().chain(['\n']) {
         if c.is_ascii_hexdigit() {
             hex.push(c);
             continue;
         }
-        out += if hex.len() == 64 { "#" } else { &hex };
-        hex.clear();
+        let seen = std::mem::take(&mut hex);
+        if seen.len() == 64 {
+            let at = ids.iter().position(|id| *id == seen);
+            out += &format!("#{}", at.unwrap_or(ids.len()));
+            if at.is_none() {
+                ids.push(seen);
+            }
+        } else {
+            out += &seen;
+        }
         out.push(c);
     }
 
@@ -83,6 +93,7 @@ fn record(home: &Home, path: &std::path::Path) -> String {
             let header = &event.link.header;
             // A certificate holds the keys and their signatures.
             if header.kind == EventKind::CertificateRecord || header.kind == EventKind::KeyEvent {
+                out += &format!("{:?} {:?}\n", header.kind, header.address.seq);
                 continue;
             }
             out += &format!(

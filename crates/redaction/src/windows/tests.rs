@@ -157,3 +157,46 @@ fn a_piece_is_copied_byte_for_byte() {
     let failed = windows.copy(|_| Err(io::Error::other("full")));
     assert!(matches!(failed, Err(StreamError::Write(_))));
 }
+
+/// A source that cannot be sought, or else not read.
+struct Broken {
+    sought: bool,
+}
+
+impl Read for Broken {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        Err(io::Error::other("read"))
+    }
+}
+
+impl Seek for Broken {
+    fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
+        if self.sought {
+            Ok(0)
+        } else {
+            Err(io::Error::other("seek"))
+        }
+    }
+}
+
+#[test]
+fn a_source_that_cannot_be_sought_or_read_is_an_error_never_an_end() {
+    for (sought, why) in [(false, "seek"), (true, "read")] {
+        let mut source = Broken { sought };
+        let mut windows = Windows::new(&mut source, false, 0, 40);
+
+        let Err(Halt::Failed(StreamError::Read(window))) = windows.window(0) else {
+            panic!("a window was read");
+        };
+        // The piece was read to its end before it is copied.
+        windows.ends = Some((4, 4));
+        let Err(StreamError::Read(copy)) = windows.copy(|_| Ok(())) else {
+            panic!("a piece was copied");
+        };
+
+        assert_eq!(
+            (window.to_string(), copy.to_string()),
+            (why.into(), why.into())
+        );
+    }
+}

@@ -8,8 +8,9 @@ summary: >-
   apart it starts and ends (SEC-05, SEC-08). Before, one longer than about
   2 MiB could be stored: a JSON web token with a large payload, or what a
   pattern in `redaction.extra_patterns` such as `BEGIN[\s\S]*?END` matches.
-- A string longer than 6 MiB in such a line is replaced whole by the redaction
-  scan limit's marker when it has more than 262,144 matches, and counted as
-  `redaction_scan_limited`.
+- A string longer than 6 MiB in such a line is also replaced whole by the
+  redaction scan limit's marker, and counted as `redaction_scan_limited`, when
+  it has more than 262,144 matches, or when a redaction rule cannot be matched
+  over it piece by piece without reading it again more than eight times over.
 - Redaction matches through the `regex-automata` crate, the engine under
   `regex`, which it replaces. Patterns keep their syntax.

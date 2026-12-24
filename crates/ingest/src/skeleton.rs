@@ -3,10 +3,11 @@
 //! classifier and every other reader of a line's structure read it as
 //! they read any line. It is read a chunk at a time and never stored.
 //!
-//! - A cut string keeps its first [`PREFIX`] bytes, then the digest of
-//!   the whole, so two lines differ where their strings do, and each
-//!   command output marker the whole held, so a cut never raises a class
-//!   (PRV-08).
+//! - A cut string keeps its first [`PREFIX`] bytes, then [`CUT`] and the
+//!   digest of the whole, so two lines differ where their strings do, and
+//!   each command output marker the whole held, so a cut never raises a
+//!   class (PRV-08). A string that itself holds [`CUT`] is cut whatever its
+//!   length, so none kept whole reads as another one cut.
 //! - The bound is past the longest hook input, so a prompt that could
 //!   match a prompt commitment is not cut, unless the strings before it
 //!   on its line already passed [`BUDGET`]; a prompt line that could
@@ -35,12 +36,14 @@ const BOUND: usize = 2 << 20;
 const BUDGET: usize = 4 << 20;
 /// The bytes a cut string keeps.
 const PREFIX: usize = 4 << 10;
+/// What stands between those and the digest of the whole.
+const CUT: &str = "\u{0}cut:";
 /// The most values and members a skeleton holds.
 const VALUES: usize = 1 << 18;
 /// The most bytes a skeleton takes.
 const LENGTH: usize = 16 << 20;
 /// How many bytes one read asks for.
-const READ: usize = 64 << 10;
+pub(crate) const READ: usize = 64 << 10;
 
 /// What a long line was read as.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,9 +213,12 @@ impl Builder {
 
     /// Writes the string that closed.
     fn close(&mut self) {
-        let Some(text) = self.string.take() else {
+        let Some(mut text) = self.string.take() else {
             return;
         };
+        if text.cut.is_none() && holds(&text.decoded, CUT) {
+            text.cut();
+        }
         let Some((hash, _)) = text.cut else {
             self.kept += text.decoded.len();
             self.out.extend_from_slice(&text.raw);
@@ -222,7 +228,7 @@ impl Builder {
             Ok(start) => start,
             Err(e) => std::str::from_utf8(&text.decoded[..e.valid_up_to()]).unwrap_or_default(),
         };
-        let mut cut = format!("{start}\u{0}cut:{}", hash.digest().to_hex());
+        let mut cut = format!("{start}{CUT}{}", hash.digest().to_hex());
         for (marker, held) in COMMAND_OUTPUT.iter().zip(text.markers) {
             if held {
                 cut.push_str(marker);
@@ -251,22 +257,25 @@ impl Text {
     /// Takes `raw` bytes of the line, which decoded to what follows
     /// `before`, cutting the string once it is past `bound`.
     fn take(&mut self, raw: &[u8], before: usize, bound: usize) {
-        if self.cut.is_none() {
+        let Some((hash, _)) = &mut self.cut else {
             self.raw.extend_from_slice(raw);
-            if self.decoded.len() <= bound {
-                return;
+            if self.decoded.len() > bound {
+                self.cut();
             }
-            self.raw = Vec::new();
-            let mut hash = Running::default();
-            hash.update(&self.decoded);
-            self.cut = Some((hash, Vec::new()));
-            self.mark(0);
-        } else {
-            if let Some((hash, _)) = &mut self.cut {
-                hash.update(&self.decoded[before..]);
-            }
-            self.mark(before);
-        }
+            return;
+        };
+        hash.update(&self.decoded[before..]);
+        self.mark(before);
+        self.decoded.truncate(PREFIX);
+    }
+
+    /// Cuts the string, none of which was cut before.
+    fn cut(&mut self) {
+        self.raw = Vec::new();
+        let mut hash = Running::default();
+        hash.update(&self.decoded);
+        self.cut = Some((hash, Vec::new()));
+        self.mark(0);
         self.decoded.truncate(PREFIX);
     }
 
@@ -279,11 +288,16 @@ impl Text {
         let mut seen = std::mem::take(tail);
         seen.extend_from_slice(&self.decoded[from..]);
         for (marker, held) in COMMAND_OUTPUT.iter().zip(&mut self.markers) {
-            *held |= seen.windows(marker.len()).any(|w| w == marker.as_bytes());
+            *held |= holds(&seen, marker);
         }
         let longest = COMMAND_OUTPUT.iter().map(|m| m.len()).max().unwrap_or(1);
         *tail = seen.split_off(seen.len().saturating_sub(longest - 1));
     }
+}
+
+/// Whether `text` stands somewhere in `bytes`.
+fn holds(bytes: &[u8], text: &str) -> bool {
+    bytes.windows(text.len()).any(|w| w == text.as_bytes())
 }
 
 /// The text a long line's redacted form, or a stored one, is compared by:

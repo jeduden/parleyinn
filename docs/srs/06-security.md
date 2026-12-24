@@ -79,9 +79,14 @@ ParleyInn MUST enforce input limits: hook stdin â‰¤ 1 MiB, JSON nesting depth â‰
 64, and a transcript line longer than 8 MiB MUST be streamed to the payload
 store rather than kept whole in memory. While it streams one, ParleyInn MAY hold
 up to 16 MiB of the line's structure, a string of up to 6 MiB whole, and up to
-32 MiB to redact a longer one; one that would need more reaches the redaction
-scan limit (SEC-08). A transcript line has no length ceiling, because refusing
-it would lose it (I1).
+32 MiB to redact a longer one.
+Such a longer string also counts as reaching the redaction scan limit (SEC-08)
+when it has more than 262,144 matches, or when a redaction rule cannot be matched
+over it piece by piece without reading it again more than eight times over.
+The limit's marker then stands for the whole string, counted: what was not
+searched may hold a secret, and SEC-08 lets nothing be written before it is
+redacted.
+A transcript line has no length ceiling, because refusing it would lose it (I1).
 [ADR-2612231630](../adr/ADR-2612231630-long-transcript-lines-streamed-past-8-mib.md)
 records this decision.
 
@@ -130,7 +135,8 @@ keyed under this node's own at-rest key (SEC-09, SEC-10), so that no one off
 this node can confirm a guess at a secret from it; that index MUST NOT be
 replicated, exported, backed up off the node or published, and its entries MUST
 be erased with their event on purge (SEC-31).
-Redaction MUST write nothing past the **redaction scan limit**.
+Redaction MUST write nothing past the **redaction scan limit**: eight times a
+text's length, the most one redaction scans of it.
 
 ### SEC-09
 

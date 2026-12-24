@@ -2,14 +2,14 @@
 //! with a line (REC-04, REC-07): whole, or, past what a window holds, as
 //! its [`Skeleton`] (SEC-05).
 
-use std::io::{self, Read};
+use std::io::{self, BufReader, Read};
 
 use record::id::Address;
 use redaction::json_string::{Fed, StringDecoder};
 use serde_json::Value;
 use store::{HeldContent, StoreError};
 
-use crate::skeleton::{Skeleton, comparable};
+use crate::skeleton::{READ, Skeleton, comparable};
 
 /// The redacted line an event holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,7 +90,7 @@ const OPENS_WITHIN: usize = 128;
 /// the content's last member, so what follows it only closes the
 /// content, and one that does not parse so fails as it does held whole.
 struct Member {
-    source: Box<dyn Read>,
+    source: BufReader<Box<dyn Read>>,
     decoder: StringDecoder,
     /// Decoded and not yet read.
     decoded: Vec<u8>,
@@ -101,7 +101,8 @@ struct Member {
 }
 
 impl Member {
-    fn of(mut source: Box<dyn Read>) -> io::Result<Self> {
+    fn of(source: Box<dyn Read>) -> io::Result<Self> {
+        let mut source = BufReader::with_capacity(READ, source);
         let mut head = vec![0; OPENS_WITHIN];
         let mut held = 0;
         while held < head.len() {

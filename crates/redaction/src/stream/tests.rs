@@ -263,6 +263,7 @@ fn a_string_of_more_matches_than_are_held_is_the_scan_limit_s_marker() {
         overlap: 1,
     };
 
+    assert_eq!(MOST_MATCHES, 262_144, "what SEC-05 says");
     let line = format!("[\"{}\"]", "a ".repeat(MOST_MATCHES + 1));
     let (text, out) = streamed(&r, &line, chunking);
     assert_eq!(text, format!("[\"{SCAN_LIMIT_MARKER}\"]"));

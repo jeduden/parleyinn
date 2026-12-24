@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::io::Cursor;
+use std::rc::Rc;
 
 use record::id::{Address, Seq, WriterId};
 use serde_json::json;
@@ -62,6 +64,36 @@ fn a_held_line_as_long_as_a_window_is_whole_and_one_a_byte_longer_is_not() {
 
     assert!(!skeletal(encoded.len()));
     assert!(skeletal(encoded.len() - 1));
+}
+
+/// A payload that counts how often it is read.
+struct Counted(Cursor<Vec<u8>>, Rc<Cell<usize>>);
+
+impl Read for Counted {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.1.set(self.1.get() + 1);
+        self.0.read(buf)
+    }
+}
+
+#[test]
+fn a_held_line_past_a_window_is_read_a_buffer_at_a_time() {
+    let line = format!("{{\"a\":\"{}\"}}", "x".repeat(4 * READ));
+    let encoded = record::canonical::encode(&json!({"line": 1, "text": line})).unwrap();
+    let reads = Rc::new(Cell::new(0));
+    let bytes = Counted(Cursor::new(encoded.clone().into_bytes()), reads.clone());
+
+    let size = encoded.len() as u64;
+    let held = read(
+        HeldContent::Payload {
+            size,
+            bytes: Box::new(bytes),
+        },
+        0,
+    );
+
+    assert!(held.unwrap().unwrap().skeletal);
+    assert!(reads.get() <= 7, "{} reads of {size} bytes", reads.get());
 }
 
 #[test]

@@ -181,6 +181,11 @@ fn a_window_holds_the_whole_lines_that_fit_its_limit() {
         owned(&[(0, "ab\ncd\n"), (6, "ef\ng")])
     );
     assert_eq!(cut("ab\ncd\n", 0), owned(&[(0, "ab\n"), (3, "cd\n")]));
+    // Each line past the first is kept for the window after.
+    assert_eq!(
+        cut("ab\ncd\nef", 4),
+        owned(&[(0, "ab\n"), (3, "cd\n"), (6, "ef")])
+    );
     assert!(cut("", 6).is_empty());
 }
 
@@ -380,26 +385,30 @@ fn the_last_line_break_is_found_from_the_end_however_far_back() {
     }
 }
 
-/// A reader that gives one chunk and then fails.
-struct Breaking(bool);
+/// A reader that gives its text and then fails.
+struct Breaking(&'static str);
 
 impl Read for Breaking {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if std::mem::replace(&mut self.0, true) {
+        if self.0.is_empty() {
             return Err(io::Error::other("broken"));
         }
-        buf[..2].copy_from_slice(b"a\n");
-        Ok(2)
+        let text = std::mem::take(&mut self.0);
+        buf[..text.len()].copy_from_slice(text.as_bytes());
+        Ok(text.len())
     }
 }
 
 #[test]
 fn a_read_that_fails_is_an_error_never_an_early_end() {
-    let lines = complete_end_of(BufReader::new(Breaking(false)), None);
-    let windows: io::Result<Vec<_>> = Windows::new(BufReader::new(Breaking(false)), 0, 0).collect();
-    let long: io::Result<Vec<_>> = Windows::new(BufReader::new(Breaking(false)), 0, 1).collect();
-
+    let lines = complete_end_of(BufReader::new(Breaking("a\n")), None);
     assert_eq!(lines.unwrap_err().to_string(), "broken");
-    assert_eq!(windows.unwrap_err().to_string(), "broken");
-    assert_eq!(long.unwrap_err().to_string(), "broken");
+
+    // Past a line, past one held already, and inside a line held or long.
+    for (text, limit) in [("a\n", 0), ("a\n", 8), ("a\nb", 8), ("b", 8), ("bcd", 1)] {
+        let windows = Windows::new(BufReader::new(Breaking(text)), 0, limit);
+        let read: io::Result<Vec<_>> = windows.collect();
+
+        assert_eq!(read.unwrap_err().to_string(), "broken", "{text:?} {limit}");
+    }
 }

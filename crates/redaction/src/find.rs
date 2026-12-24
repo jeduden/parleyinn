@@ -28,10 +28,13 @@ use crate::{Match, Redactor, SCAN_LIMIT_FACTOR, index};
 /// Where a part of the text starts and ends.
 type ByteSpan = (u64, u64);
 
-/// The most matches held at a time: 6 MiB of them, twice while the walks'
-/// are merged with the buffer's, and 14 MiB more once each has its rule's
-/// name. With the 11 MiB a buffer holds at most, that stays under the 32 MiB
-/// SEC-05 allows.
+/// The most matches held at a time: 6 MiB of them, at 24 bytes each. So what
+/// is held stays under the 32 MiB SEC-05 allows, in both of its phases:
+///
+/// - while they are found, 23 MiB: the matches, twice while the walks' are
+///   merged with the buffer's, beside a buffer of at most 11 MiB;
+/// - once all are found and the buffer is gone, 20 MiB: the matches, and
+///   14 MiB for the name of each one's rule.
 pub(crate) const MOST_MATCHES: usize = 1 << 18;
 
 /// Every match of the rules of `redactor` in `text`, in order and none
