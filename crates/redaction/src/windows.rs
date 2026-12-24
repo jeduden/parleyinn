@@ -274,7 +274,7 @@ impl<'s, R: Read + Seek> Windows<'s, R> {
     pub(crate) fn copy(
         &mut self,
         mut take: impl FnMut(&[u8]) -> io::Result<()>,
-    ) -> Result<(), Halt> {
+    ) -> Result<(), StreamError> {
         let past = self.past()?;
         self.source
             .seek(SeekFrom::Start(self.start))

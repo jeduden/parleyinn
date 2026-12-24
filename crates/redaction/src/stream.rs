@@ -100,6 +100,20 @@ impl From<StreamError> for Halt {
     }
 }
 
+impl From<Halt> for StreamError {
+    /// The failure of a piece while it is written: it was read to its end
+    /// before.
+    fn from(halt: Halt) -> Self {
+        match halt {
+            Halt::Failed(e) => e,
+            Halt::NotJson | Halt::Limited => Self::Read(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the line is not what it was when it was read before",
+            )),
+        }
+    }
+}
+
 /// The whole characters of `bytes`, of which the text's next bytes may
 /// complete the last, unless it is the `end` of the text.
 pub(crate) fn characters(bytes: &[u8], end: bool) -> Result<&str, Halt> {
@@ -245,34 +259,20 @@ impl Line<'_, '_> {
         let Piece { literal, start, .. } = self.piece;
         self.piece.held = Vec::new();
         let mut text = Windows::new(source, literal, start, self.chunking.chunk);
-        let mut redacted = self.redact(&mut text);
-        if matches!(redacted, Err(Halt::NotJson)) {
+        let mut found = every_match(self.redactor, &mut text, self.chunking);
+        if matches!(found, Err(Halt::NotJson)) {
             // Redacted as it stands, like one that is held whole.
             text.as_it_stands();
-            redacted = self.redact(&mut text);
+            found = every_match(self.redactor, &mut text, self.chunking);
         }
-
-        redacted.map_err(|halt| match halt {
-            Halt::Failed(e) => e,
-            // Read again, it is not what it was.
-            Halt::NotJson | Halt::Limited => StreamError::Read(io::ErrorKind::InvalidData.into()),
-        })
-    }
-
-    /// Writes `text`, redacted. Returns the line's offset past it.
-    fn redact<R: Read + Seek>(&mut self, text: &mut Windows<'_, R>) -> Result<u64, Halt> {
-        match every_match(self.redactor, text, self.chunking) {
+        match found {
             Ok(found) if found.is_empty() => text.copy(|part| self.sink.write_all(part))?,
-            Ok(found) => self.mark(text, &found)?,
-            Err(Halt::Limited) => {
-                self.out.limited = true;
-                let quote = if self.piece.literal { "\"" } else { "" };
-                self.write(&format!("{quote}{SCAN_LIMIT_MARKER}{quote}"))?;
-            }
-            Err(halt) => return Err(halt),
+            Ok(found) => self.mark(&mut text, &found)?,
+            Err(Halt::Limited) => self.limit()?,
+            Err(halt) => return Err(halt.into()),
         }
 
-        text.past()
+        Ok(text.past()?)
     }
 
     /// Writes `text` with the marker of each match `found` in its place.
@@ -280,7 +280,7 @@ impl Line<'_, '_> {
         &mut self,
         text: &mut Windows<'_, R>,
         found: &[Match],
-    ) -> Result<(), Halt> {
+    ) -> Result<(), StreamError> {
         let decoded = text.decoded();
         let quote = if decoded { "\"" } else { "" };
         let mut markers = Markers::new(&self.redactor.rules, found);
@@ -297,7 +297,15 @@ impl Line<'_, '_> {
         }
         out.push_str(quote);
 
-        Ok(self.write(&out)?)
+        self.write(&out)
+    }
+
+    /// Writes the marker of the scan limit in place of the piece.
+    fn limit(&mut self) -> Result<(), StreamError> {
+        self.out.limited = true;
+        let quote = if self.piece.literal { "\"" } else { "" };
+
+        self.write(&format!("{quote}{SCAN_LIMIT_MARKER}{quote}"))
     }
 
     fn write(&mut self, text: &str) -> Result<(), StreamError> {

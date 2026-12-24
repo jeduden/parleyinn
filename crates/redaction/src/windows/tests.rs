@@ -155,5 +155,5 @@ fn a_piece_is_copied_byte_for_byte() {
 
     assert_eq!(out, line.as_bytes()[2..line.len() - 2]);
     let failed = windows.copy(|_| Err(io::Error::other("full")));
-    assert!(matches!(failed, Err(Halt::Failed(StreamError::Write(_)))));
+    assert!(matches!(failed, Err(StreamError::Write(_))));
 }
