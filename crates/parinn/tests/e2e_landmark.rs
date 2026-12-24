@@ -81,7 +81,7 @@ fn served_and_ended(home: &Path) -> PathBuf {
     };
 
     // Nested under another harness wherever this test runs, so no line
-    // of it is ever the user's (PRV-15).
+    // of it is ever classified `user` (PRV-15).
     let mut harness = Harness::start_nested(home, core(), true, &[]).unwrap();
     harness
         .hook("SessionStart", &hook("SessionStart", ("source", "startup")))
@@ -215,7 +215,7 @@ fn a_served_harness_session_is_split_into_spans_and_each_run_s_end_closes_its_la
     served_and_ended(home.path());
 
     let got = spans(home.path());
-    // Typed input the record does not call the user's.
+    // Typed input the record does not classify `user`.
     let typed = "turn";
 
     let main =

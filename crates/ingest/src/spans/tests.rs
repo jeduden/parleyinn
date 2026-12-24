@@ -234,7 +234,7 @@ fn a_new_writer_s_leading_hook_observations_join_the_span_of_its_first_line() {
 }
 
 #[test]
-fn a_turn_names_the_span_it_starts_whatever_boundary_it_falls_on() {
+fn a_turn_names_the_span_it_starts_whatever_span_boundary_it_falls_on() {
     let message = |number, agent| Marks {
         turn: Some(Turn::Tool),
         run: Some(run(agent)),
@@ -246,7 +246,7 @@ fn a_turn_names_the_span_it_starts_whatever_boundary_it_falls_on() {
         ended_by: None,
     };
 
-    for (boundary, first, ends) in [
+    for (span_boundary, first, ends) in [
         ("after a run end", message(3, None), vec![end]),
         ("at a new generation", message(2, None), Vec::new()),
         ("in another run", message(3, Some("a")), Vec::new()),
@@ -260,7 +260,7 @@ fn a_turn_names_the_span_it_starts_whatever_boundary_it_falls_on() {
         assert_eq!(
             starts,
             [(1, 2, "writer_start"), (3, 3, "tool_turn")],
-            "{boundary}"
+            "{span_boundary}"
         );
     }
 }

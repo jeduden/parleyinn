@@ -3,11 +3,12 @@
 //! subagent start and end, each new transcript generation, after a run
 //! end and where the run's lines come back from another writer. What its
 //! first line itself starts names it, and only where that is nothing, the
-//! boundary it falls on: so a turn has one name whether or not a run end
-//! was recorded before it. Which lines end a subagent the logs themselves
-//! tell, so a run no MCP server served is split as one it did serve. A
-//! span is open while its run has no later span and no run end names its
-//! last event. Nothing here reads a file, a clock or randomness.
+//! span boundary it falls on: so a turn has one name whether or not a run
+//! end was recorded before it. Which lines end a subagent the logs
+//! themselves tell, so a run no MCP server served is split as one it did
+//! serve. A span is open while its run has no later span and no run end
+//! names its last event. Nothing here reads a file, a clock or
+//! randomness.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -35,7 +36,7 @@ pub enum Start {
     UserTurn,
     ToolTurn,
     /// A turn whose first line does not show who supplied its input:
-    /// typed input the record does not call the user's, or a subagent's
+    /// typed input the record does not classify `user`, or a subagent's
     /// delegated task.
     Turn,
     Compaction,
@@ -184,7 +185,7 @@ impl Spans {
         let again = numbers.is_some_and(|(now, last)| now <= last);
         let skips = numbers.is_some_and(|(now, last)| now.saturating_sub(last) > 1);
         let ended = read.ended;
-        let boundary = if moved {
+        let span_boundary = if moved {
             Some(Start::Writer)
         } else if ended {
             Some(Start::AfterRunEnd)
@@ -193,7 +194,7 @@ impl Spans {
         } else {
             None
         };
-        let start = self.starts(address, marks).or(boundary);
+        let start = self.starts(address, marks).or(span_boundary);
         // Whether another writer holds a line skipped shows only once
         // every log is read.
         let skipped = skips && start.is_none() && read.open.as_ref().is_some_and(|o| o.lined);

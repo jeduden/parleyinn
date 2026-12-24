@@ -25,7 +25,7 @@ pub enum Turn {
     /// `user`: who supplied it is not shown.
     Typed,
     /// A subagent's delegated task: a run's tool call supplied it, which
-    /// its line does not show. It is never the user's, whatever its
+    /// its line does not show. It never starts a user turn, whatever its
     /// class (PRV-15).
     Delegated,
     /// Input the line shows a run's tool call supplied (PRV-15).
@@ -123,8 +123,8 @@ impl Marks {
     }
 
     /// These marks of the event the record classifies as `provenance`:
-    /// only that classification makes a typed line's turn the user's, the
-    /// line's own marks never (LMK-01, PRV-15).
+    /// only that classification makes a typed line's turn a user turn,
+    /// the line's own marks never (LMK-01, PRV-15).
     #[must_use]
     pub fn under(mut self, provenance: &Provenance) -> Self {
         if self.turn == Some(Turn::Typed) && *provenance == Provenance::User {

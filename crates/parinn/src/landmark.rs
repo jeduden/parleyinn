@@ -1,10 +1,11 @@
-//! `parinn landmark list [--json]` (LMK-01): the spans of the runs this
-//! node records, each an address range with what started it and whether
-//! it is closed, derived from the record on every call. It shows
-//! structural fields alone, never a line's text. A quarantine changes no
-//! span: each says how many of its events are quarantined, and one that
-//! holds any withholds its run's name, which its lines give (SEC-12,
-//! LMK-04). Landmarks join it with LMK-02.
+//! `parinn landmark list [--json]` (LMK-01): the spans of the runs
+//! recorded under this node's device key or one it replaced (REC-24),
+//! each an address range with what started it and whether it is closed,
+//! derived from the record on every call. It shows structural fields
+//! alone, never a line's text. A quarantine changes no span: each says
+//! how many of its events are quarantined, and one that holds any shows
+//! its run's name, which its lines give, as a hash (SEC-12, LMK-04).
+//! Landmarks join it with LMK-02.
 
 use std::io::Write;
 
@@ -113,7 +114,8 @@ impl From<AdminError> for ReadError {
     }
 }
 
-/// The spans of the runs `node` records itself.
+/// The spans of the runs recorded under the device key of `node` or one
+/// it replaced (REC-24).
 fn listed(store: &Store, node: &Node) -> Result<Listed, ReadError> {
     let keys = DeviceKeys::load(store, &node.device().public())?;
     let held = run_end::recorded(store, &keys)?;
@@ -149,7 +151,7 @@ fn shown(listed: &Listed, as_json: bool) -> String {
     let address = |span: &Span, seq| Address::new(span.writer, seq).to_string();
     let run = |span: &Span, quarantined| match quarantined {
         0 => span.run.shown(),
-        _ => span.run.withheld(),
+        _ => span.run.shown_as_hash(),
     };
     if as_json {
         let spans: Vec<_> = spans

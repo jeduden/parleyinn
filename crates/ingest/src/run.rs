@@ -40,11 +40,11 @@ impl RunKey {
         sanitize(&self.name(), DEFAULT_LIMIT).as_str().to_owned()
     }
 
-    /// The name withheld, the digest a structural field's replacement
-    /// holds in its place: what a view shows beside quarantined events,
-    /// which contribute no text (LMK-03, LMK-04).
+    /// The name as a view shows it beside quarantined events, which
+    /// contribute no text: the hash that replaces a structural field
+    /// (LMK-03, LMK-04).
     #[must_use]
-    pub fn withheld(&self) -> String {
+    pub fn shown_as_hash(&self) -> String {
         sanitize(&self.name(), 0).as_str().to_owned()
     }
 }

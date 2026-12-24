@@ -369,16 +369,17 @@ pub fn recorded(store: &Store, keys: &DeviceKeys) -> Result<Recorded, StoreError
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Read {
     pub spans: Vec<Span>,
-    /// The transcript lines of this node's own runs a purge erased, whose
-    /// marks are gone from the spans (I6).
+    /// The transcript lines a purge erased of the runs recorded under
+    /// this node's device key or one it replaced (REC-24), whose marks are
+    /// gone from the spans (I6).
     pub purged: usize,
 }
 
-/// The spans of the runs of this node's own in `store`, closed where
-/// `ends` or a later span say, for the node whose device keys are
-/// `keys`. It holds one page of one writer's log at a time, and keeps of
-/// them only the spans and which runs and calls start, continue and end
-/// one another (LMK-01).
+/// The spans of the runs recorded in `store` under this node's device key
+/// or one it replaced, `keys` (REC-24), closed where `ends` or a later
+/// span say. It holds one page of one writer's log at a time, and keeps
+/// of them only the spans and which runs and calls start, continue and
+/// end one another (LMK-01).
 ///
 /// # Errors
 ///
@@ -389,7 +390,7 @@ pub fn spans(store: &Store, keys: &DeviceKeys, ends: &[RunEnd]) -> Result<Read, 
     let mut purged = 0;
     // What one writer's line says bears on another's spans, and a
     // writer's first lines are of the run its first naming line names.
-    for writer in own_runs(store, keys)? {
+    for writer in run_writers(store, keys)? {
         let mut first = None;
         visit(store, writer, 0, &mut |event| {
             purged += usize::from(purged_line(event));
@@ -446,20 +447,20 @@ fn visit(
 /// How many events one read of a writer's log takes.
 const CHUNK: u32 = 256;
 
-/// The writers of this node's own runs, by writer id: those its device
-/// key certified, or one that key replaced (REC-24); a peer's is none
-/// (I8). The spans are derived from them, so they come from the seats and
-/// the device keys, never from [`Store::ingested_runs`], which is no part
-/// of the record (I10).
-fn own_runs(store: &Store, keys: &DeviceKeys) -> Result<Vec<WriterId>, StoreError> {
-    let own = |seat: &StoredSeat| {
+/// The writers of the runs recorded under this node's device key or one
+/// it replaced (REC-24), by writer id; a peer's is none (I8). The spans
+/// are derived from them, so they come from the seats and the device
+/// keys, never from [`Store::ingested_runs`], which is no part of the
+/// record (I10).
+fn run_writers(store: &Store, keys: &DeviceKeys) -> Result<Vec<WriterId>, StoreError> {
+    let records_a_run = |seat: &StoredSeat| {
         !is_device_seat(seat) && (keys.certified(seat) || keys.certified_by_replaced_key(seat))
     };
 
     Ok(store
         .seats()?
         .iter()
-        .filter(|seat| own(seat))
+        .filter(|seat| records_a_run(seat))
         .map(|seat| seat.writer)
         .collect())
 }
@@ -526,7 +527,7 @@ impl Tracker {
     /// [`Store::ingested_runs`], which ingest keeps before a writer's
     /// first event and which names no peer's (I8): a run end is recorded,
     /// not derived, so they need not come from the record, as those of
-    /// [`own_runs`] must (I10).
+    /// [`run_writers`] must (I10).
     fn read(
         &mut self,
         store: &Store,

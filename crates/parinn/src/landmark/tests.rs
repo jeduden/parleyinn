@@ -146,7 +146,7 @@ fn an_ingested_transcript_s_spans_are_listed() {
 
     assert_eq!(code, crate::EXIT_OK, "{err}");
     // With no observation of its harness session's process ancestry, the
-    // record does not call the line the user's (PRV-15).
+    // record does not classify the line `user` (PRV-15).
     assert_eq!(out, format!("t {writer}:1-1 turn open\n"));
     assert_eq!(err, "");
 }

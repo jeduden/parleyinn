@@ -59,7 +59,7 @@ fn delegated() -> Value {
 }
 
 #[test]
-fn a_subagent_s_delegated_task_starts_a_turn_that_is_never_the_user_s() {
+fn a_subagent_s_delegated_task_starts_a_turn_that_is_never_a_user_turn() {
     let marks = of(&delegated());
 
     assert_eq!(marks.turn, Some(Turn::Delegated));
@@ -316,7 +316,7 @@ fn a_line_of_another_type_names_its_run_and_nothing_else() {
 }
 
 #[test]
-fn only_a_typed_line_the_record_calls_the_user_s_starts_a_user_turn() {
+fn only_a_typed_line_the_record_classifies_user_starts_a_user_turn() {
     let coordinator = json!({"type": "user", "origin": {"kind": "coordinator"}});
     for (line, provenance, want) in [
         (typed("hi"), Provenance::User, Turn::User),
