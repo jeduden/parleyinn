@@ -1,4 +1,5 @@
 use super::*;
+use crate::report::NotStored;
 use std::collections::BTreeSet;
 use std::process::ExitStatus;
 use testkit::TempDir;
@@ -118,23 +119,33 @@ fn the_check_is_handed_only_the_variables_that_are_set_and_its_own_folder() {
 #[test]
 fn a_listed_file_changed_or_gone_after_the_start_is_refused() {
     let dir = TempDir::new().unwrap();
-    let kept = dir.path().join("kept");
-    let written = dir.path().join("written");
+    let [gone, kept] = ["gone", "kept"].map(|name| dir.path().join(name));
     fs::write(&kept, "k").unwrap();
-    fs::write(&written, "w").unwrap();
     let mut allowed = Allowed::default();
-    allowed.read.extend([kept.clone(), written.clone()]);
-    allowed.run.insert(dir.path().join("gone"));
+    allowed.read.insert(kept.clone());
+    allowed.run.insert(gone.clone());
+    let note = |path: &Path| NotStored::new(Reason::InputChanged, path.display().to_string());
+    let one = BTreeSet::from([note(&gone)]);
+    let both = BTreeSet::from([note(&gone), note(&kept)]);
+    // A change in the start's own tick came before it: `mark` waits.
+    let own = inspect::stamp(&kept).unwrap();
+
+    for (since, refused) in [((i64::MAX, 0), &one), (own, &one), ((0, 0), &both)] {
+        let mut report = FileAccessReport::default();
+
+        changed(&mut report, &allowed, since);
+
+        assert_eq!(&report.not_stored, refused, "{since:?}");
+    }
+}
+
+#[test]
+fn the_start_is_marked_by_the_stamp_of_a_file_made_for_it() {
+    let dir = TempDir::new().unwrap();
+
     let since = mark(dir.path()).unwrap();
-    fs::write(&written, "x").unwrap();
-    let mut report = FileAccessReport::default();
 
-    changed(&mut report, &allowed, since);
-
-    let details: Vec<String> = report.not_stored.iter().map(|n| n.detail.clone()).collect();
-    let names = [dir.path().join("gone"), written];
-    let names: Vec<String> = names.iter().map(|p| p.display().to_string()).collect();
-    assert_eq!(details, names);
+    assert_eq!(since, inspect::stamp(&dir.path().join("start")).unwrap());
 }
 
 /// A file-access report with a digest of the shell, its loader, each file it
