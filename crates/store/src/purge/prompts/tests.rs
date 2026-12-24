@@ -195,3 +195,26 @@ fn an_event_that_cannot_be_read_is_counted_and_its_matched_prompt_still_erased()
     assert_eq!((done.events, done.prompts, done.unread), (2, 1, 2));
     assert_eq!(held(&store), [name("s", "p2")]);
 }
+
+/// A long harness session holds many prompts and many more hook
+/// observations: reading them all again for each prompt would keep a
+/// purge waiting for minutes.
+#[test]
+fn the_hook_observations_are_read_once_not_for_each_prompt() {
+    let dir = TempDir::new().unwrap();
+    let store = filled(&dir, &[]);
+    let mut plan = store
+        .conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {HELD}"))
+        .unwrap();
+
+    let steps: Vec<String> = plan
+        .query_map([], |r| r.get(3))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+
+    assert!(steps.iter().any(|s| s.contains("MATERIALIZE")), "{steps:?}");
+    let again = |s: &String| s.contains("CORRELATED") || s.starts_with("SEARCH o USING INDEX");
+    assert!(!steps.iter().any(again), "{steps:?}");
+}

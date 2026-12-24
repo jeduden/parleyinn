@@ -26,11 +26,12 @@ pub struct HeldPrompt {
     pub at: Option<u64>,
 }
 
-const HELD: &str = "SELECT c.harness_session, c.prompt_id,
-        (SELECT min(o.at) FROM hook_observations o
-         WHERE o.harness_session = c.harness_session AND o.prompt_id = c.prompt_id)
-    FROM prompt_commitments c WHERE c.commitment_key <> ''
-    ORDER BY c.harness_session, c.prompt_id";
+const HELD: &str = "SELECT c.harness_session, c.prompt_id, o.at
+    FROM prompt_commitments c LEFT JOIN
+        (SELECT harness_session, prompt_id, min(at) AS at FROM hook_observations
+         WHERE prompt_id IS NOT NULL GROUP BY harness_session, prompt_id) o
+        ON o.harness_session = c.harness_session AND o.prompt_id = c.prompt_id
+    WHERE c.commitment_key <> '' ORDER BY c.harness_session, c.prompt_id";
 
 /// The contents of a range that may carry a `prompt_id`: in the event's
 /// own field, or as `promptId` in the transcript line it records.
