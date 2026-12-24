@@ -209,6 +209,11 @@ impl Watched {
         self.report["opened"].get(self.full(name)).is_some()
     }
 
+    /// Whether the report holds `name` as an opened file with a digest.
+    pub fn digested(&self, name: &str) -> bool {
+        self.report["opened"][self.full(name)].is_string()
+    }
+
     /// Whether the report holds `name` as a file of the check's own.
     pub fn own_opened(&self, name: &str) -> bool {
         let own = self.report["own"]["opened"].as_array();
@@ -227,6 +232,10 @@ impl Watched {
         self.report["names"][self.full(name)]["kind"]
             .as_str()
             .unwrap_or("unnamed")
+    }
+
+    pub fn size(&self, name: &str) -> Option<u64> {
+        self.report["names"][self.full(name)]["size"].as_u64()
     }
 
     pub fn target(&self, name: &str) -> &str {

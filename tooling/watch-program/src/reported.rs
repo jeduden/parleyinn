@@ -14,7 +14,7 @@ use serde::Deserialize;
 #[derive(Debug, Deserialize)]
 pub struct ReportedFiles {
     /// Each file opened, with its digest: `null` for a name of the
-    /// running system, whatever file it leads to.
+    /// running system.
     pub opened: BTreeMap<String, Option<String>>,
     pub programs: BTreeMap<String, Needed>,
     complete: bool,
