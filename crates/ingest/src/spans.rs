@@ -78,8 +78,9 @@ pub struct Span {
 /// One writer's span still being read.
 struct Open {
     span: Span,
-    /// The first line number its writer holds of its run.
-    first_line: u64,
+    /// The highest line number its writer had read by its first line, or
+    /// has so far while it holds none.
+    reached: u64,
     /// Whether it holds a transcript line.
     lined: bool,
 }
@@ -91,6 +92,9 @@ pub(crate) struct WriterSpans {
     done: Vec<(u64, Span)>,
     open: Option<Open>,
     line: Option<u64>,
+    /// The highest line number read: a new transcript generation goes
+    /// back to an earlier line, and this never does.
+    reached: u64,
     ended: bool,
 }
 
@@ -103,6 +107,7 @@ impl WriterSpans {
             done: Vec::new(),
             open: None,
             line: None,
+            reached: 0,
             ended: false,
         }
     }
@@ -120,7 +125,9 @@ pub(crate) struct Spans {
     ended_by: BTreeSet<Address>,
     /// The events a run end names as a run's last.
     lasts: BTreeSet<Address>,
-    /// Each span with the first line number its writer holds of its run.
+    /// Each span with the highest line number its writer had reached when
+    /// it started: it orders the spans of a run's writers, and keeps each
+    /// writer's in the order of its events.
     spans: Vec<(u64, Span)>,
 }
 
@@ -195,6 +202,7 @@ impl Spans {
         };
         let start = self.starts(address, marks).or(boundary);
         read.line = marks.line.or(read.line);
+        read.reached = read.reached.max(marks.line.unwrap_or(0));
         read.ended = self.lasts.contains(&address);
         // A span with no line yet takes the start of its first.
         let split = match (&mut read.open, start) {
@@ -208,7 +216,7 @@ impl Spans {
         };
         if split {
             read.done
-                .extend(read.open.take().map(|o| (o.first_line, o.span)));
+                .extend(read.open.take().map(|o| (o.reached, o.span)));
         }
         let o = read.open.get_or_insert_with(|| Open {
             span: Span {
@@ -219,24 +227,25 @@ impl Spans {
                 start: start.unwrap_or(Start::Writer),
                 closed: false,
             },
-            first_line: 0,
+            reached: 0,
             lined: false,
         });
         o.span.to = seq;
-        o.lined |= marks.line.is_some();
-        if o.first_line == 0 {
-            o.first_line = marks.line.unwrap_or(0);
+        if !o.lined {
+            o.reached = read.reached;
         }
+        o.lined |= marks.line.is_some();
     }
 
     /// Keeps the spans of a writer read to its end.
     pub(crate) fn finish(&mut self, read: WriterSpans) {
         self.spans.extend(read.done);
-        self.spans.extend(read.open.map(|o| (o.first_line, o.span)));
+        self.spans.extend(read.open.map(|o| (o.reached, o.span)));
     }
 
     /// Every span, closed where a run end or a later span says, in run
-    /// order and then the order of their lines.
+    /// order and then the order of their lines, a writer's in the order
+    /// of its events.
     pub(crate) fn arranged(mut self) -> Vec<Span> {
         self.spans.sort_by(|(a_line, a), (b_line, b)| {
             (&a.run, a_line, a.writer, a.from).cmp(&(&b.run, b_line, b.writer, b.from))

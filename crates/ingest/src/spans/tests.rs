@@ -227,6 +227,41 @@ fn a_line_number_that_goes_back_starts_a_generation() {
 }
 
 #[test]
+fn a_writer_s_spans_keep_the_order_of_its_events_so_its_latest_is_the_open_one() {
+    let observed = |start| Marks {
+        harness_session_observed: Some(start),
+        ..Marks::default()
+    };
+    let end = RunEnd {
+        last: at(1, 4),
+        cause: Cause::HarnessSessionEnd,
+        ended_by: None,
+    };
+    let before = vec![typed(1), line(2), typed(3)];
+
+    // The transcript is rewritten from before its latest turn.
+    let rewritten = [before.clone(), vec![line(2), line(3)]].concat();
+    assert_eq!(
+        shape(&derive(&[log(1, rewritten)], &[])),
+        [
+            (1, 2, "user_turn", true),
+            (3, 3, "user_turn", true),
+            (4, 5, "transcript_generation", false),
+        ]
+    );
+    // The harness session ended and was resumed, with no line since.
+    let resumed = [before, vec![observed(false), observed(true)]].concat();
+    assert_eq!(
+        shape(&derive(&[log(1, resumed)], &[end])),
+        [
+            (1, 2, "user_turn", true),
+            (3, 4, "user_turn", true),
+            (5, 5, "after_run_end", false),
+        ]
+    );
+}
+
+#[test]
 fn a_message_that_starts_a_run_and_continues_none_starts_no_span() {
     let message = Marks {
         message_calls: vec!["m".to_owned()],
