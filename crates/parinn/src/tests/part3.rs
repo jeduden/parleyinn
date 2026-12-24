@@ -695,6 +695,11 @@ pub(crate) fn log_with(
         || NOW,
     ));
     let dispatch = tracing::Dispatch::from(log.clone());
+    // While tracing knows of one dispatcher alone, it switches a log line
+    // off for the whole process when a thread without that dispatcher, as
+    // of a test beside this one, reaches the line first. A second one, held
+    // while this logs, keeps every line on.
+    let _second = tracing::Dispatch::from(log.clone());
     tracing::dispatcher::with_default(&dispatch, logging);
     log
 }
