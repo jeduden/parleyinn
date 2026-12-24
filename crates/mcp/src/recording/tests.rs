@@ -35,7 +35,7 @@ fn every_text_in_the_arguments_and_every_name_is_redacted() {
 }
 
 #[test]
-fn only_a_refused_read_and_an_event_left_out_are_failed_reads() {
+fn a_note_tells_of_a_failure_when_what_was_asked_for_could_not_be_had() {
     let (tool, cause) = ("event_search", String::from("the store: gone"));
     let what = Unread::Record;
     let failed = [
@@ -48,6 +48,8 @@ fn only_a_refused_read_and_an_event_left_out_are_failed_reads() {
             tool,
             cause: cause.clone(),
         },
+        Note::LabelsFailed { tool, cause },
+        Note::RecordGap(tool),
     ];
     let other = [
         Note::Truncated(tool),
@@ -57,14 +59,12 @@ fn only_a_refused_read_and_an_event_left_out_are_failed_reads() {
         },
         Note::NotRecorded(tool),
         Note::ScopeRefused(tool),
-        Note::RecordGap(tool),
-        Note::LabelsFailed { tool, cause },
         Note::PinCandidateRefused("text too long"),
         Note::PinCandidateNotRecorded,
         Note::Redacted("rule".to_owned()),
         Note::RedactionLimited,
     ];
 
-    assert!(failed.iter().all(Note::is_failed_read), "{failed:?}");
-    assert!(!other.iter().any(Note::is_failed_read), "{other:?}");
+    assert!(failed.iter().all(Note::is_failure), "{failed:?}");
+    assert!(!other.iter().any(Note::is_failure), "{other:?}");
 }

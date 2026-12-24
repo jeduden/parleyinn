@@ -177,24 +177,45 @@ fn a_hit_a_search_left_out_is_dropped_under_a_counter_of_its_own() {
 }
 
 /// At a terminal a verb is the principal's own reading: what it came to
-/// leaves no entry but for a read that failed.
+/// leaves no entry but for a failure.
 #[test]
-fn at_a_terminal_a_verb_audits_its_failed_reads_alone() {
-    for (terminal, want) in [(true, vec!["failed"]), (false, vec!["rejected", "failed"])] {
+fn at_a_terminal_a_verb_audits_its_failures_alone() {
+    let (tool, cause) = ("event_expand", "the store: gone".to_owned());
+    let failures = vec![
+        failed(tool, Unread::Record),
+        Note::RecordGap(tool),
+        Note::LabelsFailed {
+            tool,
+            cause: cause.clone(),
+        },
+        Note::HitLeftOut { tool, cause },
+    ];
+    let others = vec![
+        Note::Truncated(tool),
+        Note::Extended {
+            tool,
+            scope: "room",
+        },
+        Note::NotRecorded(tool),
+        Note::ScopeRefused(tool),
+        Note::Redacted("aws_access_key".to_owned()),
+        Note::RedactionLimited,
+    ];
+    let kept = ["failed", "failed", "failed", "dropped"];
+    let all = failures.len() + others.len();
+    let notes = [others, failures].concat();
+    for (terminal, want) in [(true, kept.len()), (false, all)] {
         let p = Process::new();
         let ctx = Context {
             terminal,
             ..ctx_of(&p)
         };
-        let notes = vec![
-            Note::ScopeRefused("event_search"),
-            failed("event_search", Unread::Record),
-        ];
 
-        audit_verb_notes(&ctx, notes);
+        audit_verb_notes(&ctx, notes.clone());
 
         let kinds: Vec<String> = audited(&p).into_iter().map(|e| e.kind).collect();
-        assert_eq!(kinds, want, "{terminal}");
+        assert_eq!(kinds.len(), want, "{terminal}: {kinds:?}");
+        assert!(kinds.ends_with(&kept.map(str::to_owned)), "{kinds:?}");
     }
 }
 

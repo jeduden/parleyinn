@@ -10,7 +10,7 @@
 //! act on, such as an escape sequence, a carriage return or a direction
 //! override, is shown as a placeholder naming its code point, never written
 //! raw (SEC-06). There the verbs write no recall event, and of what the
-//! recall came to they audit only a read that failed (OPS-01).
+//! recall came to they audit only a failure (OPS-01, I6).
 //!
 //! Where the output is not a terminal the verb is a recall tool (OWN-12):
 //! it writes the envelope as the MCP tool does, and the recall is recorded

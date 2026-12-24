@@ -4,8 +4,8 @@
 //! recall event with its arguments redacted, and the audit entries for a
 //! call cut at its cap, one whose scope extends past its run, one
 //! refused for its scope, a gap, or what could not be read (OPS-01),
-//! and one that went unrecorded. A verb at a terminal leaves the entry
-//! of a failed read alone.
+//! and one that went unrecorded. A verb at a terminal leaves an entry
+//! of a failure alone.
 
 use std::io::Write;
 
@@ -162,11 +162,10 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
 /// Audits what the recall tools came to for a CLI verb. Where its output
 /// is not a terminal the verb is a recall tool (OWN-12), and each note is
 /// audited. At a terminal it is the principal's own reading, which leaves
-/// no entry but for a read that failed: that is the node's failure,
-/// whoever asked (OPS-01, I6).
+/// no entry but for a failure ([`mcp::Note::is_failure`], OPS-01, I6).
 pub(crate) fn audit_verb_notes(ctx: &Context, mut notes: Vec<mcp::Note>) {
     if ctx.terminal {
-        notes.retain(mcp::Note::is_failed_read);
+        notes.retain(mcp::Note::is_failure);
     }
 
     audit_notes(ctx, &notes);

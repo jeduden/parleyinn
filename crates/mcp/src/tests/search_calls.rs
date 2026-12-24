@@ -237,7 +237,7 @@ fn a_search_past_its_deadline_is_cancelled_counted_and_told_in_fixed_text() {
     assert_eq!(server.take_cancelled(), 1);
     assert_eq!(server.take_cancelled(), 0);
     let notes = server.take_notes();
-    assert!(!notes.iter().any(Note::is_failed_read), "{notes:?}");
+    assert!(!notes.iter().any(Note::is_failure), "{notes:?}");
 }
 
 fn mcp_server_get(server: &mut Server) -> Value {
