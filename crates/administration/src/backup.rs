@@ -41,36 +41,37 @@ impl std::error::Error for DestinationError {
 }
 
 /// Makes the directory `dest` for a backup of `home`, readable only by
-/// its owner, its parent existing already; returns its whole path.
+/// its owner, its parent existing already; returns its whole path. It
+/// makes nothing before it knows that path to lie outside the home.
 ///
 /// # Errors
 ///
 /// Fails when something is there, when it lies inside the home, or when
-/// it cannot be made; nothing is left behind.
+/// it cannot be made.
 pub fn destination(home: &Home, dest: &Path) -> Result<PathBuf, DestinationError> {
     let io = |source| DestinationError::Io {
         path: dest.to_path_buf(),
         source,
     };
+    let taken = || DestinationError::Taken(dest.to_path_buf());
+    // A path that ends in no name, such as `..`, names no new directory.
+    let name = dest.file_name().ok_or_else(taken)?;
+    let parent = dest.parent().filter(|p| !p.as_os_str().is_empty());
+    let parent = fs::canonicalize(parent.unwrap_or(Path::new("."))).map_err(io)?;
+    let whole = parent.join(name);
+    if whole.starts_with(fs::canonicalize(home.root()).map_err(io)?) {
+        return Err(DestinationError::InsideHome(dest.to_path_buf()));
+    }
     #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix sets a mode"))]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(dest).map_err(|e| match e.kind() {
-        io::ErrorKind::AlreadyExists => DestinationError::Taken(dest.to_path_buf()),
+    builder.create(&whole).map_err(|e| match e.kind() {
+        io::ErrorKind::AlreadyExists => taken(),
         _ => io(e),
     })?;
-    let made = fs::canonicalize(dest).and_then(|d| Ok((d, fs::canonicalize(home.root())?)));
-    let refused = match made {
-        Ok((made, root)) if !made.starts_with(&root) => return Ok(made),
-        Ok(_) => DestinationError::InsideHome(dest.to_path_buf()),
-        Err(e) => io(e),
-    };
-    // Just made and still empty; a failure to remove it changes nothing
-    // about what is reported.
-    let _ = fs::remove_dir(dest);
 
-    Err(refused)
+    Ok(whole)
 }
 
 #[cfg(test)]

@@ -44,32 +44,64 @@ fn a_destination_that_exists_is_refused_and_left() {
 }
 
 #[test]
-fn a_destination_inside_the_home_is_refused_and_not_left_behind() {
+fn a_destination_inside_the_home_is_refused_whether_or_not_it_exists() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let inside = home.root().join("copy");
 
-    let e = destination(&home, &inside).unwrap_err();
+    for dest in [&inside, home.root()] {
+        let e = destination(&home, dest).unwrap_err();
 
-    assert!(matches!(e, DestinationError::InsideHome(_)), "{e}");
-    assert!(e.to_string().ends_with("lies inside the home"));
+        assert!(matches!(e, DestinationError::InsideHome(_)), "{e}");
+        assert!(e.to_string().ends_with("lies inside the home"));
+    }
     assert!(!inside.exists());
 }
 
+#[cfg(unix)]
 #[test]
-fn a_destination_whose_parent_is_missing_cannot_be_made() {
+fn a_destination_a_link_leads_into_the_home_is_refused() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(home.root(), &link).unwrap();
 
-    let e = destination(&home, &dir.path().join("no/copy")).unwrap_err();
+    let e = destination(&home, &link.join("copy")).unwrap_err();
 
-    assert!(matches!(e, DestinationError::Io { .. }), "{e}");
-    assert!(std::error::Error::source(&e).is_some());
-    assert!(e.to_string().contains("no/copy: "), "{e}");
+    assert!(matches!(e, DestinationError::InsideHome(_)), "{e}");
+    assert!(!home.root().join("copy").exists());
 }
 
 #[test]
-fn a_destination_with_no_home_to_compare_with_is_not_left_behind() {
+fn a_path_that_names_no_new_directory_exists_already() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+
+    // The last is this crate's own, in the directory its tests run in.
+    for dest in ["/", "..", "src"] {
+        let e = destination(&home, Path::new(dest)).unwrap_err();
+
+        assert!(matches!(e, DestinationError::Taken(_)), "{dest}: {e}");
+    }
+}
+
+#[test]
+fn a_destination_whose_parent_is_missing_or_a_file_cannot_be_made() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    fs::write(dir.path().join("file"), "").unwrap();
+
+    for dest in ["no/copy", "file/copy"] {
+        let e = destination(&home, &dir.path().join(dest)).unwrap_err();
+
+        assert!(matches!(e, DestinationError::Io { .. }), "{e}");
+        assert!(std::error::Error::source(&e).is_some());
+        assert!(e.to_string().contains(&format!("{dest}: ")), "{e}");
+    }
+}
+
+#[test]
+fn a_destination_with_no_home_to_compare_with_is_not_made() {
     let dir = TempDir::new().unwrap();
     let missing = dir.path().join("no-home");
     let home = Home::locate(Some(missing.as_os_str()), None).unwrap();
