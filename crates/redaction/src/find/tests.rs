@@ -144,6 +144,16 @@ fn a_walk_goes_back_to_where_the_match_before_ended() {
 }
 
 #[test]
+fn a_walk_goes_on_past_a_place_a_rule_matches_nothing_at() {
+    let text = format!("éaab{}é aaa", "- ".repeat(60));
+
+    let matches = found(&["a*"], &text).unwrap();
+
+    assert_eq!(matches, [at(2, 4, 0), at(128, 131, 0)]);
+    assert_eq!(matches, held(&["a*"], &text));
+}
+
+#[test]
 fn a_rule_that_reads_the_same_text_again_and_again_halts() {
     let text = "q".repeat(300);
 
