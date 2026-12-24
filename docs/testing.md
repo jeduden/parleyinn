@@ -69,8 +69,8 @@ carries `PARINN_COVERAGE_MEASURING`, and a run that finds it set refuses
 to start, so a test cannot set off a measurement inside a measurement.
 
 CI measures each test layer in its own job, the end-to-end scenarios in
-six shards and the layer's other targets apart ([ci.md](ci.md)). The
-`coverage` job adds the parts up, fails on a missing one, and writes the
+six shards on one build and the layer's other targets apart ([ci.md](ci.md)).
+The `coverage` job adds the parts up, fails on a missing one, and writes the
 table and test counts to its summary. It holds the floors and uploads a Codecov
 flag per layer. Codecov's [thresholds](../codecov.yml) are a soft ratchet.
 

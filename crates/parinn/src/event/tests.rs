@@ -1,5 +1,5 @@
 use super::*;
-use crate::tests::{DEV, Process, junk_store, owner_only_dirs};
+use crate::tests::{DEV, Process, audited, junk_store, owner_only_dirs};
 use administration::home::Home;
 
 mod held_rooms;
@@ -361,6 +361,40 @@ fn off_a_terminal_a_refused_search_or_expand_says_fixed_text_and_records_no_reca
     assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
     assert_eq!(err, "parinn event: the room is not a room id\n");
     assert_eq!(recalls(&p), Vec::<Value>::new());
+}
+
+/// A missing range is the node's failure, whoever asked (OPS-01, I6).
+#[test]
+fn a_missing_range_is_counted_once_at_a_terminal_and_not() {
+    for terminal in [true, false] {
+        let mut p = Process::new();
+        p.invoke(
+            &["ingest", "--path", &p.transcript("one\ntwo\nthree\n")],
+            &DEV,
+        );
+        let writer = first_writer(&p);
+        rusqlite::Connection::open(p.parinn_home().join("store.db"))
+            .unwrap()
+            .execute(
+                "DELETE FROM events WHERE seq = 2 AND writer = ?1",
+                [&writer],
+            )
+            .unwrap();
+        p.terminal = terminal;
+
+        let (code, out, err) = p.invoke(&["event", "expand", &format!("{writer}:1-3")], &DEV);
+
+        assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
+        let said = "though later ones exist: run parinn verify\n";
+        assert!(err.ends_with(said), "{err}");
+        let refused: Vec<String> = audited(&p)
+            .into_iter()
+            .filter(|e| e.counter.as_deref() == Some("recall_refused"))
+            .map(|e| e.detail)
+            .collect();
+        let missing = "a call was refused: the record has a gap inside the range asked for";
+        assert_eq!(refused, [missing], "{terminal}");
+    }
 }
 
 #[test]

@@ -74,7 +74,7 @@ fn opened(ctx: &Context) -> Result<(Home, Store, Node), String> {
     home.create().map_err(|e| e.to_string())?;
     let mut store = appending_store(ctx, &home)
         .map(|store| store.with_transcripts(ingest::read::prefix_digests))
-        .map_err(|e| refused_store::failure_text(ctx, "start", &e))?;
+        .map_err(|e| refused_store::start_failure_text(ctx, &e))?;
     let node = crate::open_node(ctx, &home, &mut store, &mut std::io::sink())?;
 
     Ok((home, store, node))

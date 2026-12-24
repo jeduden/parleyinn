@@ -54,13 +54,12 @@ events, whatever REC-13, REC-19 and PRV-08 ask.
 A hook handler MUST still return its restore block, and an MCP server MUST still
 serve tool calls under no run, as PRV-14 allows, recording each recall (RCL-07)
 and each proposed pin (PIN-02) in the device seat.
-No event is made meanwhile, so none is lost (I1): what an agent sees or produces
-stays in its harness session's transcripts, and once capture is on again, live
-ingest MUST record each transcript from its ingest position on, and `parinn
-ingest` MUST record those of a harness session that started or ended meanwhile
-(REC-22).
-A hook observation, its prompt commitment included, no agent sees or produces;
-none is made meanwhile, so no prompt typed then counts as matched (PRV-08).
+No event is removed, so none is lost (I1): what an agent sees or produces stays
+in its harness session's transcripts, and once capture is on again, live ingest
+MUST record each transcript from its ingest position on, and `parinn ingest`
+MUST record those of a harness session that started or ended meanwhile (REC-22).
+No agent sees or produces a hook observation or its prompt commitment; none is
+made meanwhile, so no prompt typed then counts as matched (PRV-08).
 Not recording is what the act asks for, no dropped operation (OPS-01), and MUST
 NOT be audited or counted call by call; `parinn install`, and `parinn status`
 even when it fails, MUST say that capture is off and what turns it on (I6).
