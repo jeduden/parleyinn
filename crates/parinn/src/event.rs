@@ -9,7 +9,8 @@
 //! content line can pass for a header, and every character a terminal would
 //! act on, such as an escape sequence, a carriage return or a direction
 //! override, is shown as a placeholder naming its code point, never written
-//! raw (SEC-06). There the verbs write no recall event.
+//! raw (SEC-06). There the verbs write no recall event, and of what the
+//! recall came to they audit only a read that failed (OPS-01).
 //!
 //! Where the output is not a terminal the verb is a recall tool (OWN-12):
 //! it writes the envelope as the MCP tool does, and the recall is recorded
@@ -99,9 +100,7 @@ pub(crate) fn event(
         .and_then(|r| serde_json::from_str::<Value>(&r).ok())
         .map(|r| r["result"].clone())
         .unwrap_or(Value::Null);
-    if !ctx.terminal {
-        recall::audit_notes(ctx, &server.take_notes());
-    }
+    recall::audit_verb_notes(ctx, server.take_notes());
     let text = reply["content"][0]["text"].as_str().unwrap_or_default();
     if reply["isError"] != false {
         let _ = writeln!(stderr, "parinn event: {}", safe(text));

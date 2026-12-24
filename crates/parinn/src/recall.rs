@@ -3,8 +3,9 @@
 //! RCL-04, RCL-05, RCL-07, SEC-08, I6): the writer that appends each
 //! recall event with its arguments redacted, and the audit entries for a
 //! call cut at its cap, one whose scope extends past its run, one
-//! refused for its scope, a gap, or what could not be read, and one
-//! that went unrecorded.
+//! refused for its scope, a gap, or what could not be read (OPS-01),
+//! and one that went unrecorded. A verb at a terminal leaves the entry
+//! of a failed read alone.
 
 use std::io::Write;
 
@@ -80,9 +81,10 @@ pub(crate) fn verb_server(
 }
 
 /// Audits what the recall tools came to (RCL-03, RCL-05, RCL-07, SEC-08,
-/// I6): a call cut at its cap, one whose scope extends past its run, one
-/// whose recall event went unwritten, and each secret redacted from the
-/// arguments it recorded.
+/// OPS-01, I6): a call cut at its cap, one whose scope extends past its
+/// run, one whose recall event went unwritten, one that could not read
+/// what it needed, and each secret redacted from the arguments it
+/// recorded.
 pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
     for note in notes {
         let occurrence = match note {
@@ -130,15 +132,12 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
                     detail: "a recall call was refused: the writer labels could not be read or assigned",
                 }
             }
-            mcp::Note::RecordUnread { tool, cause } => {
-                tracing::warn!(tool = *tool, cause = cause.as_str(), "record not read");
-                Occurrence::Degraded {
-                    kind: Kind::Failed,
-                    counter: Counter::RecallRefused,
-                    operation: tool,
-                    detail: "a recall call was refused: the record could not be read",
-                }
-            }
+            mcp::Note::Unread { tool, what, cause } => failed_read(tool, cause, unread(*what)),
+            mcp::Note::EventLeftOut { tool, cause } => failed_read(
+                tool,
+                cause,
+                "a search left out an event whose trust level or quarantine could not be read",
+            ),
             mcp::Note::PinCandidateRefused(detail) => Occurrence::Degraded {
                 kind: Kind::Rejected,
                 counter: Counter::PinCandidateRefused,
@@ -161,6 +160,47 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
             },
         };
         let _ = ctx.audit(&occurrence);
+    }
+}
+
+/// Audits what the recall tools came to for a CLI verb. Where its output
+/// is not a terminal the verb is a recall tool (OWN-12), and each note is
+/// audited. At a terminal it is the principal's own reading, which leaves
+/// no entry but for a read that failed: that is the node's failure,
+/// whoever asked (OPS-01, I6).
+pub(crate) fn audit_verb_notes(ctx: &Context, mut notes: Vec<mcp::Note>) {
+    if ctx.terminal {
+        notes.retain(mcp::Note::is_failed_read);
+    }
+
+    audit_notes(ctx, &notes);
+}
+
+/// The audit entry's words for a call refused because `what` could not
+/// be read.
+fn unread(what: mcp::Unread) -> &'static str {
+    match what {
+        mcp::Unread::SearchIndex => "a recall call was refused: the search index could not be read",
+        mcp::Unread::QuarantineSet => {
+            "a recall call was refused: the quarantine set could not be read"
+        }
+        mcp::Unread::Record | mcp::Unread::RecordAtAddress => {
+            "a recall call was refused: the record could not be read"
+        }
+    }
+}
+
+/// The occurrence of a read of `tool` that failed, logged with its
+/// cause. The log alone holds the cause, redacted: the answer is fixed
+/// text and so is `detail` (RCL-04, SEC-08).
+fn failed_read(tool: &'static str, cause: &str, detail: &'static str) -> Occurrence<'static> {
+    tracing::warn!(tool, cause, "recall read failed");
+
+    Occurrence::Degraded {
+        kind: Kind::Failed,
+        counter: Counter::RecallRefused,
+        operation: tool,
+        detail,
     }
 }
 

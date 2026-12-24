@@ -12,14 +12,15 @@ mod erasure_calls;
 mod recall_calls;
 mod recall_scopes;
 mod search_calls;
+mod unread_calls;
 
-struct Fixture {
+pub(crate) struct Fixture {
     _dir: TempDir,
     home: Home,
-    ingested: Ingested,
+    pub(crate) ingested: Ingested,
 }
 
-fn fixture() -> Fixture {
+pub(crate) fn fixture() -> Fixture {
     let dir = TempDir::new().unwrap();
     let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
     let path = dir.path().join("t.jsonl");
@@ -33,13 +34,13 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
-    fn server(&self) -> Server {
+    pub(crate) fn server(&self) -> Server {
         let store = Store::open(&self.home.store()).unwrap();
         let node = Node::find(&self.home, &store).unwrap();
         Server::new(store, "v9", node.device().public(), node.personal_room())
     }
 
-    fn sql(&self, statement: &str) {
+    pub(crate) fn sql(&self, statement: &str) {
         let conn = rusqlite::Connection::open(self.home.store()).unwrap();
         conn.execute(statement, []).unwrap();
     }

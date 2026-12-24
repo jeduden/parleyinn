@@ -1,5 +1,6 @@
 //! `event_search` through the server (RCL-02, SEC-04).
 
+use super::unread_calls::unread_by;
 use super::*;
 
 fn event_search(server: &mut Server, arguments: Value) -> Value {
@@ -235,6 +236,8 @@ fn a_search_past_its_deadline_is_cancelled_counted_and_told_in_fixed_text() {
     assert_eq!(refusal(&result), CANCELLED);
     assert_eq!(server.take_cancelled(), 1);
     assert_eq!(server.take_cancelled(), 0);
+    let notes = server.take_notes();
+    assert!(!notes.iter().any(Note::is_failed_read), "{notes:?}");
 }
 
 fn mcp_server_get(server: &mut Server) -> Value {
@@ -298,13 +301,20 @@ fn the_server_counts_the_searches_that_timed_out_and_the_index_it_cannot_read() 
 
 #[test]
 fn a_search_whose_hit_cannot_be_read_says_to_run_verify() {
-    let f = fixture();
-    let mut server = f.server();
-    f.sql("UPDATE events SET provenance = 'bad' WHERE seq = 2");
+    // What the hit's item shows of the event, and its preview.
+    for spoilt in ["provenance = 'bad'", "content = 'not json'"] {
+        let f = fixture();
+        let mut server = f.server();
+        f.sql(&format!(
+            "UPDATE events SET {spoilt} WHERE seq = 2 AND writer = '{}'",
+            f.ingested.writer
+        ));
 
-    let result = ask(&mut server, "instructions", json!({}));
+        let result = ask(&mut server, "instructions", json!({}));
 
-    assert_eq!(refusal(&result), NO_INDEX);
+        let what = unread_by(&server, "event_search", refusal(&result));
+        assert_eq!(what, Unread::Record, "{spoilt}");
+    }
 }
 
 #[test]
@@ -319,7 +329,8 @@ fn a_store_with_no_index_makes_a_search_say_to_run_verify() {
 
     let result = ask(&mut server, "instructions", json!({}));
 
-    assert_eq!(refusal(&result), NO_INDEX);
+    let what = unread_by(&server, "event_search", refusal(&result));
+    assert_eq!(what, Unread::SearchIndex);
 }
 
 #[test]
@@ -426,5 +437,5 @@ fn an_event_whose_trust_cannot_be_derived_is_left_out_of_a_trust_filtered_search
     // The filter fails closed: what it cannot place is not kept as a
     // match. Without the filter the same event fails its item.
     assert_eq!(envelope_of(&filtered)["items"], json!([]));
-    assert_eq!(refusal(&unfiltered), NO_INDEX);
+    assert_eq!(refusal(&unfiltered), Unread::Record.refusal());
 }

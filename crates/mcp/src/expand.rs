@@ -22,8 +22,9 @@ use serde_json::Value;
 use store::{Stored, StoredSeat};
 
 use crate::cursor::Cursor;
+use crate::refusal::{Refusal, unread};
 use crate::scope::{self, Call, RecallScope};
-use crate::{Note, Served, Server, UNREADABLE};
+use crate::{Note, Served, Server, Unread};
 
 /// The most estimated model tokens one call returns (RCL-03).
 pub const CAP: u64 = 8_000;
@@ -39,6 +40,9 @@ pub(crate) const OUTSIDE_SCOPE: &str =
 const OTHER_ROOM: &str = "the event lies in another room";
 const NO_SEAT: &str = "the event's writer has no seat";
 const CURSOR_MISMATCH: &str = "the cursor belongs to another writer than the range";
+
+/// The recall tool a recall of pins by seq is recorded and noted as.
+const PIN_LIST: &str = "pin_list";
 
 /// What a call asks for, once its range and cursor are read.
 struct Asked {
@@ -58,13 +62,13 @@ impl Server {
         &mut self,
         arguments: &Value,
         run: Option<&str>,
-    ) -> Result<Served, String> {
+    ) -> Result<Served, Refusal> {
         let given = match arguments["address"].as_str() {
             Some(text) => Some(Range::parse(text).map_err(|_| crate::BAD_ADDRESS)?),
             None => None,
         };
         if given.is_some_and(|range| !range.is_single()) {
-            return Err(NOT_ONE.to_owned());
+            return Err(NOT_ONE.into());
         }
         let asked = match arguments["cursor"].as_str() {
             Some(text) => self.continuing(given, text, "event_get")?,
@@ -80,7 +84,7 @@ impl Server {
         &mut self,
         arguments: &Value,
         run: Option<&str>,
-    ) -> Result<Served, String> {
+    ) -> Result<Served, Refusal> {
         let given = optional_range(arguments)?;
         let asked = match arguments["cursor"].as_str() {
             Some(text) => self.continuing(given, text, "event_expand")?,
@@ -98,7 +102,8 @@ impl Server {
     ///
     /// # Errors
     ///
-    /// Fails with fixed text when the record cannot be read, the cursor
+    /// Fails with fixed text when the record or the quarantine set
+    /// cannot be read, which is noted as for any recall tool, the cursor
     /// is not one of this writer's, or the writer's seat lies outside
     /// the personal room.
     pub fn recall_pins(
@@ -107,10 +112,21 @@ impl Server {
         seqs: &[Seq],
         cursor: Option<&str>,
     ) -> Result<String, String> {
-        const TOOL: &str = "pin_list";
+        self.recalled_pins(writer, seqs, cursor)
+            .map_err(|refusal| self.answer(PIN_LIST, refusal))
+    }
+
+    /// What [`recall_pins`](Self::recall_pins) returns, or why it
+    /// returns nothing.
+    fn recalled_pins(
+        &mut self,
+        writer: WriterId,
+        seqs: &[Seq],
+        cursor: Option<&str>,
+    ) -> Result<String, Refusal> {
         let from = cursor.map(Cursor::decode).transpose()?;
         if from.is_some_and(|from| from.writer != writer) {
-            return Err(CURSOR_MISMATCH.to_owned());
+            return Err(CURSOR_MISMATCH.into());
         }
         let mut arguments = serde_json::json!({"scope": "room"});
         if let Some(cursor) = cursor {
@@ -121,27 +137,27 @@ impl Server {
             personal_room: self.personal_room,
             run: None,
         };
-        let scope = scope::resolve(&call, &arguments, None, self.no_run(TOOL))
-            .map_err(|r| self.refusal(TOOL, r))?;
+        let scope = scope::resolve(&call, &arguments, None, self.no_run(PIN_LIST))
+            .map_err(|r| self.refusal(PIN_LIST, r))?;
         let seat = self
             .store
             .seat(writer)
-            .map_err(|_| UNREADABLE)?
+            .map_err(unread(Unread::Record))?
             .ok_or(NO_SEAT)?;
         if !scope.covers(writer, seat.room) {
-            self.notes.borrow_mut().push(Note::ScopeRefused(TOOL));
-            return Err(OTHER_ROOM.to_owned());
+            self.notes.borrow_mut().push(Note::ScopeRefused(PIN_LIST));
+            return Err(OTHER_ROOM.into());
         }
-        self.note_extended(TOOL, &scope);
-        let envelope = self.read_listed(&scope, &seat, seqs, from, TOOL)?;
+        self.note_extended(PIN_LIST, &scope);
+        let envelope = self.read_listed(&scope, &seat, seqs, from, PIN_LIST)?;
         if envelope.truncated {
-            self.notes.borrow_mut().push(Note::Truncated(TOOL));
+            self.notes.borrow_mut().push(Note::Truncated(PIN_LIST));
         }
         let served = Served {
             envelope,
             scope: Some(scope.name),
         };
-        self.record(TOOL, &arguments, None, &served);
+        self.record(PIN_LIST, &arguments, None, &served);
 
         Ok(served.envelope.render())
     }
@@ -155,7 +171,7 @@ impl Server {
         seqs: &[Seq],
         from: Option<Cursor>,
         tool: &'static str,
-    ) -> Result<Envelope, String> {
+    ) -> Result<Envelope, Refusal> {
         let label = self.labels(tool)?.get(&seat.writer).copied();
         let mut reading = Reading::new(self, scope, seat, label)?;
         let mut listed = seqs.to_vec();
@@ -171,8 +187,8 @@ impl Server {
             let stored = self
                 .store
                 .event(address)
-                .map_err(unreadable)?
-                .ok_or_else(|| format!("no event at {address}"))?;
+                .map_err(unread(Unread::Record))?
+                .ok_or_else(|| Refusal::Text(format!("no event at {address}")))?;
             let stopped = match reading.step(self, &stored, offset)? {
                 Step::Went => continue,
                 Step::Cut(chars) => offset + chars,
@@ -197,12 +213,12 @@ impl Server {
         given: Option<Range>,
         text: &str,
         tool: &'static str,
-    ) -> Result<Asked, String> {
+    ) -> Result<Asked, Refusal> {
         let cursor = Cursor::decode(text)?;
         if let Some(range) = given {
             let writer = self.resolve_writer(range.writer, tool)?;
             if writer != cursor.writer {
-                return Err(CURSOR_MISMATCH.to_owned());
+                return Err(CURSOR_MISMATCH.into());
             }
         }
 
@@ -222,7 +238,7 @@ impl Server {
         run: Option<&str>,
         tool: &'static str,
         asked: Asked,
-    ) -> Result<Served, String> {
+    ) -> Result<Served, Refusal> {
         let writer = self.resolve_writer(asked.writer, tool)?;
         let (scope, seat) = {
             let call = Call {
@@ -235,7 +251,7 @@ impl Server {
             let seat = self
                 .store
                 .seat(writer)
-                .map_err(|_| UNREADABLE)?
+                .map_err(unread(Unread::RecordAtAddress))?
                 .ok_or(NO_SEAT)?;
             (scope, seat)
         };
@@ -245,7 +261,7 @@ impl Server {
                 RecallScope::Run => OUTSIDE_SCOPE,
                 _ => OTHER_ROOM,
             }
-            .to_owned());
+            .into());
         }
         self.note_extended(tool, &scope);
         let (envelope, cut) = self.read_events(&scope, &seat, &asked, tool)?;
@@ -260,12 +276,12 @@ impl Server {
     }
 
     /// The writer a range names, by id or by label.
-    fn resolve_writer(&mut self, writer: Writer, tool: &'static str) -> Result<WriterId, String> {
+    fn resolve_writer(&mut self, writer: Writer, tool: &'static str) -> Result<WriterId, Refusal> {
         let label = match writer {
             Writer::Id(id) => return Ok(id),
             Writer::Label(label) => label,
         };
-        let find = |server: &Server| -> Result<Option<WriterId>, String> {
+        let find = |server: &Server| -> Result<Option<WriterId>, Refusal> {
             let labels = server.labels(tool)?;
 
             Ok(labels
@@ -278,7 +294,7 @@ impl Server {
         }
         self.assign_labels(tool)?;
 
-        find(self)?.ok_or_else(|| NO_LABEL.to_owned())
+        find(self)?.ok_or_else(|| NO_LABEL.into())
     }
 
     /// The events from `asked.from` on, within the cap. An event a purge
@@ -290,14 +306,18 @@ impl Server {
         seat: &StoredSeat,
         asked: &Asked,
         tool: &'static str,
-    ) -> Result<(Envelope, bool), String> {
+    ) -> Result<(Envelope, bool), Refusal> {
         let label = self.labels(tool)?.get(&seat.writer).copied();
         let mut reading = Reading::new(self, scope, seat, label)?;
         let (mut seq, mut offset) = (asked.from, asked.offset);
         let mut next = None;
         while seq <= asked.to {
             let address = Address::new(seat.writer, seq);
-            let Some(stored) = self.store.event(address).map_err(unreadable)? else {
+            let stored = self
+                .store
+                .event(address)
+                .map_err(unread(Unread::RecordAtAddress))?;
+            let Some(stored) = stored else {
                 self.end_of_log(address, tool, reading.is_empty())?;
                 break;
             };
@@ -336,18 +356,21 @@ impl Server {
         address: Address,
         tool: &'static str,
         nothing: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), Refusal> {
         if nothing {
-            return Err(format!("no event at {address}"));
+            return Err(Refusal::Text(format!("no event at {address}")));
         }
         // An event missing before later ones is a gap, and is told, not
         // passed over as if the log ended there.
-        let head = self.store.head(address.writer).map_err(unreadable)?;
+        let head = self
+            .store
+            .head(address.writer)
+            .map_err(unread(Unread::Record))?;
         if head.is_some_and(|head| head > address.seq) {
             self.notes.borrow_mut().push(Note::RecordGap(tool));
-            return Err(format!(
+            return Err(Refusal::Text(format!(
                 "the record has no event at {address} though later ones exist: run parinn verify"
-            ));
+            )));
         }
 
         Ok(())
@@ -382,16 +405,16 @@ impl<'a> Reading<'a> {
         scope: &'a scope::Scope,
         seat: &'a StoredSeat,
         label: Option<Label>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Refusal> {
         Ok(Self {
             scope,
             seat,
             keys: administration::origin::KeySet::load(&server.store, &server.device_key)
-                .map_err(unreadable)?,
+                .map_err(unread(Unread::Record))?,
             quarantine: Quarantine::load(&server.store, server.personal_room)
-                .map_err(unreadable)?,
+                .map_err(unread(Unread::QuarantineSet))?,
             purged: administration::purge::recorded(&server.store, server.personal_room)
-                .map_err(unreadable)?,
+                .map_err(unread(Unread::Record))?,
             budget: Budget::new(),
             items: Vec::new(),
             marks: Marks::new(seat, label),
@@ -418,15 +441,16 @@ impl<'a> Reading<'a> {
     }
 
     /// Reads `stored`, its content from the character `offset` on.
-    fn step(&mut self, server: &Server, stored: &Stored, offset: usize) -> Result<Step, String> {
+    fn step(&mut self, server: &Server, stored: &Stored, offset: usize) -> Result<Step, Refusal> {
         let address = stored.link.header.address;
-        let reason = held_back(stored, &self.purged, &self.quarantine).map_err(unreadable)?;
+        let reason = held_back(stored, &self.purged, &self.quarantine)
+            .map_err(unread(Unread::RecordAtAddress))?;
         if reason.is_none() && erased(stored) {
             // Content gone with no tombstone is a loss, not a purge.
-            return Err(format!(
+            return Err(Refusal::Text(format!(
                 "the content at {} was removed, and no tombstone records it: run parinn verify",
                 address.full(&self.seat.room)
-            ));
+            )));
         }
         let Some(reason) = reason else {
             let item = server.event_item(stored, self.seat, &self.keys, self.scope, offset)?;
@@ -602,11 +626,6 @@ impl Marks {
     }
 }
 
-/// The refusal for a record that cannot be read, whatever failed.
-fn unreadable<E>(_: E) -> String {
-    UNREADABLE.to_owned()
-}
-
 /// What a range asks for, from its first event.
 fn asked_of(range: Range) -> Asked {
     Asked {
@@ -620,11 +639,11 @@ fn asked_of(range: Range) -> Asked {
 
 /// The range the `range` argument names, as one string or as `from`
 /// and `to` addresses of one writer; none when the call has none.
-fn optional_range(arguments: &Value) -> Result<Option<Range>, String> {
+fn optional_range(arguments: &Value) -> Result<Option<Range>, &'static str> {
     let parse = |text: &Value| {
         text.as_str()
             .and_then(|t| Range::parse(t).ok())
-            .ok_or_else(|| BAD_RANGE.to_owned())
+            .ok_or(BAD_RANGE)
     };
     match &arguments["range"] {
         Value::Null => Ok(None),
@@ -635,12 +654,12 @@ fn optional_range(arguments: &Value) -> Result<Option<Range>, String> {
             let same = from.writer == to.writer && from.room == to.room;
             let ordered = from.is_single() && to.is_single() && from.from <= to.from;
             if !same || !ordered {
-                return Err(BAD_RANGE.to_owned());
+                return Err(BAD_RANGE);
             }
 
             Ok(Some(Range { to: to.to, ..from }))
         }
-        _ => Err(BAD_RANGE.to_owned()),
+        _ => Err(BAD_RANGE),
     }
 }
 

@@ -2,7 +2,7 @@ use super::*;
 use crate::settings::tests::ctx_of;
 use crate::tests::{DEV, Process, audited};
 use administration::home::Home;
-use mcp::Note;
+use mcp::{Note, Unread};
 use record::id::WriterId;
 
 fn entries(p: &Process, notes: &[Note]) -> Vec<(String, Option<String>, String, String)> {
@@ -89,10 +89,7 @@ fn a_call_refused_for_its_scope_a_gap_or_an_unread_record_is_counted_as_refused(
                 tool: "event_get",
                 cause: "store failed".to_owned(),
             },
-            Note::RecordUnread {
-                tool: "stat_list",
-                cause: "store failed".to_owned(),
-            },
+            failed("stat_list", Unread::Record),
         ],
     );
 
@@ -109,6 +106,95 @@ fn a_call_refused_for_its_scope_a_gap_or_an_unread_record_is_counted_as_refused(
     assert_eq!(got[3].0, "failed");
     assert_eq!(got[3].1.as_deref(), Some("recall_refused"));
     assert_eq!(got[3].2, "stat_list");
+}
+
+/// The note of a call of `tool` that could not read `what`.
+fn failed(tool: &'static str, what: Unread) -> Note {
+    let cause = "the payload of w:3: no such file".to_owned();
+
+    Note::Unread { tool, what, cause }
+}
+
+#[test]
+fn a_failed_read_is_counted_as_refused_and_its_detail_says_what_failed() {
+    let p = Process::new();
+
+    let got = entries(
+        &p,
+        &[
+            failed("event_search", Unread::SearchIndex),
+            failed("event_get", Unread::QuarantineSet),
+            failed("stat_list", Unread::Record),
+            failed("event_expand", Unread::RecordAtAddress),
+        ],
+    );
+
+    let said: Vec<(&str, &str)> = got.iter().map(|e| (e.2.as_str(), e.3.as_str())).collect();
+    assert_eq!(
+        said,
+        [
+            (
+                "event_search",
+                "a recall call was refused: the search index could not be read"
+            ),
+            (
+                "event_get",
+                "a recall call was refused: the quarantine set could not be read"
+            ),
+            (
+                "stat_list",
+                "a recall call was refused: the record could not be read"
+            ),
+            (
+                "event_expand",
+                "a recall call was refused: the record could not be read"
+            ),
+        ]
+    );
+    for entry in &got {
+        assert_eq!(entry.0, "failed");
+        assert_eq!(entry.1.as_deref(), Some("recall_refused"));
+    }
+}
+
+#[test]
+fn a_search_that_left_an_event_out_is_counted_as_a_failed_read() {
+    let p = Process::new();
+    let tool = "event_search";
+    let cause = "the stored event w:3 is corrupt: kind".to_owned();
+
+    let got = entries(&p, &[Note::EventLeftOut { tool, cause }]);
+
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].0, "failed");
+    assert_eq!(got[0].1.as_deref(), Some("recall_refused"));
+    assert_eq!(got[0].2, "event_search");
+    assert_eq!(
+        got[0].3,
+        "a search left out an event whose trust level or quarantine could not be read"
+    );
+}
+
+/// At a terminal a verb is the principal's own reading: what it came to
+/// leaves no entry but for a read that failed.
+#[test]
+fn at_a_terminal_a_verb_audits_its_failed_reads_alone() {
+    for (terminal, want) in [(true, vec!["failed"]), (false, vec!["rejected", "failed"])] {
+        let p = Process::new();
+        let ctx = Context {
+            terminal,
+            ..ctx_of(&p)
+        };
+        let notes = vec![
+            Note::ScopeRefused("event_search"),
+            failed("event_search", Unread::Record),
+        ];
+
+        audit_verb_notes(&ctx, notes);
+
+        let kinds: Vec<String> = audited(&p).into_iter().map(|e| e.kind).collect();
+        assert_eq!(kinds, want, "{terminal}");
+    }
 }
 
 #[test]

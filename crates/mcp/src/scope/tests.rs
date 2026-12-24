@@ -217,7 +217,10 @@ fn an_unreadable_record_is_a_refusal_of_its_own() {
 
     let refused = resolved(&store, Some("s1"), &json!({})).unwrap_err();
 
-    assert_eq!(refused, Refused::Unreadable);
+    let Refused::Unreadable(cause) = refused else {
+        panic!("{refused:?}");
+    };
+    assert!(cause.contains("no such table"), "{cause}");
     assert_eq!(Refused::from("fixed"), Refused::Text("fixed"));
 }
 

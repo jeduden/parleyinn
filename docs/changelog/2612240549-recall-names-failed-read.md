@@ -1,0 +1,17 @@
+---
+summary: >-
+  A recall that cannot read what it needs says what failed, and is logged,
+  audited and counted.
+---
+# A recall that cannot read says what failed
+
+- A recall tool, `parinn event search` and `parinn event expand` now name
+  what could not be read: the search index, the quarantine set or the
+  record (RCL-04). Before, `event_search` blamed the search index whatever
+  failed.
+- Each such call is logged with its cause, audited, and counted under
+  `recall_refused` (OPS-01, I6), also when the principal runs
+  `parinn event` at a terminal. Before, nothing recorded the failure.
+- `event_search` still leaves out an event whose trust level or quarantine
+  cannot be read (RCL-06). It now logs, audits and counts that, once a
+  search: before, its result was short and nothing said so.
