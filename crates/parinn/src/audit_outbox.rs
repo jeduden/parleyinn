@@ -8,7 +8,7 @@
 
 use administration::act::Act;
 use audit::entry::Occurrence;
-use store::{Owed, Owing, Store};
+use store::{Owed, Owing, Store, StoreError};
 
 use crate::Context;
 
@@ -83,7 +83,7 @@ fn write(ctx: &Context, owed: &Owed) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// What `parinn doctor` says of the principal acts at `owing`, whose audit
-/// entries are still owed; none when there are none.
+/// entries are still owed: every one by address; none when there are none.
 pub(crate) fn finding(owing: &[String]) -> Option<String> {
     let owed = match owing.len() {
         0 => return None,
@@ -94,14 +94,18 @@ pub(crate) fn finding(owing: &[String]) -> Option<String> {
     Some(format!(
         "{owed}, which the next command that takes an act, `parinn ingest` or `parinn rebuild` \
          writes: {}",
-        crate::purge::listed(owing)
+        owing.join(", ")
     ))
 }
 
 /// The acts `store` still owes an audit entry, each once, oldest first.
-pub(crate) fn acts(store: &Store) -> Result<Vec<String>, String> {
+///
+/// # Errors
+///
+/// Fails when the store cannot be read.
+pub(crate) fn acts(store: &Store) -> Result<Vec<String>, StoreError> {
     let mut acts: Vec<String> = Vec::new();
-    for owed in store.owed().map_err(|e| e.to_string())? {
+    for owed in store.owed()? {
         let act = owed.act.to_string();
         if !acts.contains(&act) {
             acts.push(act);

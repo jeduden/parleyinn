@@ -320,6 +320,31 @@ fn an_entry_names_the_act_it_notes_and_no_other_entry_names_one() {
 }
 
 #[test]
+fn an_entry_of_another_kind_that_names_an_act_is_refused() {
+    let named = |occurrence| {
+        let e = Entry {
+            act: Some(act_address()),
+            ..Entry::next(&occurrence, 1, 5, Digest::ZERO).unwrap()
+        };
+        let hash = e.digest().unwrap();
+        Entry { hash, ..e }.line().unwrap()
+    };
+    let purge = Occurrence::Purged {
+        scope: "w:1-2",
+        reason: "purged",
+        by: "principal act",
+        behind: "w:3",
+        act: None,
+        selected: None,
+        counter: None,
+    };
+
+    assert_eq!(Entry::parse(&named(REJECTED)), Err("not an entry"));
+    let noted = Entry::parse(&named(purge)).unwrap();
+    assert_eq!(noted.act, Some(act_address()));
+}
+
+#[test]
 fn a_principal_act_entry_feeds_no_counter() {
     let act = Occurrence::PrincipalAct {
         act: act_address(),
