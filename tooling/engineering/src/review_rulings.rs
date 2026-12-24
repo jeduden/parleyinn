@@ -104,18 +104,25 @@ fn settling_problems(checkout: &Checkout, work: &Path) -> Result<Vec<String>, St
     ruling_run(checkout, &fourth, previous.as_deref(), &[flag])?;
     problems.extend(settled_problems("a review", &outcome(&fourth)?));
 
-    let dir = third.join(review_run::REVIEW).display().to_string();
-    let args = ["settle", "--dir", &dir, "--rulings", &rulings].map(str::to_owned);
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    if review_run::previous::run(&args, &mut out, &mut err) != review_run::cli::EXIT_OK {
-        return Err(String::from_utf8_lossy(&err).trim().to_owned());
-    }
+    settle_kept(&third.join(review_run::REVIEW), &rulings)?;
     problems.extend(settled_problems(
         "a review that reuses an outcome",
         &outcome(&third)?,
     ));
 
     Ok(problems)
+}
+
+/// Settles by the rulings in the file `rulings` what a review kept in
+/// `dir`, its review directory, as a comment's review does: no agent runs.
+fn settle_kept(dir: &Path, rulings: &str) -> Result<(), String> {
+    let dir = dir.display().to_string();
+    let args = ["settle", "--dir", &dir, "--rulings", rulings].map(str::to_owned);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    match review_run::previous::run(&args, &mut out, &mut err) {
+        review_run::cli::EXIT_OK => Ok(()),
+        _ => Err(String::from_utf8_lossy(&err).trim().to_owned()),
+    }
 }
 
 /// What is wrong with `outcome`, whose blocking findings stalled and that
@@ -163,7 +170,7 @@ fn settled_problems(what: &str, outcome: &ReviewOutcome) -> Vec<String> {
 }
 
 /// What is wrong with a review one of whose specialists did not run,
-/// given a ruling on everything it tracks: it must request changes.
+/// given a ruling on everything it tracks.
 fn own_problems(checkout: &Checkout, work: &Path) -> Result<Vec<String>, String> {
     let dir = work.join("own");
     let host = || ResumeHost {
@@ -179,18 +186,23 @@ fn own_problems(checkout: &Checkout, work: &Path) -> Result<Vec<String>, String>
         .collect();
     flags.push(format!("--rulings={}", rule_on(work, &handles)?));
     review_resume::run(&dir, host(), HEAD, &flags)?;
-    let got = outcome(&dir)?;
-    let named = got
+
+    Ok(own_outcome_problems(&outcome(&dir)?))
+}
+
+/// What is wrong with `outcome`, that of a review whose specialist
+/// [`GAP`] did not run, whatever was ruled on: it must request changes
+/// and name that specialist in a blocking finding.
+fn own_outcome_problems(outcome: &ReviewOutcome) -> Vec<String> {
+    let named = outcome
         .findings
         .iter()
         .any(|f| f.severity == BLOCKING && f.body.contains(GAP));
-    if got.verdict == REQUEST_CHANGES_VERDICT && named {
-        return Ok(Vec::new());
+    if outcome.verdict == REQUEST_CHANGES_VERDICT && named {
+        return Vec::new();
     }
 
-    Ok(vec![
-        "a ruling settled an agent that did not run, which no reviewing agent raised".to_owned(),
-    ])
+    vec!["a ruling settled an agent that did not run, which no reviewing agent raised".to_owned()]
 }
 
 /// What is wrong with the review job's text `job`, the scripts its steps
