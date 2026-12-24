@@ -44,8 +44,9 @@ for into; do case "$into" in *.zip) zip=$into ;; esac; done
 "#;
 
 /// A `cargo` that says what `review-run previous verdict` or `previous
-/// settle` said, and for the latter writes the settled review outcome:
-/// given the rulings and a directory holding the outcome as raised.
+/// settle` said, and for the latter writes the review outcome of the
+/// directory `SETTLED` names, or fails when it holds none: given the
+/// rulings and a directory holding the outcome as raised.
 const FAKE_CARGO: &str = r#"#!/bin/sh
 while [ $# -gt 1 ]; do
   case "$1" in
@@ -57,7 +58,7 @@ while [ $# -gt 1 ]; do
 done
 [ "$rulings" = "$RUNNER_TEMP/rulings.json" ] || exit 1
 cmp -s kept/raised.json "$dir/raised.json" || exit 1
-[ "$command" != settle ] || cp settled/outcome.json "$dir/outcome.json" || exit 1
+[ "$command" != settle ] || cp "$SETTLED/outcome.json" "$dir/outcome.json" || exit 1
 cat "$command.txt"
 "#;
 
@@ -114,13 +115,15 @@ fn lay_out(work: &Path, kept: &Path, rulings: &str) -> Result<(), String> {
     write(work, "settle.txt", &settled)
 }
 
-/// Runs the checkout's script in `work` after a comment; returns what it
-/// wrote to the step's outputs and to the job summary.
-fn comment(checkout: &Checkout, work: &Path) -> Result<(String, String), String> {
+/// Runs the checkout's script in `work` after a comment, `previous
+/// settle` writing the review outcome of the directory `settled`; returns
+/// what it wrote to the step's outputs and to the job summary.
+fn comment(checkout: &Checkout, work: &Path, settled: &str) -> Result<(String, String), String> {
     let at = |rel: &str| work.join(rel).display().to_string();
     let env = [
         ("EVENT", "issue_comment"),
         ("HEAD_SHA", HEAD),
+        ("SETTLED", settled),
         ("GITHUB_OUTPUT", &at("outputs.txt")),
         ("GITHUB_STEP_SUMMARY", &at("summary.md")),
     ];
@@ -145,7 +148,7 @@ pub(super) fn reuse_problems(
 ) -> Result<Vec<String>, String> {
     let applied = work.join("applied");
     lay_out(&applied, kept, rulings)?;
-    let (outputs, summary) = comment(checkout, &applied)?;
+    let (outputs, summary) = comment(checkout, &applied, "settled")?;
     if outputs != "run=7\nreused=true\n" {
         return Ok(vec![format!(
             "{REUSES} does not apply the stakeholder's rulings to it: {}",
@@ -158,9 +161,7 @@ pub(super) fn reuse_problems(
 
     let failed = work.join("failed");
     lay_out(&failed, kept, rulings)?;
-    fs::remove_file(failed.join("settled/outcome.json"))
-        .map_err(|e| format!("remove the settled review outcome: {e}"))?;
-    let (outputs, summary) = comment(checkout, &failed)?;
+    let (outputs, summary) = comment(checkout, &failed, "none")?;
     if outputs != "reused=false\n" || !summary.contains(NOT_APPLIED) {
         problems.push(format!(
             "a review outcome the stakeholder's rulings cannot be applied to is reused all the \

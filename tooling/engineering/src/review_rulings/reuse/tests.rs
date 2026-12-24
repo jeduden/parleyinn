@@ -109,3 +109,15 @@ fn a_kept_review_that_cannot_be_weighed_or_settled_is_an_error_saying_why() {
     assert!(err.starts_with("review-run previous: read "), "{err}");
     assert!(err.contains("raised.json"), "{err}");
 }
+
+#[test]
+fn a_checkout_without_the_script_is_an_error_naming_it() {
+    let dir = TempDir::new().unwrap();
+    let (kept, rulings) = kept(dir.path());
+    let checkout = Checkout::new(dir.path());
+
+    let got = reuse_problems(&checkout, &dir.path().join("work"), &kept, (&rulings, 1));
+
+    let err = got.unwrap_err();
+    assert!(err.starts_with(&format!("{SCRIPT} failed: ")), "{err}");
+}
