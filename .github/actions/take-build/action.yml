@@ -1,0 +1,26 @@
+name: Take a shared build
+description: Unpack the target/ a job of this run handed over with pack-build, so cargo compiles nothing again
+inputs:
+  name:
+    description: The artifact's name
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ runner.temp }}/${{ inputs.name }}
+    # Cargo calls a source stale when it is newer than the build, and a
+    # checkout makes every source newer. Both jobs check out the one
+    # commit of this run, so the sources are dated before the build. The
+    # job must set the CARGO_PROFILE_ variables the build was made with:
+    # with others, cargo compiles again, which costs only time.
+    - name: Unpack the build and date the sources before it
+      shell: bash
+      env:
+        ARCHIVE: ${{ runner.temp }}/${{ inputs.name }}/${{ inputs.name }}.tar.zst
+      run: |
+        tar -I zstd -xf "$ARCHIVE"
+        rm "$ARCHIVE"
+        git ls-files -z | xargs -0 touch -h -d 2001-01-01
