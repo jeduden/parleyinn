@@ -148,13 +148,13 @@ pub struct Rounded {
 }
 
 /// The round of the review in `workdir`, `plan` narrowed to it when it is
-/// an interdiff round. A finding of the previous review's `previous` that
-/// `rulings` settled is not open, so it makes no interdiff round; one that
-/// another finding makes carries it, or has it checked again, like any
-/// other, since no agent may read what depends on a ruling (ENG-37).
-/// `after`, when given, says the round follows an interdiff round of this
-/// run, with whether a record did not read in it: a full round, read of
-/// nothing.
+/// an interdiff round. A finding of `previous`, the previous review's,
+/// that `rulings` settled is not open, so it makes no interdiff round.
+/// When an open one makes it, the settled one is still carried or checked
+/// again like the rest: no agent may read what depends on a ruling
+/// (ENG-37). `after`, when given, says the round follows an interdiff
+/// round of this run, with whether a record did not read in it: a full
+/// round, read of nothing.
 ///
 /// # Errors
 ///
@@ -183,7 +183,7 @@ pub fn of(
     let mut mode = chosen.mode;
     let mut nothing = false;
     if let Mode::Interdiff(interdiff) = &mut mode {
-        // Every one of them, whatever a ruling says.
+        // All of them, the settled too: agents read what this writes.
         let found = previous.unwrap_or_default();
         let applied = apply(workdir, plan, interdiff, found, progress)?;
         // A round no specialist is left to run, with no open finding to
