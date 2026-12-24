@@ -632,6 +632,38 @@ fn a_scope_reads_its_values_as_a_quarantine_selector_does_and_says_them() {
 }
 
 #[test]
+fn a_scope_reads_back_from_its_words() {
+    let f = fixture();
+    let (writer, seat) = (f.ingest.writer, f.ingest.seat);
+    for scope in [
+        Scope::run("0d3f-a1/agent-7").unwrap(),
+        Scope::Writer(writer),
+        Scope::Room(f.node.personal_room()),
+        Scope::Author(seat),
+        Scope::before("2026-01-01T00:30:00+01:00").unwrap(),
+        Scope::provenance("web").unwrap(),
+        Scope::provenance("tool_result:Read the file").unwrap(),
+    ] {
+        assert_eq!(Scope::parse(&scope.describe()), Some(scope));
+    }
+    let short = &writer.to_string()[1..];
+    for text in [
+        "",
+        "run",
+        "run a b",
+        "writer w",
+        &format!("room {short}"),
+        &format!("author {short}"),
+        "before soon",
+        "provenance gossip",
+        "since 2026-01-01",
+        &format!("range {writer}:1-2"),
+    ] {
+        assert_eq!(Scope::parse(text), None, "{text}");
+    }
+}
+
+#[test]
 fn a_writer_with_no_events_holds_nothing_to_select() {
     let f = fixture();
     let nobody = WriterId::parse(&"ab".repeat(32)).unwrap();

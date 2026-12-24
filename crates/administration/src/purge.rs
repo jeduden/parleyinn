@@ -394,6 +394,23 @@ impl Scope {
         }
     }
 
+    /// The scope `text` names, as [`describe`](Self::describe) writes it
+    /// into the principal act; none for text that names none.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let (by, value) = text.split_once(' ')?;
+
+        match by {
+            "run" => Self::run(value).ok(),
+            "writer" => WriterId::parse(value).ok().map(Self::Writer),
+            "room" => RoomId::parse(value).ok().map(Self::Room),
+            "author" => SeatId::parse(value).ok().map(Self::Author),
+            "before" => Self::before(value).ok(),
+            "provenance" => Self::provenance(value).ok(),
+            _ => None,
+        }
+    }
+
     /// Whether the scope may erase an event of `kind`: a room or an
     /// author scope takes the principal acts too, their tombstone
     /// keeping their structural fields (ADM-07).
