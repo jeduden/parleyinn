@@ -500,7 +500,9 @@ impl Store {
     }
 
     /// The writers of the seats in `room` that are no device seats, by
-    /// writer id, their certificates unread but for the seat kind.
+    /// writer id, their certificates unread but for the seat kind. A seat
+    /// whose certificate is no JSON is left out: [`Self::device_seats`]
+    /// fails on it.
     ///
     /// # Errors
     ///
@@ -679,7 +681,8 @@ impl Store {
 }
 
 /// Whether a seat's certificate names the device seat kind, or is no JSON
-/// and so may: reading that row then fails, rather than missing it (I6).
+/// and so may: [`Store::device_seats`] then reads that row and fails,
+/// rather than missing it (I6).
 const MAY_BE_DEVICE: &str = "CASE WHEN json_valid(certificate)
     THEN json_extract(certificate, '$.seat_kind') IS 'device' ELSE 1 END";
 
