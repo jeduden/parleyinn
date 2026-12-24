@@ -4,11 +4,13 @@ use std::path::Path;
 use testkit::TempDir;
 
 use super::*;
+use crate::OUTCOME;
 use crate::fake::{self, FakeHost};
 
 mod findings;
 mod interdiff;
 mod leaks;
+mod rulings;
 mod stall;
 mod store;
 
@@ -60,7 +62,7 @@ fn a_review_writes_every_file_the_gate_reads() {
     assert_eq!(
         out,
         "verdict=approve\nround=full\nround_unreadable=0\ndispatched=3\nconsulted=3\nfindings=1\ncost=0.0300\nreused=0\n\
-         store_failed=0\nstalled=0\nover_budget=0\naborted=0\nignored=0\n"
+         store_failed=0\nstalled=0\nover_budget=0\naborted=0\nignored=0\nsettled=0\nrulings_ignored=0\n"
     );
     assert_eq!(err.lines().count(), 3, "{err}");
     let outcome = fs::read_to_string(dir.path().join("review/outcome.json")).unwrap();
@@ -194,7 +196,7 @@ fn a_line_set_aside_as_no_finding_is_listed_beside_the_outcome_counted_and_told(
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert!(out.starts_with("verdict=approve\n"), "{out}");
-    assert!(out.ends_with("\nignored=1\n"), "{out}");
+    assert!(out.contains("\nignored=1\n"), "{out}");
     let ignored: Vec<ReportLine> = serde_json::from_value(read(dir.path(), IGNORED)).unwrap();
     assert_eq!(ignored.len(), 1);
     assert_eq!(ignored[0].agent, "lang-rust");
@@ -232,7 +234,7 @@ fn a_finding_off_its_form_is_read_as_the_finding_it_states_listed_counted_and_to
 
     assert_eq!(code, EXIT_OK, "{err}");
     assert!(out.starts_with("verdict=approve\n"), "{out}");
-    assert!(out.ends_with("\nignored=1\n"), "{out}");
+    assert!(out.contains("\nignored=1\n"), "{out}");
     let ignored: Vec<ReportLine> = serde_json::from_value(read(dir.path(), IGNORED)).unwrap();
     assert_eq!(ignored[0].text, format!("note: read off its form: {near}"));
     assert!(
@@ -695,6 +697,7 @@ fn the_work_directory_alone_takes_the_default_options() {
             summary: None,
             answers: None,
             previous: None,
+            rulings: None,
             round: None,
             max_resumes: crate::stall::MAX_RESUMES,
             credential: None,
@@ -726,6 +729,7 @@ fn the_flags_read_inline_or_as_the_next_argument() {
             "--answers=store",
             "--previous",
             "f.json",
+            "--rulings=r.json",
             "--max-resumes=4",
             "--credential",
             "cred",
@@ -747,6 +751,7 @@ fn the_flags_read_inline_or_as_the_next_argument() {
             summary: Some("s.md".to_owned()),
             answers: Some(("store".to_owned(), true)),
             previous: Some("f.json".to_owned()),
+            rulings: Some("r.json".to_owned()),
             round: None,
             max_resumes: 4,
             credential: Some("cred".to_owned()),

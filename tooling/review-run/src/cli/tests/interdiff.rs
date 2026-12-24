@@ -124,7 +124,11 @@ fn an_interdiff_round_runs_the_changed_files_carries_the_rest_and_never_approves
         .filter(|f| f["path"] == "src/b.rs")
         .map(|f| f["body"].as_str().unwrap())
         .collect();
-    assert_eq!(carried, ["carried: a long line hides a bug"]);
+    let handle = blocking("src/b.rs").fid.handle();
+    assert_eq!(
+        carried,
+        [format!("[{handle}] carried: a long line hides a bug")]
+    );
     let kept = read(dir.path(), crate::findings::FINDINGS);
     assert!(
         kept.as_array()
@@ -180,6 +184,30 @@ fn an_interdiff_round_with_nothing_blocking_is_followed_by_a_full_round_of_the_h
         summary.contains("full round: the interdiff round left no open blocking finding"),
         "{summary}"
     );
+}
+
+#[test]
+fn a_carried_finding_a_ruling_settled_leaves_the_interdiff_round_to_its_full_round() {
+    let dir = workdir();
+    changed(dir.path());
+    let hold = TempDir::new().unwrap();
+    let prior = previous(hold.path(), &["src/b.rs"]);
+    let handle = blocking("src/b.rs").fid.handle();
+    let rulings = hold.path().join("rulings.json");
+    let text = format!(
+        r#"{{"comments": [{{"at": "2026-01-01T00:00:00Z",
+            "body": "ruling: {handle} accepted — it may stand"}}], "refused": 0}}"#
+    );
+    fs::write(&rulings, text).unwrap();
+    let flag = format!("--rulings={}", rulings.display());
+    let host = FakeHost::new(fake::either);
+    let extra = [&prior.0, &prior.1, "--round-ancestor=yes", &flag];
+
+    let (code, out, err) = run_with(&host, dir.path(), &extra);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(out.starts_with("verdict=approve\nround=full\n"), "{out}");
+    assert_eq!(host.agents().len(), 2 + 3, "{err}");
 }
 
 #[test]

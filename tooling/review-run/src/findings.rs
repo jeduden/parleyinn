@@ -8,7 +8,9 @@
 //! the outcome's summary and in `review/findings.md` (I6), and names a
 //! blocking finding kept in [`RULING_REVIEWS`] reviews in a row, its
 //! file unchanged, in a blocking finding of its own: it has stalled and
-//! needs a stakeholder ruling, which no further run gives.
+//! needs a stakeholder ruling, which no further run gives. A ruling names
+//! a finding by its handle, a short form of its identity, and settles it
+//! ([`crate::rulings`]); the kept findings stay as they were found.
 
 pub mod identity;
 
@@ -23,6 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::outcome;
 use crate::plan::Plan;
+use crate::rulings::Rulings;
 use crate::run_id::sha256;
 
 use identity::{Fid, of_finding};
@@ -74,6 +77,12 @@ impl Tracked {
         } else {
             format!("still open (seen {} times)", self.seen_count)
         }
+    }
+
+    /// The handle a ruling names it by, when a ruling can ([`handle_of`]).
+    #[must_use]
+    pub fn handle(&self) -> Option<String> {
+        handle_of(&self.agent, &self.fid)
     }
 }
 
@@ -206,22 +215,26 @@ pub fn track(
 }
 
 /// A blocking finding for each of `tracking`'s kept findings that stayed
-/// blocking in [`RULING_REVIEWS`] reviews in a row, its file unchanged.
+/// blocking in [`RULING_REVIEWS`] reviews in a row, its file unchanged,
+/// each with the handle of the finding that stalled ([`handle_of`]).
 #[must_use]
-pub fn rulings(tracking: &Tracking) -> Vec<Finding> {
+pub fn stalled(tracking: &Tracking) -> Vec<(Option<String>, Finding)> {
     tracking
         .kept
         .iter()
         .filter(|t| t.blocking_streak >= RULING_REVIEWS)
-        .map(|t| Finding {
-            path: t.fid.path.clone(),
-            line: 0,
-            severity: BLOCKING.to_owned(),
-            body: format!(
-                "{RULING}: {} kept this finding blocking in {} reviews in a row with {} \
-                 unchanged, so another run will not settle it: {}",
-                t.agent, t.blocking_streak, t.fid.path, t.body
-            ),
+        .map(|t| {
+            let stall = Finding {
+                path: t.fid.path.clone(),
+                line: 0,
+                severity: BLOCKING.to_owned(),
+                body: format!(
+                    "{RULING}: {} kept this finding blocking in {} reviews in a row with {} \
+                     unchanged, so another run will not settle it: {}",
+                    t.agent, t.blocking_streak, t.fid.path, t.body
+                ),
+            };
+            (t.handle(), stall)
         })
         .collect()
 }
@@ -256,41 +269,55 @@ fn place(t: &Tracked) -> String {
     }
 }
 
-/// The kept and resolved findings, for a person.
+/// The kept and resolved findings, for a person, each by the handle a
+/// ruling names it by, those `rulings` settled apart.
 #[must_use]
-pub fn markdown(tracking: &Tracking) -> String {
+pub fn markdown(tracking: &Tracking, rulings: &Rulings) -> String {
     let mut s = "# Findings across reviews\n\n".to_owned();
     if !tracking.previous {
         s.push_str("No previous review was given, so every finding is new.\n\n");
     }
-    let new: Vec<&Tracked> = tracking.kept.iter().filter(|t| t.seen_count <= 1).collect();
-    let open: Vec<&Tracked> = tracking.kept.iter().filter(|t| t.seen_count > 1).collect();
-    let resolved: Vec<&Tracked> = tracking.resolved.iter().collect();
-    for (heading, list) in [("New", new), ("Still open", open), ("Resolved", resolved)] {
+    let mut lists: [(&str, Vec<String>); 4] = [
+        ("New", Vec::new()),
+        ("Still open", Vec::new()),
+        ("Settled", Vec::new()),
+        ("Resolved", Vec::new()),
+    ];
+    for t in &tracking.kept {
+        let (at, status) = match rulings.on(t.handle().as_deref()) {
+            Some(kind) => (
+                2,
+                format!("settled, {} by a stakeholder ruling", kind.word()),
+            ),
+            None => (usize::from(t.seen_count > 1), t.status()),
+        };
+        lists[at].1.push(noted(t, &status));
+    }
+    for t in &tracking.resolved {
+        lists[3].1.push(noted(t, "resolved"));
+    }
+    for (heading, lines) in lists {
         let _ = writeln!(s, "## {heading}\n");
-        if list.is_empty() {
-            s.push_str("None.\n\n");
-            continue;
+        if lines.is_empty() {
+            s.push_str("None.\n");
         }
-        for t in list {
-            let status = if heading == "Resolved" {
-                "resolved".to_owned()
-            } else {
-                t.status()
-            };
-            let _ = writeln!(
-                s,
-                "- `{}` ({}, {}): {} — {status}",
-                place(t),
-                t.severity,
-                t.agent,
-                t.body,
-            );
-        }
+        s.extend(lines);
         s.push('\n');
     }
 
     s
+}
+
+/// The line `t` has in the notes, what became of it `status`.
+fn noted(t: &Tracked, status: &str) -> String {
+    let handle = t.handle().map_or_else(String::new, |h| format!("[{h}] "));
+    format!(
+        "- {handle}`{}` ({}, {}): {} — {status}\n",
+        place(t),
+        t.severity,
+        t.agent,
+        t.body,
+    )
 }
 
 #[cfg(test)]

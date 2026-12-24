@@ -14,7 +14,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use review_gate::{APPROVE_VERDICT, BLOCKING, Finding, NIT, ReviewOutcome};
+use review_gate::{
+    APPROVE_VERDICT, BLOCKING, Finding, NIT, REQUEST_CHANGES_VERDICT, ReviewOutcome,
+};
 use serde::{Deserialize, Serialize};
 
 /// Where, under the work directory, the review keeps its outcome as
@@ -169,6 +171,46 @@ pub struct Settled {
 }
 
 impl Raised {
+    /// `outcome` as raised, each of its findings with its handle in
+    /// `handles`, in their order, one with none no ruling's to settle;
+    /// each of `stalls` stands beside the finding whose handle it has.
+    #[must_use]
+    pub fn of(
+        mut outcome: ReviewOutcome,
+        handles: Vec<Option<String>>,
+        stalls: Vec<(Option<String>, Finding)>,
+    ) -> Self {
+        let mut rulable: Vec<Rulable> = Vec::new();
+        let mut own = Vec::new();
+        let handles = handles.into_iter().chain(std::iter::repeat(None));
+        for (finding, handle) in std::mem::take(&mut outcome.findings)
+            .into_iter()
+            .zip(handles)
+        {
+            match handle {
+                Some(handle) => rulable.push(Rulable {
+                    handle,
+                    finding,
+                    stalled: None,
+                }),
+                None => own.push(finding),
+            }
+        }
+        for (handle, stall) in stalls {
+            REQUEST_CHANGES_VERDICT.clone_into(&mut outcome.verdict);
+            match rulable
+                .iter_mut()
+                .find(|r| Some(&r.handle) == handle.as_ref())
+            {
+                Some(r) => r.stalled = Some(stall),
+                None => own.push(stall),
+            }
+        }
+        outcome.findings = own;
+
+        Self { outcome, rulable }
+    }
+
     /// Reads an outcome a review kept as raised.
     ///
     /// # Errors

@@ -1,4 +1,4 @@
-use review_gate::{REQUEST_CHANGES_VERDICT, REVIEW_PATH};
+use review_gate::REVIEW_PATH;
 
 use super::*;
 
@@ -217,4 +217,38 @@ fn a_ruling_that_settles_nothing_is_counted_with_why_and_none_of_its_text() {
          1 not in the form of one; 1 naming no finding of this review)\n"
     );
     assert!(!format!("{:?}", got.outcome).contains("secret"));
+}
+
+#[test]
+fn an_outcome_is_raised_with_what_a_ruling_can_settle_apart() {
+    let (a, b) = (finding("a.rs", BLOCKING, "x"), finding("b.rs", NIT, "y"));
+    let own = finding(REVIEW_PATH, BLOCKING, "lang-rust did not run");
+    let late = finding(REVIEW_PATH, BLOCKING, "no handle was given for it");
+    let outcome = ReviewOutcome {
+        verdict: APPROVE_VERDICT.to_owned(),
+        findings: vec![a.clone(), own.clone(), b.clone(), late.clone()],
+        ..ReviewOutcome::default()
+    };
+    let (stall, other) = (
+        finding("a.rs", BLOCKING, "stalled: a"),
+        finding("c.rs", BLOCKING, "stalled: c"),
+    );
+
+    let got = Raised::of(
+        outcome,
+        vec![Some(A.to_owned()), None, Some(B.to_owned())],
+        vec![(Some(A.to_owned()), stall.clone()), (None, other.clone())],
+    );
+
+    assert_eq!(got.outcome.findings, [own, late, other]);
+    assert_eq!(got.outcome.verdict, REQUEST_CHANGES_VERDICT);
+    let kept: Vec<_> = got
+        .rulable
+        .into_iter()
+        .map(|r| (r.handle, r.finding, r.stalled))
+        .collect();
+    assert_eq!(
+        kept,
+        [(A.to_owned(), a, Some(stall)), (B.to_owned(), b, None),]
+    );
 }

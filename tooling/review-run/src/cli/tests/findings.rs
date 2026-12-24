@@ -48,13 +48,16 @@ fn a_review_keeps_its_findings_and_the_next_marks_them() {
     let outcome = read(dir.path(), OUTCOME);
     let summary = outcome["summary"].as_str().unwrap();
     assert!(
-        summary.ends_with(
+        summary.contains(
             " Since the previous review: 1 new, 0 still open and 1 resolved (src/a.rs:3)."
         ),
         "{summary}"
     );
     let notes = fs::read_to_string(dir.path().join(crate::findings::FINDINGS_NOTES)).unwrap();
-    assert!(notes.contains("## Resolved\n\n- `src/a.rs:3`"), "{notes}");
+    assert!(
+        notes.contains("] `src/a.rs:3` (nit, review-code)"),
+        "{notes}"
+    );
 }
 
 #[test]
@@ -84,7 +87,7 @@ fn a_blocking_finding_kept_three_reviews_on_an_unchanged_file_needs_a_stakeholde
     assert!(
         bodies
             .iter()
-            .any(|b| b.starts_with("stalled: needs a stakeholder ruling: review-code")),
+            .any(|b| b.contains("] stalled: needs a stakeholder ruling: review-code")),
         "{bodies:?}"
     );
 }

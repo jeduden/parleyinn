@@ -58,12 +58,15 @@ use crate::previous;
 use crate::reading::{IGNORED, ReportLine};
 use crate::resume::{self, Resume};
 use crate::round;
+use crate::rulings::{self, Rulings};
 use crate::run::{self, AgentRun, Options};
 use crate::run_id::{self, RUN_ID};
 use crate::stall;
 use crate::store::Store;
 use crate::usage::{self, AgentUsage};
-use crate::{ANSWERS, CONSULTED, OUTCOME, USAGE as USAGE_FILE};
+use crate::{ANSWERS, CONSULTED, USAGE as USAGE_FILE};
+
+mod settle;
 
 /// The review was decided and its files written, whatever it decided.
 pub const EXIT_OK: u8 = 0;
@@ -78,7 +81,7 @@ pub const USAGE: &str = "usage: review-run --workdir DIR [--parallel N] [--deadl
 [--head-sha SHA] [--only GAPS --from DIR] [--max-cost-usd USD] [--spent-before USD] \
 [--breaker-fraction N/D] \
 [--answers DIR [--answers-read-only]] [--previous FINDINGS] \
-[--round ROUND --round-ancestor yes|no] [--max-resumes N] [--summary FILE] \
+[--round ROUND --round-ancestor yes|no] [--rulings FILE] [--max-resumes N] [--summary FILE] \
 [--credential DIR]\n\
        review-run answers drop KEY --answers DIR\n\
        review-run usage --workdir DIR --out DIR [--previous USAGE_JSON] [--previous-missing REASON] [--spent-before USD] [--credential DIR]";
@@ -102,6 +105,9 @@ pub struct Args {
     /// The previous review's round record and whether its head is an
     /// ancestor of this head, when given (ENG-47).
     pub round: Option<round::Prior>,
+    /// The comments that rule on a finding, as the workflow collected
+    /// them, when given (ENG-37).
+    pub rulings: Option<String>,
     /// How many resumes in a row may end in the same gap before its
     /// agent is not run again.
     pub max_resumes: u32,
@@ -206,6 +212,8 @@ struct Prepared {
     resume: Option<Resume>,
     /// The previous review's kept findings, when given.
     previous: Option<Vec<Tracked>>,
+    /// The stakeholder's rulings; none when none were given.
+    rulings: Rulings,
     max_resumes: u32,
     /// What kind of round this is (ENG-47).
     mode: Mode,
@@ -242,6 +250,7 @@ fn prepare(
         }
         None => None,
     };
+    let rulings = settle::read(args.rulings.as_deref())?;
     let (prior, prev) = (args.round.as_ref(), previous.as_deref());
     let rounded = round::of(workdir, prior, &mut plan, prev, after, progress)?;
     let round::Rounded {
@@ -296,6 +305,7 @@ fn prepare(
         id,
         resume,
         previous,
+        rulings,
         max_resumes: args.max_resumes,
         mode,
         now,
@@ -459,13 +469,8 @@ fn record(
         &not_reviewed,
         p.resume.as_ref().map_or(&[][..], |r| r.stalls.as_slice()),
     );
-    let stalled = stall::amend(&mut outcome, &stalls, p.max_resumes)
-        + follow(written, p, &mut outcome, &weighings)?;
-    let open_blocking = outcome
-        .findings
-        .iter()
-        .filter(|f| f.severity == review_gate::BLOCKING)
-        .count();
+    let stuck = stall::amend(&mut outcome, &stalls, p.max_resumes);
+    let raised = settle::follow(written, p, outcome, &weighings)?;
     let round_kept = keep_round(written, p, not_reviewed.is_empty(), progress)?;
     written.json::<Vec<stall::Stall>>(stall::STALLS, &stalls)?;
     let reused = runs.iter().filter(|r| r.reused).count();
@@ -482,11 +487,8 @@ fn record(
         add_to_summary_scrubbed(path, &p.mode.summary(), written, progress);
     }
     // The outcome goes last, so a leak any file above held is in it.
-    let leaked = written.leaks.load(Ordering::SeqCst);
-    if leaked > 0 {
-        leak::fail_closed(&mut outcome, leaked);
-    }
-    written.json(OUTCOME, &outcome)?;
+    let settled = settle::write(written, raised, &p.rulings)?;
+    let outcome = &settled.outcome;
     if let Some(resume) = &p.resume {
         progress(&resumed_line(resume, runs));
     }
@@ -498,8 +500,8 @@ fn record(
 
     let outputs = format!(
         "verdict={}\nround={}\nround_unreadable={}\ndispatched={}\nconsulted={}\nfindings={}\ncost={:.4}\nreused={reused}\n\
-         store_failed={store_failed}\nstalled={stalled}\nover_budget={}\naborted={}\n\
-         ignored={}\n",
+         store_failed={store_failed}\nstalled={}\nover_budget={}\naborted={}\n\
+         ignored={}\n{}",
         outcome.verdict,
         p.mode.name(),
         usize::from(p.unreadable || !round_kept),
@@ -507,14 +509,16 @@ fn record(
         consulted.len(),
         outcome.findings.len(),
         usage::total(&usage),
+        stuck + settled.stalled,
         held.0,
         held.1,
         ignored.len(),
+        settled.lines(),
     );
 
     Ok(Done {
         outputs,
-        open_blocking,
+        open_blocking: rulings::open_blocking(outcome),
         charged: usage::charged(runs) + p.earlier,
     })
 }
@@ -723,47 +727,6 @@ fn resumed(
     Ok(plan_of)
 }
 
-/// Tracks `outcome`'s findings, `weighings` holding each generalist's,
-/// beside the previous review's when `p` has them: writes them to
-/// [`findings::FINDINGS`] and [`findings::FINDINGS_NOTES`] in `workdir`,
-/// adds what changed to the summary, and a blocking finding for each
-/// that needs a stakeholder ruling, so the review requests changes;
-/// returns how many do.
-///
-/// # Errors
-///
-/// Fails when the findings cannot be written.
-fn follow(
-    written: &Written,
-    p: &Prepared,
-    outcome: &mut review_gate::ReviewOutcome,
-    weighings: &std::collections::BTreeMap<String, String>,
-) -> Result<usize, String> {
-    let found = findings::attributed(&outcome.findings, weighings, &p.plan);
-    let run = p.id.head.as_deref().unwrap_or("unknown head");
-    let mut tracking = findings::track(&found, p.previous.as_deref(), run, &|path| {
-        findings::cited(written.workdir, path)
-    });
-    if let Some(i) = p.mode.interdiff() {
-        interdiff::carry(
-            &mut tracking,
-            outcome,
-            p.previous.as_deref().unwrap_or_default(),
-            i,
-        );
-    }
-    let rulings = findings::rulings(&tracking);
-    outcome.summary.push_str(&findings::summary(&tracking));
-    if !rulings.is_empty() {
-        outcome.verdict = review_gate::REQUEST_CHANGES_VERDICT.to_owned();
-        outcome.findings.extend(rulings.iter().cloned());
-    }
-    written.json(findings::FINDINGS, &tracking.kept)?;
-    written.text(findings::FINDINGS_NOTES, &findings::markdown(&tracking))?;
-
-    Ok(rulings.len())
-}
-
 /// The summary's sentence naming each agent whose answer the answer
 /// store held, in plan order; none when none was.
 fn from_store_line(runs: &[AgentRun]) -> Option<String> {
@@ -827,7 +790,7 @@ impl Written<'_> {
 }
 
 /// The flags that take a value.
-const FLAGS: [&str; 16] = [
+const FLAGS: [&str; 17] = [
     "workdir",
     "parallel",
     "deadline",
@@ -842,6 +805,7 @@ const FLAGS: [&str; 16] = [
     "previous",
     "round",
     "round-ancestor",
+    "rulings",
     "max-resumes",
     "credential",
 ];
@@ -855,7 +819,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let (mut head, mut only, mut from, mut summary, mut credential) =
         (None, None, None, None, None);
     let (mut answers, mut read_only, mut previous) = (None, false, None);
-    let (mut round, mut ancestor) = (None, None);
+    let (mut round, mut ancestor, mut rulings) = (None, None, None);
     let mut max_resumes = stall::MAX_RESUMES;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -892,6 +856,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "previous" => previous = Some(value),
             "round" => round = Some(value),
             "round-ancestor" => ancestor = Some(yes_or_no(name, &value)?),
+            "rulings" => rulings = Some(value),
             "max-resumes" => max_resumes = positive(name, &value)?,
             "credential" => credential = Some(value),
             _ => summary = Some(value),
@@ -922,6 +887,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         answers: answers.map(|dir| (dir, read_only)),
         previous,
         round,
+        rulings,
         max_resumes,
         credential,
     })

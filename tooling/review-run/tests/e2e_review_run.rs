@@ -373,7 +373,7 @@ fn the_gate_approves_what_the_run_wrote() {
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
         "verdict=approve\nround=full\nround_unreadable=0\ndispatched=5\nconsulted=5\nfindings=1\ncost=0.1300\nreused=0\n\
-         store_failed=0\nstalled=0\nover_budget=0\naborted=0\nignored=0\n"
+         store_failed=0\nstalled=0\nover_budget=0\naborted=0\nignored=0\nsettled=0\nrulings_ignored=0\n"
     );
     assert_eq!(stderr.lines().count(), 5, "{stderr}");
     for name in ["lang-rust", "review-security"] {
@@ -878,7 +878,7 @@ fn a_mass_failure_of_the_specialists_starts_no_generalist_and_names_the_abort() 
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(0), "{stdout}");
     assert!(stdout.starts_with("verdict=request_changes\n"), "{stdout}");
-    assert!(stdout.ends_with("aborted=2\nignored=0\n"), "{stdout}");
+    assert!(stdout.contains("\naborted=2\nignored=0\n"), "{stdout}");
     for name in ["review-code", "review-security"] {
         assert!(
             !dir.join(format!("review/logs/{name}.jsonl")).exists(),

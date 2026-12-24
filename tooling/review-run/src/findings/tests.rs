@@ -46,7 +46,7 @@ fn a_first_review_keeps_every_finding_new_once() {
     assert_eq!(a.file.as_deref(), Some("f"));
     assert_eq!(t.kept[1].blocking_streak, 0);
     assert_eq!(summary(&t), "");
-    assert!(markdown(&t).contains("No previous review was given"));
+    assert!(markdown(&t, &Rulings::default()).contains("No previous review was given"));
 }
 
 #[test]
@@ -80,20 +80,32 @@ fn a_later_review_marks_each_finding_new_still_open_or_resolved() {
         summary(&t),
         " Since the previous review: 1 new, 1 still open and 1 resolved (c.rs:3 (I9))."
     );
-    let notes = markdown(&t);
+    let notes = markdown(&t, &Rulings::default());
+    let handle = |at: usize| t.kept[at].fid.handle();
     for want in [
-        "## New\n\n- `b.rs:3` (nit, review-code): y — new\n",
-        "## Still open\n\n- `a.rs:3 (I2)` (blocking, review-code): x — I2 — still open (seen 2 times)\n",
-        "## Resolved\n\n- `c.rs:3 (I9)` (nit, review-code): z — I9 — resolved\n",
+        format!(
+            "## New\n\n- [{}] `b.rs:3` (nit, review-code): y — new\n",
+            handle(1)
+        ),
+        format!(
+            "## Still open\n\n- [{}] `a.rs:3 (I2)` (blocking, review-code): x — I2 — still open \
+             (seen 2 times)\n",
+            handle(0)
+        ),
+        "## Settled\n\nNone.\n".to_owned(),
+        format!(
+            "## Resolved\n\n- [{}] `c.rs:3 (I9)` (nit, review-code): z — I9 — resolved\n",
+            t.resolved[0].fid.handle()
+        ),
     ] {
-        assert!(notes.contains(want), "{want}\n{notes}");
+        assert!(notes.contains(&want), "{want}\n{notes}");
     }
     let none = track(&[], Some(&[]), "h3", &same("f"));
     assert_eq!(
         summary(&none),
         " Since the previous review: 0 new, 0 still open and 0 resolved."
     );
-    assert!(markdown(&none).contains("## New\n\nNone.\n"));
+    assert!(markdown(&none, &Rulings::default()).contains("## New\n\nNone.\n"));
 }
 
 #[test]
@@ -104,13 +116,19 @@ fn a_blocking_finding_kept_three_reviews_in_a_row_on_an_unchanged_file_needs_a_r
     for run in ["h1", "h2", "h3"] {
         let t = track(&found, previous.as_deref(), run, &same("f"));
         streaks.push(t.kept[0].blocking_streak);
-        assert_eq!(rulings(&t).is_empty(), run != "h3", "{run}");
+        assert_eq!(stalled(&t).is_empty(), run != "h3", "{run}");
         previous = Some(t.kept);
     }
     assert_eq!(streaks, [1, 2, RULING_REVIEWS]);
 
     let t = track(&found, previous.as_deref(), "h4", &same("f"));
-    let ruled = rulings(&t);
+    let ruled: Vec<Finding> = stalled(&t)
+        .into_iter()
+        .map(|(handle, f)| {
+            assert_eq!(handle, Some(t.kept[0].fid.handle()));
+            f
+        })
+        .collect();
     assert_eq!(ruled.len(), 1);
     assert_eq!(ruled[0].severity, BLOCKING);
     assert_eq!(ruled[0].path, "a.rs");
@@ -150,7 +168,7 @@ fn a_changed_file_a_nit_or_an_unreadable_file_starts_the_streak_again() {
         &same("f"),
     );
     assert_eq!(nit.kept[0].blocking_streak, 0);
-    assert!(rulings(&nit).is_empty());
+    assert!(stalled(&nit).is_empty());
 }
 
 #[test]
@@ -242,4 +260,56 @@ fn only_a_finding_a_reviewing_agent_raised_has_a_handle() {
         let own = of_finding(&finding(path, BLOCKING, "lang-rust did not run").0);
         assert_eq!(handle_of("review-code", &own), None, "{path}");
     }
+}
+
+#[test]
+fn a_finding_a_ruling_names_is_noted_settled_and_one_of_the_review_s_own_has_no_handle() {
+    let own = (
+        finding("review/", BLOCKING, "lang-rust did not run").0,
+        REVIEW_RUN.to_owned(),
+    );
+    let t = track(
+        &[finding("a.rs", BLOCKING, "x — I2"), own],
+        None,
+        "h1",
+        &same("f"),
+    );
+    let handle = t.kept[0].fid.handle();
+    let rulings = Rulings::parse(&format!(
+        r#"{{"comments": [{{"at": "2026-01-01T00:00:00Z",
+            "body": "ruling: {handle} rejected — wrong"}}], "refused": 0}}"#
+    ))
+    .unwrap();
+
+    let notes = markdown(&t, &rulings);
+
+    for want in [
+        "## New\n\n- `review/:3` (blocking, review-run): lang-rust did not run — new\n".to_owned(),
+        format!(
+            "## Settled\n\n- [{handle}] `a.rs:3 (I2)` (blocking, review-code): x — I2 — settled, \
+             rejected by a stakeholder ruling\n"
+        ),
+    ] {
+        assert!(notes.contains(&want), "{want}\n{notes}");
+    }
+}
+
+#[test]
+fn a_fixed_finding_that_returns_is_reopened_as_new() {
+    let found = [finding("a.rs", BLOCKING, "x — I2")];
+    let first = track(&found, None, "h1", &same("f")).kept;
+    let second = track(&found, Some(&first), "h2", &same("f")).kept;
+    let fixed = track(&[], Some(&second), "h3", &same("g"));
+    assert_eq!(fixed.resolved.len(), 1);
+
+    let back = track(&found, Some(&fixed.kept), "h4", &same("f"));
+
+    let t = &back.kept[0];
+    assert_eq!(
+        (t.status(), t.severity.as_str()),
+        ("new".to_owned(), BLOCKING)
+    );
+    assert_eq!((t.blocking_streak, t.first_seen_run.as_str()), (1, "h4"));
+    // Its handle is the one it had, so a ruling made then still names it.
+    assert_eq!(t.fid.handle(), second[0].fid.handle());
 }
