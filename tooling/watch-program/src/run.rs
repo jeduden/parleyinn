@@ -190,7 +190,7 @@ fn running_in(stat: &str, group: u32) -> bool {
 /// Kills every process of the group `group`. The standard library
 /// signals no group, so `kill` does. The signal goes first, as `-KILL`:
 /// procps 4.0.4 takes the first word that looks like a signal for one,
-/// and the `-20` of a small group does.
+/// and the `-20` of group 20 does.
 fn kill_group(group: u32) -> io::Result<()> {
     let kill = Command::new("kill")
         .args(["-KILL", "--", &format!("-{group}")])

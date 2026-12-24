@@ -37,7 +37,8 @@ const CLOSE: &str = "for f in /proc/$$/fd/*; do n=${f##*/}; \
 [ \"$n\" -gt 2 ] && eval \"exec $n>&-\"; done\n";
 
 /// Runs `check` in a PID namespace of its own, where ids are small,
-/// restricted to the input list [`listed`] kept. `options` go to `unshare`.
+/// restricted to the input list of the report [`listed`] kept. `options`
+/// go to `unshare`.
 fn in_a_pid_namespace(world: &World, options: &str, check: &str) -> Watched {
     let earlier = world.path("earlier.json");
     let arguments = world.args(&["--restrict-to", &earlier], &["sh", "-c", check]);
@@ -116,7 +117,7 @@ fn a_wrong_command_line_ends_with_status_2() {
 #[test]
 fn a_process_left_behind_under_a_small_id_is_stopped() {
     let world = World::new();
-    // An input list that can start `sleep`.
+    // An input list that names `sleep`.
     listed(&world, "sleep 0");
 
     let check = "sleep 60 >/dev/null 2>&1 & exit 0";

@@ -171,7 +171,7 @@ fn a_check_that_changes_a_file_of_its_input_list_is_not_stored() {
 #[test]
 fn a_process_left_behind_is_stopped_and_not_stored() {
     let world = World::new();
-    // An input list that can start `sleep`.
+    // An input list that names `sleep`.
     listed(&world, "sleep 0");
 
     leaves_behind(&world, "sleep 300");

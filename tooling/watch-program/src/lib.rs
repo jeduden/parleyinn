@@ -61,11 +61,11 @@
 //! the whole lock the check does not run, and no check runs on a report
 //! that is missing, unreadable or not `complete`. Nor does one run where
 //! `/proc` shows another PID namespace's ids, which would hide a process
-//! left behind. The report it writes
-//! holds `command`, `environment`, `complete` and `not_stored`, and no
-//! file. No pass of it is stored when it failed, was killed or timed out,
-//! was handed a descriptor above 2, left a process of its group behind
-//! (one that left the group is not seen), when a file of the input list
+//! left behind. The report of a restricted check holds `command`,
+//! `environment`, `complete` and `not_stored`, and no file. No pass of
+//! such a check is stored when it failed, was killed or timed out, was
+//! handed a descriptor above 2, left a process of its group behind (one
+//! that left the group is not seen), when a file of the input list
 //! changed while it ran, or when the build folder held a build. A command
 //! whose own program the input list does not name ends with 126; one the
 //! check starts later only fails to start. The lock refuses no name
@@ -259,8 +259,8 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     /// Makes one under a name nothing holds yet. Another run may have the
-    /// same id, because each PID namespace counts its own, and a killed
-    /// one leaves its folder behind.
+    /// same process id, because each PID namespace counts its own, and a
+    /// killed one leaves its folder behind.
     fn new(temp: &Path) -> io::Result<Self> {
         let mut number: u64 = 0;
         loop {
