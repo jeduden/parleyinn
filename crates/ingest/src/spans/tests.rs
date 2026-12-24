@@ -155,14 +155,25 @@ fn a_subagent_start_and_each_report_start_a_span() {
 
 #[test]
 fn a_line_only_a_run_end_names_starts_no_span() {
-    let logs = reported_and_continued();
+    let [main] = reported_and_continued();
+    let logs = [main, log(2, vec![reply(Some("a"), 1)])];
     let end = RunEnd {
         last: at(2, 1),
         cause: Cause::BackgroundEnd,
         ended_by: Some(at(1, 6)),
     };
+    let spans = |ends: &[RunEnd]| {
+        let mut spans = derive(&logs, ends);
+        let last = spans.pop().unwrap();
+        (spans, (last.writer, last.closed))
+    };
 
-    assert_eq!(derive(&logs, &[end]), derive(&logs, &[]));
+    let (main_run_s, a_s) = spans(&[]);
+
+    assert_eq!(main_run_s.last().map(|s| s.to.get()), Some(6));
+    assert_eq!(a_s, (writer(2), false));
+    // The run end closes the span of `a`, and splits none at line 6.
+    assert_eq!(spans(&[end]), (main_run_s, (writer(2), true)));
 }
 
 #[test]
