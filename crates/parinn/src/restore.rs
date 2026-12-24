@@ -187,12 +187,13 @@ fn tokens(value: Option<&configuration::Value>) -> u64 {
     }
 }
 
-/// The answer at `at`: a restore block of the node's qualifying pins
-/// within the pin budget `sources` and the acts set, and the recall
-/// hint, measured against the restore block limit (INJ-07). After a compaction the hint stands even without any
-/// pin (INJ-01); at a start or on a prompt only once the personal room
-/// has history, and with neither there is no block (INJ-02). A record
-/// that does not read is an error naming what failed.
+/// The answer at `at`: a restore block of the node's qualifying pins,
+/// each by its newest version no quarantine excludes (PIN-10), within the
+/// pin budget `sources` and the acts set, and the recall hint, measured
+/// against the restore block limit (INJ-07). After a compaction the hint
+/// stands even without any pin (INJ-01); at a start or on a prompt only
+/// once the personal room has history, and with neither there is no block
+/// (INJ-02). A record that does not read is an error naming what failed.
 pub(crate) fn build(
     store: &Store,
     node: &Node,
@@ -207,7 +208,8 @@ pub(crate) fn build(
         seated: &seated,
         max_model_tokens: limit(&in_force, "pin_budget.max_model_tokens"),
     };
-    let pins = pin_lines(&pin::pins(&acts), &budget);
+    let qualifying = pin::qualifying(store, node, &acts).map_err(RestoreError::Acts)?;
+    let pins = pin_lines(&qualifying, &budget);
     let hint = at == At::Compaction || has_history(store, node).map_err(RestoreError::Store)?;
 
     let block = block_of(&pins, hint);

@@ -18,7 +18,7 @@
 //! it; unset or empty keeps every case.
 //! `DRIFT_TARGET_DIR` names a directory the build target lives in
 //! instead of the work directory's sibling, so CI restores it between
-//! runs and a shard compiles no dependency again. `DRIFT_WORK_DIR`
+//! runs and a shard compiles only what it lacks. `DRIFT_WORK_DIR`
 //! names the work directory instead of a temporary one; the suite
 //! replaces whatever it holds. rustc reuses an incremental build only
 //! from the directory it was made in, so CI keeps the copy at one path

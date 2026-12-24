@@ -982,6 +982,7 @@ mod part5;
 mod part6;
 #[cfg(unix)]
 mod part7;
+mod payload_threshold;
 #[cfg(unix)]
 mod refused_segments;
 mod refused_stores;
@@ -989,4 +990,4 @@ pub(crate) mod unread_acts;
 
 pub(crate) use part2::{audited, junk_store, owner_only_dirs};
 pub(crate) use part3::{log_with, logged_lines, recorded};
-pub(crate) use part4::{audit_text, break_audit_chain};
+pub(crate) use part4::{audit_text, break_audit_chain, break_the_audit_log};

@@ -827,20 +827,24 @@ fn a_segment_digest_covers_its_range_version_and_hashes() {
     assert_ne!(store.segment_digest(&segments[0]).unwrap(), digest);
 }
 
+/// REC-09: once, whether its content is held inline or in the payload
+/// store.
 #[test]
 fn an_event_is_appended_once() {
-    let dir = TempDir::new().unwrap();
-    let mut store = open(&dir);
-    let event = new_events(1).remove(0);
-    let content = event.content.clone();
-    let same = |held: &serde_json::Value| *held == content;
+    for threshold in [DEFAULT_PAYLOAD_THRESHOLD, 1] {
+        let dir = TempDir::new().unwrap();
+        let mut store = open(&dir).with_payload_threshold(threshold);
+        let event = new_events(1).remove(0);
+        let content = event.content.clone();
+        let same = |held: &serde_json::Value| *held == content;
 
-    let first = store.append_once(writer(1), event.clone(), &same).unwrap();
-    let second = store.append_once(writer(1), event, &same).unwrap();
+        let first = store.append_once(writer(1), event.clone(), &same).unwrap();
+        let second = store.append_once(writer(1), event, &same).unwrap();
 
-    assert_eq!(first, Some(Address::new(writer(1), Seq::FIRST)));
-    assert_eq!(second, None);
-    assert_eq!(store.log(writer(1)).unwrap().len(), 1);
+        assert_eq!(first, Some(Address::new(writer(1), Seq::FIRST)));
+        assert_eq!(second, None, "threshold {threshold}");
+        assert_eq!(store.log(writer(1)).unwrap().len(), 1);
+    }
 }
 
 #[test]
@@ -881,9 +885,15 @@ fn an_append_once_fails_on_a_held_row_that_does_not_parse() {
 
 #[test]
 fn a_look_for_a_held_event_fails_on_a_store_that_cannot_be_read() {
-    let empty = rusqlite::Connection::open_in_memory().unwrap();
+    let dir = TempDir::new().unwrap();
+    let store = open(&dir);
+    store
+        .conn
+        .execute_batch("ALTER TABLE events RENAME TO gone")
+        .unwrap();
 
-    let err = crate::index_and_seats::holds(&empty, writer(1), EventKind::UnparsedLine, &|_| true)
+    let err = store
+        .holds_event(writer(1), EventKind::UnparsedLine, &|_| true)
         .unwrap_err();
 
     assert!(matches!(err, StoreError::Sqlite(_)), "{err}");
