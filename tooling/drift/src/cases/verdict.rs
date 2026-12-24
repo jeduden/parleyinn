@@ -9,9 +9,29 @@ use crate::{Case, Check, Injection, cargo_lib_test};
 /// reused for a head that moved, under a dispatch that changed or from a
 /// review that left a gap, agents that run although one is reused, a
 /// review that keeps nothing to reuse, and a comment that cancels the
-/// review it waits for.
+/// review it waits for; and, of the evaluation beside it, one kept
+/// across a consent that changed the plan (ENG-32).
 pub(super) fn review_verdict_cases() -> Vec<Case> {
-    [weighing_cases(), wiring_cases()].concat()
+    [
+        weighing_cases(),
+        wiring_cases(),
+        vec![kept_evaluation_case()],
+    ]
+    .concat()
+}
+
+/// An earlier evaluation kept whatever plan its cases were decided under.
+fn kept_evaluation_case() -> Case {
+    case(
+        "an evaluation kept across a consent that changed the plan",
+        "ENG-32",
+        Injection::replace("scripts/review-eval-read-plan.sh", "'. == $plan'", "true"),
+        cargo_lib_test(
+            "engineering",
+            "review_kept_evaluation::tests::the_checkout_s_review_keeps_an_evaluation_only_under_an_equal_plan",
+        ),
+        "from before a consent that changed the plan keeps it",
+    )
 }
 
 /// The engineering check of the checkout's `previous verdict`.

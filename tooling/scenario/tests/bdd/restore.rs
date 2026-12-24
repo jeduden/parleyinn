@@ -20,7 +20,7 @@ use crate::World;
 use crate::administration::configure;
 use crate::live::{lines_read, store, wait_until};
 use crate::record::{last_run, run_core, run_core_at_terminal, run_core_with};
-use crate::record_hooks::{prompt_submit, session_path, session_start};
+use crate::record_hooks::{prompt_submit, run_hook_in_a_harness, session_path, session_start};
 use crate::record_live::{live, serve};
 
 /// The harness session the hook runs for, when no step names a transcript.
@@ -156,15 +156,15 @@ fn nothing_public_builds_or_changes(w: &mut World) -> Result<(), String> {
 fn built_from_trusted_sources(w: &mut World) -> Result<(), String> {
     construction_problems()?;
     // The check holds each construction to the four constructors; the
-    // pin's takes a pin only once it qualifies.
+    // pin's asks again whether the pin's type restores (PIN-06).
     let pin = steps(w)
         .code
         .split_once("fn pin(pin: &Pin) -> Option<Self> {")
         .and_then(|(_, rest)| rest.split_once("\n    }"))
         .ok_or("TrustedText has no pin constructor")?
         .0;
-    if !pin.contains("pin.qualifies()") {
-        return Err("the pin constructor does not ask whether the pin qualifies".to_owned());
+    if !pin.contains("pin::restores(&pin.pin_type)") {
+        return Err("the pin constructor does not ask whether the pin's type restores".to_owned());
     }
     Ok(())
 }
@@ -189,7 +189,7 @@ fn builder_takes_trusted_text(w: &mut World) -> Result<(), String> {
 }
 
 /// The restore block of the pin lines `pins`, byte for byte.
-fn expected(pins: &[&str]) -> String {
+pub(crate) fn expected(pins: &[&str]) -> String {
     let mut lines = vec!["<parinn-restore v=\"1\">".to_owned()];
     if !pins.is_empty() {
         lines.push("Pins your principal set, restored verbatim:".to_owned());
@@ -201,16 +201,11 @@ fn expected(pins: &[&str]) -> String {
     lines.join("\n")
 }
 
-/// The restore block the `SessionStart` hook returns for a session of
-/// the run that began as `source`.
-fn restore_block_of(w: &mut World, source: &str) -> Result<String, String> {
-    let input = session_start(w, RUN, source)?.to_string();
-    run_core_with(
-        w,
-        &["hook", "SessionStart"],
-        Some(input.as_bytes()),
-        &[("PARINN_TEST_HOOK_BUDGET_MS", "20000")],
-    )?;
+/// The restore block the `SessionStart` hook returns for a harness session
+/// of the run that began as `source`.
+pub(crate) fn restore_block_of(w: &mut World, source: &str) -> Result<String, String> {
+    let input = session_start(w, RUN, source)?;
+    run_hook_in_a_harness(w, "SessionStart", &input)?;
     let out = last_run(w)?;
     if !out.status.success() {
         return Err(format!("the hook exited {}", out.status));

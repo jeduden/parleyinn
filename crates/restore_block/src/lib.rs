@@ -65,12 +65,12 @@ impl TrustedText {
         Self(text.to_owned())
     }
 
-    /// A pin's line: none unless the pin qualifies and its text passes
-    /// the pin bounds again as it is read, so no restore delimiter is in
-    /// it. The text is verbatim (I3).
+    /// A pin's line: none unless the pin's type restores and its text
+    /// passes the pin bounds again as it is read, so no restore delimiter
+    /// is in it. The text is verbatim (I3).
     #[must_use]
     fn pin(pin: &Pin) -> Option<Self> {
-        (pin.qualifies() && pin::check_text(&pin.text).is_ok())
+        (pin::restores(&pin.pin_type) && pin::check_text(&pin.text).is_ok())
             .then(|| Self(format!("- [{}] {}", pin.pin_type, pin.text)))
     }
 
@@ -157,7 +157,7 @@ pub struct PinLines {
     pub refused: usize,
 }
 
-/// The lines of the qualifying pins of `pins` within `budget` (PIN-08).
+/// The lines of `pins`, the node's qualifying pins, within `budget` (PIN-08).
 /// The pins of the rooms the run has had a seat in go first, then those
 /// of other rooms; within each, intents, then lower pin priority numbers, then creating
 /// addresses. A pin whose estimate does not fit what is left of the
@@ -166,7 +166,7 @@ pub struct PinLines {
 #[must_use]
 pub fn pin_lines(pins: &[Pin], budget: &PinBudget<'_>) -> PinLines {
     let seated: Vec<String> = budget.seated.iter().map(ToString::to_string).collect();
-    let mut ordered: Vec<&Pin> = pins.iter().filter(|p| p.qualifies()).collect();
+    let mut ordered: Vec<&Pin> = pins.iter().filter(|p| pin::restores(&p.pin_type)).collect();
     ordered.sort_by_key(|p| {
         (
             !seated.contains(&p.room),

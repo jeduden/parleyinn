@@ -50,8 +50,7 @@ lock containing mutable state).
 All I/O MUST go through traits injectable in tests.
 Every blocking operation MUST take a deadline, carried directly or by a
 cancellation signal that a deadline fires.
-Code that computes derived artifacts MUST NOT read the wall clock or randomness
-(I10).
+Code computing derived artifacts MUST read no wall clock or randomness (I10).
 
 ### ENG-04
 
@@ -162,8 +161,7 @@ It MUST fail on any socket outside the boundary the register assigns (SEC-19).
 - Pri: P1
 - Ver: A
 
-Mutation testing SHOULD run on security-sensitive crates with a mutation score ≥
-70%.
+Mutation testing SHOULD run on security-sensitive crates and score at least 70%.
 
 ### ENG-14
 
@@ -308,9 +306,8 @@ without being a crate (SQLite, the Rust standard library, the musl C library and
 any other runtime a target links statically), deterministically: the same
 lockfile yields the same bytes, in a sorted order, with no timestamp, host path
 or randomness.
-CI MUST regenerate every target's file and fail a pull request when any
-committed file differs, so the change that adds a dependency also regenerates
-them.
+CI MUST regenerate every target's file and fail a pull request when a committed
+file differs, so the change that adds a dependency also regenerates them.
 A test per target MUST prove the build embeds that target's own file, by
 comparing the embedded text with that target's committed file and by the
 committed files of any two targets whose linked crates differ differing in

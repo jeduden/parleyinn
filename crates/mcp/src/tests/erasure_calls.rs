@@ -5,7 +5,7 @@
 
 use super::recall_calls::device;
 use super::*;
-use administration::act::{self, Act};
+use administration::act::{self, Act, Class};
 use administration::purge::{self, Planned, Reason};
 use administration::quarantine::Selector;
 use record::id::{Address, Seq};
@@ -56,6 +56,7 @@ fn quarantine(f: &Fixture, first: u64, last: u64) {
     let add = Act::QuarantineAdd {
         selector,
         reason: "suspect".to_owned(),
+        class: Class::Cut,
     };
     act::record(&mut store, &node, &add, &mut OsEntropy).unwrap();
 }
@@ -158,6 +159,7 @@ fn a_quarantine_holds_back_events_recorded_after_it_and_its_release_gives_them_b
         let add = Act::QuarantineAdd {
             selector: selector.clone(),
             reason: "the whole writer".to_owned(),
+            class: Class::Cut,
         };
         act::record(&mut store, &node, &add, &mut OsEntropy).unwrap();
     }
