@@ -60,8 +60,8 @@ impl Class {
 }
 
 /// The class of the act named `name`: a principal act no requirement
-/// names is widening (OWN-11). A quarantine is widening until it states
-/// its class, which its name alone does not tell (SEC-12).
+/// names is widening (OWN-11), and so is a quarantine by its name alone:
+/// what it removes decides its class, which the act states (SEC-12).
 #[must_use]
 pub fn class_of(name: &str) -> Class {
     match name {
