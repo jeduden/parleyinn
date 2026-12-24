@@ -388,7 +388,9 @@ impl Selector {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Active {
     pub selector: Selector,
-    /// The seq of the act in the device seat's writer.
+    /// The device seat's writer, whose log holds the act.
+    pub writer: WriterId,
+    /// The seq of the act in that log.
     pub act: Seq,
     pub reason: String,
 }
@@ -475,6 +477,7 @@ impl QuarantineSet {
                 match act["act"].as_str() {
                     Some(ADD) => active.push(Active {
                         selector,
+                        writer: *device,
                         act: seq,
                         reason: act["reason"].as_str().unwrap_or_default().to_owned(),
                     }),
