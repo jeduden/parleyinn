@@ -355,8 +355,8 @@ fn a_purge_or_a_quarantine_taken_since_the_plan_stops_it() {
 
         assert_eq!(
             stopped.unwrap_err().to_string(),
-            "a purge or quarantine act taken here since the backup restore was planned refuses \
-             it: run it again"
+            "a purge or quarantine act taken here since it was planned refuses this backup \
+             restore: run parinn backup restore again"
         );
         assert_eq!(whole(&a.store), before);
         assert_eq!(refused(a.plan(&copy)).len(), 1);

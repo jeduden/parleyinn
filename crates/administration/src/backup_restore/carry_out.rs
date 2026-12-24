@@ -16,7 +16,7 @@ use crate::verify::{VerifyError, verify};
 
 /// Why a plan is not carried out that a purge or a quarantine act taken
 /// here since would refuse.
-const ACTED: &str = "a purge or quarantine act taken here since the backup restore was planned refuses it: run it again";
+const ACTED: &str = "a purge or quarantine act taken here since it was planned refuses this backup restore: run parinn backup restore again";
 
 /// What a backup restore recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]

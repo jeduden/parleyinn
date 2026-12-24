@@ -74,7 +74,9 @@ impl Refusal {
             Self::QuarantinedRun { .. } => {
                 "refused: a run of the copy is quarantined here by its name alone"
             }
-            Self::SharedIndexSlot { .. } => "refused: two writers share a search index slot",
+            Self::SharedIndexSlot { .. } => {
+                "refused: the search index holds the events of only one of two writers"
+            }
         }
     }
 
@@ -143,9 +145,9 @@ impl fmt::Display for Refusal {
                 let scope = scope.describe();
                 write!(
                     f,
-                    "the purge act at {act} of this node, of scope {scope}, covers events the \
-                     copy would bring back: run parinn purge --{scope} where the copy was taken, \
-                     then take a new backup there"
+                    "the purge act at {act} of this node, of scope {scope}, covers events this \
+                     backup restore would reinstate: run parinn purge --{scope} where the copy \
+                     was taken, then take a new backup there"
                 )
             }
             Self::PurgedHere { act, scope: None } => write!(
@@ -161,9 +163,8 @@ impl fmt::Display for Refusal {
             ),
             Self::SharedIndexSlot { writer, with } => write!(
                 f,
-                "writer {writer} of the copy shares its search index slot with writer {with}, \
-                 and the index holds the events of only one of them: this parinn cannot \
-                 reinstate it"
+                "the search index can hold the events of only one of writer {writer} of the \
+                 copy and writer {with}: this parinn cannot reinstate writer {writer}"
             ),
         }
     }

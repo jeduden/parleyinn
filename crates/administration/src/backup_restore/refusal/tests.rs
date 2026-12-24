@@ -103,11 +103,11 @@ fn a_writer_that_cannot_be_reinstated_is_named() {
             writer: writer(1),
             with: writer(2),
         },
-        "refused: two writers share a search index slot",
+        "refused: the search index holds the events of only one of two writers",
         &named,
         &format!(
-            "writer {named} of the copy shares its search index slot with writer {}, and the \
-             index holds the events of only one of them: this parinn cannot reinstate it",
+            "the search index can hold the events of only one of writer {named} of the copy and \
+             writer {}: this parinn cannot reinstate writer {named}",
             writer(2)
         ),
     );
@@ -125,9 +125,9 @@ fn a_purge_of_this_node_names_the_purge_to_take_where_the_copy_was_taken() {
         "refused: a purge act of this node covers events of the copy",
         &act().to_string(),
         &format!(
-            "the purge act at {} of this node, of scope room {room}, covers events the copy \
-             would bring back: run parinn purge --room {room} where the copy was taken, then \
-             take a new backup there",
+            "the purge act at {} of this node, of scope room {room}, covers events this backup \
+             restore would reinstate: run parinn purge --room {room} where the copy was taken, \
+             then take a new backup there",
             act()
         ),
     );
