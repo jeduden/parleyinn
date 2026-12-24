@@ -3,6 +3,7 @@
 //! recorded, and its address reported (SEC-31, I1).
 
 use record::id::{Address, Seq};
+use store::search_index::DEFAULT_CAP;
 use testkit::transcript::{self, mcp_pair, pair};
 
 use super::resume_and_forks::{observe_start, typed};
@@ -206,6 +207,29 @@ fn a_line_that_names_a_purged_event_without_being_its_recall_result_is_kept_and_
     );
     // Beside them, the calls that name no event.
     assert_eq!(read.events, named_by.len() + 6, "{classes:?}");
+}
+
+/// SEC-05: an event carries only the head of a line too long to hold, so
+/// what it names is read from the whole line.
+#[test]
+fn a_line_too_long_to_hold_that_names_a_purged_event_past_its_head_is_kept_and_reported() {
+    let dir = TempDir::new().unwrap();
+    let (home, owner) = recorded(&dir);
+    purged(&home, owner.writer, 1);
+    let mut far = "far ".repeat(DEFAULT_CAP / 4 + 1);
+    far.push_str(&envelope(&owner, &[1]));
+    let path = dir.path().join("long.jsonl");
+    std::fs::write(&path, called(RECALL, 1, &far)).unwrap();
+    let inputs = Inputs {
+        window_bytes: Some(4 << 10),
+        ..Inputs::default()
+    };
+
+    let read = ingest_with(&home, &path, &redactor(), &inputs, &mut OsEntropy).unwrap();
+
+    assert_eq!((read.events, read.recall_results_refused), (2, 0));
+    let result = Address::new(read.writer, Seq::new(2).unwrap());
+    assert_eq!(read.possible_copies, [result]);
 }
 
 /// A repeat reference holds no content, so it is no copy: the event it

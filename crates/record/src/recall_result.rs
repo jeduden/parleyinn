@@ -60,9 +60,10 @@ pub fn named_events(class: &Provenance, text: &str) -> Vec<NamedEvent> {
 /// The most bytes an item's key and address take, however escaped.
 const ITEM: usize = 4 << 10;
 
-/// The events the envelopes in a text too long to hold name in their
-/// items (SEC-05), read as it comes. No recall result is that long, so
-/// the line may hold a copy of each, and no more is told.
+/// The events the envelopes in a line too long to hold name in their
+/// items (SEC-05), read as its text comes. One call returns a bounded
+/// text (RCL-03), so no recall result is that long: the line may hold a
+/// copy of each, and no more is told.
 #[derive(Debug, Default)]
 pub struct Naming {
     /// The last bytes that came: an item may have begun in them.
