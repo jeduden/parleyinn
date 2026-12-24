@@ -8,11 +8,11 @@ use envelope::Envelope;
 use serde_json::Value;
 use store::StoreError;
 
+use crate::refusal::{Refusal, unread};
 use crate::scope::{self, RecallScope};
-use crate::{Note, Served, Server};
+use crate::{Served, Server, Unread};
 
 const BAD_TIER: &str = "the tier is not a short word";
-const UNREADABLE: &str = "the record cannot be read: run parinn verify";
 
 /// `arguments` with the scope `room` when they name none and the server
 /// serves no run: a call with no run is served in no other scope. The
@@ -33,12 +33,12 @@ impl Server {
         &mut self,
         arguments: &Value,
         run: Option<&str>,
-    ) -> Result<Served, String> {
+    ) -> Result<Served, Refusal> {
         match &arguments["tier"] {
             Value::Null => {}
             Value::String(tier)
                 if tier.len() <= 16 && tier.bytes().all(|b| b.is_ascii_alphanumeric()) => {}
-            _ => return Err(BAD_TIER.to_owned()),
+            _ => return Err(BAD_TIER.into()),
         }
         let scope = self.scope_of(arguments, run, "landmark_list")?;
         self.note_extended("landmark_list", &scope);
@@ -57,7 +57,7 @@ impl Server {
         &mut self,
         arguments: &Value,
         run: Option<&str>,
-    ) -> Result<Served, String> {
+    ) -> Result<Served, Refusal> {
         // A room alone asks for that room's pins (§9.2): the scope `room`.
         let mut arguments = arguments.clone();
         if arguments["scope"].is_null() && !arguments["room"].is_null() {
@@ -83,24 +83,19 @@ impl Server {
         &mut self,
         arguments: &Value,
         run: Option<&str>,
-    ) -> Result<Served, String> {
+    ) -> Result<Served, Refusal> {
         let (arguments, chosen) = unbound_default(arguments.clone(), run);
         let scope = self.scope_of(&arguments, run, "stat_list")?;
         if !chosen {
             self.note_extended("stat_list", &scope);
         }
-        let unread = |cause: StoreError| {
-            self.notes.borrow_mut().push(Note::RecordUnread {
-                tool: "stat_list",
-                cause: cause.to_string(),
-            });
-
-            UNREADABLE.to_owned()
-        };
-        let counts = self.store.stats(&scope.reach()).map_err(unread)?;
+        let counts = self
+            .store
+            .stats(&scope.reach())
+            .map_err(unread(Unread::Record))?;
         let runs = match scope.name {
             RecallScope::Run => u64::from(run.is_some()),
-            _ => self.count_runs(&scope).map_err(unread)?,
+            _ => self.count_runs(&scope).map_err(unread(Unread::Record))?,
         };
 
         Ok(Served {
