@@ -122,7 +122,7 @@ summary: >-
 - **File-access report**: What one execution of a check opened, looked up,
   probed and listed, the programs it started, and whether that tracking was
   complete (ENG-48). The watch program writes it; the core only reads it (I4).
-  A check run so that its report is written is **watched**.
+  A check run so that this report is written is **watched**.
 - **Watch program**: The repository's program that runs one check watched,
   writing its file-access report, or as a restricted check (ENG-48). It is no
   component and ships in no release (ADR-2612231100).
