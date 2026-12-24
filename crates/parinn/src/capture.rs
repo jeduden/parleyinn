@@ -10,6 +10,8 @@
 //!   runs' run seats, whose keys it holds in memory alone (SEC-10), and
 //!   reads the tool-use ids of the lines ingest read, by run, for the
 //!   server to find each tool call's run by (PRV-14).
+//! - While capture is off it does neither, and the server serves no run
+//!   (ADM-02).
 //! - When it stops, it audits each transcript it left short of its end
 //!   under `ingest_remainder_left`, closes its run seats' open segments
 //!   (REC-19) and clears its start marker. A server killed first leaves
@@ -39,9 +41,13 @@ use ingest::live::{RunSeats, ingest_live};
 use ingest::run::{Defaults, RunKey};
 use ingest::{IngestError, Ingested};
 use key::random::{OsEntropy, draw};
+use record::id::WriterId;
 use redaction::Redactor;
 use serde_json::Value;
 use store::Store;
+
+mod state;
+use state::CaptureState;
 
 /// How often live ingest reads its transcripts again.
 pub(crate) const POLL: Duration = Duration::from_millis(100);
@@ -67,12 +73,13 @@ fn left_by_test(path: &Path) -> Option<u64> {
 }
 
 /// What live ingest shares with the server: the runs of each tool-use
-/// id its ingest read, whether it holds a session binding, and whether
-/// it should stop.
+/// id its ingest read, whether it holds a session binding, whether
+/// capture is off, and whether it should stop.
 #[derive(Debug, Default)]
 pub(crate) struct Shared {
     tool_uses: Mutex<BTreeMap<String, BTreeSet<String>>>,
     serving: AtomicBool,
+    off: AtomicBool,
     stop: AtomicBool,
 }
 
@@ -105,8 +112,11 @@ impl Shared {
 pub(crate) struct Finder(pub(crate) Arc<Shared>);
 
 impl mcp::tool_call::Runs for Finder {
+    /// Whether ingest reads the lines that name each call's run: not
+    /// before it holds a session binding, nor while capture is off, when no
+    /// call could find its run (ADM-02).
     fn serving(&self) -> bool {
-        self.0.serving.load(Ordering::SeqCst)
+        self.0.serving.load(Ordering::SeqCst) && !self.0.off.load(Ordering::SeqCst)
     }
 
     #[expect(
@@ -159,6 +169,9 @@ pub(crate) struct Capture {
     pub(crate) inputs: ingest::Inputs,
     /// The server's own harness process, whose session bindings it takes.
     pub(crate) harness: Option<u32>,
+    /// The writer of this node's device seat, whose acts turn capture off
+    /// and on (ADM-02).
+    pub(crate) device: WriterId,
     /// The OS user's home directory, above which no repository is looked
     /// for (LANE-02).
     pub(crate) ceiling: Option<PathBuf>,
@@ -188,6 +201,8 @@ pub(crate) struct Running {
     /// audited once until it is ingested again (REC-07).
     waiting: BTreeSet<PathBuf>,
     marker: Option<StartMarker>,
+    /// Whether capture is on, as the last round read it.
+    state: CaptureState,
     /// When its run seats' open segments last closed, and how often
     /// they close while it appends (REC-19).
     closed: Instant,
@@ -208,11 +223,11 @@ impl Capture {
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
             marker: None,
+            state: CaptureState::default(),
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
         };
-        running.bind();
-        running.poll();
+        running.look();
 
         running
     }
@@ -224,10 +239,37 @@ impl Running {
     pub(crate) fn run(mut self) {
         while !self.capture.shared.stopping() {
             std::thread::sleep(POLL);
-            self.bind();
-            self.poll();
+            self.look();
         }
         self.stop();
+    }
+
+    /// One round of live ingest: takes the session bindings held since
+    /// the last and reads what each transcript gained; nothing while
+    /// capture is off (ADM-02). A server below no harness process takes no
+    /// session binding, so it has no run whose capture could be off.
+    fn look(&mut self) {
+        if self.capture.harness.is_some() && self.stands_down() {
+            return;
+        }
+        self.bind();
+        self.poll();
+    }
+
+    /// Whether capture is off. As it turns off the server closes its run
+    /// seats' open segments, which it stops appending to (REC-19). It keeps
+    /// its transcripts and its start marker, so it resumes at each ingest
+    /// position once capture is on again, and one that stops before then
+    /// audits what it left (REC-13).
+    fn stands_down(&mut self) -> bool {
+        let store = Store::open(&self.capture.home.store()).ok();
+        let off = self.state.is_off(store.as_ref(), self.capture.device);
+        let was_off = self.capture.shared.off.swap(off, Ordering::SeqCst);
+        if off && !was_off && !self.seats.runs().is_empty() {
+            self.close_segments();
+        }
+
+        off
     }
 }
 

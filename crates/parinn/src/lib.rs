@@ -37,6 +37,7 @@ use configuration::{Loaded, SettingsLayer};
 use hook::Failure;
 use key::key_store::KeyStoreKind;
 use key::random::OsEntropy;
+use record::id::WriterId;
 use redaction::Redactor;
 use serde_json::{Value, json};
 use store::Store;
@@ -559,7 +560,7 @@ fn mcp(
         .with_runs(Box::new(capture::Finder(shared.clone())))
         .with_recall_writer(recall::recall_writer(device_writer, redactor.clone()));
     let live = redactor
-        .map(|r| live_capture(ctx, &home, &shared, &in_force, r))
+        .map(|r| live_capture(ctx, &home, device_writer, &shared, &in_force, r))
         .map(capture::Capture::start)
         .map(spawn_capture);
     if let Some(deadline) = ctx.query_deadline {
@@ -606,6 +607,7 @@ const CAPTURE_STOP: Duration = Duration::from_secs(5);
 fn live_capture(
     ctx: &Context,
     home: &Home,
+    device: WriterId,
     shared: &std::sync::Arc<capture::Shared>,
     in_force: &settings::InForce,
     redactor: Redactor,
@@ -633,6 +635,7 @@ fn live_capture(
             ..ingest::Inputs::default()
         },
         harness: (ctx.ancestry)().and_then(|a| a.harness),
+        device,
         limit: ctx.live_limit,
         clock: Box::new(move || base + started.elapsed().as_secs()),
         shared: shared.clone(),

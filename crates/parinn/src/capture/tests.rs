@@ -8,6 +8,7 @@ use testkit::TempDir;
 
 use super::*;
 
+mod capture_off;
 mod roots;
 
 const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000d1";
@@ -56,6 +57,7 @@ impl Fixture {
                 redactor: Redactor::new(&[]).unwrap().0,
                 inputs: ingest::Inputs::default(),
                 harness,
+                device: WriterId::derive(&[7; 32]),
                 limit,
                 clock: Box::new(|| 1_760_000_000),
                 shared: self.shared.clone(),
@@ -67,6 +69,7 @@ impl Fixture {
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
             marker: None,
+            state: CaptureState::default(),
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
         }
@@ -544,6 +547,7 @@ fn live_ingest_starts_bound_and_stops_when_told() {
         redactor: running.capture.redactor.clone(),
         inputs: ingest::Inputs::default(),
         harness: Some(HARNESS),
+        device: running.capture.device,
         limit: None,
         clock: Box::new(|| 1),
         shared: f.shared.clone(),

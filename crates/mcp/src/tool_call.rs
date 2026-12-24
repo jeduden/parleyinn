@@ -19,8 +19,9 @@ const TOOL_USE_ID: &str = "claudecode/toolUseId";
 /// What finds runs by tool-use id: the MCP server's live ingest
 /// (REC-13).
 pub trait Runs {
-    /// Whether ingest serves runs yet: whether the server holds a
-    /// session binding. Until it does, a call is served under no run.
+    /// Whether ingest serves runs: whether the server holds a session
+    /// binding and capture is on (ADM-02). While it does not, a call is
+    /// served under no run.
     fn serving(&self) -> bool;
 
     /// The runs whose transcript lines ingest has read carrying

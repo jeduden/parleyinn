@@ -1,0 +1,212 @@
+//! ADM-02 on live ingest: while capture is off a running MCP server
+//! records none of its runs' events and serves no run, and it resumes
+//! where it stopped once capture is on again.
+
+use administration::act::{Act, record};
+use administration::node::Node;
+use record::event::{EventKind, Provenance};
+
+use super::*;
+use crate::tests::{DEV, Process};
+
+/// A fixture whose node started, and its server's live ingest, which
+/// reads that node's acts.
+fn started() -> (Fixture, Node, Running) {
+    let f = Fixture::new();
+    let mut store = Store::open(&f.home.store()).unwrap();
+    let node = Node::open(&f.home, &mut store, &mut OsEntropy).unwrap();
+    let mut running = f.running(Some(HARNESS), None);
+    running.capture.device = node.device_writer();
+
+    (f, node, running)
+}
+
+/// Takes `act` in the node's device seat, as a verb at a terminal does.
+fn take(f: &Fixture, node: &Node, act: &Act) {
+    let mut store = Store::open(&f.home.store()).unwrap();
+    record(&mut store, node, act, &mut OsEntropy).unwrap();
+}
+
+/// Writes the main run's transcript, its lines numbered `lines`.
+fn write_lines(f: &Fixture, lines: std::ops::RangeInclusive<u64>) {
+    let text: String = lines.map(|n| line(n, None)).collect();
+    std::fs::write(f.main(), text).unwrap();
+}
+
+/// The number of each transcript line the store holds, in seq order.
+fn recorded(f: &Fixture) -> Vec<u64> {
+    let store = Store::open(&f.home.store()).unwrap();
+    let writers = store.seats().unwrap().into_iter().map(|s| s.writer);
+    writers
+        .flat_map(|writer| store.contents(writer, EventKind::TranscriptLine).unwrap())
+        .map(|(_, content)| content["line"].as_u64().unwrap())
+        .collect()
+}
+
+fn serves_a_run(f: &Fixture) -> bool {
+    Finder(f.shared.clone()).serving()
+}
+
+#[test]
+fn once_capture_is_off_a_running_server_records_nothing_more_and_serves_no_run() {
+    let (f, node, mut running) = started();
+    write_lines(&f, 1..=2);
+    f.bind(SESSION, &f.main(), HARNESS);
+    running.look();
+    assert_eq!(recorded(&f), [1, 2]);
+    assert!(serves_a_run(&f));
+
+    take(&f, &node, &Act::CaptureOff);
+    write_lines(&f, 1..=3);
+    f.bind("later", &f.projects().join("later.jsonl"), HARNESS);
+    running.look();
+    running.look();
+
+    assert_eq!(recorded(&f), [1, 2]);
+    assert!(!serves_a_run(&f));
+    let store = Store::open(&f.home.store()).unwrap();
+    assert!(store.taken_session_start("later").unwrap().is_none());
+    assert_eq!(
+        served(&f.home),
+        [f.main()],
+        "its start marker still says what it resumes (ADM-09)"
+    );
+}
+
+#[test]
+fn once_capture_is_on_again_a_server_resumes_where_it_stopped() {
+    let (f, node, mut running) = started();
+    write_lines(&f, 1..=2);
+    f.bind(SESSION, &f.main(), HARNESS);
+    running.look();
+    take(&f, &node, &Act::CaptureOff);
+    write_lines(&f, 1..=4);
+    f.bind("later", &f.projects().join("later.jsonl"), HARNESS);
+    running.look();
+
+    take(&f, &node, &Act::CaptureOn);
+    running.look();
+
+    assert_eq!(recorded(&f), [1, 2, 3, 4]);
+    assert!(serves_a_run(&f));
+    let store = Store::open(&f.home.store()).unwrap();
+    assert!(store.taken_session_start("later").unwrap().is_some());
+}
+
+/// REC-19: a run seat's open segment closes as the server stops
+/// appending to it, once, not in every round.
+#[test]
+fn a_server_s_open_segments_close_once_as_capture_turns_off() {
+    let (f, node, mut running) = started();
+    write_lines(&f, 1..=1);
+    f.bind(SESSION, &f.main(), HARNESS);
+    running.look();
+    let (_, writer) = running.seats.runs()[0].clone();
+    let append = || {
+        let event = store::NewEvent {
+            kind: EventKind::HookObservation,
+            provenance: Provenance::Structural,
+            content: json!({"hook": "SessionStart"}),
+            commitment_key: record::commitment::CommitmentKey::from_bytes([4; 32]),
+            transcript_timestamp: None,
+        };
+        let mut store = Store::open(&f.home.store()).unwrap();
+        store.append_open(writer, &[event]).unwrap();
+    };
+    let open = || {
+        let store = Store::open(&f.home.store()).unwrap();
+        let segments = store.open_segments().unwrap();
+        segments.iter().any(|s| s.writer == writer)
+    };
+    append();
+    running.look();
+    assert!(open(), "within 30 s it stays open");
+
+    take(&f, &node, &Act::CaptureOff);
+    running.look();
+    assert!(!open());
+
+    append();
+    running.look();
+    assert!(open(), "closed once");
+}
+
+#[test]
+fn a_server_started_while_capture_is_off_records_nothing_until_it_is_on() {
+    let (f, node, running) = started();
+    take(&f, &node, &Act::CaptureOff);
+    write_lines(&f, 1..=1);
+    f.bind(SESSION, &f.main(), HARNESS);
+
+    let mut started = running.capture.start();
+
+    assert!(started.sessions.is_empty());
+    assert!(!serves_a_run(&f));
+    assert_eq!(recorded(&f), Vec::<u64>::new());
+    take(&f, &node, &Act::CaptureOn);
+    started.look();
+    assert_eq!(recorded(&f), [1]);
+}
+
+/// REC-13: a server that stops while capture is off audits what it left,
+/// as any that stops short of a transcript's end does.
+#[test]
+fn a_server_that_stops_while_capture_is_off_audits_what_it_left() {
+    let (f, node, mut running) = started();
+    write_lines(&f, 1..=1);
+    f.bind(SESSION, &f.main(), HARNESS);
+    running.look();
+    take(&f, &node, &Act::CaptureOff);
+    write_lines(&f, 1..=2);
+
+    f.shared.stop();
+    running.run();
+
+    assert_eq!(f.counted(), ["ingest_remainder_left"]);
+    assert_eq!(recorded(&f), [1]);
+    assert_eq!(f.markers(), Vec::<PathBuf>::new());
+}
+
+/// `parinn mcp` after `parinn uninstall`: it holds no session binding,
+/// so it serves a call at once under no run, where one that held it would
+/// wait for the call's transcript line and refuse it (PRV-14).
+#[test]
+fn an_mcp_server_started_after_an_uninstall_records_no_run_and_still_recalls() {
+    let mut p = Process::new();
+    let session = "5e55a0de-0000-4000-8000-0000000000f1";
+    let start = crate::hook_handlers::tests::session_start(&p, session, "startup");
+    let input: Value = serde_json::from_str(&start).unwrap();
+    std::fs::write(input["transcript_path"].as_str().unwrap(), line(1, None)).unwrap();
+    p.lines = vec![start];
+    p.invoke(&["hook", "SessionStart"], &DEV);
+    let (code, _, err) = p.invoke(&["uninstall"], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    let call = |id: u64, tool: &str, arguments: Value| {
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {
+            "name": tool,
+            "arguments": arguments,
+            "_meta": {"claudecode/toolUseId": "toolu_1"},
+        }})
+        .to_string()
+    };
+    p.lines = vec![
+        call(1, "mcp_server_get", json!({})),
+        call(2, "event_search", json!({"query": "x", "scope": "room"})),
+    ];
+
+    let (code, out, err) = p.invoke(&["mcp"], &DEV);
+
+    assert_eq!((code, err.as_str()), (crate::EXIT_OK, ""));
+    let replies: Vec<Value> = out
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let state: Value =
+        serde_json::from_str(replies[0]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(state["session_binding"], "not_held", "{state}");
+    assert_eq!(replies[1]["result"]["isError"], false, "{out}");
+    let store = Store::open(&p.parinn_home().join("store.db")).unwrap();
+    assert!(store.taken_session_start(session).unwrap().is_none());
+    let seats = store.seats().unwrap();
+    assert!(seats.iter().all(administration::origin::is_device_seat));
+}
