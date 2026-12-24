@@ -444,13 +444,13 @@ pub(crate) fn status(
         // The acts that turned capture off may read where the rest does
         // not, as once `parinn uninstall` removed the device key (ADM-02).
         // Where they do not either, that is said, audited and counted (I6);
-        // a home or store that does not open said so itself.
+        // a home that does not open said so itself and takes no entry.
         match settings::capture_is_on_in_home(ctx) {
             Ok(true) => {}
             Ok(false) => {
                 failed("status", &act::capture_off(ctx), stderr);
             }
-            Err(why) if store_opens(ctx) => {
+            Err(why) if ctx.home().is_ok() => {
                 settings::say_capture_unread(ctx, "status", &why, stderr);
             }
             Err(_) => {}
@@ -458,12 +458,6 @@ pub(crate) fn status(
 
         code
     })
-}
-
-/// Whether the home and its store open.
-fn store_opens(ctx: &Context) -> bool {
-    ctx.home()
-        .is_ok_and(|home| Store::open_read_only_made(&home.store()).is_ok())
 }
 
 /// Shows the status, as JSON or text, and gives its exit code.

@@ -40,9 +40,8 @@ plugin and MCP registrations, LANE-28's commit hook, room-view secrets, launcher
 endpoints, seat and device keys, enrollments, every other file ParleyInn wrote
 outside the store, whose content only the purge it offers removes (ADM-07)),
 offer to remove each, reverse exactly the harness configuration changes
-`install` made, and audit what it left.
-It MUST show each of those changes, and that it turns capture off, before it
-makes any.
+`install` made, and audit what it left. It MUST show each of those changes, and
+that it turns capture off, before it makes any.
 Capture is off once a principal act in the node's current device seat turns it
 off, and on again once a later one there turns it on, each noted in the audit
 log (OPS-07): an act before a node identity change, or in a restored copy, turns
@@ -53,20 +52,21 @@ events, whatever REC-13, REC-19 and PRV-08 ask.
 A hook handler MUST still return its restore block, and an MCP server MUST still
 serve tool calls under no run, as PRV-14 allows, recording each recall (RCL-07)
 and each pin candidate (PIN-02) in the device seat.
-Turning capture off removes no event from any writer (I1).
-What an agent sees or produces meanwhile becomes events later: once capture is
-on again, live ingest MUST record each transcript from its ingest position on,
-and `parinn ingest` those of a harness session that started or ended meanwhile
+Turning capture off removes no event from any writer (I1). What an agent sees or
+produces meanwhile becomes events later: once capture is on again, live ingest
+MUST record each transcript from its ingest position on; `parinn ingest`, which
+a person runs, MUST record those of any harness session, also while it is off
 (REC-22). A hook observation and its prompt commitment, which no agent sees or
 produces, are not made, so no prompt typed then counts as matched (PRV-08).
 Recording that does not start is no operation that is dropped or fails (OPS-01):
 the act's audit entry shows it, and `parinn install`, and `parinn status` even
 when it fails, MUST say that capture is off and what turns it on, or that
 nothing does once the device key is gone (I6).
-When ParleyInn cannot read whether capture is on, a hook handler MUST hold
-nothing, an MCP server MUST go by what it read last and ingest nothing before
-its first read, and `parinn install`, and a `parinn status` that fails, MUST say
-so, each audited and counted as `capture_unread` (I6).
+When ParleyInn cannot read whether it is on, a hook handler MUST hold nothing,
+an MCP server MUST go by what it read last, ingesting nothing before that, and
+`parinn install`, and a failing `parinn status` whose home opens, MUST say so,
+each audited and counted as `capture_unread`, a server's once until it reads
+(I6).
 
 ### ADM-03
 

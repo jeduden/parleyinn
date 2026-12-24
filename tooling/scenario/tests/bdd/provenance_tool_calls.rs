@@ -132,11 +132,15 @@ fn count_refusals(w: &mut World) -> Result<(), String> {
 }
 
 /// The counters a refused call feeds.
-const REFUSALS: [&str; 3] = [
+const REFUSALS: [&str; 4] = [
     "tool_call_run_not_found",
     "tool_call_without_tool_use_id",
     "tool_call_run_ambiguous",
+    SCOPE_REFUSED,
 ];
+
+/// The counter of a call refused for its scope.
+const SCOPE_REFUSED: &str = "recall_refused";
 
 #[when(
     regex = r"^ingest has read the line carrying the call's tool-use id before the call arrives$"
@@ -366,7 +370,7 @@ fn served_after_restart(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r#"^the call is served under no run: answered in the scope "room", refused in the scope "run"$"#
+    regex = r#"^the call is served under no run: answered in scope "room", refused in "run", counted as "recall_refused"$"#
 )]
 fn served_under_no_run(w: &mut World) -> Result<(), String> {
     let calls = steps(w).calls.clone();
@@ -379,10 +383,11 @@ fn served_under_no_run(w: &mut World) -> Result<(), String> {
     if run["result"]["isError"] != true || !reply_text(run).contains("serves no run") {
         return Err(format!("the scope \"run\" gave {run}"));
     }
-    // Neither call counts as one whose run was not found.
+    // The refused call counts for its scope, and neither as one whose run
+    // was not found.
     for (counter, before) in steps(w).before.clone() {
         let now = counted(w, &counter)?;
-        if now != before {
+        if now != before + usize::from(counter == SCOPE_REFUSED) {
             return Err(format!("{counter} went from {before} to {now}"));
         }
     }

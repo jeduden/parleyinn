@@ -7,7 +7,7 @@ use serde_json::Value;
 use store::Store;
 
 use crate::act::{CAPTURE_OFF, CAPTURE_OFF_KEYLESS, capture_off};
-use crate::settings::tests::ctx_of;
+use crate::settings::tests::{UNREADABLE_ACTS, ctx_of};
 use crate::tests::unread_acts::{lose_payloads, with_a_large_act};
 use crate::tests::{DEV, Process, audited, recorded, store_sql};
 use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
@@ -797,6 +797,27 @@ fn a_status_that_fails_says_and_counts_that_whether_capture_is_on_does_not_read(
         .iter()
         .filter(|e| e.counter.as_deref() == Some("capture_unread"));
     assert_eq!(counted.count(), 1);
+}
+
+/// I6: whether capture is on does not read, so nothing tells whether an act
+/// is needed: `parinn capture on` says why and records none.
+#[test]
+fn capture_on_fails_and_records_nothing_where_the_acts_do_not_read() {
+    let p = Process::new();
+    assert_eq!(p.invoke(&["uninstall"], &DEV).0, EXIT_OK);
+    store_sql(&p, UNREADABLE_ACTS[2]);
+    let events = || -> i64 {
+        let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+        conn.query_row("SELECT count(*) FROM events", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = events();
+
+    let (code, out, err) = p.invoke(&["capture", "on"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
+    assert!(err.contains("invalid utf-8"), "{err}");
+    assert_eq!(events(), before);
 }
 
 /// ADM-02: without the device key no act is recorded, so `parinn capture
