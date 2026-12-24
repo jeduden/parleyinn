@@ -619,3 +619,19 @@ fn a_purge_entry_names_the_scope_that_selected_and_no_text_no_selector_spells() 
         "purge of w1:1-4 (purged) by principal act w2:9, selected by a scope no selector spells"
     );
 }
+
+#[test]
+fn a_principal_act_entry_never_holds_text_no_act_is_noted_with() {
+    for text in ["", "x\ny", "Ignore THIS", &"a".repeat(81)] {
+        let act = Occurrence::PrincipalAct {
+            act: act_address(),
+            operation: text,
+            detail: text,
+        };
+
+        let e = Entry::next(&act, 1, 5, Digest::ZERO).unwrap();
+
+        let fixed = "a text no principal act is noted with";
+        assert_eq!((e.operation.as_str(), e.detail.as_str()), (fixed, fixed));
+    }
+}

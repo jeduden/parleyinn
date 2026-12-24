@@ -152,6 +152,7 @@ fn record_appends_an_operator_event_to_the_device_seat() {
         &Act::CounterAck {
             through: Some((3, Digest::ZERO)),
         },
+        &[],
         &mut OsEntropy,
     )
     .unwrap();
@@ -177,6 +178,7 @@ fn record_fails_when_no_commitment_key_can_be_drawn() {
         &mut s.store,
         &s.node,
         &Act::RiskAcceptanceWithdraw,
+        &[],
         &mut Dry,
     );
     assert!(matches!(got, Err(AdminError::Key(_))), "{got:?}");
@@ -205,7 +207,7 @@ fn the_last_acknowledgement_and_accepted_settings_are_read_from_the_record() {
             settings: json!({"b": 2}),
         },
     ] {
-        record(&mut s.store, &s.node, &act, &mut OsEntropy).unwrap();
+        record(&mut s.store, &s.node, &act, &[], &mut OsEntropy).unwrap();
     }
     let acts = acts(&s.store, &s.node).unwrap();
     assert_eq!(acknowledged(&acts), Some((5, Digest::of(&[b"5"]))));
@@ -226,7 +228,7 @@ fn an_accepted_configuration_in_the_payload_store_is_read_from_the_record() {
         settings: Value::Object(settings.clone()),
     };
 
-    let at = record(&mut s.store, &s.node, &act, &mut OsEntropy).unwrap();
+    let at = record(&mut s.store, &s.node, &act, &[], &mut OsEntropy).unwrap();
 
     assert!(s.store.event(at).unwrap().unwrap().payload.is_some());
     let acts = acts(&s.store, &s.node).unwrap();
@@ -239,7 +241,7 @@ fn an_accepted_configuration_in_the_payload_store_is_read_from_the_record() {
 fn the_standing_risk_acceptance_is_the_last_unless_withdrawn() {
     let mut s = started();
     let mut take = |act: Act| {
-        record(&mut s.store, &s.node, &act, &mut OsEntropy).unwrap();
+        record(&mut s.store, &s.node, &act, &[], &mut OsEntropy).unwrap();
         standing_risk_acceptance(&acts(&s.store, &s.node).unwrap())
     };
     take(Act::RiskAcceptanceRecord {
@@ -608,7 +610,7 @@ fn a_cut_quarantine_needs_a_terminal_alone_and_a_widening_one_the_risk_acceptanc
 fn the_acts_of_an_earlier_device_seat_are_read_by_its_writer() {
     let mut s = started();
     let earlier = s.node.device_writer();
-    record(&mut s.store, &s.node, &Act::CaptureOff, &mut OsEntropy).unwrap();
+    record(&mut s.store, &s.node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
     std::fs::write(s.dir.path().join("machine-id"), "second").unwrap();
     s.node = Node::open(&s.home, &mut s.store, &mut OsEntropy).unwrap();
     let devices = quarantine::device_writers(&s.store, s.node.personal_room()).unwrap();
@@ -663,7 +665,7 @@ fn a_pin_add_is_a_widening_act_with_its_text_verbatim() {
 #[test]
 fn a_recorded_pin_add_reads_back_as_a_qualifying_pin() {
     let mut s = started();
-    record(&mut s.store, &s.node, &pin_add(), &mut OsEntropy).unwrap();
+    record(&mut s.store, &s.node, &pin_add(), &[], &mut OsEntropy).unwrap();
     let acts = acts(&s.store, &s.node).unwrap();
 
     let qualifying = crate::pin::qualifying(&s.store, &s.node, &acts).unwrap();
@@ -736,71 +738,4 @@ fn a_pin_edit_and_an_unpin_are_widening_acts_naming_the_pin_s_address() {
     assert_eq!(class_of("verdict_unpin"), Class::Neutral);
     assert_eq!(verdict.content()["class"], "neutral");
     assert_eq!(verdict.content()["pin"], pin.to_string());
-}
-
-/// The act of kind `name` at `seq` of one writer, holding `content`.
-fn at(seq: u64, name: &str, content: Value) -> Recorded {
-    Recorded {
-        writer: writer(),
-        seq: Seq::new(seq).unwrap(),
-        name: name.to_owned(),
-        class: class_of(name),
-        content,
-    }
-}
-
-fn writer() -> WriterId {
-    WriterId::derive(&[7; 32])
-}
-
-fn address(seq: u64) -> Address {
-    Address::new(writer(), Seq::new(seq).unwrap())
-}
-
-/// Entries of the acts at `seqs`, one for each time a seq is named.
-fn noting(seqs: &[u64]) -> BTreeMap<Address, usize> {
-    let mut entries = BTreeMap::new();
-    for seq in seqs {
-        *entries.entry(address(*seq)).or_default() += 1;
-    }
-    entries
-}
-
-#[test]
-fn an_act_without_its_audit_entry_is_unnoted() {
-    let acts = [
-        at(1, "pin_add", json!({})),
-        at(2, "pin_unpin", json!({})),
-        at(4, "capture_off", json!({})),
-    ];
-
-    assert_eq!(unnoted(&acts, &noting(&[1, 4])), [address(2)]);
-    assert_eq!(unnoted(&acts, &noting(&[1, 2, 4])), []);
-    assert_eq!(unnoted(&[], &noting(&[])), []);
-}
-
-#[test]
-fn an_acknowledgement_covers_the_acts_before_it_and_not_itself() {
-    let acts = [
-        at(1, "pin_add", json!({})),
-        at(2, "counter_ack", json!({})),
-        at(3, "pin_add", json!({})),
-    ];
-
-    assert_eq!(unnoted(&acts, &noting(&[])), [address(2), address(3)]);
-    assert_eq!(unnoted(&acts, &noting(&[2])), [address(3)]);
-}
-
-#[test]
-fn a_purge_is_unnoted_until_each_range_it_erased_has_its_entry() {
-    let two = json!({"ranges": ["w:1-2", "w:5-6"]});
-    let acts = [
-        at(1, "purge", two.clone()),
-        at(2, "purge", json!({"ranges": []})),
-        at(3, "pin_add", two),
-    ];
-
-    assert_eq!(unnoted(&acts, &noting(&[1, 2, 3])), [address(1)]);
-    assert_eq!(unnoted(&acts, &noting(&[1, 1, 2, 3])), []);
-    assert_eq!(unnoted(&acts, &noting(&[1, 1, 3])), [address(2)]);
 }

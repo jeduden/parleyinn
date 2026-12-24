@@ -3,41 +3,18 @@
 use super::*;
 use administration::recovery_key::{self, KeptRecoveryKey};
 
-/// What the home's audit log gives.
-pub(crate) struct Audited {
-    /// Its counts, their rise counted after the entry the counters were
-    /// last acknowledged through.
-    counts: Counts,
-    /// How many entries it holds.
-    entries: u64,
-    /// How many of them note each principal act (OPS-07).
-    acts: BTreeMap<Address, usize>,
-}
-
-/// How many of `entries` note each principal act.
-fn noted(entries: &[Entry]) -> BTreeMap<Address, usize> {
-    let mut noted = BTreeMap::new();
-    for act in entries.iter().filter_map(|e| e.act) {
-        *noted.entry(act).or_default() += 1;
-    }
-
-    noted
-}
-
-/// What the home's audit log gives; else the exit code, its failure
-/// reported: 3 for a broken chain.
+/// The counts the home's audit log gives, their rise counted after the
+/// entry the counters were last acknowledged through, and its number of
+/// entries; else the exit code, its failure reported: 3 for a broken
+/// chain.
 pub(crate) fn audit_counts(
     command: &str,
     home: &Home,
     acknowledged: Option<(u64, record::digest::Digest)>,
     stderr: &mut dyn Write,
-) -> Result<Audited, u8> {
+) -> Result<(Counts, u64), u8> {
     match Log::new(home.audit()).entries() {
-        Ok(entries) => Ok(Audited {
-            counts: counts(&entries, acknowledged),
-            entries: entries.len() as u64,
-            acts: noted(&entries),
-        }),
+        Ok(entries) => Ok((counts(&entries, acknowledged), entries.len() as u64)),
         Err(e @ AuditError::Broken { .. }) => {
             let why = event::inline(&e.to_string());
             let _ = writeln!(stderr, "parinn {command}: {why}");
@@ -47,15 +24,15 @@ pub(crate) fn audit_counts(
     }
 }
 
-/// What `home`'s audit log gives, the counters last acknowledged by a
-/// neutral principal act the record holds (OWN-11); none before the home
-/// exists.
+/// The counts of `home`'s audit log since the counters were last
+/// acknowledged, a neutral principal act the record holds (OWN-11), and
+/// its number of entries; none before the home exists.
 pub(crate) fn home_counts(
     command: &str,
     home: &Home,
     acts: &[act_record::Recorded],
     stderr: &mut dyn Write,
-) -> Result<Option<Audited>, u8> {
+) -> Result<Option<(Counts, u64)>, u8> {
     if !home.root().exists() {
         return Ok(None);
     }
@@ -70,8 +47,8 @@ pub(crate) fn home_counts(
 /// (ADM-17), while a counter rose since the counters were last
 /// acknowledged, naming each, while the recovery key the node keeps
 /// is not the one its device key's key event commits to (OPS-03), and
-/// while a principal act recorded since then lacks its audit entry,
-/// naming each (OPS-07). It exits 3 on a refused store (ADM-05).
+/// while a principal act is still owed its audit entry, naming each
+/// (OPS-07). It exits 3 on a refused store (ADM-05).
 pub(crate) fn doctor(
     args: impl Iterator<Item = String>,
     ctx: &Context,
@@ -104,23 +81,21 @@ pub(crate) fn doctor(
     {
         return store_failed(ctx, "doctor", &e, stderr);
     }
-    let (_, acts, recovery_key) = match opened(&home) {
+    let (store, acts, recovery_key) = match opened(&home) {
         Ok(opened) => opened,
         Err(e) => return doctor_failed(&e, stderr),
     };
-    let audited = match home_counts("doctor", &home, &acts, stderr) {
-        Ok(audited) => audited,
+    let counts = match home_counts("doctor", &home, &acts, stderr) {
+        Ok(counted) => counted.map(|(counts, _)| counts),
         Err(code) => return code,
     };
-    let unnoted: Vec<String> = audited
-        .iter()
-        .flat_map(|a| act_record::unnoted(&acts, &a.acts))
-        .map(|address| address.to_string())
-        .collect();
-    let counts = audited.map(|a| a.counts);
+    let owing = match store.as_ref().map_or(Ok(Vec::new()), audit_outbox::acts) {
+        Ok(owing) => owing,
+        Err(e) => return doctor_failed(&e, stderr),
+    };
     let mut failures = commands.failures();
     failures.extend(recovery_key.as_ref().and_then(recovery_key_status::finding));
-    failures.extend(unnoted_finding(&unnoted));
+    failures.extend(audit_outbox::finding(&owing));
     let code = if counts.as_ref().is_some_and(Counts::risen) || !failures.is_empty() {
         EXIT_FAILURE
     } else {
@@ -132,7 +107,7 @@ pub(crate) fn doctor(
             "risen": risen.unwrap_or_default(),
             "commands": commands.json(),
             "recovery_key": recovery_key.as_ref().map(recovery_key_status::name),
-            "unnoted_acts": unnoted,
+            "acts_owed_audit_entry": owing,
         })
         .to_string()
     } else {
@@ -169,21 +144,6 @@ fn counted_text(home: &Home, risen: Option<BTreeMap<String, u64>>) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
     }
-}
-
-/// What `doctor` says of the principal acts at `unnoted`, which lack
-/// their audit entry (OPS-07); none when there are none.
-fn unnoted_finding(unnoted: &[String]) -> Option<String> {
-    let acts = match unnoted.len() {
-        0 => return None,
-        1 => "1 principal act lacks its audit entry".to_owned(),
-        n => format!("{n} principal acts lack their audit entry"),
-    };
-
-    Some(format!(
-        "{acts}, as when its command was stopped before it finished; the record holds: {}",
-        purge::listed(unnoted)
-    ))
 }
 
 /// A home's store, opened when it exists, the principal acts it holds
@@ -498,7 +458,7 @@ pub(crate) fn status(
 /// The status of `home`, given its audit log's counts.
 pub(crate) fn status_of(
     home: &Home,
-    audited: Option<Audited>,
+    counted: Option<(Counts, u64)>,
     in_force: &settings::InForce,
 ) -> Status {
     let (store, audit) = (home.store(), home.audit());
@@ -529,10 +489,7 @@ pub(crate) fn status_of(
         sources: None,
         bindings: None,
     };
-    if let Some(Audited {
-        counts, entries, ..
-    }) = audited
-    {
+    if let Some((counts, entries)) = counted {
         let bytes = fs::metadata(&store).ok().map(|m| m.len());
         status.store = Some((store.display().to_string(), bytes));
         status.audit = Some((audit.display().to_string(), entries));

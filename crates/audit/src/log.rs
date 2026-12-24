@@ -84,6 +84,66 @@ impl Log {
             .create(&self.dir)
             .map_err(failed(&self.dir))?;
         let lock = self.lock()?;
+        let (entry, _) = self.add(occurrence, time)?;
+        drop(lock);
+
+        Ok(entry)
+    }
+
+    /// Appends the entry of a principal act as [`append`](Self::append)
+    /// does, unless the log holds it already, and returns once it is on
+    /// disk: what the act owes the log may then be struck off, whatever
+    /// crashes (OPS-07). Two processes that append it at once append it
+    /// once, as the log is searched under its lock.
+    ///
+    /// # Errors
+    ///
+    /// As [`append`](Self::append), and when a file cannot be flushed.
+    pub fn append_once(&self, occurrence: &Occurrence, time: u64) -> Result<(), AuditError> {
+        owner_only_dir()
+            .create(&self.dir)
+            .map_err(failed(&self.dir))?;
+        let lock = self.lock()?;
+        let new = Entry::next(occurrence, 1, time, Digest::ZERO)?;
+        let path = match self.holding(&new)? {
+            Some(path) => path,
+            None => self.add(occurrence, time)?.1,
+        };
+        for flushed in [&path, &self.dir] {
+            File::open(flushed)
+                .and_then(|file| file.sync_all())
+                .map_err(failed(flushed))?;
+        }
+        drop(lock);
+
+        Ok(())
+    }
+
+    /// The file that holds an entry of the act `new` notes saying what
+    /// `new` says, if one does. Only a line that names the act is parsed.
+    fn holding(&self, new: &Entry) -> Result<Option<PathBuf>, AuditError> {
+        let Some(act) = new.act.map(|act| act.to_string()) else {
+            return Ok(None);
+        };
+        let same = |line: &str| {
+            line.contains(&act)
+                && Entry::parse(line).is_ok_and(|held| {
+                    (held.act, &held.kind, &held.operation, &held.detail)
+                        == (new.act, &new.kind, &new.operation, &new.detail)
+                })
+        };
+        for n in self.numbers()?.into_iter().rev() {
+            if self.read(n)?.lines().any(same) {
+                return Ok(Some(self.file(n)));
+            }
+        }
+
+        Ok(None)
+    }
+
+    /// Adds the entry reporting `occurrence` after the last one, the lock
+    /// held, and returns it with its file.
+    fn add(&self, occurrence: &Occurrence, time: u64) -> Result<(Entry, PathBuf), AuditError> {
         let (n, last) = self.tail()?;
         let (number, prev) = last.map_or((1, Digest::ZERO), |e| (e.number + 1, e.hash));
         let entry = Entry::next(occurrence, number, time, prev)?;
@@ -97,9 +157,8 @@ impl Log {
             .open(&path)
             .and_then(|mut file| file.write_all(line.as_bytes()))
             .map_err(failed(&path))?;
-        drop(lock);
 
-        Ok(entry)
+        Ok((entry, path))
     }
 
     /// How far the log reaches now, at a whole entry: appends wait while

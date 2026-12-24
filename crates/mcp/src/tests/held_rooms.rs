@@ -211,7 +211,7 @@ fn a_quarantine_of_this_node_holds_back_what_a_held_room_holds() {
         reason: "suspect".to_owned(),
         class: Class::Cut,
     };
-    act::record(&mut store, &node, &add, &mut OsEntropy).unwrap();
+    act::record(&mut store, &node, &add, &[], &mut OsEntropy).unwrap();
 
     let found = tool(
         &mut server,

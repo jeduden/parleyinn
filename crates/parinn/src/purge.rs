@@ -30,10 +30,10 @@ use key::random::OsEntropy;
 use record::id::{RoomId, SeatId, Seq, WriterId};
 use record::range::{Range, Writer};
 use serde_json::json;
-use store::Store;
+use store::{Owing, Store};
 
-use crate::act::{Taking, at_terminal};
-use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, written};
+use crate::act::{Taking, at_terminal, unnoted};
+use crate::{Context, EXIT_FAILURE, EXIT_USAGE, audit_outbox, failed, written};
 
 const OP: &str = "purge";
 
@@ -221,24 +221,28 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
         reason: asked.reason.clone(),
     };
     let event = administration::act::event(&act, &mut OsEntropy).map_err(plain)?;
-    let done = purge::carry_out(store, node, &selection.plans, Some(event), &mut OsEntropy);
-    let done = done.map_err(|e| stands(store, &e))?;
+    let owed = ranges
+        .iter()
+        .map(|range| Owing {
+            range: Some(range.clone()),
+            selected: scope.clone(),
+            ..audit_outbox::owing(OP, &act)
+        })
+        .collect();
+    let act = Some((event, owed));
+    let done = match purge::carry_out(store, node, &selection.plans, act, &mut OsEntropy) {
+        Ok(done) => done,
+        Err(e) => {
+            // The erasure may stand, its entries owed.
+            crate::logged("audit the act of a purge", audit_outbox::settle(ctx, store));
+            return Err(stands(store, &e));
+        }
+    };
     let act_at = done.act.map(|a| a.to_string()).unwrap_or_default();
-    for range in &ranges {
-        let said = Occurrence::Purged {
-            scope: range,
-            reason: "purged",
-            by: "principal act",
-            behind: &act_at,
-            act: done.act,
-            selected: scope.as_deref(),
-            counter: None,
-        };
-        ctx.audit(&said).map_err(|e| {
-            backups::warn(ctx, stderr);
-            unnoted(&act_at, e)
-        })?;
-    }
+    audit_outbox::settle(ctx, store).map_err(|e| {
+        backups::warn(ctx, stderr);
+        Failure::Plain(unnoted(&act_at, e))
+    })?;
     audit_refusals(ctx, &selection.kept);
     audit_undated(ctx, selection.undated);
     audit_unconfirmed(ctx, store);
@@ -343,14 +347,6 @@ fn chosen(
     }
 }
 
-/// The failure to note the purge recorded at `act` in the audit log
-/// (OPS-07).
-fn unnoted(act: &str, e: impl std::fmt::Display) -> Failure {
-    plain(format!(
-        "the act is recorded at {act}, but the audit log took no note of it: {e}"
-    ))
-}
-
 /// A purge that failed after its transaction left residue journalled, or
 /// failed before it.
 fn stands(store: &Store, cause: &dyn std::fmt::Display) -> Failure {
@@ -437,7 +433,8 @@ fn describe(refusals: &[Refusal], limit: usize) -> String {
     lines.join("\n")
 }
 
-/// Finishes a purge a crash or a busy log cut short, when `store`
+/// Writes the audit entries acts still owe (OPS-07), then
+/// finishes a purge a crash or a busy log cut short, when `store`
 /// holds one (ADM-07, SEC-14), and lists on `stderr` the backups it
 /// leaves (SEC-31): the next purge, ingest or rebuild does it; verify
 /// only reports it. The transcript sources a purge could not confirm,
@@ -446,6 +443,10 @@ fn describe(refusals: &[Refusal], limit: usize) -> String {
 /// A step that still cannot finish is audited and counted (I6), and
 /// never stops the command that found it (I9).
 pub(crate) fn finish(ctx: &Context, store: &mut Store, stderr: &mut dyn Write) {
+    crate::logged(
+        "audit the acts owed an entry",
+        audit_outbox::settle(ctx, store),
+    );
     let done = store.finish_purge();
     if !matches!(&done, Ok(done) if done.nothing) {
         backups::warn(ctx, stderr);

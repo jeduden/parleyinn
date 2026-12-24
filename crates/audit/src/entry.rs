@@ -471,11 +471,13 @@ pub enum Occurrence<'a> {
         detail: &'static str,
     },
     /// The principal act recorded at `act` was taken, such as
-    /// acknowledging the counters; it feeds no counter (OPS-07).
+    /// acknowledging the counters; it feeds no counter (OPS-07). Its
+    /// texts are ones ParleyInn ships, shown only when they hold nothing
+    /// but the characters those do, as they come from the outbox.
     PrincipalAct {
         act: Address,
-        operation: &'static str,
-        detail: &'static str,
+        operation: &'a str,
+        detail: &'a str,
     },
     /// A recall call whose scope extends past the calling run was served
     /// (RCL-05); it feeds no counter, as nothing degraded.
@@ -589,6 +591,20 @@ fn backup_fields(
     (BACKUP, None, "backup create", format!("{said}{shown}"))
 }
 
+/// The kind, no counter, the operation and the detail of an entry that
+/// notes a principal act.
+fn act_fields<'a>(
+    operation: &'a str,
+    detail: &str,
+) -> (&'static str, Option<&'static str>, &'a str, String) {
+    (
+        PRINCIPAL_ACT,
+        None,
+        fixed(operation),
+        fixed(detail).to_owned(),
+    )
+}
+
 /// `key` as an entry may hold it: as it is when it holds only the
 /// characters a settings key or a provenance class can, else a fixed
 /// phrase. The audit log owns this filter, so it trusts no caller to
@@ -611,6 +627,22 @@ fn act_of(text: &str) -> Option<Address> {
     let (act, _) = Address::parse(text).ok()?;
 
     (act.to_string() == text).then_some(act)
+}
+
+/// `text` as it is when it can be one ParleyInn ships for a principal act,
+/// else a fixed phrase: letters, spaces and hyphens, as an operation and
+/// what an act did are written.
+fn fixed(text: &str) -> &str {
+    let plain = !text.is_empty()
+        && text.len() <= 80
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || " -".contains(c));
+    if plain {
+        text
+    } else {
+        "a text no principal act is noted with"
+    }
 }
 
 /// One entry of the audit log.
@@ -680,7 +712,7 @@ impl Entry {
             ),
             Occurrence::PrincipalAct {
                 operation, detail, ..
-            } => (PRINCIPAL_ACT, None, operation, detail.to_owned()),
+            } => act_fields(operation, detail),
             Occurrence::RecallExtended { operation, detail } => {
                 (RECALL_EXTENDED, None, operation, detail.to_owned())
             }

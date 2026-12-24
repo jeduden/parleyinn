@@ -148,7 +148,7 @@ fn counter_ack_keeps_its_recorded_act_when_the_audit_log_takes_no_note() {
     let act = err.split(' ').nth(8).unwrap().trim_end_matches(',');
     let (code, _, said) = p.invoke(&["doctor"], &DEV);
     assert_eq!(code, EXIT_FAILURE);
-    let named = "parinn doctor: 1 principal act lacks its audit entry";
+    let named = "parinn doctor: 1 principal act is still owed its audit entry";
     assert!(said.starts_with(named), "{said}");
     assert!(said.ends_with(&format!(": {act}\n")), "{said}");
     assert_eq!(p.invoke(&["counter", "ack"], &DEV).0, EXIT_OK);

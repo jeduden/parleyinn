@@ -26,6 +26,7 @@ mod index_and_seats;
 mod integrity;
 mod merge;
 mod origin;
+mod outbox;
 pub mod payload;
 mod purge;
 mod recall;
@@ -59,6 +60,7 @@ use serde_json::Value;
 pub use hook::{
     Held, Observation, PromptCommitment, Side, WorktreeDigest, WorktreeMatch, WorktreeMatchState,
 };
+pub use outbox::{Owed, Owing};
 pub use payload::{Disk, OsDisk, Payloads};
 pub use purge::{Erase, Finished, Purged};
 pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};

@@ -454,14 +454,17 @@ No failure MAY be visible only in a browser.
 - Ver: T
 - Traces: I6
 
-Once a principal act taken on the node is recorded, the component that took it
-MUST append an entry to the audit log naming the act's address, the operation
-and, in fixed text, what the act did, never the act's content. The entry
-increments no counter. A purge gets ADM-07's entries instead, one for each range
-it purged, each naming the act's address. When the audit log takes no entry,
-the act stands and the operation MUST fail, naming the act's address.
-`parinn doctor` MUST exit non-zero and give the number and the addresses of the
-principal acts this node's device seat recorded that lack an audit entry, as a
-crash between the two leaves them, until the node's principal acknowledges the
-counters (`parinn counter ack`, OPS-03). An acknowledgement covers the acts
-recorded before it, not itself.
+The component that takes a principal act on the node MUST record, in the one
+transaction that records the act, each audit entry the act owes, and then append
+it to the audit log. The entry names the act's address, the operation and, in
+fixed text, what the act did, never the act's content, and increments no
+counter. A purge owes ADM-07's entries instead, one for each range it purged,
+each naming the act's address.
+An entry MUST stay owed until the audit log holds it, flushed to disk. The next
+command that takes a principal act, `parinn ingest` and `parinn rebuild` MUST
+append every entry still owed, and the audit log MUST take each entry once,
+whenever a process is killed.
+When the audit log takes no entry, the act stands and the operation MUST fail,
+naming the act's address. `parinn doctor` MUST exit non-zero, whatever counters
+were acknowledged, and give the number and the addresses of the acts that still
+owe an entry.

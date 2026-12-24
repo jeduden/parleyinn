@@ -15,7 +15,7 @@
 //! Before PRV-10 ships nothing signs an act: its principal surface
 //! tells it from a room act (OWN-02).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt;
 
 use key::certificate::{SeatCertificate, SeatKind};
@@ -25,7 +25,7 @@ use record::digest::Digest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, Seq, WriterId};
 use serde_json::{Map, Value, json};
-use store::{NewEvent, Store};
+use store::{NewEvent, Owing, Store};
 
 use crate::AdminError;
 use crate::node::Node;
@@ -406,30 +406,6 @@ pub fn acknowledged(acts: &[Recorded]) -> Option<(u64, Digest)> {
     Some((number, hash))
 }
 
-/// The acts among `acts` the audit log lacks an entry for, `entries` of
-/// them for each act it notes: none the principal acknowledged since, but
-/// the acknowledgement itself when it lacks its own. A purge gets an entry
-/// for each range it erased, any other act one (OPS-07, ADM-07).
-#[must_use]
-pub fn unnoted(acts: &[Recorded], entries: &BTreeMap<Address, usize>) -> Vec<Address> {
-    let acknowledged = last(acts, "counter_ack").map(|a| a.seq);
-
-    acts.iter()
-        .filter(|a| acknowledged.is_none_or(|ack| a.seq >= ack))
-        .map(|a| (Address::new(a.writer, a.seq), entries_due(a)))
-        .filter(|(address, due)| entries.get(address).copied().unwrap_or(0) < *due)
-        .map(|(address, _)| address)
-        .collect()
-}
-
-/// How many audit entries `act` gets.
-fn entries_due(act: &Recorded) -> usize {
-    match act.content.get("ranges").and_then(Value::as_array) {
-        Some(ranges) if act.name == "purge" => ranges.len().max(1),
-        _ => 1,
-    }
-}
-
 /// The settings the last accepted configuration set, as recorded.
 #[must_use]
 pub fn accepted_settings(acts: &[Recorded]) -> Option<&Map<String, Value>> {
@@ -626,7 +602,8 @@ pub fn event(act: &Act, entropy: &mut dyn Entropy) -> Result<NewEvent, AdminErro
     })
 }
 
-/// Records `act` in `node`'s device seat's writer.
+/// Records `act` in `node`'s device seat's writer, with each audit entry of
+/// `owed` it owes the audit log, in one transaction (OPS-07).
 ///
 /// # Errors
 ///
@@ -635,14 +612,13 @@ pub fn record(
     store: &mut Store,
     node: &Node,
     act: &Act,
+    owed: &[Owing],
     entropy: &mut dyn Entropy,
 ) -> Result<Address, AdminError> {
     let event = event(act, entropy)?;
-    let addresses = store.append(node.device_writer(), &[event])?;
 
-    addresses
-        .into_iter()
-        .next()
+    store
+        .append_owing(node.device_writer(), &event, owed)?
         .ok_or(AdminError::Node("the store recorded no principal act"))
 }
 
