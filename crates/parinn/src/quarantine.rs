@@ -242,30 +242,30 @@ fn changed(
     Ok(lines.join("\n"))
 }
 
-/// A line for each pin on the pin list with a version `selector` matches:
-/// by which version it restores `now`, with the address of that version's
-/// act, or that it no longer restores. A pin that did not restore `before`
-/// the act either, one of a type that does not restore included, gets none.
+/// A line for each pin on the pin list of a type that restores with a
+/// version `selector` matches: by which version it restores `now`, with the
+/// address of that version's act, that it no longer restores, or that it
+/// still does not, as another quarantine covers it too.
 fn effects(before: &Pins, now: &Pins, selector: &Selector, writer: &WriterFacts) -> Vec<String> {
     let line = |listed: &Pin| {
         let address = Address::new(listed.writer, listed.seq);
-
-        match (now.restoring(listed), before.restoring(listed)) {
+        let said = match (now.restoring(listed), before.restoring(listed)) {
             (Some(by), _) => {
-                let (version, act) = (by.version(), Address::new(by.writer, by.current));
-                Some(format!(
-                    "pin {address} restores by version {version}, {act}"
-                ))
+                let act = Address::new(by.writer, by.current);
+                format!("restores by version {}, at {act}", by.version())
             }
-            (None, Some(_)) => Some(format!("pin {address} no longer restores")),
-            (None, None) => None,
-        }
+            (None, Some(_)) => "no longer restores".to_owned(),
+            (None, None) => "still does not restore".to_owned(),
+        };
+
+        format!("pin {address} {said}")
     };
 
     now.listed
         .iter()
+        .filter(|p| pin::restores(&p.pin_type))
         .filter(|p| p.seqs().any(|v| selector.matches_act(writer, v)))
-        .filter_map(line)
+        .map(line)
         .collect()
 }
 

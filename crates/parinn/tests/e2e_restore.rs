@@ -454,7 +454,7 @@ fn a_quarantined_pin_leaves_the_restore_block_until_its_release() {
     let shown = done(&["quarantine", "add", "--range", &pin]);
     restores(Some(edited));
     let (_, named) = shown
-        .split_once(&format!("pin {pin} restores by version 2, "))
+        .split_once(&format!("pin {pin} restores by version 2, at "))
         .unwrap_or_else(|| panic!("{shown}"));
     let second = named.trim();
     done(&["quarantine", "add", "--range", second]);

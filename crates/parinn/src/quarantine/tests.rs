@@ -231,7 +231,7 @@ fn an_add_or_release_says_by_which_version_each_pin_it_covers_restores_now() {
 
     let by_second = said_of_pins(&p, &["add", "--range", &pin]);
     let second = by_second[0]
-        .strip_prefix(&format!("pin {pin} restores by version 2, "))
+        .strip_prefix(&format!("pin {pin} restores by version 2, at "))
         .unwrap();
     assert_eq!(by_second.len(), 1);
 
@@ -241,13 +241,13 @@ fn an_add_or_release_says_by_which_version_each_pin_it_covers_restores_now() {
     );
     assert_eq!(
         said_of_pins(&p, &["release", "--range", &pin]),
-        [format!("pin {pin} restores by version 1, {pin}")]
+        [format!("pin {pin} restores by version 1, at {pin}")]
     );
     assert_eq!(said_of_pins(&p, &["release", "--range", second]), by_second);
 }
 
 #[test]
-fn an_add_says_nothing_of_a_pin_it_does_not_cover_or_that_did_not_restore() {
+fn an_add_says_nothing_of_a_pin_it_does_not_cover_or_whose_type_does_not_restore() {
     let p = Process::new();
     let (first, second) = (pinned(&p, "one"), pinned(&p, "two"));
     done_in(&p, &["pin", "add", "--type", "fact", "three"]);
@@ -258,7 +258,30 @@ fn an_add_says_nothing_of_a_pin_it_does_not_cover_or_that_did_not_restore() {
     );
     assert_eq!(
         said_of_pins(&p, &["add", "--provenance", "operator"]),
-        [format!("pin {second} no longer restores")]
+        [
+            format!("pin {first} still does not restore"),
+            format!("pin {second} no longer restores"),
+        ]
+    );
+}
+
+/// SEC-12: a release takes back one selector's quarantines, so a pin that
+/// another covers stays out of the restore block.
+#[test]
+fn a_pin_another_quarantine_covers_is_said_not_to_restore_still() {
+    let p = Process::new();
+    let pin = pinned(&p, "one");
+    let every_act = ["--provenance", "operator"];
+    said_of_pins(&p, &["add", "--range", &pin]);
+    let still = [format!("pin {pin} still does not restore")];
+
+    let added = said_of_pins(&p, &[&["add"], &every_act[..]].concat());
+    let released = said_of_pins(&p, &["release", "--range", &pin]);
+
+    assert_eq!((&added[..], &released[..]), (&still[..], &still[..]));
+    assert_eq!(
+        said_of_pins(&p, &[&["release"], &every_act[..]].concat()),
+        [format!("pin {pin} restores by version 1, at {pin}")]
     );
 }
 
