@@ -70,7 +70,7 @@ fn a_wrong_command_line_is_a_usage_error() {
 }
 
 #[test]
-fn a_backup_is_written_verified_and_named_in_the_audit_log() {
+fn a_backup_is_written_checked_and_named_in_the_audit_log() {
     let p = recorded();
 
     let (code, out, err) = create_in(&p, &target(&p), &[]);
@@ -78,7 +78,7 @@ fn a_backup_is_written_verified_and_named_in_the_audit_log() {
     assert_eq!(code, 0, "{err}");
     let dest = fs::canonicalize(target(&p)).unwrap();
     assert!(
-        out.ends_with(&format!(" to {}, verified\n", dest.display())),
+        out.ends_with(&format!(" to {}, checked\n", dest.display())),
         "{out}"
     );
     let last = audited(&p).pop().unwrap();
@@ -112,7 +112,7 @@ fn a_backup_whose_index_is_not_derived_in_time_says_so_and_counts_it() {
     let (_, as_json, _) = create_in(&p, &p.dir.path().join("second"), &["--json"]);
 
     assert_eq!(code, 0, "{err}");
-    let but = ", verified but for its search index, which was not derived again in time\n";
+    let but = ", checked but for its search index, which was not derived again in time\n";
     assert!(out.ends_with(but), "{out}");
     let said: Value = serde_json::from_str(&as_json).unwrap();
     assert_eq!(said["index_checked"], false);

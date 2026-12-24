@@ -329,7 +329,7 @@ fn said(asked: &Asked, dest: &Path, report: &Report, shape: Shape) -> String {
         " but for its search index, which was not derived again in time"
     };
 
-    format!("backed up {events} events of {writers} writers to {path}, verified{but}")
+    format!("backed up {events} events of {writers} writers to {path}, checked{but}")
 }
 
 #[cfg(test)]
