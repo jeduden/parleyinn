@@ -368,11 +368,12 @@ impl Accesses {
                 None => return self.refuse(Reason::TraceUnreadable, call),
             },
         };
+        let full = absolute(&base, &name);
         // A pipe or socket has a descriptor and no name.
-        if !base.starts_with('/') {
+        if !full.starts_with('/') {
             return;
         }
-        let full = followed(&absolute(&base, &name), &folders.all[folder]);
+        let full = followed(&full, &folders.all[folder]);
         match role {
             Role::Look => self.saw(&full, call),
             Role::Open => self.open(&full, call, at),

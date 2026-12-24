@@ -101,6 +101,18 @@ fn a_descriptor_is_the_base_of_its_name() {
 }
 
 #[test]
+fn an_absolute_name_is_seen_whatever_the_descriptor_beside_it_is() {
+    let pipe = fd("pipe:[1]");
+    let seen = observe(&[
+        format!("1 openat(5{pipe}, {}, O_RDONLY) = 6", x("/d/f")),
+        format!("1 openat(5{pipe}, {}, O_RDONLY) = -1 ENOTDIR (no)", x("g")),
+    ]);
+
+    assert_eq!(seen.opened.iter().collect::<Vec<_>>(), ["/d/f"]);
+    assert_eq!(seen.names.keys().collect::<Vec<_>>(), ["/d/f"]);
+}
+
+#[test]
 fn only_an_open_that_can_read_counts_as_opened() {
     let open =
         |name: &str, flags: &str, result: &str| format!("1 open({}, {flags}) = {result}", x(name));
