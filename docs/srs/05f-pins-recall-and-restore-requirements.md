@@ -301,12 +301,12 @@ to the room's owner and the principal of the post's author.
 - Ver: T
 - Traces: I2, I5, I6, I10
 
-ParleyInn MUST split each run into spans, starting one at every turn that typed
-input or a run's tool call supplies, every compaction, every subagent start or
-end its lines alone show, each new transcript generation (REC-07), the first
+ParleyInn MUST split each run into spans, starting one at every turn of typed
+input or of a run's tool call (PRV-15), every compaction, every subagent start
+or end its lines alone show, each new transcript generation (REC-07), the first
 event after a run end, and where its events move to another seat's writer.
-A span MUST be named by what its first line starts, its turn, `compaction`,
-`subagent_start` or `subagent_end`, else by the boundary it falls on,
+A span's start MUST be named by what its first line starts, its turn,
+`compaction`, `subagent_start` or `subagent_end`, else by its span boundary,
 `transcript_generation`, `after_run_end` or `writer_start`.
 A turn's span MUST be named `user_turn` only where the record classifies its
 typed line `user` (PRV-15), the line's own marks never deciding that;
@@ -315,10 +315,9 @@ input (Claude Code: `origin.kind` `coordinator`); else `turn`.
 A run's last span MUST close at its end, which the MCP server records as a
 structural event when a subagent's report (`subagent_result`), only ever an
 `Agent` tool call's result (REC-02), reaches its parent's transcript, when the
-background-end line naming it does while neither it nor any run below it holds a
-call run in the background, so an interim one ends nothing (REC-29), or when the
-harness session ends: its latest end observation follows each start observation
-in hook order, and none follows one with no hook order (REC-28).
+background-end line naming it does, or when the harness session ends: its latest
+end observation follows each start observation in hook order, each start keeping
+one (REC-28).
 That run end MUST be recorded in the node's device seat in its personal room, as
 an event of no run (LANE-01), and MUST name the run's last event, where its last
 span closes, why (`subagent_result`, `background_end` or `harness_session_end`)
@@ -326,24 +325,23 @@ and, but for a harness session's end, the line that ended the run.
 One that fails to be recorded MUST be counted, audited and tried again while the
 MCP server runs, and a recorded one that does not read MUST be counted and
 audited, and closes no span.
-Once two tool results claim a run's agent id (REC-02), no report, and no
-background-end line of a call that did not continue it, MUST end that run,
-though each starts a span of the parent's; a run end recorded before the second
-was read stands.
-A continued subagent's run (REC-02) MUST reopen, and the background-end line
-naming the continuing call MUST close it again on the same terms.
-No `seq` order spans the writers of a run and its parent (REC-12), so which of a
-run's reports, continuing tool results and background-end lines is later, and
-whether a call run in the background still ran at a background-end line, MUST be
-read from the instants their transcript timestamps name, offsets applied, and of
-two equal ones from the later line number, then address; a line with no
-well-formed one comes first.
-`parinn landmark list` MUST show the spans of every run this node recorded, also
-under a device key since replaced (REC-24), each run's name sanitized (LMK-03),
-how many quarantined events each span holds, its run then only as
-`<field:HASH8>` (SEC-12, LMK-04), and how many transcript lines a purge erased.
-Span boundaries MUST be a deterministic function of the record, and no
-quarantine MAY move one.
+A background-end line naming a run can be interim (ASM-25) while the run, or a
+run below it that no other run continued since, holds a call run in the
+background (REC-29): it MUST then end nothing until each such call has its
+completion event (REC-28) and the last turn of each of these runs is over, no
+transcript timestamp ordering anything (REC-12).
+Where several tool results name a run's agent id (REC-02), only the last, or the
+background-end line naming its call, MAY end the run before its harness session
+does: one that continues the run, reopening it, follows the one that reported or
+started it (ASM-24), and those in one run's transcript follow in transcript
+order (REC-12). Where the record does not tell the last, none MAY; a run end
+recorded before stands, and each report still starts a span.
+`parinn landmark list` MUST show the spans of every run recorded under this
+node's device key or one it replaced (REC-24), each run's id sanitized (LMK-03),
+how many quarantined events each span contains, its run then only as
+`<field:HASH8>` (SEC-12), and how many transcript lines a purge erased.
+Span boundaries MUST be a deterministic function of the record: a purged line
+starts none, and no quarantine MAY move one.
 
 ### LMK-02
 
