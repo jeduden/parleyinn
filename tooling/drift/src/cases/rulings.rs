@@ -6,10 +6,10 @@ use super::verdict::weighing_check;
 use crate::{Case, Check, Injection, cargo_lib_test};
 
 /// The drifts a ruling's checks exist to rule out (ENG-37, I6): someone
-/// else's comment kept as a ruling or dropped with no count, a ruling
-/// that settles what the review says of itself or leaves its finding
-/// blocking, and one the review, or a review that reuses a review
-/// outcome, never hears of.
+/// else's comment kept as a ruling, a ruling that settles what the review
+/// says of itself or leaves its finding blocking, one the review, or a
+/// review that reuses a review outcome, never hears of, and a comment
+/// that starts as one, settled nothing and is not counted.
 pub(super) fn review_ruling_cases() -> Vec<Case> {
     [comment_cases(), settling_cases(), wiring_cases()].concat()
 }
@@ -86,6 +86,17 @@ fn settling_cases() -> Vec<Case> {
             "does not approve",
         ),
         case(
+            "a ruling not in the form of one, left uncounted",
+            "ENG-37",
+            Injection::replace(
+                SETTLE,
+                "                None => out.malformed += 1,\n",
+                "                None => {}\n",
+            ),
+            settling_check(),
+            "a review does not say in the job summary how many",
+        ),
+        case(
             "a finding shown with no handle to rule on it by",
             "ENG-37",
             Injection::replace(
@@ -134,6 +145,17 @@ fn wiring_cases() -> Vec<Case> {
             ),
             settling_check(),
             "does not apply the stakeholder's rulings to it",
+        ),
+        case(
+            "a review outcome reused without saying what the rulings settled",
+            "ENG-37",
+            Injection::replace(
+                "scripts/review-verdict.sh",
+                " \"$settled\" > review/run.txt",
+                " > review/run.txt",
+            ),
+            settling_check(),
+            "a review that reuses a review outcome does not say in the job summary how many",
         ),
         case(
             "the rulings' text kept where an agent may read it",

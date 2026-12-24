@@ -2,13 +2,14 @@
 //! raised, and nothing else. The check runs `review-run` three times on
 //! a blocking finding whose file does not change, so it is stalled, then
 //! once more with a ruling on each finding: it must approve, each settled
-//! finding a nit and none stalled. `review-run previous settle` must come
+//! finding a nit and none stalled. `scripts/review-verdict.sh` must come
 //! to the same from the review outcome the third review kept as raised,
-//! with no agent run. A ruling on what a review says of itself, an agent
-//! that did not run, must settle nothing. And the review job must hand
-//! both the comments `scripts/review-collect-comments.sh` kept, outside
-//! the trees its agents read, and keep and scrub the review outcome as
-//! raised.
+//! with no agent run (`reuse`). Both must count the comments that start
+//! as a ruling and settled nothing, and say why (I6). A ruling on what a
+//! review says of itself, an agent that did not run, must settle nothing.
+//! And the review job must hand the review the comments
+//! `scripts/review-collect-comments.sh` kept, outside the trees its
+//! agents read, and keep and scrub the review outcome as raised.
 
 use std::fs;
 use std::path::Path;
@@ -32,6 +33,11 @@ const JOB: &str = "review";
 /// The flag that hands the review the collected rulings, in the runner's
 /// own directory, which no agent may read (ENG-28).
 const RULINGS: &str = "--rulings \"$RUNNER_TEMP/rulings.json\"";
+/// What a review says of the comments of [`rule_beside`] that start as a
+/// ruling and settled nothing: how many, and why, one of each kind (I6).
+const IGNORED: &str = "rulings_ignored=4 (1 from no code owner, posted through an app or edited; \
+                       1 not in the form of one; 1 naming no finding of this review; \
+                       1 replaced by a later ruling on the same finding)";
 
 /// What is wrong with how the checkout's review settles what the
 /// stakeholder ruled on, tried under `work`.
@@ -63,25 +69,52 @@ fn outcome(dir: &Path) -> Result<ReviewOutcome, String> {
     review_gate::parse_outcome(&text(dir, review_run::OUTCOME)?).map_err(|e| e.to_string())
 }
 
-/// Writes a ruling on each of `handles` to a file under `work` and
-/// returns its path.
-pub(crate) fn rule_on(work: &Path, handles: &[String]) -> Result<String, String> {
+/// Writes the stakeholder's comments `said`, the oldest first, and how
+/// many others that start as a ruling were `refused`, to a file under
+/// `work` as the collecting script keeps them; returns its path.
+fn keep(work: &Path, said: &[String], refused: usize) -> Result<String, String> {
     let path = work.join("rulings.json");
-    let comments: Vec<serde_json::Value> = handles
+    let comments: Vec<serde_json::Value> = said
         .iter()
-        .map(|h| {
-            json!({"at": "2026-01-01T00:00:00Z",
-                "body": format!("ruling: {h} rejected — it is wrong")})
-        })
+        .enumerate()
+        .map(|(at, body)| json!({"at": format!("2026-01-01T00:00:{at:02}Z"), "body": body}))
         .collect();
-    let body = json!({"comments": comments, "refused": 0}).to_string();
+    let body = json!({"comments": comments, "refused": refused}).to_string();
     fs::write(&path, body).map_err(|e| format!("write {}: {e}", path.display()))?;
 
     Ok(path.display().to_string())
 }
 
-/// What is wrong with a review, and with a reused one, given a ruling on
-/// each finding that stalled.
+/// A ruling on the finding each of `handles` names.
+fn rejecting(handles: &[String]) -> Vec<String> {
+    handles
+        .iter()
+        .map(|h| format!("ruling: {h} rejected — it is wrong"))
+        .collect()
+}
+
+/// Writes a ruling on each of `handles` to a file under `work` and
+/// returns its path.
+pub(crate) fn rule_on(work: &Path, handles: &[String]) -> Result<String, String> {
+    keep(work, &rejecting(handles), 0)
+}
+
+/// [`rule_on`], beside one comment of each kind that starts as a ruling
+/// and settles nothing.
+fn rule_beside(work: &Path, handles: &[String]) -> Result<String, String> {
+    let first = handles.first().map_or("", String::as_str);
+    let mut said = vec![
+        format!("ruling: {first} accepted — a later one replaces it"),
+        "ruling: settle the rest".to_owned(),
+        "ruling: 0000000000000000 accepted — no review raised it".to_owned(),
+    ];
+    said.extend(rejecting(handles));
+
+    keep(work, &said, 1)
+}
+
+/// What is wrong with a review, and with one that reuses a review
+/// outcome, given a ruling on each finding that stalled.
 fn settling_problems(checkout: &Checkout, work: &Path) -> Result<Vec<String>, String> {
     let mut previous: Option<String> = None;
     let mut third = work.join("ruled0");
@@ -98,31 +131,20 @@ fn settling_problems(checkout: &Checkout, work: &Path) -> Result<Vec<String>, St
         .collect();
     let mut problems = open_problems(&before, &handles);
 
-    let rulings = rule_on(work, &handles)?;
+    let rulings = rule_beside(work, &handles)?;
     let fourth = work.join("settled");
     let flag = format!("--rulings={rulings}");
-    ruling_run(checkout, &fourth, previous.as_deref(), &[flag])?;
+    let said = ruling_run(checkout, &fourth, previous.as_deref(), &[flag])?;
     problems.extend(settled_problems("a review", &outcome(&fourth)?));
-
-    settle_kept(&third.join(review_run::REVIEW), &rulings)?;
-    problems.extend(settled_problems(
-        "a review that reuses a review outcome",
-        &outcome(&third)?,
-    ));
+    problems.extend(counted_problems("a review", &said, handles.len()));
+    problems.extend(reuse::reuse_problems(
+        checkout,
+        &work.join("reused"),
+        &third.join(review_run::REVIEW),
+        (&rulings, handles.len()),
+    )?);
 
     Ok(problems)
-}
-
-/// Settles by the rulings in the file `rulings` what a review kept in
-/// `dir`, its review directory, as a comment's review does: no agent runs.
-fn settle_kept(dir: &Path, rulings: &str) -> Result<(), String> {
-    let dir = dir.display().to_string();
-    let args = ["settle", "--dir", &dir, "--rulings", rulings].map(str::to_owned);
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    match review_run::previous::run(&args, &mut out, &mut err) {
-        review_run::cli::EXIT_OK => Ok(()),
-        _ => Err(String::from_utf8_lossy(&err).trim().to_owned()),
-    }
 }
 
 /// What is wrong with `outcome`, whose blocking findings stalled and that
@@ -167,6 +189,23 @@ fn settled_problems(what: &str, outcome: &ReviewOutcome) -> Vec<String> {
     }
 
     problems
+}
+
+/// What is wrong with what `what` tells the job summary, `said`, given
+/// the comments [`rule_beside`] writes, whose rulings settle `settled`
+/// findings.
+fn counted_problems(what: &str, said: &str, settled: usize) -> Vec<String> {
+    let settled = format!("settled={settled}");
+    let says = |line: &str| said.lines().any(|l| l == line);
+    if says(&settled) && says(IGNORED) {
+        return Vec::new();
+    }
+
+    vec![format!(
+        "{what} does not say in the job summary how many findings the rulings settled, or how \
+         many comments that start as one settled nothing, and why: want {settled} and {IGNORED}, \
+         got {said}"
+    )]
 }
 
 /// What is wrong with a review one of whose specialists did not run,
@@ -228,10 +267,6 @@ pub fn wiring_problems(job: &str) -> Vec<String> {
             "the review is not given the stakeholder's rulings",
         ),
         (
-            &["review-run -- previous verdict", RULINGS, "previous settle"],
-            "a review that reuses a review outcome does not apply the stakeholder's rulings to it",
-        ),
-        (
             &["review-eval -- scrub", "--path review/raised.json"],
             "the review outcome as raised is not scrubbed of the Claude token",
         ),
@@ -242,5 +277,6 @@ pub fn wiring_problems(job: &str) -> Vec<String> {
     .collect()
 }
 
+mod reuse;
 #[cfg(test)]
 mod tests;

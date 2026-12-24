@@ -38,12 +38,11 @@ fn a_checkout_without_the_workflow_or_its_review_job_is_named() {
 
 #[test]
 fn a_job_that_hands_the_rulings_to_no_step_is_named() {
-    assert_eq!(wiring_problems("      - run: true\n").len(), 4);
+    assert_eq!(wiring_problems("      - run: true\n").len(), 3);
     let flow = load(&repo(), WORKFLOW).unwrap();
     let job = flow.jobs.into_iter().find(|j| j.name == JOB).unwrap().text;
     assert_eq!(wiring_problems(&job), Vec::<String>::new());
-    // Each use of the flag is its own step's.
-    assert_eq!(wiring_problems(&job.replace(RULINGS, "")).len(), 2);
+    assert_eq!(wiring_problems(&job.replace(RULINGS, "")).len(), 1);
 }
 
 #[test]
@@ -68,14 +67,23 @@ fn an_outcome_that_hides_a_handle_or_settles_nothing_is_named() {
 }
 
 #[test]
-fn a_kept_review_that_cannot_be_settled_is_an_error_saying_why() {
-    let dir = TempDir::new().unwrap();
-    let rulings = rule_on(dir.path(), &["h".to_owned()]).unwrap();
+fn a_review_that_leaves_a_ruling_uncounted_or_unexplained_is_named() {
+    let said = format!("verdict=approve\nsettled=2\n{IGNORED}\n");
 
-    let err = settle_kept(dir.path(), &rulings).unwrap_err();
-
-    assert!(err.starts_with("review-run previous: read "), "{err}");
-    assert!(err.contains("raised.json"), "{err}");
+    assert_eq!(counted_problems("a review", &said, 2), Vec::<String>::new());
+    for said in [
+        said.replace("settled=2", "settled=1"),
+        said.replace("rulings_ignored=4", "rulings_ignored=3"),
+        said.replace("1 not in the form of one; ", ""),
+        "verdict=approve\n".to_owned(),
+    ] {
+        let got = counted_problems("a review", &said, 2);
+        assert_eq!(got.len(), 1, "{said}");
+        assert!(
+            got[0].starts_with("a review does not say in the job summary how many"),
+            "{got:?}"
+        );
+    }
 }
 
 #[test]

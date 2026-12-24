@@ -55,9 +55,15 @@ fn review(login: &str, body: &Value, at: u32) -> Value {
     })
 }
 
-/// Runs the script `script` of `checkout` in `work` with the fake `gh`
-/// and `env`.
-fn run(checkout: &Checkout, work: &Path, script: &str, env: &[(&str, &str)]) -> Result<(), String> {
+/// Runs the script `script` of `checkout` in `work`, also the runner's
+/// temporary directory, with `env` and the programs [`stand_in`] put
+/// there.
+pub(crate) fn run(
+    checkout: &Checkout,
+    work: &Path,
+    script: &str,
+    env: &[(&str, &str)],
+) -> Result<(), String> {
     let path = std::env::var("PATH").unwrap_or_default();
     let out = Command::new("bash")
         .arg(checkout.root.join(script))
@@ -79,7 +85,7 @@ fn run(checkout: &Checkout, work: &Path, script: &str, env: &[(&str, &str)]) -> 
     ))
 }
 
-fn write(work: &Path, name: &str, body: &str) -> Result<(), String> {
+pub(crate) fn write(work: &Path, name: &str, body: &str) -> Result<(), String> {
     fs::write(work.join(name), body).map_err(|e| format!("write {name}: {e}"))
 }
 
@@ -102,11 +108,17 @@ fn posted(checkout: &Checkout, work: &Path, text: &str, digests: &str) -> Result
     Ok(read(work, "sent.json")?["body"].clone())
 }
 
+/// Puts the shell script `body` in `work` as the program `name`, which a
+/// script [`run`] there finds before the machine's own.
+pub(crate) fn stand_in(work: &Path, name: &str, body: &str) -> Result<(), String> {
+    write(work, name, body)?;
+    fs::set_permissions(work.join(name), fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("make {name} executable: {e}"))
+}
+
 /// Lays out in `work` the fake `gh` and a CODEOWNERS file naming `owner`.
 fn lay_out(work: &Path) -> Result<(), String> {
-    write(work, "gh", FAKE_GH)?;
-    fs::set_permissions(work.join("gh"), fs::Permissions::from_mode(0o755))
-        .map_err(|e| format!("make gh executable: {e}"))?;
+    stand_in(work, "gh", FAKE_GH)?;
     fs::create_dir_all(work.join(".github")).map_err(|e| format!("make .github: {e}"))?;
     write(work, ".github/CODEOWNERS", "/a @owner\n")
 }
