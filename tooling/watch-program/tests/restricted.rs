@@ -132,13 +132,18 @@ fn a_program_the_watched_run_made_does_not_start() {
 #[test]
 fn a_check_has_a_temporary_folder_of_its_own() {
     let world = World::new();
-    let script = "echo a > \"$TMPDIR/a\" && mkdir \"$TMPDIR/d\" && mv \"$TMPDIR/a\" \"$TMPDIR/d/a\" \
+    let script = "echo \"$TMPDIR\" > data/own \
+                  && echo a > \"$TMPDIR/a\" && mkdir \"$TMPDIR/d\" && mv \"$TMPDIR/a\" \"$TMPDIR/d/a\" \
                   && cat \"$TMPDIR/d/a\" >/dev/null && rm -r \"$TMPDIR/d\"";
     listed(&world, script);
 
     let report = restricted(&world, script);
 
     assert_eq!(report.status, Some(0), "{report:?}");
+    let own = fs::read_to_string(world.checkout().join("data/own")).unwrap();
+    let own = own.trim_end();
+    assert_ne!(own, world.path("tmp"), "the caller's folder is not its own");
+    assert!(!fs::exists(own).unwrap(), "{own} is still there");
     let left: Vec<_> = fs::read_dir(world.path("tmp"))
         .unwrap()
         .map(|e| e.unwrap().file_name())
