@@ -62,7 +62,7 @@ pub fn removed<'a>(qualifying: &'a [Pin], selector: &Selector, seat: &WriterFact
 /// device seat's writer tells.
 fn replaced_seats_acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
     let current = node.device_writer();
-    if !quarantine::replaced_another(store, current)? {
+    if quarantine::node_identity_change(store, current)?.is_none() {
         return Ok(Vec::new());
     }
     let devices = quarantine::device_writers(store, node.personal_room())?;

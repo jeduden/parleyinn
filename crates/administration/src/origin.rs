@@ -234,7 +234,7 @@ fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
 }
 
 /// The node identity change event `event` holds, when it is one.
-fn identity_change(event: Option<&Stored>) -> Option<NodeIdentityChange> {
+pub(crate) fn identity_change(event: Option<&Stored>) -> Option<NodeIdentityChange> {
     event
         .filter(|s| s.link.header.kind == EventKind::NodeIdentityChange)
         .and_then(|s| s.content.as_ref())

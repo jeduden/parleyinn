@@ -11,6 +11,7 @@ use crate::node_identity::IdentitySource;
 use crate::pin::tests::{add, edit_of, intent_in, recorded, unpin_of};
 use crate::pin::{ADD, pins};
 use crate::quarantine;
+use crate::tests::{CountingFrom, STARTS};
 
 /// The device seat whose acts these tests write.
 fn seat() -> WriterFacts {
@@ -303,6 +304,8 @@ struct Fixture {
     home: Home,
     store: Store,
     node: Node,
+    /// How often the node's identity changed.
+    changes: usize,
 }
 
 /// A node that has just started.
@@ -315,13 +318,14 @@ fn fixture() -> Fixture {
         .with_identity(IdentitySource::Files(vec![machine]));
     home.create().unwrap();
     let mut store = Store::open(&home.store()).unwrap();
-    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let node = Node::open(&home, &mut store, &mut CountingFrom(STARTS[0])).unwrap();
 
     Fixture {
         dir,
         home,
         store,
         node,
+        changes: 0,
     }
 }
 
@@ -353,8 +357,17 @@ impl Fixture {
     /// Starts the node again on another machine, so a new device seat
     /// replaces its own (REC-24).
     fn move_to_another_machine(&mut self) {
-        std::fs::write(self.dir.path().join("machine-id"), "second").unwrap();
-        self.node = Node::open(&self.home, &mut self.store, &mut OsEntropy).unwrap();
+        self.changes += 1;
+        let (machine, entropy) = (self.dir.path().join("machine-id"), STARTS[self.changes]);
+        std::fs::write(machine, format!("machine {}", self.changes)).unwrap();
+        self.node = Node::open(&self.home, &mut self.store, &mut CountingFrom(entropy)).unwrap();
+    }
+
+    /// Releases the quarantine of the personal room.
+    fn release_the_room(&mut self) {
+        let selector = Selector::Room(self.node.personal_room());
+
+        self.act(&Act::QuarantineRelease { selector });
     }
 
     /// The texts of the pins that qualify now.
@@ -391,9 +404,25 @@ fn a_widening_quarantine_from_a_device_seat_since_replaced_stays_in_force() {
 
     assert!(f.texts().is_empty());
 
-    let selector = Selector::Room(f.node.personal_room());
-    f.act(&Act::QuarantineRelease { selector });
+    f.release_the_room();
     assert_eq!(f.texts(), ["Run the tests first"]);
+}
+
+/// The acts of replaced device seats count in the order the node identity
+/// changes put those seats, so a quarantine released in one and added
+/// again in a later one is in force.
+#[test]
+fn a_quarantine_a_later_replaced_device_seat_added_again_is_in_force() {
+    let mut f = fixture();
+    f.quarantine_the_room(Class::Widening);
+    f.move_to_another_machine();
+    f.release_the_room();
+    f.move_to_another_machine();
+    f.quarantine_the_room(Class::Widening);
+    f.move_to_another_machine();
+    f.pin("Run the tests first");
+
+    assert!(f.texts().is_empty());
 }
 
 #[test]

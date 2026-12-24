@@ -19,8 +19,9 @@
 //! alone: every device seat the node ever had lies there, those of
 //! another node lie in rooms of their own, and an act of another node
 //! is a request its principal applies, not a quarantine (I8, PEER-11).
-//! Where a node identity change gave the node a second device seat, the
-//! genesis seat's acts come first.
+//! Each node identity change gave the node a further device seat: the
+//! genesis seat's acts come first, and each other seat's after those of
+//! the seat it replaced.
 //!
 //! The selectors M1 reaches are an address range, a run, an author
 //! seat, a room, a writer, a provenance class, a flag and a time
@@ -36,11 +37,11 @@ use std::collections::BTreeMap;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::Store;
+use store::{Store, Stored};
 
 use crate::AdminError;
 use crate::node::Node;
-use crate::origin::is_device_seat;
+use crate::origin::{identity_change, is_device_seat};
 use crate::purge::kept;
 
 /// The longest run name, flag or time a selector holds.
@@ -403,34 +404,56 @@ pub const ADD: &str = "quarantine_add";
 pub const RELEASE: &str = "quarantine_release";
 
 /// The writers of the device seats in `room`, the node's personal room,
-/// the genesis seat's first (see the module's notes).
+/// the genesis seat's first and each other one after that of the seat it
+/// replaced (see the module's notes).
 ///
 /// # Errors
 ///
 /// Fails when the store does.
 pub fn device_writers(store: &Store, room: RoomId) -> Result<Vec<WriterId>, AdminError> {
     let mut found = Vec::new();
+    let mut replaced = BTreeMap::new();
     for seat in store.seats()? {
         if seat.room != room || !is_device_seat(&seat) {
             continue;
         }
-        found.push((replaced_another(store, seat.writer)?, seat.writer));
+        if let Some(event) = node_identity_change(store, seat.writer)? {
+            let change = identity_change(Some(&event));
+            replaced.insert(seat.writer, change.map(|c| c.chain_head.address.writer));
+        }
+        found.push(seat.writer);
     }
-    found.sort();
+    found.sort_by_key(|writer| (changes_to(*writer, &replaced), *writer));
 
-    Ok(found.into_iter().map(|(_, writer)| writer).collect())
+    Ok(found)
 }
 
-/// Whether the device seat `writer` is of replaced another on a node
-/// identity change, which its log then begins with (REC-24).
+/// The node identity change event the log of `writer` begins with, when it
+/// is of a device seat that replaced another (REC-24).
 ///
 /// # Errors
 ///
 /// Fails when the store does.
-pub(crate) fn replaced_another(store: &Store, writer: WriterId) -> Result<bool, AdminError> {
+pub(crate) fn node_identity_change(
+    store: &Store,
+    writer: WriterId,
+) -> Result<Option<Stored>, AdminError> {
     let first = store.event(Address::new(writer, Seq::FIRST))?;
 
-    Ok(first.is_some_and(|f| f.link.header.kind == EventKind::NodeIdentityChange))
+    Ok(first.filter(|f| f.link.header.kind == EventKind::NodeIdentityChange))
+}
+
+/// How many node identity changes lead to the device seat of `writer`: none
+/// to the genesis seat. `replaced` holds, for each other device seat, the
+/// writer of the one it replaced, or none where its event does not read. The
+/// count ends at such an event and at a writer `replaced` does not hold;
+/// events that name each other in a loop count as many as it holds.
+fn changes_to(writer: WriterId, replaced: &BTreeMap<WriterId, Option<WriterId>>) -> usize {
+    std::iter::successors(replaced.get(&writer), |before| {
+        replaced.get(before.as_ref()?)
+    })
+    .take(replaced.len())
+    .count()
 }
 
 impl QuarantineSet {

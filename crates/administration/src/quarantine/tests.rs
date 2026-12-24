@@ -3,6 +3,7 @@ use crate::act::{Act, Class, record};
 use crate::home::Home;
 use crate::node::Node;
 use crate::node_identity::IdentitySource;
+use crate::tests::{CountingFrom, STARTS};
 use key::random::OsEntropy;
 use record::commitment::CommitmentKey;
 use serde_json::json;
@@ -294,7 +295,7 @@ fn fixture() -> Fixture {
         .with_identity(IdentitySource::Files(vec![dir.path().join("machine-id")]));
     home.create().unwrap();
     let mut store = Store::open(&home.store()).unwrap();
-    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let node = Node::open(&home, &mut store, &mut CountingFrom(STARTS[0])).unwrap();
     let ingest = node
         .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
         .unwrap();
@@ -336,6 +337,30 @@ impl Fixture {
 
     fn quarantine(&self) -> Quarantine<'_> {
         Quarantine::load(&self.store, self.node.personal_room()).unwrap()
+    }
+
+    /// The writers of the device seats the node has had once its identity
+    /// changed `changes` times, in the order of those changes.
+    fn after_changes(&mut self, changes: usize) -> Vec<WriterId> {
+        let mut chain = vec![self.node.device_writer()];
+        for nth in 1..=changes {
+            self.change_node_identity(nth);
+            chain.push(self.node.device_writer());
+        }
+        assert!(
+            chain.is_sorted_by(|a, b| a > b),
+            "the ids run the other way"
+        );
+
+        chain
+    }
+
+    /// Starts the home on another machine, its `nth`, so its node identity
+    /// changes (REC-24).
+    fn change_node_identity(&mut self, nth: usize) {
+        std::fs::write(self.dir.path().join("machine-id"), format!("machine {nth}")).unwrap();
+        self.node =
+            Node::open(&self.home, &mut self.store, &mut CountingFrom(STARTS[nth])).unwrap();
     }
 }
 
@@ -575,8 +600,7 @@ fn a_node_identity_change_keeps_the_acts_of_the_device_seat_it_replaced() {
         reason: "before".to_owned(),
         class: Class::Cut,
     });
-    std::fs::write(f.dir.path().join("machine-id"), "second").unwrap();
-    f.node = Node::open(&f.home, &mut f.store, &mut OsEntropy).unwrap();
+    f.change_node_identity(1);
     assert_ne!(f.node.device_writer(), old);
 
     let devices = device_writers(&f.store, f.node.personal_room()).unwrap();
@@ -594,13 +618,84 @@ fn a_node_identity_change_keeps_the_acts_of_the_device_seat_it_replaced() {
 fn a_device_seat_replaced_another_when_its_log_begins_with_a_node_identity_change() {
     let mut f = fixture();
     let genesis = f.node.device_writer();
-    std::fs::write(f.dir.path().join("machine-id"), "second").unwrap();
-    f.node = Node::open(&f.home, &mut f.store, &mut OsEntropy).unwrap();
-    let replaced = |writer| replaced_another(&f.store, writer).unwrap();
+    f.change_node_identity(1);
+    let replaced = |writer| node_identity_change(&f.store, writer).unwrap().is_some();
 
     assert!(replaced(f.node.device_writer()));
     assert!(!replaced(genesis));
     assert!(!replaced(writer(9)), "a writer with no event");
+}
+
+/// REC-24, SEC-12: which quarantines are in force depends on the order of
+/// the acts, so each device seat comes after the one it replaced.
+#[test]
+fn device_writers_follow_the_node_identity_changes_whatever_their_ids() {
+    let mut f = fixture();
+    let chain = f.after_changes(3);
+
+    let devices = device_writers(&f.store, f.node.personal_room()).unwrap();
+
+    assert_eq!(devices, chain);
+}
+
+#[test]
+fn a_device_seat_whose_node_identity_change_does_not_read_keeps_its_place() {
+    let mut f = fixture();
+    let chain = f.after_changes(2);
+    let conn = rusqlite::Connection::open(f.home.store()).unwrap();
+    let damage = "UPDATE events SET content = '{}' WHERE writer = ?1 AND seq = 1";
+    assert_eq!(conn.execute(damage, [chain[1].to_string()]).unwrap(), 1);
+
+    let devices = device_writers(&f.store, f.node.personal_room()).unwrap();
+
+    assert_eq!(devices, chain);
+}
+
+/// A record that lost a device seat, or whose node identity change event
+/// is damaged, still orders the seats it holds.
+#[test]
+fn a_node_identity_change_counts_from_the_nearest_seat_it_can_be_followed_to() {
+    let [genesis, second, third, damaged, after, lost, one, other] =
+        [1, 2, 3, 4, 5, 6, 7, 8].map(writer);
+    let replaced = BTreeMap::from([
+        (second, Some(genesis)),
+        (third, Some(second)),
+        (damaged, None),
+        (after, Some(damaged)),
+        (lost, Some(writer(9))),
+        (one, Some(other)),
+        (other, Some(one)),
+    ]);
+    let changes = |writer| changes_to(writer, &replaced);
+
+    assert_eq!([genesis, second, third].map(changes), [0, 1, 2]);
+    assert_eq!([damaged, after].map(changes), [1, 2]);
+    assert_eq!(changes(lost), 1, "it replaced a seat the store lacks");
+    assert_eq!(
+        [one, other].map(changes),
+        [replaced.len(); 2],
+        "each names the other"
+    );
+}
+
+#[test]
+fn a_quarantine_a_later_device_seat_added_again_is_in_force() {
+    let mut f = fixture();
+    let selector = Selector::Provenance(Provenance::Web);
+    let add = Act::QuarantineAdd {
+        selector: selector.clone(),
+        reason: String::new(),
+        class: Class::Cut,
+    };
+    f.act(&add);
+    f.change_node_identity(1);
+    f.act(&Act::QuarantineRelease { selector });
+    assert!(f.quarantine().set().is_empty(), "released");
+    f.change_node_identity(2);
+    f.act(&add);
+    f.change_node_identity(3);
+
+    assert!(f.quarantine().holds(f.at(2)).unwrap());
 }
 
 #[test]
