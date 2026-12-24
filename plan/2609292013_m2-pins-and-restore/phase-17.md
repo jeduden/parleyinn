@@ -1,7 +1,7 @@
 ---
 n: 17
 title: "A run joins a room its principal asks for, and restores its pins"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 17: a run in more than one room

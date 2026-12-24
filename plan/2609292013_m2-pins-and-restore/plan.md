@@ -45,7 +45,8 @@ and follow it in order. Phase 4 takes the last row of PIN-01. Phase 3
 builds the pin part of INJ-01's block and phase 8 its recall hint; the
 statement of other pins and the landmark index stay open. Task 3 (SEC-11)
 landed outside the phases and closes `@SEC-11`. Phase 15 takes the part of
-LANE-35 the own-principal join needs.
+LANE-35 the own-principal join needs, and phase 17 that join for a main
+agent's run, with the rooms of PIN-10 and INJ-05's rule for pins.
 
 | Phase | Model  | Gate                                                                         |
 | ----- | ------ | ---------------------------------------------------------------------------- |
@@ -107,7 +108,8 @@ footer: |
 | 15  | ✅     | [A principal creates a room and pins in it](phase-15.md)                                                                                                                                        |
 |     | ↳      | `parinn room create` creates a room through a new device seat, `parinn verify` shows a void create room act, and a pin in a created room reaches no restore block; `@LANE-35` stays `@pending`. |
 | 16  | ✅     | [The owner sets a room's intent, and it restores](phase-16.md)                                                                                                                                  |
-| 17  | 🔳     | [A run joins a room its principal asks for, and restores its pins](phase-17.md)                                                                                                                 |
+| 17  | ✅     | [A run joins a room its principal asks for, and restores its pins](phase-17.md)                                                                                                                 |
+|     | ↳      | `parinn run join` records the ask and the run's MCP server its join; a restore block holds a joined room's pins, or names them after an ambiguous compaction; five scenarios stay `@pending`.   |
 <?/catalog?>
 
 ## Still pending
@@ -115,26 +117,24 @@ footer: |
 The phases above are done, and eight P0 scenarios of the scope are still
 `@pending`. None can leave it until the work in its row lands.
 
-| Scenario | What blocks it                                                                                                                |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `PIN-03` | the join below, for a run with a seat in `L1`; OQ-56, for the size bound                                                      |
-| `PIN-08` | the join below and REC-02's last step: a room only an earlier run had a seat in                                               |
-| `PIN-10` | the join below, the statement of other pins, and the key states of PRV-10, PRV-16 and PRV-18                                  |
-| `INJ-01` | M3's landmark index (phase 7) and PIN-10's statement                                                                          |
-| `INJ-02` | M3's landmark index, for `restore_block.landmarks_on_start`                                                                   |
-| `INJ-05` | the join below, for rooms `L1` and `L2`; detecting an ambiguous compaction; signed sandbox states (OQ-40); the landmark index |
-| `INJ-07` | M3's landmark index                                                                                                           |
-| `INJ-08` | a structural field that holds a path, which M3's landmarks bring                                                              |
+| Scenario | What blocks it                                                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `PIN-03` | OQ-56, for the size bound                                                                                                            |
+| `PIN-08` | REC-02's last step: a room only an earlier run had a seat in                                                                         |
+| `PIN-10` | an agent's `room_create` (LANE-35), REC-02's last step, the statement of other pins, and the key states of PRV-10, PRV-16 and PRV-18 |
+| `INJ-01` | M3's landmark index (phase 7) and PIN-10's statement                                                                                 |
+| `INJ-02` | M3's landmark index, for `restore_block.landmarks_on_start`                                                                          |
+| `INJ-05` | a subagent's seat in a room its parent has none in; signed sandbox states (OQ-40); the landmark index                                |
+| `INJ-07` | M3's landmark index                                                                                                                  |
+| `INJ-08` | a structural field that holds a path, which M3's landmarks bring                                                                     |
 
-M2's scope in §12.2 holds LANE-23's own-principal join (`parinn run join`, and
-a subagent's join under its parent's), and no phase above builds it. Phase 15
-creates the room it joins. The join comes first: `PIN-03`, `PIN-08`, `PIN-10`,
-`INJ-05`, REC-02's last step and M3's `LMK-01` wait for it.
+M2's scope in §12.2 holds LANE-23's own-principal join. Phase 17 builds
+`parinn run join`, and no phase above builds the rest: a subagent's join under
+its parent's, then REC-02's last step, which gives a later run of an agent the
+pins of the rooms its earlier runs joined.
 
-INJ-05 holds today only because every run has a seat in the personal room
-alone and the block has no landmark index. Once a run can join a room, or M3's
-phase 7 adds the index, a compaction needs the ambiguity rule in the same
-change.
+INJ-05's rule for pins landed with that join. Once M3's phase 7 adds the
+landmark index, an ambiguous compaction leaves it out in the same change.
 
 No restore block golden file and no constraint-survival measurement exist yet,
 so the second and third criteria below are open too.
