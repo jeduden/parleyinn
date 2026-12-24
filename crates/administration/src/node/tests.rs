@@ -592,7 +592,7 @@ fn a_changed_node_identity_mints_new_keys_and_a_new_device_seat_in_the_personal_
     let minted = holds_the_change(&store, &old, &node);
     let new_recovery = RecoveryKey::fetch(&keys, &Entry::recovery()).unwrap();
     assert_ne!(new_recovery.public(), old_recovery.public());
-    assert_eq!(minted.recovery, new_recovery.public().digest());
+    assert_eq!(minted.recovery_key, new_recovery.public().digest());
     // Nothing is appended under an old key.
     assert_eq!(
         lengths(&store, &[old.device_writer(), ingest.writer]),
@@ -834,9 +834,10 @@ fn a_device_key_that_cannot_be_read_has_no_verifying_key() {
 }
 
 /// `minted` as an older format wrote it: its recovery key's digest is a
-/// bare SHA-256, which names no algorithm set.
+/// bare SHA-256 in a field `recovery`, and names no algorithm set.
 fn of_an_older_format(minted: &KeyEvent) -> Value {
     let mut content = minted.to_value();
+    content.as_object_mut().unwrap().remove("recovery_key");
     content["recovery"] = json!("a".repeat(64));
     content
 }
@@ -889,8 +890,8 @@ fn a_start_on_a_minted_key_event_of_an_older_format_is_an_algorithm_refusal() {
         );
         assert_eq!(
             err.to_string(),
-            "recovery: a recovery key digest names no algorithm set, as an older format's does not; \
-             move the parinn home aside and regenerate it"
+            "recovery_key: a recovery key digest names no algorithm set, as an older format's does \
+             not; move the parinn home aside and regenerate it"
         );
     }
 }

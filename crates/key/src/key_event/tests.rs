@@ -16,9 +16,9 @@ fn a_minted_key_event_carries_only_its_kind_fingerprints_and_signature() {
 
     assert_eq!(event.kind, KeyEventKind::Minted);
     assert_eq!(event.key, device.public().fingerprint());
-    assert_eq!(event.recovery, recovery.public().digest());
+    assert_eq!(event.recovery_key, recovery.public().digest());
     assert_eq!(
-        event.to_value()["recovery"],
+        event.to_value()["recovery_key"],
         recovery.public().digest().to_value()
     );
     assert_eq!(event.follows, None);
@@ -37,7 +37,7 @@ fn a_minted_key_event_carries_only_its_kind_fingerprints_and_signature() {
             "follows",
             "key",
             "kind",
-            "recovery",
+            "recovery_key",
             "replaces",
             "signatures"
         ]
@@ -63,7 +63,7 @@ fn a_changed_minted_key_event_fails_its_check() {
     let another = RecoveryKey::mint(&mut crate::random::OsEntropy).unwrap();
 
     let mut e = event.clone();
-    e.recovery = another.public().digest();
+    e.recovery_key = another.public().digest();
     assert!(matches!(
         e.check_minted(&public),
         Err(KeyError::Signature(_))
@@ -116,9 +116,9 @@ fn a_malformed_key_event_value_is_refused_naming_the_field() {
     for (field, bad) in [
         ("kind", serde_json::json!("born")),
         ("key", serde_json::json!(1)),
-        ("recovery", serde_json::json!(1)),
+        ("recovery_key", serde_json::json!(1)),
         (
-            "recovery",
+            "recovery_key",
             serde_json::json!({
                 "algorithm_set": ["ed25519", "ml-dsa-87"],
                 "digest": format!("sha256:{}", "a".repeat(64)),
@@ -240,24 +240,39 @@ fn a_key_event_with_a_signature_that_is_no_string_is_malformed() {
     assert_eq!(err.to_string(), "malformed key event: bad signatures");
 }
 
+/// What a key event whose recovery key's digest names no algorithm set
+/// is refused with.
+const NO_SET: &str = "recovery_key: a recovery key digest names no algorithm set, as an older \
+                      format's does not; move the parinn home aside and regenerate it";
+
+#[test]
+fn a_key_event_of_an_older_format_is_an_algorithm_refusal() {
+    let (_, _, event) = minted();
+    let mut value = event.to_value();
+    // An older format's digest: a bare SHA-256, in a field `recovery`.
+    value.as_object_mut().unwrap().remove("recovery_key");
+    value["recovery"] = json!("a".repeat(64));
+
+    let err = KeyEvent::from_value(&value).unwrap_err();
+
+    assert!(err.is_algorithm_refusal(), "{err}");
+    assert_eq!(err.to_string(), NO_SET);
+}
+
 #[test]
 fn a_key_event_that_commits_to_a_classical_recovery_key_is_an_algorithm_refusal() {
     let (_, _, event) = minted();
-    let digest = event.to_value()["recovery"]["digest"].clone();
-    for (recovery, said) in [
-        (
-            json!("a".repeat(64)),
-            "recovery: a recovery key digest names no algorithm set, as an older format's does not; \
-             move the parinn home aside and regenerate it",
-        ),
+    let digest = event.to_value()["recovery_key"]["digest"].clone();
+    for (recovery_key, said) in [
+        (json!("a".repeat(64)), NO_SET),
         (
             json!({"algorithm_set": ["ed25519"], "digest": digest}),
-            "recovery: a recovery key's algorithm set lacks ml-dsa-87; if an older parinn wrote it, \
-             move the parinn home aside and regenerate it",
+            "recovery_key: a recovery key's algorithm set lacks ml-dsa-87; if an older parinn \
+             wrote it, move the parinn home aside and regenerate it",
         ),
     ] {
         let mut value = event.to_value();
-        value["recovery"] = recovery;
+        value["recovery_key"] = recovery_key;
 
         let err = KeyEvent::from_value(&value).unwrap_err();
 

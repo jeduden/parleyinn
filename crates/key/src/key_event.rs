@@ -69,7 +69,7 @@ pub struct KeyEvent {
     /// The key's fingerprint.
     pub key: Digest,
     /// The digest of its recovery key.
-    pub recovery: RecoveryKeyDigest,
+    pub recovery_key: RecoveryKeyDigest,
     /// The digest of the key event it follows; none for an inception.
     pub follows: Option<Digest>,
     /// The fingerprint of each key it replaces.
@@ -79,17 +79,17 @@ pub struct KeyEvent {
 
 impl KeyEvent {
     /// The inception `minted` of `device`'s key event log, committing to
-    /// `recovery`, signed by `device`.
+    /// `recovery_key`, signed by `device`.
     ///
     /// # Errors
     ///
     /// Fails only if its body has no canonical encoding, which a key
     /// event's never lacks.
-    pub fn minted(device: &DeviceKey, recovery: &RecoveryPublicKeys) -> Result<Self, KeyError> {
+    pub fn minted(device: &DeviceKey, recovery_key: &RecoveryPublicKeys) -> Result<Self, KeyError> {
         let mut event = Self {
             kind: KeyEventKind::Minted,
             key: device.public().fingerprint(),
-            recovery: recovery.digest(),
+            recovery_key: recovery_key.digest(),
             follows: None,
             replaces: Vec::new(),
             signatures: Vec::new(),
@@ -122,7 +122,7 @@ impl KeyEvent {
         json!({
             "kind": self.kind.as_str(),
             "key": self.key.to_hex(),
-            "recovery": self.recovery.to_value(),
+            "recovery_key": self.recovery_key.to_value(),
             "follows": self.follows.map(|d| d.to_hex()),
             "replaces": self.replaces.iter().map(Digest::to_hex).collect::<Vec<_>>(),
         })
@@ -167,8 +167,8 @@ impl KeyEvent {
         Ok(Self {
             kind,
             key: digest("key", &value["key"])?,
-            recovery: RecoveryKeyDigest::from_value(&value["recovery"])
-                .map_err(|e| e.in_field("recovery", |_| malformed("recovery")))?,
+            recovery_key: RecoveryKeyDigest::from_value(&value["recovery_key"])
+                .map_err(|e| e.in_field("recovery_key", |_| malformed("recovery_key")))?,
             follows,
             replaces: list("replaces")?
                 .iter()

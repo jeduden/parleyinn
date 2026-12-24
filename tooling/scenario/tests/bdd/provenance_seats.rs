@@ -287,8 +287,8 @@ fn genesis_minted(w: &mut World) -> Result<(), String> {
             "the genesis device seat does not begin with the device key's minted".to_owned(),
         );
     }
-    let committed = &content["recovery"];
-    if minted.recovery != recovery.public().digest()
+    let committed = &content["recovery_key"];
+    if minted.recovery_key != recovery.public().digest()
         || committed["algorithm_set"] != json!(["ed25519", "ml-dsa-87"])
         || !committed["digest"]
             .as_str()

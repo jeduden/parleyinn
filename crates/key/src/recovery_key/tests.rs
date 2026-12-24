@@ -189,11 +189,13 @@ fn a_digest_round_trips_through_its_value() {
 #[test]
 fn a_digest_of_an_older_format_or_another_algorithm_set_is_an_algorithm_refusal() {
     let sha_384 = format!("sha384:{}", "a".repeat(96));
-    let bare = "a recovery key digest names no algorithm set, as an older format's does not; move \
+    let no_set = "a recovery key digest names no algorithm set, as an older format's does not; move \
                 the parinn home aside and regenerate it";
     for (value, said) in [
-        (json!("a".repeat(64)), bare),
-        (json!(sha_384), bare),
+        // A key event of an older format has no such field at all.
+        (json!(null), no_set),
+        (json!("a".repeat(64)), no_set),
+        (json!(sha_384), no_set),
         (
             json!({"algorithm_set": ["ed25519"], "digest": sha_384}),
             "a recovery key's algorithm set lacks ml-dsa-87; if an older parinn wrote it, move the \
@@ -225,7 +227,6 @@ fn a_digest_of_another_hash_or_shape_is_malformed() {
     let set = json!(["ed25519", "ml-dsa-87"]);
     let sha_384 = format!("sha384:{}", "a".repeat(96));
     for value in [
-        json!(null),
         json!({"digest": sha_384}),
         json!({"algorithm_set": ["ml-dsa-87", "ed25519"], "digest": sha_384}),
         json!({"algorithm_set": set}),

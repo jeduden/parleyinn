@@ -114,7 +114,9 @@ fn a_minted_key_event_that_commits_to_a_classical_recovery_key_is_refused() {
     let mut content = KeyEvent::minted(f.node.device(), recovery.public())
         .unwrap()
         .to_value();
-    // An older format's digest: a bare SHA-256 of one public key.
+    // An older format's digest: a bare SHA-256 of one public key, in a
+    // field `recovery`.
+    content.as_object_mut().unwrap().remove("recovery_key");
     content["recovery"] = json!("a".repeat(64));
     f.store
         .append(
@@ -136,8 +138,9 @@ fn a_minted_key_event_that_commits_to_a_classical_recovery_key_is_refused() {
     assert_eq!(
         err.to_string(),
         format!(
-            "the key event at {} is refused: recovery: a recovery key digest names no algorithm \
-             set, as an older format's does not; move the parinn home aside and regenerate it",
+            "the key event at {} is refused: recovery_key: a recovery key digest names no \
+             algorithm set, as an older format's does not; move the parinn home aside and \
+             regenerate it",
             err.address().unwrap()
         )
     );

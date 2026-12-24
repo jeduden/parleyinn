@@ -79,7 +79,8 @@ fn a_start_on_a_classical_recovery_key_digest_is_refused_and_counted() {
     store_sql(
         &p,
         "CREATE TABLE kept AS SELECT writer, seq, content FROM events;
-         UPDATE events SET content = json_set(content, '$.recovery', hex(zeroblob(32)))
+         UPDATE events SET content = json_set(json_remove(content, '$.recovery_key'),
+             '$.recovery', hex(zeroblob(32)))
          WHERE kind = 'key_event'",
     );
 

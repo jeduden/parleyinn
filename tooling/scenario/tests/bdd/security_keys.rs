@@ -224,7 +224,7 @@ fn minted_carries_only(w: &mut World) -> Result<(), String> {
     // An inception follows and replaces nothing: those fields stay empty.
     let only = event.kind.as_str() == "minted"
         && event.key == node.device().public().fingerprint()
-        && event.recovery == recovery.public().digest()
+        && event.recovery_key == recovery.public().digest()
         && event.follows.is_none()
         && event.replaces.is_empty()
         && event.signatures.len() == 1

@@ -188,17 +188,18 @@ impl RecoveryKeyDigest {
         })
     }
 
-    /// The digest a key event's JSON value holds.
+    /// The digest a key event's JSON value holds, null when it has none.
     ///
     /// # Errors
     ///
-    /// Fails on a bare digest, which names no algorithm set, as an older
-    /// format's does; on an algorithm set that names an unknown or
-    /// reserved algorithm or lacks one of a recovery key's; on a digest
-    /// of another hash; and on any other value.
+    /// Fails on a missing digest, since a key event of an older format
+    /// has none in this field, and on a bare one: neither names an
+    /// algorithm set. Fails too on an algorithm set that names an
+    /// unknown or reserved algorithm or lacks one of a recovery key's,
+    /// on a digest of another hash, and on any other value.
     pub fn from_value(value: &Value) -> Result<Self, KeyError> {
         const WHAT: &str = "recovery key digest";
-        if value.is_string() {
+        if value.is_null() || value.is_string() {
             return Err(KeyError::NoAlgorithmSet(WHAT));
         }
         let malformed = |why: String| KeyError::Malformed(format!("{WHAT}: {why}"));
