@@ -4,6 +4,7 @@ use serde_json::Value;
 use store::Store;
 
 use super::*;
+use crate::tests::unread_acts::{lose_payloads, with_a_large_act};
 use crate::tests::{DEV, Process, audited};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
@@ -322,4 +323,18 @@ fn a_failure_to_audit_a_recorded_act_is_told() {
         why,
         "the act is recorded, but the audit log took no note of it: the disk is full"
     );
+}
+
+/// I6: a quarantine set that cannot be read is no selector out of force.
+#[test]
+fn whether_a_selector_is_in_force_fails_when_an_act_cannot_be_read() {
+    let p = with_a_large_act();
+    let taking = p.with_context(&DEV, Taking::open).unwrap();
+    let selector = Selector::run("r").unwrap();
+    assert!(holds(&taking, &selector).unwrap());
+    lose_payloads(&p);
+
+    let held = holds(&taking, &selector);
+
+    assert!(matches!(held, Err(AdminError::Store(_))), "{held:?}");
 }
