@@ -1,4 +1,5 @@
 use super::*;
+use crate::consent;
 use std::path::PathBuf;
 
 fn req(id: &str, text: &str) -> srs::Requirement {
@@ -86,7 +87,7 @@ fn analyse_routes_by_the_paths_that_changed() {
     ];
     for (paths, want) in cases {
         let diff: String = paths.iter().map(|p| header(p)).collect();
-        let got = analyse(&base(), &base(), &diff, &[]);
+        let got = analyse(&base(), &base(), &diff, &Consent::default());
         assert_eq!(got.class, want, "{paths:?}");
         assert_eq!(got.class == Class::Deep, !got.owned.is_empty(), "{paths:?}");
         assert!(got.unparsed.is_empty(), "{paths:?}");
@@ -120,7 +121,7 @@ fn what_lands_on_the_review_alone_reviews_deep_with_no_code_owner() {
             codeowners: String::new(),
             ..base()
         };
-        let got = analyse(&unowned, &unowned, &header(path), &[]);
+        let got = analyse(&unowned, &unowned, &header(path), &Consent::default());
         assert_eq!(got.class, want, "{path}");
         assert!(got.owned.is_empty(), "{path}");
     }
@@ -137,7 +138,7 @@ fn code_with_no_code_owner_reviews_deep_when_it_gates_or_is_security_sensitive()
         ("crates/parinn/tests/other.rs", Class::Standard),
         ("x/tooling/a.rs", Class::Standard),
     ] {
-        let got = analyse(&base(), &base(), &header(path), &[]);
+        let got = analyse(&base(), &base(), &header(path), &Consent::default());
         assert_eq!(got.class, want, "{path}");
         assert!(got.owned.is_empty(), "{path}");
     }
@@ -171,7 +172,12 @@ fn an_eng_11_that_names_no_crate_fails_closed_and_says_so() {
     main.requirements
         .push(req("ENG-11", "Coverage MUST be ≥ 90%."));
 
-    let got = analyse(&main, &main, &header("crates/store/src/lib.rs"), &[]);
+    let got = analyse(
+        &main,
+        &main,
+        &header("crates/store/src/lib.rs"),
+        &Consent::default(),
+    );
 
     assert_eq!(got.class, Class::Deep);
     assert_eq!(
@@ -189,14 +195,14 @@ fn an_eng_11_that_names_no_crate_fails_closed_and_says_so() {
     );
 
     main.requirements.retain(|r| r.id != "ENG-11");
-    let got = analyse(&main, &main, &header("README.md"), &[]);
+    let got = analyse(&main, &main, &header("README.md"), &Consent::default());
     assert_eq!(got.findings[0].path, "docs/srs");
     assert_eq!(got.class, Class::Light);
 }
 
 #[test]
 fn analyse_finds_nothing_in_an_unchanged_tree() {
-    let got = analyse(&base(), &base(), &header("README.md"), &[]);
+    let got = analyse(&base(), &base(), &header("README.md"), &Consent::default());
 
     assert!(got.requirements.is_empty());
     assert!(got.scenarios.is_empty());
@@ -213,7 +219,7 @@ fn analyse_reads_added_removed_and_changed_requirements() {
     head.requirements.remove(2);
     head.requirements.push(req("REC-03", "Index."));
 
-    let got = analyse(&base(), &head, "", &[]);
+    let got = analyse(&base(), &head, "", &Consent::default());
 
     assert_eq!(
         got.requirements,
@@ -234,7 +240,7 @@ fn analyse_reads_scenario_changes_and_mentions_into_the_touched_ids() {
         header("crates/parinn/src/lib.rs")
     );
 
-    let got = analyse(&base(), &head, &diff, &[]);
+    let got = analyse(&base(), &head, &diff, &Consent::default());
 
     assert_eq!(
         got.scenarios,
@@ -256,7 +262,7 @@ fn analyse_names_the_touched_ids_each_changed_file_holds_or_names() {
         header("README.md")
     );
 
-    let got = analyse(&base(), &head, &diff, &[]);
+    let got = analyse(&base(), &head, &diff, &Consent::default());
 
     let ids = |ids: &[&str]| {
         ids.iter()
@@ -283,9 +289,9 @@ fn analyse_names_the_touched_ids_each_changed_file_holds_or_names() {
 fn analyse_refuses_a_live_scenario_removed_or_pended_again() {
     let mut head = base();
     head.scenarios[0].pending = true;
-    let pended = analyse(&base(), &head, "", &[]);
+    let pended = analyse(&base(), &head, "", &Consent::default());
     head.scenarios.remove(0);
-    let removed = analyse(&base(), &head, "", &[]);
+    let removed = analyse(&base(), &head, "", &Consent::default());
 
     assert_eq!(
         pended.findings,
@@ -317,7 +323,7 @@ fn analyse_refuses_a_live_scenario_retagged_to_another_id() {
     head.scenarios[0].path = "features/other.feature".into();
     head.scenarios[0].line = 30;
 
-    let got = analyse(&base(), &head, "", &[]);
+    let got = analyse(&base(), &head, "", &Consent::default());
 
     assert_eq!(got.findings, [removal("REC-01")]);
 }
@@ -327,7 +333,7 @@ fn analyse_reads_an_unparsed_header_as_deep_and_names_it() {
     let bad = "diff --git \"a/x\" y";
     let diff = format!("{}{bad}\n", header("README.md"));
 
-    let got = analyse(&base(), &base(), &diff, &[]);
+    let got = analyse(&base(), &base(), &diff, &Consent::default());
 
     assert_eq!(got.class, Class::Deep);
     assert!(got.owned.is_empty());
@@ -353,7 +359,7 @@ fn analyse_flags_each_file_that_lifts_a_ban() {
         header("crates/parinn/src/b.rs")
     );
 
-    let got = analyse(&base(), &base(), &diff, &[]);
+    let got = analyse(&base(), &base(), &diff, &Consent::default());
 
     assert_eq!(
         got.findings,
@@ -390,7 +396,11 @@ fn analyse_lets_a_pending_scenario_go_live_or_go() {
     head.scenarios[1].pending = false;
     head.scenarios.remove(2);
 
-    assert!(analyse(&base(), &head, "", &[]).findings.is_empty());
+    assert!(
+        analyse(&base(), &head, "", &Consent::default())
+            .findings
+            .is_empty()
+    );
 }
 
 /// The findings and the ENG-29 record when `head` holds `adr` at
@@ -405,12 +415,12 @@ fn guarded(
         head.decisions.insert(ADR.into(), body);
     }
     let diff: String = paths.iter().map(|p| header(p)).collect();
-    let comments: Vec<String> = if consent {
-        vec!["ok".into()]
+    let given = if consent {
+        Consent::to(&diff)
     } else {
-        Vec::new()
+        Consent::default()
     };
-    let got = analyse(&base(), head, &diff, &comments);
+    let got = analyse(&base(), head, &diff, &given);
     let eng_29 = got
         .findings
         .into_iter()
@@ -450,7 +460,9 @@ fn analyse_asks_eng_29_s_record_and_consent_for_an_invariant_change() {
             ),
             eng_29_finding(
                 INVARIANTS,
-                "this change touches an invariant (ENG-29), but no stakeholder comment consents to it"
+                &format!(
+                    "this change touches an invariant (ENG-29), but no stakeholder /consent covers the diff of {INVARIANTS}; {HOW_TO_CONSENT}"
+                )
             ),
         ]
     );
@@ -518,7 +530,7 @@ fn analyse_asks_eng_29_s_record_for_a_change_to_eng_29_itself() {
     let own = head.requirements.len() - 1;
     head.requirements[own].text = "A change to an invariant MUST land with an ADR.".into();
 
-    let (findings, _) = guarded(&mut head.clone(), None, &["docs/srs/10.md"], false);
+    let (findings, _) = guarded(&mut head.clone(), None, &["docs/srs/05.md"], false);
     let adr = record("accepted", "ENG-29: it changes, approved.");
     let (with_record, record) = guarded(&mut head, Some(adr), &[ADR], true);
 
@@ -531,7 +543,9 @@ fn analyse_asks_eng_29_s_record_for_a_change_to_eng_29_itself() {
             ),
             eng_29_finding(
                 &requirement_path(&base(), "ENG-29").unwrap(),
-                "this change touches ENG-29 itself (ENG-29), but no stakeholder comment consents to it"
+                &format!(
+                    "this change touches ENG-29 itself (ENG-29), but no stakeholder /consent covers the diff of docs/srs/05.md; {HOW_TO_CONSENT}"
+                )
             ),
         ]
     );
@@ -582,7 +596,9 @@ fn analyse_asks_consent_beside_an_accepted_record() {
         findings,
         [eng_29_finding(
             "docs/srs/05.md",
-            "this change touches PRV-10 (ENG-29), but no stakeholder comment consents to it"
+            &format!(
+                "this change touches PRV-10 (ENG-29), but no stakeholder /consent covers the diff of docs/srs/05.md; {HOW_TO_CONSENT}"
+            )
         )]
     );
     // The record is named whatever the comments say: an agent reads it,
@@ -620,13 +636,8 @@ fn analyse_sets_apart_each_finding_that_turns_on_consent_whatever_the_comments_s
             .collect()
     };
 
-    let without = analyse(&base(), &head, &diff, &[]);
-    let with = analyse(
-        &base(),
-        &head,
-        &diff,
-        &[format!("I consent to docs/srs/ and {list}.")],
-    );
+    let without = analyse(&base(), &head, &diff, &Consent::default());
+    let with = analyse(&base(), &head, &diff, &Consent::to(&diff));
 
     let ids = |a: &Analysis| -> Vec<&str> {
         a.on_consent
@@ -732,7 +743,7 @@ fn analyse_dispatches_by_path_and_by_the_requirements_the_diff_names() {
     head.requirements.push(added);
     let diff = format!("{}+REC-01 REC-03\n", header("crates/pin/src/lib.rs"));
 
-    let got = analyse(&base(), &head, &diff, &[]);
+    let got = analyse(&base(), &head, &diff, &Consent::default());
 
     assert_eq!(
         got.dispatch[dispatch::SPEC_DEEP],
@@ -756,7 +767,12 @@ fn analyse_dispatches_by_path_and_by_the_requirements_the_diff_names() {
 
 #[test]
 fn a_review_below_deep_keeps_the_normal_generalists() {
-    let got = analyse(&base(), &base(), &header("crates/parinn/src/main.rs"), &[]);
+    let got = analyse(
+        &base(),
+        &base(),
+        &header("crates/parinn/src/main.rs"),
+        &Consent::default(),
+    );
 
     assert_eq!(got.class, Class::Standard);
     assert!(
@@ -777,7 +793,7 @@ fn a_requirement_markdown_only_quotes_brings_no_specialist() {
     main.requirements.push(quoted);
     let diff = format!("{}+ quotes REC-03\n", header("docs/notes.md"));
 
-    let got = analyse(&main, &main, &diff, &[]);
+    let got = analyse(&main, &main, &diff, &Consent::default());
 
     assert!(
         got.touched.contains(&"REC-03".to_owned()),
@@ -793,7 +809,7 @@ fn a_requirement_markdown_only_quotes_brings_no_specialist() {
 
 #[test]
 fn a_change_no_rule_routes_dispatches_one_generalist() {
-    let got = analyse(&base(), &base(), "", &[]);
+    let got = analyse(&base(), &base(), "", &Consent::default());
 
     assert_eq!(
         got.dispatch,
@@ -803,7 +819,12 @@ fn a_change_no_rule_routes_dispatches_one_generalist() {
 
 #[test]
 fn a_deep_review_no_rule_routes_dispatches_its_deep_generalist() {
-    let got = analyse(&base(), &base(), &header("crates/pin/Cargo.toml"), &[]);
+    let got = analyse(
+        &base(),
+        &base(),
+        &header("crates/pin/Cargo.toml"),
+        &Consent::default(),
+    );
 
     assert_eq!(got.class, Class::Deep);
     assert!(got.dispatch.contains_key(dispatch::CODE_DEEP));
@@ -820,145 +841,109 @@ fn eng_21_finding(severity: &'static str, path: &str, body: &str) -> Finding {
     }
 }
 
-#[test]
-fn a_stakeholder_path_without_consent_blocks_naming_the_paths() {
-    let diff = format!("{}{}", header("docs/srs/a.md"), header("docs/srs/b.md"));
+/// The consent to the diffs of `paths` as `diff` has them.
+fn consented(diff: &str, paths: &[&str]) -> Consent {
+    let now = consent::digests(diff);
+    let files: BTreeMap<&str, &String> = paths.iter().map(|p| (*p, &now[*p])).collect();
+    let comments = serde_json::json!([{"author": "o", "at": "t", "files": files}]);
 
-    let got = analyse(&base(), &base(), &diff, &[]);
+    consent::read(&comments.to_string()).unwrap()
+}
 
-    assert!(
-        got.findings.contains(&eng_21_finding(
-            BLOCKING,
-            "docs/srs/a.md",
-            "this change touches paths CODEOWNERS assigns (ENG-21) that no stakeholder \
-             comment names, so none consents to them: docs/srs/a.md, docs/srs/b.md"
-        )),
-        "{:?}",
-        got.findings
-    );
+/// The blocking ENG-21 finding that lists `paths`.
+fn waiting(paths: &[&str]) -> Finding {
+    eng_21_finding(
+        BLOCKING,
+        paths[0],
+        &format!(
+            "this change touches paths CODEOWNERS assigns (ENG-21) whose diffs no \
+             stakeholder /consent covers: {}; {HOW_TO_CONSENT}",
+            paths.join(", ")
+        ),
+    )
 }
 
 #[test]
-fn a_comment_that_names_no_owned_path_consents_to_none() {
-    let got = analyse(
-        &base(),
-        &base(),
-        &header("docs/srs/a.md"),
-        &["I consent to the SRS change".into()],
-    );
+fn a_stakeholder_path_without_consent_blocks_naming_every_path() {
+    let paths: Vec<String> = (0..12).map(|i| format!("docs/srs/{i:02}.md")).collect();
+    let diff: String = paths.iter().map(|p| header(p)).collect();
 
+    let got = analyse(&base(), &base(), &diff, &Consent::default());
+
+    let listed: Vec<&str> = paths.iter().map(String::as_str).collect();
     assert!(
-        got.findings.contains(&eng_21_finding(
-            BLOCKING,
-            "docs/srs/a.md",
-            "this change touches paths CODEOWNERS assigns (ENG-21) that no stakeholder \
-             comment names, so none consents to them: docs/srs/a.md"
-        )),
+        got.findings.contains(&waiting(&listed)),
         "{:?}",
         got.findings
     );
+    assert_eq!(got.consentable, consent::digests(&diff));
 }
 
 #[test]
 fn a_stakeholder_path_with_consent_is_a_nit() {
-    let got = analyse(
-        &base(),
-        &base(),
-        &header("docs/srs/a.md"),
-        &["Consent for docs/srs/.".into()],
-    );
+    let diff = header("docs/srs/a.md");
+
+    let got = analyse(&base(), &base(), &diff, &Consent::to(&diff));
 
     assert!(
         got.findings.contains(&eng_21_finding(
             NIT,
             "docs/srs/a.md",
             "this change touches paths CODEOWNERS assigns (docs/srs/a.md) (ENG-21), \
-             and a stakeholder comment names each of them, consenting to it"
+             and a stakeholder's /consent covers the diff of each of them"
         )),
         "{:?}",
         got.findings
     );
+    assert_eq!(got.consentable, consent::digests(&diff));
 }
 
 #[test]
-fn each_owned_path_needs_a_comment_that_names_it() {
-    let diff = format!(
-        "{}{}{}",
-        header("crates/pin/Cargo.toml"),
-        header("docs/srs/a.md"),
-        header("docs/srs/b.md")
-    );
-    let one = ["ok for `docs/srs/a.md`".to_owned()];
-    let both = [
-        one[0].clone(),
-        "and crates/*/Cargo.toml, docs/srs/b.md.".to_owned(),
-    ];
+fn consent_holds_for_each_path_until_its_own_diff_changes() {
+    let diff = format!("{}{}", header("docs/srs/a.md"), header("docs/srs/b.md"));
+    let one = consented(&diff, &["docs/srs/a.md"]);
+    let both = Consent::to(&diff);
+    let edited = format!("{diff}+more\n");
 
     let partly = analyse(&base(), &base(), &diff, &one);
-    let fully = analyse(&base(), &base(), &diff, &both);
+    let after = analyse(&base(), &base(), &edited, &both);
 
-    assert!(
-        partly.findings.contains(&eng_21_finding(
-            BLOCKING,
-            "crates/pin/Cargo.toml",
-            "this change touches paths CODEOWNERS assigns (ENG-21) that no stakeholder \
-             comment names, so none consents to them: crates/pin/Cargo.toml, docs/srs/b.md"
-        )),
-        "{:?}",
-        partly.findings
-    );
-    let eng_21: Vec<&Finding> = fully
-        .findings
-        .iter()
-        .filter(|f| f.body.contains("ENG-21"))
-        .collect();
-    assert_eq!(eng_21.len(), 1, "{eng_21:?}");
-    assert_eq!(eng_21[0].severity, NIT);
-}
-
-#[test]
-fn the_eng_21_finding_lists_ten_unconsented_paths_and_counts_the_rest() {
-    let diff: String = (0..12)
-        .map(|i| header(&format!("docs/srs/{i:02}.md")))
-        .collect();
-
-    let got = analyse(&base(), &base(), &diff, &[]);
-
-    let listed: Vec<String> = (0..10).map(|i| format!("docs/srs/{i:02}.md")).collect();
-    assert!(
-        got.findings.contains(&eng_21_finding(
-            BLOCKING,
-            "docs/srs/00.md",
-            &format!(
-                "this change touches paths CODEOWNERS assigns (ENG-21) that no stakeholder \
-                 comment names, so none consents to them: {} and 2 more",
-                listed.join(", ")
-            )
-        )),
-        "{:?}",
-        got.findings
-    );
+    let eng_21 = |a: &Analysis| -> Vec<Finding> {
+        a.findings
+            .iter()
+            .filter(|f| f.body.contains("ENG-21"))
+            .cloned()
+            .collect()
+    };
+    assert_eq!(eng_21(&partly), [waiting(&["docs/srs/b.md"])]);
+    assert_eq!(eng_21(&after), [waiting(&["docs/srs/b.md"])]);
 }
 
 #[test]
 fn a_change_without_a_stakeholder_path_has_no_eng_21_finding() {
-    let got = analyse(&base(), &base(), &header("crates/parinn/src/main.rs"), &[]);
+    let got = analyse(
+        &base(),
+        &base(),
+        &header("crates/parinn/src/main.rs"),
+        &Consent::default(),
+    );
 
     assert!(got.findings.iter().all(|f| !f.body.contains("ENG-21")));
 }
 
 #[test]
-fn a_lengthened_size_list_needs_a_comment_that_names_it() {
+fn a_lengthened_size_list_needs_consent_to_its_diff() {
     let list = size_list::SIZE_LIST;
     let diff = format!("{}-a.rs 1100\n+a.rs 1101\n", header(list));
-    let blocks = |consents: &[String]| {
-        let got = analyse(&base(), &base(), &diff, consents);
+    let blocks = |given: &Consent| {
+        let got = analyse(&base(), &base(), &diff, given);
+        assert!(got.consentable.contains_key(list));
         got.findings
             .iter()
             .any(|f| f.path == list && f.severity == BLOCKING && f.body.contains("(ENG-34)"))
     };
 
-    assert!(blocks(&[]));
-    assert!(blocks(&["Consent for docs/srs/.".into()]));
-    assert!(!blocks(&[format!("consenting: {list}")]));
+    assert!(blocks(&Consent::default()));
+    assert!(blocks(&Consent::to(&header("docs/srs/a.md"))));
+    assert!(!blocks(&Consent::to(&diff)));
 }

@@ -1,5 +1,6 @@
 use key::key_event::KeyEvent;
 use key::random::OsEntropy;
+use key::recovery_key::RecoveryKey;
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use serde_json::json;
@@ -20,7 +21,7 @@ fn an_untagged_key_or_a_stripped_signature_list_in_a_certificate_is_refused() {
             "seat_key",
             json!(untagged),
             "seat_key: untagged public key: it names no signature algorithm, as an older format \
-             does not; regenerate the store",
+             does not; move the parinn home aside and regenerate it",
         ),
         (
             "signatures",
@@ -56,8 +57,8 @@ fn an_untagged_key_or_a_stripped_signature_list_in_a_certificate_is_refused() {
 fn a_key_event_with_an_untagged_signature_is_refused_naming_its_address() {
     let mut f = fixture();
     let device = f.node.device_writer();
-    let recovery = key::signing::PublicKey::from_bytes([7; 32]);
-    let event = KeyEvent::minted(f.node.device(), &recovery).unwrap();
+    let recovery = RecoveryKey::mint(&mut OsEntropy).unwrap();
+    let event = KeyEvent::minted(f.node.device(), recovery.public()).unwrap();
     let mut content = event.to_value();
     content["signatures"] = json!([event.signatures[0].to_hex()]);
     f.store
@@ -88,7 +89,8 @@ fn a_key_event_with_an_untagged_signature_is_refused_naming_its_address() {
 fn a_key_event_of_another_key_than_the_seats_device_key_is_not_held_to_it() {
     let mut f = fixture();
     let other = key::signing::DeviceKey::mint(&mut OsEntropy).unwrap();
-    let event = KeyEvent::minted(&other, &other.public()).unwrap();
+    let recovery = RecoveryKey::mint(&mut OsEntropy).unwrap();
+    let event = KeyEvent::minted(&other, recovery.public()).unwrap();
     f.store
         .append(
             f.node.device_writer(),
@@ -103,4 +105,43 @@ fn a_key_event_of_another_key_than_the_seats_device_key_is_not_held_to_it() {
         .unwrap();
 
     assert!(verify(&f.store, &f.node.device().public()).is_ok());
+}
+
+#[test]
+fn a_minted_key_event_that_commits_to_a_classical_recovery_key_is_refused() {
+    let mut f = fixture();
+    let recovery = RecoveryKey::mint(&mut OsEntropy).unwrap();
+    let mut content = KeyEvent::minted(f.node.device(), recovery.public())
+        .unwrap()
+        .to_value();
+    // An older format's digest: a bare SHA-256 of one public key, in a
+    // field `recovery`.
+    content.as_object_mut().unwrap().remove("recovery_key");
+    content["recovery"] = json!("a".repeat(64));
+    f.store
+        .append(
+            f.node.device_writer(),
+            &[NewEvent {
+                kind: EventKind::KeyEvent,
+                provenance: Provenance::Structural,
+                content,
+                commitment_key: CommitmentKey::from_bytes([1; 32]),
+                transcript_timestamp: None,
+            }],
+        )
+        .unwrap();
+
+    let err = verify(&f.store, &f.node.device().public()).unwrap_err();
+
+    assert_eq!(err.class(), "key_event");
+    assert!(matches!(err, VerifyError::Algorithm { .. }), "{err}");
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "the key event at {} is refused: recovery_key: a recovery key digest names no \
+             algorithm set, as an older format's does not; move the parinn home aside and \
+             regenerate it",
+            err.address().unwrap()
+        )
+    );
 }

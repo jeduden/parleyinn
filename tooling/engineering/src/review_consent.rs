@@ -36,12 +36,13 @@ fn change() -> String {
     format!("{edits}{}+tooling/x.rs 1001\n", one_line_diff(SIZE_LIST))
 }
 
-/// The stakeholder's comment that consents to all of the change.
+/// The stakeholder's `/consent` to all of the change, as the workflow
+/// collects it.
 fn comment() -> String {
     serde_json::json!([{
         "author": "stakeholder",
         "at": "2026-01-01T00:00:00Z",
-        "body": format!("I consent to docs/agents/ and {SIZE_LIST}."),
+        "files": review_bundle::consent::digests(&change()),
     }])
     .to_string()
 }

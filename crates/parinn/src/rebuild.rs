@@ -36,8 +36,8 @@ pub(crate) fn rebuild(
     written(writeln!(stdout, "{line}"), stderr)
 }
 
-/// Why a rebuild failed: the store failed, so that a store of a newer
-/// version is told from the rest (ADM-05), or something else did.
+/// Why a rebuild failed: the store failed, so that a refused store is
+/// told from the rest (ADM-05), or something else did.
 enum Failure {
     Store(StoreError),
     Plain(String),
@@ -61,7 +61,7 @@ fn counts(ctx: &Context, stderr: &mut dyn Write) -> Result<(usize, usize, u64), 
         )));
     }
     let mut store = Store::open(&home.store())?;
-    crate::purge::finish(ctx, &mut store);
+    crate::purge::finish(ctx, &mut store, stderr);
     // Refused again, audited, and left out of what is derived; a rebuild
     // appends no
     // segment refusal event (REC-21, I10).

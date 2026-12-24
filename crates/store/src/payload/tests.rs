@@ -314,3 +314,37 @@ fn a_payload_written_and_read_a_piece_at_a_time_takes_the_same_steps() {
         (io::ErrorKind::Other, "no".to_owned())
     );
 }
+
+#[test]
+fn the_payloads_held_are_listed_by_name_without_temporary_files() {
+    let dir = TempDir::new().unwrap();
+    let payloads = Payloads::new(dir.path().join("payloads"), Box::new(OsDisk));
+    assert_eq!(payloads.names().unwrap(), Vec::<String>::new());
+    let held = [name(&key(1)), name(&key(2))];
+    for name in &held {
+        payloads.write(name, b"content").unwrap();
+    }
+    std::fs::write(
+        dir.path()
+            .join("payloads")
+            .join(format!(".tmp-{}", name(&key(3)))),
+        "a crash left this",
+    )
+    .unwrap();
+
+    let mut names = payloads.names().unwrap();
+
+    names.sort();
+    let mut held = held.to_vec();
+    held.sort();
+    assert_eq!(names, held);
+}
+
+#[test]
+fn a_payload_store_that_cannot_be_listed_says_why() {
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("payloads"), "no directory").unwrap();
+    let payloads = Payloads::new(dir.path().join("payloads"), Box::new(OsDisk));
+
+    assert!(payloads.names().is_err());
+}

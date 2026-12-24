@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use review_bundle::consent::Consent;
 use review_bundle::dispatch::{DEEP_GENERALISTS, GENERALISTS, agents};
 use review_bundle::{Snapshot, analyse};
 
@@ -36,7 +37,7 @@ pub struct Base {
     /// Main's case directory.
     pub cases: PathBuf,
     /// The case files, each by its component and case name, whose
-    /// change in the pull request a stakeholder comment consents to
+    /// change in the pull request the stakeholder's `/consent` covers
     /// (ENG-21): the pull request's version judges.
     pub consented: BTreeSet<(String, String)>,
 }
@@ -332,8 +333,12 @@ pub fn dispatches(
         return Ok(None);
     }
     let head = head_snapshot(base, &changes).map_err(|e| format!("case {}: {e}", case.id()))?;
-    let consents: Vec<String> = case.consent.iter().cloned().collect();
-    let analysis = analyse(base, &head, &diff::all(&changes), &consents);
+    let diff = diff::all(&changes);
+    let consent = case
+        .consent
+        .as_ref()
+        .map_or_else(Consent::default, |_| Consent::to(&diff));
+    let analysis = analyse(base, &head, &diff, &consent);
     let dispatched = agents(&analysis.dispatch);
     let family: Vec<&str> = match component.kind {
         Kind::Generalist => GENERALISTS

@@ -1,10 +1,13 @@
+use std::collections::BTreeMap;
+
 use super::*;
 
 /// The comments `scripts/review-collect-comments.sh` collects, with one
-/// of the stakeholder's whose body is `body`.
-fn comments(dir: &Path, body: &str) -> String {
+/// of the stakeholder's, a `/consent` to `files`.
+fn comments(dir: &Path, files: &BTreeMap<String, String>) -> String {
     let file = dir.join("stakeholder-comments.json");
-    let json = serde_json::json!([{"author": "owner", "at": "2026-11-15T10:00:00Z", "body": body}]);
+    let json =
+        serde_json::json!([{"author": "owner", "at": "2026-11-15T10:00:00Z", "files": files}]);
     fs::write(&file, json.to_string()).unwrap();
 
     text(&file)
@@ -22,10 +25,11 @@ fn plan_sorts_the_changed_cases_by_the_comments_of_consent() {
     }
     let host = FakeHost::new(base.path());
     let out_file = head.path().join("plan.json");
-    let consent = comments(
-        head.path(),
-        "I consent to tooling/review-eval/cases/lang-rust/defect.toml",
-    );
+    let diff_file = head.path().join("pr.diff");
+    let path = "tooling/review-eval/cases/lang-rust/defect.toml";
+    let diff = format!("diff --git a/{path} b/{path}\n+a\n");
+    fs::write(&diff_file, &diff).unwrap();
+    let consent = comments(head.path(), &review_bundle::consent::digests(&diff));
     let plan = |consent: &str| {
         run_cli(
             &host,
@@ -37,6 +41,8 @@ fn plan_sorts_the_changed_cases_by_the_comments_of_consent() {
                 &text(head.path()),
                 "--consent",
                 consent,
+                "--diff",
+                &text(&diff_file),
                 "--out",
                 &text(&out_file),
             ],
@@ -49,8 +55,8 @@ fn plan_sorts_the_changed_cases_by_the_comments_of_consent() {
     assert_eq!(
         out,
         "lang-rust: cases changed\n  \
-         the pull request's version judges, a stakeholder comment names it: defect.toml\n  \
-         main's version judges, no stakeholder comment names it: clean.toml\n\
+         the pull request's version judges, a stakeholder /consent covers it: defect.toml\n  \
+         main's version judges, no stakeholder /consent covers it: clean.toml\n\
          estimate: 3 cases, about 7 runs, about 1 min, about $0.28, 12 at a time\n"
     );
     let planned: Vec<Planned> =

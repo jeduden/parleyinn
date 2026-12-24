@@ -37,6 +37,8 @@ ENG-25, the §11 evaluation, the external review and the pilot.
 5. Canary, structured logs, trusted-only export: OPS-04, OPS-05, ADM-12
    (OPS-05 done)
 6. Mutation testing and the maintainer runbook: ENG-13, ENG-25
+   ([runbook](../docs/security/incident-response.md) written; `@ENG-25`
+   stays `@pending` until a second maintainer is named)
 7. Run the §11.1 evaluation and publish it, with ENG-15's NFR-05
    benchmark against its target on the reference hardware
    and meet NFR-04's target, which M1 benchmarked but did not meet;

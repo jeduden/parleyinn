@@ -144,7 +144,8 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
 ### M2 — Pins and restore
 
 - Scope: PIN P0, INJ P0, REC-02's restore-block step, ADM-01..03, ADM-10,
-  ADM-17, SEC-11; 2.0 adds PIN-03 changed, PIN-10, LANE-23 in part (the
+  ADM-17, SEC-11; 2.0 adds PIN-03 changed, PIN-10, LANE-20 in part
+  (`parinn intent set`, for PIN-06; the rest comes in M5), LANE-23 in part (the
   own-principal join: a run's join its principal asks for at the CLI,
   `parinn run join`, and a subagent's under its parent's; until the rest of
   LANE-23 ships, a join request made without that ask is refused, audited and

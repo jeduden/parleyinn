@@ -5,6 +5,8 @@
 //! never fails the ingest that ran it (I9): a failure is audited,
 //! counted and tried again by the next.
 
+use std::io::Write;
+
 use administration::node::Node;
 use administration::retention::{self, Applied, Policy};
 use audit::entry::{Counter, Kind, Occurrence};
@@ -58,10 +60,20 @@ pub(crate) fn apply(
     node: &Node,
     settings: &Settings,
     entropy: &mut dyn Entropy,
+    stderr: &mut dyn Write,
 ) {
     let policies = policies(settings);
-    let applied = retention::apply(store, node, &policies, (ctx.clock)(), entropy);
-    applied.map_or_else(|e| failed(ctx, &e), |applied| audit(ctx, &applied));
+    let mut applied = Applied::default();
+    let outcome = retention::apply(store, node, &policies, (ctx.clock)(), entropy, &mut applied);
+    // Whatever the outcome: a range purged before a failure stays purged
+    // (ADM-07).
+    audit(ctx, &applied);
+    if !applied.purged.is_empty() {
+        crate::purge::backups::warn(ctx, stderr);
+    }
+    if let Err(e) = outcome {
+        failed(ctx, &e);
+    }
     // Whatever the outcome: a purge that stands may have left a source
     // it could not confirm (SEC-31).
     crate::purge::audit_unconfirmed(ctx, store);
@@ -88,13 +100,14 @@ pub(crate) fn apply_opened(
     opened: Result<(Store, Node), String>,
     settings: &Settings,
     entropy: &mut dyn Entropy,
+    stderr: &mut dyn Write,
 ) {
     match opened {
         Ok((store, node)) => {
             // A purge recomputes each source's prefix hash over its
             // transcript (SEC-31).
             let mut store = store.with_transcripts(ingest::read::prefix_digests);
-            apply(ctx, &mut store, &node, settings, entropy);
+            apply(ctx, &mut store, &node, settings, entropy, stderr);
         }
         Err(e) => failed(ctx, &e),
     }
