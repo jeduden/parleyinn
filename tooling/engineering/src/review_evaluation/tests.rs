@@ -334,6 +334,15 @@ fn edit_section_finds_a_section_an_include_names_from_its_source_dir() {
     assert_eq!(edit_section(&text, "docs/other/t.md"), None);
 }
 
+#[test]
+fn edit_section_reads_an_include_after_a_nested_one_from_its_own_file() {
+    let nested = "<?include\nsource-dir: \"docs/agents\"\nfile: s.md\n?>\nb\n<?/include?>";
+    let text = format!("{nested}\n<?include\nfile: t.md\n?>\nb\n<?/include?>\n");
+
+    assert!(edit_section(&text, "docs/agents/s.md").is_some());
+    assert_eq!(edit_section(&text, "docs/agents/t.md"), None);
+}
+
 fn planned(component: &str, reason: &str) -> Planned {
     Planned::new(component.to_owned(), reason.to_owned())
 }

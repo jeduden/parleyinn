@@ -213,3 +213,19 @@ fn place_named_puts_each_skill_an_agent_file_names_and_no_other() {
     assert!(placed("a") && placed("b"));
     assert!(!placed("other"));
 }
+
+#[test]
+fn place_named_fails_where_a_skill_it_places_does() {
+    let (tree, into) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    write(tree.path(), ".claude/skills/a/SKILL.md", "a");
+    write(tree.path(), ".claude/skills/b/SKILL.md", "b");
+    write(into.path(), ".claude/skills/b", "a file");
+
+    let err = place_named(tree.path(), "---\nskills: a, b\n---\n", into.path()).unwrap_err();
+
+    assert_eq!(
+        Err(err.clone()),
+        place(tree.path(), "b", into.path()),
+        "{err}"
+    );
+}
