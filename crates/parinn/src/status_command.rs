@@ -212,6 +212,8 @@ pub(crate) struct Status {
     /// Each counter's total and rise since the last acknowledgement.
     counters: Vec<(String, u64, u64)>,
     deployment_mode: String,
+    /// Whether capture is on (ADM-02).
+    capture_on: bool,
     awaiting_acceptance: Vec<String>,
     /// Each setting in force, as [`settings::shown`] shows it.
     settings: Value,
@@ -245,6 +247,7 @@ impl Status {
             "audit": self.audit.as_ref().map(|(p, n)| json!({"path": p, "entries": n})),
             "counters": counters,
             "deployment_mode": self.deployment_mode,
+            "capture": if self.capture_on { "on" } else { "off" },
             "awaiting_acceptance": self.awaiting_acceptance,
             "settings": self.settings,
             "managed_policy": {"refused": self.managed_policy},
@@ -296,6 +299,12 @@ impl Status {
             lines.push(format!("counters: {counters}"));
         }
         lines.push(format!("deployment mode: {}", self.deployment_mode));
+        let capture = if self.capture_on {
+            "capture: on"
+        } else {
+            act::CAPTURE_OFF
+        };
+        lines.push(capture.to_owned());
         if !self.awaiting_acceptance.is_empty() {
             lines.push(format!(
                 "awaiting acceptance (parinn configuration accept): {}",
@@ -386,6 +395,7 @@ pub(crate) fn status(
     };
     let refused = segments.as_ref().is_some_and(|s| !s.unsupported.is_empty());
     let mut status = status_of(&home, counted, &in_force);
+    status.capture_on = act_record::capture_is_on(&acts);
     status.schema_version = segments.as_ref().map(|s| s.schema_version);
     status.segments = segments;
     status.bindings = store
@@ -423,6 +433,7 @@ pub(crate) fn status_of(
         audit: None,
         counters: Vec::new(),
         deployment_mode: in_force.resolved.settings.deployment_mode().to_owned(),
+        capture_on: true,
         awaiting_acceptance: in_force
             .resolved
             .awaiting_acceptance

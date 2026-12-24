@@ -4,6 +4,10 @@ use super::*;
 use crate::EXIT_OK;
 use crate::tests::{DEV, Process};
 
+/// What install says while capture is off.
+const OFF: &str = "capture: off, so this node's hook handlers and MCP servers record none of its \
+                   runs' events (parinn capture on turns it on)\n";
+
 fn settings(p: &Process) -> PathBuf {
     p.dir.path().join(".claude").join("settings.json")
 }
@@ -388,6 +392,44 @@ fn an_uninstall_removes_the_registrations_and_keeps_the_principal_s_own_entries(
         out.contains("only parinn purge removes its content"),
         "{out}"
     );
+}
+
+/// ADM-02: installing does not turn capture on, so it says that capture is
+/// off, also where uninstall took the device key, without which the node's
+/// acts do not read.
+#[test]
+fn an_install_says_while_capture_is_off_that_nothing_is_recorded() {
+    for uninstall in [&["uninstall"][..], &["uninstall", "--remove", "device-key"]] {
+        let p = installed();
+        assert_eq!(p.invoke(uninstall, &DEV).0, EXIT_OK);
+
+        let (_, declined, _) = p.invoke(&["install"], &DEV);
+        let (_, applied, _) = p.invoke(&["install", "--yes"], &DEV);
+        let again = p.invoke(&["install", "--yes"], &DEV);
+
+        assert!(!declined.contains("capture"), "{declined}");
+        assert!(
+            applied.ends_with(&format!("\ninstalled\n{OFF}")),
+            "{applied}"
+        );
+        assert_eq!(
+            again,
+            (EXIT_OK, format!("already installed\n{OFF}"), String::new())
+        );
+    }
+}
+
+#[test]
+fn an_install_says_nothing_of_capture_while_it_is_on() {
+    let p = installed();
+    p.invoke(&["uninstall"], &DEV);
+    p.invoke(&["capture", "on"], &DEV);
+
+    let (_, applied, _) = p.invoke(&["install", "--yes"], &DEV);
+    let (_, again, _) = p.invoke(&["install", "--yes"], &DEV);
+
+    assert!(applied.ends_with("installed\n"), "{applied}");
+    assert_eq!(again, "already installed\n");
 }
 
 #[test]

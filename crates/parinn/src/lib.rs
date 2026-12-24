@@ -87,6 +87,7 @@ const USAGE: &str = "usage: parinn <command> [flags]
 
 commands:
   backup create DIR [--json]             copy the home's store and audit log, with none of its keys, into the new directory DIR
+  capture on [--json]                    turn capture on again after uninstall turned it off (cut)
   configuration accept [--json]          accept the configuration (widening)
   counter ack [--json]                   acknowledge the counters (neutral)
   install [--scope user] [--yes]         register the hooks and the MCP server, showing the diff first
@@ -371,6 +372,7 @@ pub fn run(
             EXIT_USAGE
         }
         Some("backup") => backup::backup(args, ctx, stdout, stderr),
+        Some("capture") => act::capture(args, ctx, stdout, stderr),
         Some("configuration") => act::configuration(args, ctx, stdout, stderr),
         Some("counter") => act::counter(args, ctx, stdout, stderr),
         Some("doctor") => doctor(args, ctx, stdout, stderr),

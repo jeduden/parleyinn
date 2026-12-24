@@ -86,6 +86,21 @@ pub(crate) fn acts_and_capture(home: &Home, store: &Store) -> (Vec<Recorded>, bo
     }
 }
 
+/// Whether capture is on in `ctx`'s home, read without changing it, for a
+/// verb that needs neither the home nor its store (ADM-02). One that does
+/// not open, or is not there yet, turns nothing off: each verb that needs
+/// it says why it does not open.
+pub(crate) fn capture_is_on_in_home(ctx: &Context) -> bool {
+    let read = || {
+        let home = ctx.home().ok()?;
+        let store = Store::open_read_only_made(&home.store()).ok()??;
+
+        Some(acts_and_capture(&home, &store).1)
+    };
+
+    read().unwrap_or(true)
+}
+
 /// Whether no device seat of `store` last turned capture off. What does
 /// not read turns nothing off: the caller goes on, and what it holds next
 /// in that store fails counted (I6, I9).

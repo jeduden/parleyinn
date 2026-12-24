@@ -1,15 +1,15 @@
 //! The verbs that take a principal act (§9.5): `parinn counter ack`,
-//! `parinn configuration accept` and `parinn risk-acceptance`. Each
-//! refuses without a terminal before any other check (OWN-12), audits
-//! and counts every refusal (OWN-02, I6), and records the act in this
-//! node's device seat (OWN-02).
+//! `parinn configuration accept`, `parinn risk-acceptance` and `parinn
+//! capture on`. Each refuses without a terminal before any other check
+//! (OWN-12), audits and counts every refusal (OWN-02, I6), and records the
+//! act in this node's device seat (OWN-02).
 
 use std::collections::BTreeSet;
 use std::io::Write;
 
 use administration::act::{
     self, Act, Class, FORGEABLE, Gate, OpenRisks, Recorded, Refusal, ResidualRisk,
-    accepted_settings, open_residual_risks, permit, standing_risk_acceptance,
+    accepted_settings, capture_is_on, open_residual_risks, permit, standing_risk_acceptance,
 };
 use administration::home::Home;
 use administration::node::Node;
@@ -23,6 +23,11 @@ use store::Store;
 
 use crate::settings::{InForce, acts_in, in_force, recorded};
 use crate::{Context, EXIT_USAGE, failed, json_flag, refused_store, written};
+
+/// What `parinn status`, `parinn install` and `parinn uninstall` say while
+/// capture is off, with the way back (ADM-02).
+pub(crate) const CAPTURE_OFF: &str = "capture: off, so this node's hook handlers and MCP servers \
+                                      record none of its runs' events (parinn capture on turns it on)";
 
 /// What an act is taken in: the home, its store and node, the acts it
 /// recorded, and the settings in force.
@@ -483,6 +488,50 @@ fn withdraw(ctx: &Context, as_json: bool, stdout: &mut dyn Write, stderr: &mut d
         (true, a) => json!({"withdrawn": a.is_some(), "act": a.map(|a| a.to_string())}).to_string(),
         (false, Some(_)) => "withdrew the risk acceptance".to_owned(),
         (false, None) => "no risk acceptance stands: nothing to withdraw".to_owned(),
+    };
+
+    written(writeln!(stdout, "{line}"), stderr)
+}
+
+/// `parinn capture on [--json]`: turns capture on again, a cut act, or
+/// records nothing while it is on already (ADM-02). §9.5's `off` and
+/// `pause` are not built: `parinn uninstall` turns capture off.
+pub(crate) fn capture(
+    mut args: impl Iterator<Item = String>,
+    ctx: &Context,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> u8 {
+    const OP: &str = "capture on";
+    if args.next().as_deref() != Some("on") {
+        let why = "want on; parinn uninstall turns capture off";
+        let _ = writeln!(stderr, "parinn capture: {why}");
+        return EXIT_USAGE;
+    }
+    let Some(as_json) = json_flag(OP, args, stderr) else {
+        return EXIT_USAGE;
+    };
+    if let Err(code) = at_terminal(ctx, OP, stderr) {
+        return code;
+    }
+    let mut taking = match Taking::open(ctx) {
+        Ok(t) => t,
+        Err(e) => return failed(OP, &e, stderr),
+    };
+    let address = if capture_is_on(&taking.acts) {
+        None
+    } else {
+        match taking.take(ctx, OP, &Act::CaptureOn, stderr) {
+            Ok(a) => Some(a),
+            Err(code) => return code,
+        }
+    };
+    let line = match (as_json, address) {
+        (true, a) => json!({"capture": "on", "act": a.map(|a| a.to_string())}).to_string(),
+        (false, Some(_)) => {
+            "capture is on: ingest resumes each transcript where it stopped".to_owned()
+        }
+        (false, None) => "capture is on already".to_owned(),
     };
 
     written(writeln!(stdout, "{line}"), stderr)
