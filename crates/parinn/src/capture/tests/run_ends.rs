@@ -216,21 +216,26 @@ fn a_transcript_that_fails_anew_holds_run_ends_back_again() {
 }
 
 #[test]
-fn a_transcript_that_goes_on_failing_leaves_another_s_first_failure_to_hold_run_ends_back() {
-    let f = Fixture::new();
-    bound_report(&f);
-    std::fs::write(f.subagent("b"), UNREADABLE).unwrap();
-    let mut running = f.running(Some(HARNESS), None);
-    running.bind();
-    running.poll();
-    running.poll();
+fn a_transcript_s_first_failure_holds_run_ends_back_whatever_failed_before_it() {
+    let line = format!("{}\n", reply(Some("b")));
+    // The one that failed before goes on failing, or is read.
+    for b in [UNREADABLE, line.as_bytes()] {
+        let f = Fixture::new();
+        bound_report(&f);
+        std::fs::write(f.subagent("b"), UNREADABLE).unwrap();
+        let mut running = f.running(Some(HARNESS), None);
+        running.bind();
+        running.poll();
+        running.poll();
 
-    std::fs::write(f.subagent("d"), UNREADABLE).unwrap();
-    running.poll();
-    assert_eq!(held(&f).ends, [], "the next pass may read `d`'s");
-    running.poll();
+        std::fs::write(f.subagent("b"), b).unwrap();
+        std::fs::write(f.subagent("d"), UNREADABLE).unwrap();
+        running.poll();
+        assert_eq!(held(&f).ends, [], "the next pass may read `d`'s");
+        running.poll();
 
-    assert_eq!(ended_at(&f), (1, 1));
+        assert_eq!(ended_at(&f), (1, 1));
+    }
 }
 
 /// Live ingest of a harness session whose subagent `b` started the
