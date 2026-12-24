@@ -69,7 +69,7 @@ pub(crate) fn ingest(
     let redactor = redactor(ctx, settings, stderr);
     match start_node(ctx, &home, stderr) {
         Ok(mut store) => {
-            purge::finish(ctx, &mut store);
+            purge::finish(ctx, &mut store, stderr);
             count_untaken_bindings(ctx, &home, &mut store);
         }
         Err(e) => return failed("ingest", &e, stderr),
@@ -120,7 +120,7 @@ pub(crate) fn apply_retention(
         let node = Node::find(home, &store).map_err(|e| e.to_string())?;
         Ok((store, node))
     });
-    retention::apply_opened(ctx, opened, settings, &mut OsEntropy);
+    retention::apply_opened(ctx, opened, settings, &mut OsEntropy, stderr);
 }
 
 /// Ingests each transcript source at `paths`. Returns a report of each
@@ -520,6 +520,9 @@ pub(crate) fn audit_settings(
             stderr,
             "parinn ingest: read the accepted configuration: {e}"
         );
+        if let Err(e) = ctx.audit(&settings::unread("ingest")) {
+            let _ = writeln!(stderr, "parinn ingest: audit the settings: {e}");
+        }
         Vec::new()
     });
     let in_force = settings::in_force(ctx, home, &acts);
