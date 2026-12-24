@@ -64,6 +64,7 @@ LANE-35 the own-principal join needs.
 | 13    | opus   | A named end-to-end test: pins over the budget are omitted, named and counted |
 | 14    | sonnet | A named end-to-end test: a block over its limit is audited and counted       |
 | 15    | sonnet | A named end-to-end test: a created room's pin reaches no restore block       |
+| 16    | opus   | Named end-to-end tests: a joined room's pin restores, or is named            |
 
 ## Phases
 
@@ -104,6 +105,7 @@ footer: |
 | 14  | ✅     | [A block over the restore block limit is audited and counted](phase-14.md)                                                                                                                      |
 | 15  | ✅     | [A principal creates a room and pins in it](phase-15.md)                                                                                                                                        |
 |     | ↳      | `parinn room create` creates a room through a new device seat, `parinn verify` shows a void create room act, and a pin in a created room reaches no restore block; `@LANE-35` stays `@pending`. |
+| 16  | 🔳     | [A run joins a room its principal asks for, and restores its pins](phase-16.md)                                                                                                                 |
 <?/catalog?>
 
 ## Still pending
