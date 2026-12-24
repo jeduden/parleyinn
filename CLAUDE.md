@@ -207,8 +207,8 @@ Ask the stakeholder only for a change to a path [CODEOWNERS](.github/CODEOWNERS)
 names (the agent instructions, `tooling/review-*`, CI with its manifests, tool
 pins, bans and acceptances, and `.mdsmith.yml`) or to the size list (ENG-34):
 ask once, naming those paths. An ENG-29 ADR lands in its PR: ask once if the
-stakeholder approves as its named security reviewer; then mark it accepted. On
-GitHub, `@`-words go in backticks: a bare `@I2` pings that user (#22).
+stakeholder approves as its named security reviewer; then mark it accepted with
+their name and approval. In GitHub text, backtick `@`-words (#22).
 
 ## Requirements and Scenarios
 

@@ -70,6 +70,17 @@ fn review_merges_the_head(_w: &mut World) -> Result<(), String> {
 }
 
 #[then(
+    regex = r#"^a stakeholder's consent is only a code owner's pull-request comment whose whole text is "/consent", posted through no app and never edited, and it consents to the diffs the reviewer app's review before it listed on its last line, which no agent's text can be, and to no others$"#
+)]
+fn consent_is_one_word(_w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    outcome(engineering::review_collect::collect_problems(
+        &checkout(),
+        work.path(),
+    )?)
+}
+
+#[then(
     regex = r"^git's merge of the head reads only the branch's own change of a branch that merged main and another pull request apart, once main merged that one, of a branch behind main and of a head that holds main, which it leaves as it is, and refuses a head that does not merge with main, naming the file that conflicts$"
 )]
 fn merge_reads_own_change(_w: &mut World) -> Result<(), String> {

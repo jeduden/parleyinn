@@ -1,0 +1,125 @@
+use std::collections::BTreeSet;
+
+use record::digest::Digest;
+use record::id::{Address, Seq, WriterId};
+use serde_json::{Value, json};
+
+use super::*;
+use crate::act::{Act, ResidualRisk};
+use crate::quarantine::Selector;
+
+/// Every principal act, each with all of its fields set.
+fn every_act() -> Vec<Act> {
+    let writer = WriterId::parse(&"0".repeat(64)).unwrap();
+    let pin = Address::new(writer, Seq::FIRST);
+    let selector = Selector::Writer(writer);
+
+    vec![
+        Act::CounterAck {
+            through: Some((1, Digest::of(&[b"a"]))),
+        },
+        Act::ConfigurationAccept {
+            digest: Digest::of(&[b"c"]),
+            settings: json!({"a.b": 1}),
+        },
+        Act::RiskAcceptanceRecord {
+            risks: BTreeSet::from([ResidualRisk::R1]),
+        },
+        Act::RiskAcceptanceWithdraw,
+        Act::RepositoryBind {
+            identity: json!({"repository": "r", "worktree_digest": "d",
+                             "replaces_provisional": "p", "repository_provisional": "q"}),
+        },
+        Act::QuarantineAdd {
+            selector: selector.clone(),
+            reason: "secret words".to_owned(),
+        },
+        Act::QuarantineRelease { selector },
+        Act::Purge {
+            ranges: vec!["w:1-2".to_owned()],
+            scope: Some("run x".to_owned()),
+            reason: Some("secret words".to_owned()),
+        },
+        Act::IngestPath {
+            path_digest: Digest::of(&[b"p"]),
+        },
+        Act::PinAdd {
+            room: "r".to_owned(),
+            pin_type: "constraint".to_owned(),
+            priority: 1,
+            text: "secret words".to_owned(),
+        },
+        Act::PinEdit {
+            pin,
+            text: "secret words".to_owned(),
+        },
+        Act::PinUnpin { pin },
+        Act::VerdictUnpin { pin },
+        Act::CaptureOff,
+    ]
+}
+
+fn keys(value: &Value) -> BTreeSet<&str> {
+    value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect()
+}
+
+/// ADM-07: what a tombstone keeps of an act is every field it holds but
+/// its text.
+#[test]
+fn an_act_keeps_every_field_but_its_text() {
+    for act in every_act() {
+        let content = act.content();
+        let mut want = keys(&content);
+        want.remove("reason");
+        want.remove("text");
+        want.remove("forgeable");
+
+        let kept = structural(&content);
+
+        assert_eq!(keys(&kept), want, "{}", act.name());
+        assert!(!kept.to_string().contains("secret words"), "{}", act.name());
+    }
+}
+
+#[test]
+fn an_accepted_configuration_keeps_its_settings_but_no_pin_text() {
+    let act = Act::ConfigurationAccept {
+        digest: Digest::of(&[b"c"]),
+        settings: json!({"configuration_pin.a.text": "secret words",
+                         "configuration_pin.a.priority": 2,
+                         "node.deployment_mode": "interactive"}),
+    };
+
+    let kept = structural(&act.content());
+
+    assert_eq!(
+        kept["settings"],
+        json!({"configuration_pin.a.priority": 2, "node.deployment_mode": "interactive"})
+    );
+}
+
+#[test]
+fn what_is_no_object_keeps_nothing() {
+    assert_eq!(structural(&json!("text")), json!({}));
+}
+
+#[test]
+fn a_kept_act_reads_back_and_a_damaged_one_does_not() {
+    let kept = KeptAct {
+        seq: Seq::FIRST,
+        provenance: record::event::Provenance::Operator,
+        fields: json!({"act": "pin_unpin"}),
+    };
+
+    assert_eq!(KeptAct::from_value(&kept.to_value()), Some(kept.clone()));
+    for field in ["seq", "provenance", "fields"] {
+        let mut value = kept.to_value();
+        value.as_object_mut().unwrap().remove(field);
+        assert_eq!(KeptAct::from_value(&value), None, "{field}");
+    }
+}

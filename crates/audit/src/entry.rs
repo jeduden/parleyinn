@@ -161,6 +161,10 @@ pub enum Counter {
     /// The pin budget left pins out of a restore block, which names
     /// them; once per block (PIN-08, I6).
     RestorePinOmitted,
+    /// A restore block was over its total limit with nothing left that
+    /// the limit may remove, and was kept whole; once per block (INJ-07,
+    /// I6).
+    RestoreOverLimit,
     /// A start marker was left behind by a hook handler the harness
     /// stopped before it finished (NFR-02).
     HookUnfinished,
@@ -368,6 +372,7 @@ impl Counter {
             Self::RestoreFailed => "restore_failed",
             Self::RestorePinRefused => "restore_pin_refused",
             Self::RestorePinOmitted => "restore_pin_omitted",
+            Self::RestoreOverLimit => "restore_over_limit",
             Self::HookUnfinished => "hook_unfinished",
             Self::SessionBindingNotTaken => "session_binding_not_taken",
             Self::PromptCommitmentDropped => "prompt_commitment_dropped",

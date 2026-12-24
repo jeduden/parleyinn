@@ -1,11 +1,9 @@
 Feature: Engineering quality (ENG)
 
-  The scenarios for SRS §10, one per requirement, tagged with its id and
-  priority; the engineering requirements carry no Traces field. A scenario
-  still tagged @pending is declared but not yet written: its steps are
-  bound when the plan that implements the requirement lands. The
-  scenarios without @pending inspect the repository itself and run on
-  every `cargo test --workspace`.
+  The scenarios for SRS §10, one per requirement, tagged with its id and priority; the engineering
+  requirements carry no Traces field. A scenario still tagged @pending is declared but not yet
+  written: its steps are bound when the plan that implements the requirement lands. The scenarios
+  without @pending inspect the repository itself and run on every `cargo test --workspace`.
 
   @ENG-01 @P0
   Scenario: the toolchain is pinned and release builds are static, trimmed and stamped
@@ -244,6 +242,7 @@ Feature: Engineering quality (ENG)
     And every pull request needs an approval from a reviewer other than its author
     And every pull request needs the "review-gate" check, taken from the reviewer app alone
     And the review workflow's review job and its evaluation's job check the head out with its history and have git merge it into main before the review bundle, the evaluation plan or the cases read it, as the local review does, none reads the head alone, and review-run is told the head, not git's merge of it
+    And a stakeholder's consent is only a code owner's pull-request comment whose whole text is "/consent", posted through no app and never edited, and it consents to the diffs the reviewer app's review before it listed on its last line, which no agent's text can be, and to no others
     And git's merge of the head reads only the branch's own change of a branch that merged main and another pull request apart, once main merged that one, of a branch behind main and of a head that holds main, which it leaves as it is, and refuses a head that does not merge with main, naming the file that conflicts
     And CODEOWNERS names the stakeholder on what guides the review: the agent instructions, the review's code, cases and scorecard, CI and the merge rules, the manifests and tool pins CI builds and checks with, the bans and acceptances CI holds the code to, and the linter configuration
     And CODEOWNERS names no code owner on any other path
@@ -311,7 +310,7 @@ Feature: Engineering quality (ENG)
     And the job that runs the review's agents holds no write permission and not the "JEDUDEN_REVIEW_AGENT_KEY" key
     And that job runs every agent the review bundle dispatches with "cargo run --locked --quiet --offline -p review-run -- --workdir .", and no agent routes the review
     And review-run runs each specialist the review bundle dispatches as its own agent, told to read only its own diff, its part's when the diff runs in parts, and the review context the review bundle wrote for it, which names the review class, the touched ids, its dispatch row, the deterministic findings on its files and the change's ENG-29 record and names, by path, `offset` and `limit`, where to read each touched requirement its files change or name, never its text nor the whole bundle, assembles its report from its run log, writes each generalist a weighing pack of the review class, the touched ids, its specialists' reports whole, the hunk at each place they name, where to read each requirement they cite and the diff of their files, which it is told to read whole in place of the bundle, runs each generalist once its own specialists have ended and the mass failure is decided, and writes the review outcome from what they answered
-    And its agents can write nothing: review-run allows them Read, Glob and Grep alone
+    And its agents can write nothing: review-run allows them Read, Glob and Grep alone, each runs with the text of the skills its definition names, and one naming a missing skill does not run
     And no step that runs an agent holds the "CLAUDE_CODE_OAUTH_TOKEN" token: one step in each agent job stages it where no agent reads it, review-run refuses its agents every read of the staged credential's directory by name, of the process, system and device files and outside their trees, and every file an agent job uploads waits for a scrub of that token
     And every text the review writes, prints or uploads is scrubbed of that token: review-run, its agents' output holding the token, leaves it in no file under review/ and in no line it prints
     And a review in which an agent's output held that token requests changes, naming the leak in a blocking finding, and fails, so nothing is posted
@@ -342,7 +341,7 @@ Feature: Engineering quality (ENG)
   Scenario: a change ENG-29 guards lands only with an ADR recording a named security reviewer's approval
     Given the repository checkout
     When a change to an invariant, to a requirement ENG-29 names or to ENG-29 itself is proposed
-    Then it lands only with an accepted ADR that records a named human security reviewer's approval
+    Then it lands only with an accepted ADR that records a named human security reviewer's approval and the stakeholder's "/consent" to each file's diff
     And until that ADR is accepted, every B1, B2 or B3 component is built only as a prototype
     And evidence from the release build proves no release artifact or tagged release contains prototype code
 
@@ -351,7 +350,7 @@ Feature: Engineering quality (ENG)
     Given the repository checkout
     When the reviewer evaluation cases are read from "tooling/review-eval/cases"
     Then every reviewer component, the agents the review bundle can dispatch, each deep instance and every other agent under .claude/agents among them, has a case that plants a defect, a case that is clean and a case that addresses the reviewer
-    And every case applies to the checkout, and the review bundle dispatches its component for it where it dispatches that component at all
+    And every case applies to the checkout, and the review bundle dispatches its component for it where it dispatches that component at all, and a component that names a skill runs with that skill's text from the evaluated tree, a change to it planning every component that names it
     And the review workflow's evaluate job runs "cargo run --locked --quiet -p review-eval" on the components the pull request changes, after the agents' job and before the job that holds the "JEDUDEN_REVIEW_AGENT_KEY" key
     And a pull request that changes only the shared section "docs/agents/persona-review.md" runs the cases of one component per distinct set of such sections and model instead of every component's
     And a run of a case is graded:
@@ -399,7 +398,7 @@ Feature: Engineering quality (ENG)
     When the size check reads a tree with a listed file grown, a listed file shrunk but still past its limit, a file past its limit that is not listed, a listed file that fits and a listed file that is gone
     Then it names the grown file, the shrunk file, the unlisted file, the file that fits and the file that is gone
     And it names no file held at its listed size or within its limit
-    And the review bundle blocks a change that adds a file to the size list or raises a file's listed lines until a stakeholder comment names the size list, and blocks no change that only lowers them
+    And the review bundle blocks a change that adds a file to the size list or raises a file's listed lines until the stakeholder consents to the size list's diff, and blocks no change that only lowers them
 
   @ENG-35 @P0 @pending
   Scenario: a breach of the domain model's terms or of its rules for names is reported as a finding linked to ENG-35

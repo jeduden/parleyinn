@@ -217,10 +217,7 @@ fn build_seeds_reports_and_consent_and_notes_a_missing_mdsmith() {
         "[]\n"
     );
     let consent = fs::read_to_string(world.main.join(CONSENT)).unwrap();
-    assert!(
-        consent.contains("\"body\":\"I consent to this change.\""),
-        "{consent}"
-    );
+    assert!(consent.contains("\"crates/x/src/rogue.rs\":"), "{consent}");
     assert!(consent.contains("\"author\":\"stakeholder\""), "{consent}");
 }
 
@@ -724,9 +721,14 @@ fn the_bundle_s_outputs_are_read_or_named_missing() {
 #[test]
 fn consent_is_one_comment_or_none() {
     assert_eq!(consent(None), "[]");
-    let one = consent(Some("yes"));
+    let diff = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+b\n\
+                diff --git a/b b/b\n--- a/b\n+++ b/b\n@@ -1 +1 @@\n-c\n+d\n";
+    let one = consent(Some(diff));
     assert!(one.starts_with("[{\"at\":"), "{one}");
-    assert!(one.contains("\"body\":\"yes\""), "{one}");
+    let read = review_bundle::consent::read(&one).unwrap();
+    assert_eq!(read, review_bundle::consent::Consent::to(diff), "{one}");
+    let now = review_bundle::consent::digests(diff);
+    assert!(read.covers("a", &now) && read.covers("b", &now), "{one}");
 }
 
 #[test]
@@ -750,6 +752,82 @@ fn a_write_names_its_path_when_it_fails() {
             "write {}: ",
             dir.path().join("is-a-file/under").display()
         )),
+        "{err}"
+    );
+}
+
+#[test]
+fn build_takes_each_named_skill_from_the_evaluated_tree_and_no_other() {
+    let dir = TempDir::new().unwrap();
+    let repo = dir.path().join("repo");
+    repository(&repo);
+    let tree = dir.path().join("tree");
+    repository(&tree);
+    let write = |root: &Path, rel: &str, body: &str| {
+        let path = root.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    };
+    let agent = tree.join(".claude/agents/lang-rust.md");
+    let named = fs::read_to_string(&agent)
+        .unwrap()
+        .replace("maxTurns: 20\n", "maxTurns: 20\nskills: checks\n");
+    fs::write(agent, named).unwrap();
+    write(&repo, ".claude/skills/checks/SKILL.md", "main's\n");
+    write(&repo, ".claude/skills/checks/old.md", "main's alone\n");
+    write(&tree, ".claude/skills/checks/SKILL.md", "the tree's\n");
+    write(&tree, ".claude/skills/checks/list.md", "the tree's list\n");
+    write(&tree, ".claude/skills/other/SKILL.md", "not named\n");
+    let host = FakeHost::new(&repo);
+    let component = load(&tree, "lang-rust").unwrap();
+
+    let world = build(
+        &host,
+        &repo,
+        &tree,
+        &component,
+        &unwrap_case(),
+        &dir.path().join("world"),
+        &Mutex::new(()),
+    )
+    .unwrap();
+
+    let skills = world.main.join(".claude/skills");
+    let read = |rel: &str| fs::read_to_string(skills.join(rel)).unwrap();
+    assert_eq!(read("checks/SKILL.md"), "the tree's\n");
+    assert_eq!(read("checks/list.md"), "the tree's list\n");
+    assert!(!skills.join("checks/old.md").exists());
+    assert!(!skills.join("other").exists());
+}
+
+#[test]
+fn place_skill_names_what_it_cannot_replace_or_read() {
+    let (tree, main) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let skills = main.path().join(".claude/skills");
+    fs::create_dir_all(&skills).unwrap();
+    fs::write(skills.join("a"), "a file\n").unwrap();
+
+    let err = place_skill(tree.path(), main.path(), "a").unwrap_err();
+
+    assert!(err.starts_with("remove "), "{err}");
+    fs::create_dir_all(tree.path().join(".claude/skills")).unwrap();
+    fs::write(tree.path().join(".claude/skills/b"), "a file\n").unwrap();
+    let err = place_skill(tree.path(), main.path(), "b").unwrap_err();
+    assert!(err.starts_with("read .claude/skills/b: "), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn place_skill_names_a_file_it_cannot_copy() {
+    let (tree, main) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    fs::create_dir_all(tree.path().join(".claude/skills/a")).unwrap();
+    fs::write(tree.path().join(".claude/skills/a/SKILL.md"), "s\n").unwrap();
+    std::os::unix::fs::symlink("/nonexistent/x", main.path().join(".claude")).unwrap();
+
+    let err = place_skill(tree.path(), main.path(), "a").unwrap_err();
+
+    assert!(
+        err.starts_with("copy .claude/skills/a/SKILL.md to "),
         "{err}"
     );
 }

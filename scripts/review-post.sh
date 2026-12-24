@@ -7,7 +7,12 @@
 set -e
 
 if [ -s review.json ]; then
-  jq --arg url "$REPORTS" '.body += "\n\nThe specialist reports: \($url) (artifact review-reports)."' \
+  # The last line carries the digest of each diff a /consent after this
+  # review consents to (ENG-21); no line of an agent's text is the last.
+  none='{}'
+  jq --arg url "$REPORTS" --argjson consent "${CONSENT:-$none}" \
+    '.body += "\n\nThe specialist reports: \($url) (artifact review-reports)."
+      + "\n\n<!-- consent-digests: \($consent | tojson) -->"' \
     review.json > posted.json
   if ! gh api --method POST "repos/$REPO/pulls/$PULL/reviews" --input posted.json; then
     gh api --method POST "repos/$REPO/check-runs" -f name=review-gate \
