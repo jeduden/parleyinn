@@ -17,7 +17,7 @@ phases:
     status: "✅"
   - n: 3
     title: "Purge erases every copy"
-    status: "🔲"
+    status: "🔳"
   - n: 4
     title: "Spans"
     status: "🔲"
@@ -81,6 +81,7 @@ finds another one raises it.
 | PEER-10 | the `equivocated` mark and the check between peers  | M7, M8 |
 | ADM-05  | the migration row: no migration exists before 1.0.0 | 1.0.0  |
 | ENG-06  | the migration kills, for the same reason            | 1.0.0  |
+| SEC-31  | the pending purge in Needs you and in Catch up      | M7     |
 
 Three more may not close: ADM-06's confirm of a `minted anew` (confirms
 are M7's), ADM-07's range received from a peer (M8's) and ADM-14's
@@ -164,6 +165,20 @@ Copies found by address or commitment (recall results, payloads, index
 entries), prompt commitments, the purge receipt's residue, and a killed
 purge finished by the next command. SEC-31 in part; its backup clauses
 are phase 11's.
+
+Done so far: a purge takes each recall result that names a purged event,
+in any writer, and each payload file no event names. It erases the prompt
+commitments its lines carry and those recorded in its scope or window. A
+copy recorded while it plans makes it plan again, and ingest refuses one
+that comes later.
+`a_purge_of_one_event_leaves_no_canary_token_in_any_file_of_the_home`
+passes. The next purge finishes one that was cut short before its own
+work.
+
+Still open: naming the residue of a pending purge, `parinn doctor`
+failing while one is pending, the audit entries a killed purge loses, and
+the end-to-end test that kills one. The signed purge receipt is SEC-33,
+which §12 names in no milestone.
 
 ## Phase 4: Spans
 
