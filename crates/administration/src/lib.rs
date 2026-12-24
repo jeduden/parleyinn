@@ -16,6 +16,7 @@ pub mod origin;
 pub mod pin;
 pub mod purge;
 pub mod quarantine;
+pub mod recovery_key;
 pub mod refused_segment;
 pub mod repository;
 pub mod retention;
