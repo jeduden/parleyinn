@@ -379,7 +379,7 @@ impl Store {
         store.conn.pragma_update(None, "journal_mode", "WAL")?;
         store.conn.pragma_update(None, "synchronous", "FULL")?;
         store.migrate()?;
-        store.attach_index(true)?;
+        store.attach_index(path, true)?;
         store.ensure_index()?;
 
         Ok(store)
@@ -415,22 +415,18 @@ impl Store {
             return Ok(None);
         }
         store.check_format()?;
-        store.attach_index(false)?;
+        store.attach_index(path, false)?;
 
         Ok(Some(store))
     }
 
-    /// Attaches the search index's file, beside the store's: a writer
-    /// makes it, readable only by its owner, where it is missing; a
-    /// reader attaches the one there is (SEC-02).
-    fn attach_index(&self, writable: bool) -> Result<(), StoreError> {
-        let path = self
-            .conn
-            .path()
-            .map(Path::new)
-            .and_then(Path::parent)
-            .unwrap_or_else(|| Path::new("."))
-            .join(search_index::FILE);
+    /// Attaches the search index's file, beside the `store.db` at `store`,
+    /// the path it was opened with, as `rusqlite` gives none back that is
+    /// not UTF-8 (I8): an opener that writes makes it, readable only by its
+    /// owner, where it is missing; a reader attaches the one there is
+    /// (SEC-02).
+    fn attach_index(&self, store: &Path, writable: bool) -> Result<(), StoreError> {
+        let path = store.with_file_name(search_index::FILE);
         if writable {
             create_owner_only(&path)?;
         } else if !path.exists() {
@@ -505,13 +501,7 @@ impl Store {
     /// This store, its payloads written and read through `disk`.
     #[must_use]
     pub fn with_disk(mut self, disk: Box<dyn Disk>) -> Self {
-        let dir = self
-            .conn
-            .path()
-            .and_then(|p| Path::new(p).parent())
-            .unwrap_or_else(|| Path::new("."))
-            .join("payloads");
-        self.payloads = Payloads::new(dir, disk);
+        self.payloads.disk = disk;
         self
     }
 

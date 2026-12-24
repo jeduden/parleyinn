@@ -32,7 +32,7 @@ use std::time::Duration;
 
 use record::digest::RecordDigest;
 use record::id::{Address, RoomId, Seq, WriterId};
-use rusqlite::types::Value as Sql;
+use rusqlite::types::{ToSqlOutput, Value as Sql, ValueRef};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params, params_from_iter};
 use search::Compiled;
 use search::rank::{self, Candidate, Hit};
@@ -135,10 +135,9 @@ pub(crate) fn attached(conn: &Connection) -> Result<bool, StoreError> {
 /// journal to a write-ahead log and relaxes its sync: what a crash
 /// loses of it the next opener derives again from the record.
 pub(crate) fn attach(conn: &Connection, path: &Path, writable: bool) -> Result<(), StoreError> {
-    let text = path.to_str().ok_or_else(|| {
-        StoreError::Io(std::io::Error::other("the index file's path is not text"))
-    })?;
-    conn.execute("ATTACH DATABASE ?1 AS idx", [text])?;
+    // The path's bytes as they are, UTF-8 or not, as SQLite got the store's.
+    let file = ToSqlOutput::Borrowed(ValueRef::Text(path.as_os_str().as_encoded_bytes()));
+    conn.execute("ATTACH DATABASE ?1 AS idx", [file])?;
     if writable {
         conn.execute_batch("PRAGMA idx.journal_mode = WAL; PRAGMA idx.synchronous = NORMAL")?;
     }

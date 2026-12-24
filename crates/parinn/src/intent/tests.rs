@@ -64,6 +64,7 @@ fn an_intent_is_the_room_s_first_pin_at_the_highest_priority() {
             "priority": 0,
             "text": "Ship CSV export",
             "qualifying": true,
+            "restoring_version": 1,
         }),
         "{out}"
     );

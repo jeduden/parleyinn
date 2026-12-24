@@ -4,7 +4,10 @@ use serde_json::Value;
 use store::Store;
 
 use super::*;
-use crate::tests::{DEV, Process, audited};
+use crate::tests::unread_acts::{
+    lose_payloads, with_a_large_act, with_an_unread_act_of_a_replaced_seat,
+};
+use crate::tests::{DEV, Process, audited, break_the_audit_log};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 const LINES: &str = "one\ntwo\nthree\n";
@@ -154,6 +157,177 @@ fn a_quarantine_is_added_as_a_cut_act_that_states_its_selector_and_reason() {
     assert_eq!(added["class"], "cut");
     assert_eq!(added["selector"]["writer"], writer.to_string());
     assert_eq!(added["reason"], "suspect\u{1b}[31m content");
+}
+
+/// Runs `parinn` with `args` in `p`, which must succeed, and returns what
+/// it printed.
+fn done_in(p: &Process, args: &[&str]) -> String {
+    let (code, out, err) = p.invoke(args, &DEV);
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""), "{args:?}");
+
+    out
+}
+
+/// Adds `text` as a pin of `p`'s node and returns the pin's address.
+fn pinned(p: &Process, text: &str) -> String {
+    let out = done_in(p, &["pin", "add", text]);
+
+    out.trim().strip_prefix("pinned at ").unwrap().to_owned()
+}
+
+/// The class each quarantine `p` recorded states, in order.
+fn classes(p: &Process) -> Vec<Value> {
+    crate::tests::recorded(p)
+        .into_iter()
+        .filter(|a| a["act"] == "quarantine_add")
+        .map(|a| a["class"].clone())
+        .collect()
+}
+
+/// SEC-12: the version a pin restores by decides, not that the selector
+/// matches one of its versions.
+#[test]
+fn a_quarantine_is_widening_when_it_removes_a_pin_version_from_a_restore_block() {
+    let p = Process::new();
+    let pin = pinned(&p, "first words");
+    done_in(&p, &["pin", "edit", &pin, "second words"]);
+
+    done_in(&p, &["quarantine", "add", "--range", &pin]);
+    assert_eq!(classes(&p), ["cut"], "an earlier version");
+    let every_act = ["quarantine", "add", "--provenance", "operator"];
+    done_in(&p, &every_act);
+    assert_eq!(classes(&p), ["cut", "widening"]);
+    done_in(&p, &every_act);
+    assert_eq!(classes(&p), ["cut", "widening", "cut"], "nothing is left");
+}
+
+#[test]
+fn the_help_says_when_a_quarantine_is_a_widening_act() {
+    let help = done_in(&Process::new(), &["help"]);
+    let (_, from_add) = help.split_once("\n  quarantine add ").unwrap();
+    let (add, _) = from_add.split_once("\n  quarantine release ").unwrap();
+    let said = add.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    let class = "(cut; widening when it removes a pin version from a restore block)";
+    assert!(said.ends_with(class), "{said}");
+}
+
+/// Runs `parinn quarantine` with `args` in `p` and returns what it said
+/// after the line that names the act.
+fn said_of_pins(p: &Process, args: &[&str]) -> Vec<String> {
+    let out = done_in(p, &[&["quarantine"], args].concat());
+
+    out.lines().skip(1).map(str::to_owned).collect()
+}
+
+/// PIN-10: `parinn pin list` names a pin by its first version's address
+/// alone, so these lines are where a principal finds another version's.
+#[test]
+fn an_add_or_release_says_by_which_version_each_pin_it_covers_restores_now() {
+    let p = Process::new();
+    let pin = pinned(&p, "first words");
+    done_in(&p, &["pin", "edit", &pin, "second words"]);
+
+    let by_second = said_of_pins(&p, &["add", "--range", &pin]);
+    let second = by_second[0]
+        .strip_prefix(&format!("pin {pin} restores by version 2, at "))
+        .unwrap();
+    assert_eq!(by_second.len(), 1);
+
+    assert_eq!(
+        said_of_pins(&p, &["add", "--range", second]),
+        [format!("pin {pin} no longer restores")]
+    );
+    assert_eq!(
+        said_of_pins(&p, &["release", "--range", &pin]),
+        [format!("pin {pin} restores by version 1, at {pin}")]
+    );
+    assert_eq!(said_of_pins(&p, &["release", "--range", second]), by_second);
+}
+
+#[test]
+fn an_add_says_nothing_of_a_pin_it_does_not_cover_or_whose_type_does_not_restore() {
+    let p = Process::new();
+    let (first, second) = (pinned(&p, "one"), pinned(&p, "two"));
+    done_in(&p, &["pin", "add", "--type", "fact", "three"]);
+
+    assert_eq!(
+        said_of_pins(&p, &["add", "--range", &first]),
+        [format!("pin {first} no longer restores")]
+    );
+    assert_eq!(
+        said_of_pins(&p, &["add", "--provenance", "operator"]),
+        [
+            format!("pin {first} still does not restore"),
+            format!("pin {second} no longer restores"),
+        ]
+    );
+}
+
+/// SEC-12: a release takes back one selector's quarantines, so a pin that
+/// another covers stays out of the restore block.
+#[test]
+fn a_pin_another_quarantine_covers_is_said_not_to_restore_still() {
+    let p = Process::new();
+    let pin = pinned(&p, "one");
+    let every_act = ["--provenance", "operator"];
+    said_of_pins(&p, &["add", "--range", &pin]);
+    let still = [format!("pin {pin} still does not restore")];
+
+    let added = said_of_pins(&p, &[&["add"], &every_act[..]].concat());
+    let released = said_of_pins(&p, &["release", "--range", &pin]);
+
+    assert_eq!((&added[..], &released[..]), (&still[..], &still[..]));
+    assert_eq!(
+        said_of_pins(&p, &[&["release"], &every_act[..]].concat()),
+        [format!("pin {pin} restores by version 1, at {pin}")]
+    );
+}
+
+/// OWN-22, SEC-12: the refusal says why the act is widening, by the pins
+/// and versions it would remove, and records nothing.
+#[test]
+fn a_widening_quarantine_is_refused_while_residual_risks_are_open_naming_what_it_removes() {
+    let (p, _) = with_a_run();
+    done_in(&p, &["risk-acceptance", "record"]);
+    let (one, two) = (pinned(&p, "one"), pinned(&p, "two"));
+    done_in(&p, &["pin", "edit", &two, "two, edited"]);
+    done_in(&p, &["risk-acceptance", "withdraw"]);
+
+    let (code, out, err) = p.invoke(&["quarantine", "add", "--provenance", "operator"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.contains("these residual risks are open"), "{err}");
+    let why = format!(
+        "\nparinn quarantine add: it would remove version 1 of pin {one}, version 2 of pin {two} \
+         from restore blocks, so it is a widening act (SEC-12)\n"
+    );
+    assert!(err.ends_with(&why), "{err}");
+    assert!(classes(&p).is_empty());
+    done_in(&p, &["quarantine", "add", "--run", "r-1"]);
+    assert_eq!(classes(&p), ["cut"], "a cut one needs a terminal alone");
+}
+
+/// The class explains a refusal alone: an act the gate permits can still
+/// fail to be recorded.
+#[test]
+fn a_widening_quarantine_that_is_not_recorded_says_only_what_failed() {
+    let p = Process::new();
+    let pin = pinned(&p, "one");
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON events \
+         BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
+    )
+    .unwrap();
+
+    let (code, out, err) = p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.starts_with("parinn quarantine add: "), "{err}");
+    assert!(err.ends_with("refused by the test\n"), "{err}");
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(classes(&p).is_empty());
 }
 
 #[test]
@@ -312,14 +486,73 @@ fn a_list_and_an_act_in_a_home_of_a_newer_store_fail_saying_why() {
     }
 }
 
+/// I6: what fails once the act is recorded does not read as an act that
+/// was not taken.
 #[test]
-fn a_failure_to_audit_a_recorded_act_is_told() {
-    let Failure::Plain(why) = unnoted("the disk is full") else {
-        panic!("a plain failure");
-    };
+fn a_quarantine_the_audit_log_took_no_note_of_is_said_to_be_recorded() {
+    let p = Process::new();
+    let pin = pinned(&p, "one");
+    done_in(&p, &["quarantine", "add", "--run", "r-1"]);
+    break_the_audit_log(&p);
 
-    assert_eq!(
-        why,
-        "the act is recorded, but the audit log took no note of it: the disk is full"
+    let (code, out, err) = p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    let said = "parinn quarantine add: the act is recorded, but the audit log took no note of it: ";
+    assert!(err.starts_with(said), "{err}");
+    assert_eq!(classes(&p), ["cut", "widening"], "it is in the record");
+}
+
+#[test]
+fn a_quarantine_after_which_the_pins_do_not_read_is_said_to_be_recorded() {
+    let p = Process::new();
+    let pin = pinned(&p, "one");
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER damage AFTER INSERT ON events \
+         WHEN NEW.content LIKE '%quarantine_add%' BEGIN \
+         UPDATE events SET content = CAST(x'FF' AS TEXT) \
+         WHERE kind = 'principal_act' AND seq < NEW.seq; END;",
+    )
+    .unwrap();
+
+    let (code, out, err) = p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    let said = "parinn quarantine add: the act is recorded, but the pins cannot be read: ";
+    assert!(err.starts_with(said), "{err}");
+    let act = "SELECT count(*) FROM events WHERE content LIKE '%\"act\":\"quarantine_add\"%'";
+    let recorded: i64 = conn.query_row(act, [], |r| r.get(0)).unwrap();
+    assert_eq!(recorded, 1, "it is in the record");
+}
+
+/// I6: a quarantine set that cannot be read is no selector out of force.
+#[test]
+fn whether_a_selector_is_in_force_fails_when_an_act_cannot_be_read() {
+    let p = with_a_large_act();
+    let taking = p.with_context(&DEV, Taking::open).unwrap();
+    let selector = Selector::run("r").unwrap();
+    assert!(holds(&taking, &selector).unwrap());
+    lose_payloads(&p);
+
+    let held = holds(&taking, &selector);
+
+    assert!(matches!(held, Err(AdminError::Store(_))), "{held:?}");
+}
+
+/// SEC-12, I6: its class cannot be told, so the act is not taken.
+#[test]
+fn a_quarantine_is_not_taken_while_an_act_of_a_replaced_device_seat_does_not_read() {
+    let (p, pin) = with_an_unread_act_of_a_replaced_seat();
+
+    let (code, out, err) = p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    let (own_writer, _) = pin.split_once(':').unwrap();
+    assert!(
+        err.starts_with("parinn quarantine add: the payload of "),
+        "{err}"
     );
+    assert!(!err.contains(own_writer), "of the replaced seat's: {err}");
+    assert!(classes(&p).is_empty(), "the node's own seat holds none");
 }

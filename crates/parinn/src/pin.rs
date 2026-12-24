@@ -4,17 +4,21 @@
 //! personal room or one the principal created; an edit adds a version and
 //! keeps every earlier one (PIN-04). No other verb, tool or file makes or
 //! changes a pin but `parinn intent set`, for a room's intent, and an
-//! accepted configuration (I2). `pin list` whose output is not a terminal is a
-//! recall tool: it writes the events holding each pin's current version and
-//! the pin candidates inside the envelope and records the recall (OWN-12,
-//! RCL-07).
+//! accepted configuration (I2). `pin list` names the version each pin
+//! restores by (PIN-10) and shows no quarantined text (VIEW-11). Where its
+//! output is not a terminal it is a recall tool: it writes the events
+//! holding each pin's newest version and the pin candidates inside the
+//! envelope and records the recall (OWN-12, RCL-07).
 
+use std::collections::BTreeSet;
 use std::io::Write;
 
-use administration::act::{self, Act};
+use administration::AdminError;
+use administration::act::{self, Act, Recorded};
 use administration::pin::{self, Candidate, Pin};
+use administration::quarantine::Quarantine;
 use audit::entry::{Counter, Kind, Occurrence};
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, RoomId, Seq, WriterId};
 use redaction::Redactor;
 use serde_json::json;
 
@@ -22,6 +26,41 @@ use crate::act::{Taking, at_terminal};
 use crate::event::inline;
 use crate::intent::place_intent;
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, recall, written};
+
+/// A node's pins, as the acts recorded so far leave them.
+pub(crate) struct Pins {
+    /// The pin list, each pin at its newest version.
+    pub(crate) listed: Vec<Pin>,
+    /// The pins that qualify, each at the version it restores by.
+    pub(crate) qualifying: Vec<Pin>,
+}
+
+impl Pins {
+    /// The pins in the personal room of the node `taking` holds open.
+    pub(crate) fn of(taking: &Taking) -> Result<Self, AdminError> {
+        Self::by(taking, &act::acts(&taking.store, &taking.node)?)
+    }
+
+    /// Those, then the pins in each room its principal created here. None
+    /// of these qualifies: no run has a seat in such a room yet (PIN-10).
+    fn of_every_room(taking: &Taking) -> Result<Self, AdminError> {
+        Self::by(taking, &pin::acts(&taking.store, &taking.node)?)
+    }
+
+    /// The pins `acts` leave.
+    fn by(taking: &Taking, acts: &[Recorded]) -> Result<Self, AdminError> {
+        Ok(Self {
+            listed: pin::pins(acts),
+            qualifying: pin::qualifying(&taking.store, &taking.node, acts)?,
+        })
+    }
+
+    /// `listed`, a pin of the pin list, at the version it restores by;
+    /// none when it does not restore.
+    pub(crate) fn restoring(&self, listed: &Pin) -> Option<&Pin> {
+        pin::find(&self.qualifying, Address::new(listed.writer, listed.seq))
+    }
+}
 
 /// The pin type and priority a pin takes when the person names none.
 const DEFAULT_TYPE: &str = "constraint";
@@ -307,7 +346,10 @@ fn edit(
             }
             check_pin_text(&taking, ctx, OP, &text, stderr)?;
             let act = Act::PinEdit { pin: address, text };
-            taking.take_in(ctx, OP, writer, &act, stderr)
+            let recorded = taking.take_in(ctx, OP, writer, &act, stderr)?;
+            say_if_excluded(&taking, OP, recorded, stderr);
+
+            Ok(recorded)
         });
 
     match taken {
@@ -356,8 +398,46 @@ pub(crate) fn place(
     stderr: &mut dyn Write,
 ) -> Result<Address, u8> {
     let (act, writer) = checked(taking, ctx, operation, parsed, stderr)?;
+    let address = taking.take_in(ctx, operation, writer, &act, stderr)?;
+    say_if_excluded(taking, operation, address, stderr);
 
-    taking.take_in(ctx, operation, writer, &act, stderr)
+    Ok(address)
+}
+
+/// Says when a quarantine in force excludes the pin version just recorded
+/// at `address` from a restore block (SEC-12). The act stands whatever is
+/// said, so no exit code changes. Of a pin outside the personal room it says
+/// nothing: that pin restores nowhere yet, which no quarantine causes
+/// (PIN-10). A second intent is on no pin list, and `place_intent` says so.
+fn say_if_excluded(
+    taking: &Taking,
+    operation: &'static str,
+    address: Address,
+    stderr: &mut dyn Write,
+) {
+    let pins = match Pins::of(taking) {
+        Ok(pins) => pins,
+        Err(e) => {
+            let why = format!("the act is recorded, but the pins cannot be read: {e}");
+            let _ = writeln!(stderr, "parinn {operation}: {why}");
+            return;
+        }
+    };
+    let stands_there = |p: &Pin| Address::new(p.writer, p.current) == address;
+    let recorded = pins.listed.iter().find(|p| stands_there(p));
+    let Some(pin) = recorded.filter(|p| pin::restores(&p.pin_type)) else {
+        return;
+    };
+    if !pins.restoring(pin).is_some_and(stands_there) {
+        let _ = writeln!(
+            stderr,
+            "parinn {operation}: pin {} does not restore by version {}: \
+             a quarantine covers that version; see parinn pin list and parinn \
+             quarantine list",
+            Address::new(pin.writer, pin.seq),
+            pin.version()
+        );
+    }
 }
 
 /// The pins the recorded `settings` declare, as adds.
@@ -504,42 +584,39 @@ fn list(
     // A listing off a terminal is a recall, which extends to none of the
     // principal's rooms the agent has no seat in (RCL-05): the personal
     // room's pins alone.
-    let acts = match ctx.terminal {
-        true => pin::acts(&taking.store, &taking.node),
-        false => act::acts(&taking.store, &taking.node),
+    let pins = match ctx.terminal {
+        true => Pins::of_every_room(&taking),
+        false => Pins::of(&taking),
     };
-    let read = |e: administration::AdminError| failed(OP, &e, stderr);
-    let candidates = pin::candidates(&taking.store, &taking.node);
-    let both = acts.and_then(|a| candidates.map(|c| (pin::pins(&a), c)));
-    let personal = taking.node.personal_room().to_string();
+    let listed = pins
+        .and_then(|pins| Listed::of(&taking, pins))
+        .map_err(|e| failed(OP, &e, stderr));
 
-    both.map_err(read).map_or_else(
+    listed.map_or_else(
         |code| code,
-        |(p, c)| match ctx.terminal {
-            true => written(write_listing(&personal, &p, &c, as_json, stdout), stderr),
-            false => recall_listing(ctx, taking, &p, &c, cursor.as_deref(), stdout, stderr),
+        |listed| match ctx.terminal {
+            true => written(listed.write(as_json, stdout), stderr),
+            false => recall_listing(ctx, taking, &listed, cursor.as_deref(), stdout, stderr),
         },
     )
 }
 
-/// Writes the events that hold `pins` and `candidates` inside the
-/// envelope, the form `--json` or not, and records the recall (OWN-12).
+/// Writes the events that hold the pins and candidates `listed` inside
+/// the envelope, the form `--json` or not, and records the recall
+/// (OWN-12).
 fn recall_listing(
     ctx: &Context,
     taking: Taking,
-    pins: &[Pin],
-    candidates: &[Candidate],
+    listed: &Listed,
     cursor: Option<&str>,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> u8 {
     const OP: &str = "pin list";
     let writer = taking.node.device_writer();
-    let seqs: Vec<Seq> = pins
-        .iter()
-        .map(|p| p.current)
-        .chain(candidates.iter().map(|c| c.address.seq))
-        .collect();
+    let pins = listed.pins.listed.iter().map(|p| p.current);
+    let candidates = listed.candidates.iter().map(|c| c.address.seq);
+    let seqs: Vec<Seq> = pins.chain(candidates).collect();
     let mut server = recall::verb_server(ctx, &taking.home, taking.store, &taking.node, stderr);
     let envelope = server.recall_pins(writer, &seqs, cursor);
     recall::audit_notes(ctx, &server.take_notes());
@@ -573,76 +650,156 @@ pub(crate) fn rejected(
     code
 }
 
-/// Writes `pins`, then the pin candidates, one a line, or as one JSON
-/// object. A pin is shown by its address and current version, with its
-/// room when that is not `personal`, the personal room; JSON holds every
-/// version (PIN-04). A candidate is shown with provenance `assistant`,
-/// marked untrusted (PIN-02).
-fn write_listing(
-    personal: &str,
-    pins: &[Pin],
-    candidates: &[Candidate],
-    as_json: bool,
-    out: &mut dyn Write,
-) -> std::io::Result<()> {
-    if as_json {
-        let pins: Vec<_> = pins.iter().map(as_value).collect();
-        let candidates: Vec<_> = candidates.iter().map(candidate_value).collect();
-        return writeln!(out, "{}", json!({"pins": pins, "candidates": candidates}));
+/// What `parinn pin list` lists: a node's pins and pin candidates, and the
+/// addresses of those of their events that are quarantined.
+struct Listed {
+    /// The personal room: only the line of a pin elsewhere names its room.
+    personal: RoomId,
+    pins: Pins,
+    candidates: Vec<Candidate>,
+    quarantined: BTreeSet<Address>,
+}
+
+impl Listed {
+    /// What the node `taking` holds open has to list, `pins` of its pins.
+    fn of(taking: &Taking, pins: Pins) -> Result<Self, AdminError> {
+        let candidates = pin::candidates(&taking.store, &taking.node)?;
+        let quarantine = Quarantine::load(&taking.store, taking.node.personal_room())?;
+        let versions = pins
+            .listed
+            .iter()
+            .flat_map(|p| p.seqs().map(|seq| Address::new(p.writer, seq)));
+        let mut quarantined = BTreeSet::new();
+        for address in versions.chain(candidates.iter().map(|c| c.address)) {
+            if quarantine.holds(address)? {
+                quarantined.insert(address);
+            }
+        }
+
+        Ok(Self {
+            personal: taking.node.personal_room(),
+            pins,
+            candidates,
+            quarantined,
+        })
     }
-    for pin in pins {
-        let address = Address::new(pin.writer, pin.seq);
-        let (version, kind, priority) = (pin.version(), &pin.pin_type, pin.priority);
-        let standing = if pin.qualifies() {
-            "qualifying"
-        } else {
-            "not restoring"
-        };
-        let room = if pin.room == personal {
+
+    /// `text`, which the event at `address` holds, unless that event is
+    /// quarantined: only the forensic view shows its content (VIEW-11).
+    fn text_at<'a>(&self, address: Address, text: &'a str) -> Option<&'a str> {
+        (!self.quarantined.contains(&address)).then_some(text)
+    }
+
+    /// The text of the version `pin` stands at, unless it is quarantined.
+    fn text_of<'a>(&self, pin: &'a Pin) -> Option<&'a str> {
+        self.text_at(Address::new(pin.writer, pin.current), &pin.text)
+    }
+
+    /// Writes the pins, then the pin candidates, one a line, or as one
+    /// JSON object. JSON holds every version of a pin (PIN-04). A
+    /// candidate is shown with provenance `assistant`, marked untrusted
+    /// (PIN-02).
+    fn write(&self, as_json: bool, out: &mut dyn Write) -> std::io::Result<()> {
+        let (pins, candidates) = (self.pins.listed.iter(), self.candidates.iter());
+        if as_json {
+            let pins: Vec<_> = pins.map(|p| self.pin_value(p)).collect();
+            let candidates: Vec<_> = candidates.map(|c| self.candidate_value(c)).collect();
+            return writeln!(out, "{}", json!({"pins": pins, "candidates": candidates}));
+        }
+        let lines = pins.map(|p| self.pin_line(p));
+        for line in lines.chain(candidates.map(|c| self.candidate_line(c))) {
+            writeln!(out, "{line}")?;
+        }
+
+        Ok(())
+    }
+
+    /// The line of `pin`: its address, its newest version, pin type and
+    /// pin priority, its room when that is not the personal room, how it
+    /// stands, and the text of the version it restores by, or of the newest
+    /// when by none.
+    fn pin_line(&self, pin: &Pin) -> String {
+        let restoring = self.pins.restoring(pin);
+        let text = self
+            .text_of(restoring.unwrap_or(pin))
+            .map_or_else(String::new, |text| format!(": {text}"));
+        let (address, version) = (Address::new(pin.writer, pin.seq), pin.version());
+        let (kind, priority) = (&pin.pin_type, pin.priority);
+        let room = if pin.room == self.personal.to_string() {
             String::new()
         } else {
             format!(" in room {}", pin.room)
         };
-        let line = format!(
-            "{address} v{version} {kind} {priority}{room} {standing}: {}",
-            pin.text
-        );
-        writeln!(out, "{line}")?;
-    }
-    for c in candidates {
-        let line = format!(
-            "candidate {} {} assistant untrusted: {}",
-            c.address,
-            c.pin_type,
-            inline(&c.text)
-        );
-        writeln!(out, "{line}")?;
+        let standing = self.standing(pin, restoring);
+
+        format!("{address} v{version} {kind} {priority}{room} {standing}{text}")
     }
 
-    Ok(())
-}
+    /// How `pin` stands: whether it qualifies, by which version when not by
+    /// its newest, and which of the two is quarantined. The version it
+    /// restores by, `restoring`, can be: a cut quarantine leaves it in the
+    /// restore block (SEC-12).
+    fn standing(&self, pin: &Pin, restoring: Option<&Pin>) -> String {
+        let quarantined = |p: &Pin| self.text_of(p).is_none();
+        let (newest, by) = (pin.version(), restoring.map(Pin::version));
+        let whether = by.map_or("not restoring", |_| "qualifying");
+        let mut said = vec![whether.to_owned()];
+        if let Some(by) = by.filter(|by| *by < newest) {
+            said.push(format!("restores by version {by}"));
+        }
+        if by != Some(newest) && quarantined(pin) {
+            said.push(format!("version {newest} quarantined"));
+        }
+        if let Some(by) = restoring.filter(|by| quarantined(by)) {
+            let version = by.version();
+            said.push(format!("version {version} quarantined but still restores"));
+        }
 
-fn candidate_value(c: &Candidate) -> serde_json::Value {
-    json!({
-        "address": c.address.to_string(),
-        "type": c.pin_type,
-        "text": c.text,
-        "provenance": "assistant",
-        "trust": "untrusted",
-    })
-}
+        said.join(", ")
+    }
 
-fn as_value(pin: &Pin) -> serde_json::Value {
-    json!({
-        "address": Address::new(pin.writer, pin.seq).to_string(),
-        "version": pin.version(),
-        "versions": pin.versions().collect::<Vec<_>>(),
-        "room": pin.room,
-        "type": pin.pin_type,
-        "priority": pin.priority,
-        "text": pin.text,
-        "qualifying": pin.qualifies(),
-    })
+    fn pin_value(&self, pin: &Pin) -> serde_json::Value {
+        let restoring = self.pins.restoring(pin).map(Pin::version);
+        let versions: Vec<_> = pin
+            .seqs()
+            .zip(pin.versions())
+            .map(|(seq, text)| self.text_at(Address::new(pin.writer, seq), text))
+            .collect();
+
+        json!({
+            "address": Address::new(pin.writer, pin.seq).to_string(),
+            "version": pin.version(),
+            "versions": versions,
+            "room": pin.room,
+            "type": pin.pin_type,
+            "priority": pin.priority,
+            "text": self.text_of(pin),
+            "qualifying": restoring.is_some(),
+            "restoring_version": restoring,
+        })
+    }
+
+    fn candidate_line(&self, c: &Candidate) -> String {
+        let text = self.text_at(c.address, &c.text).map_or_else(
+            || ", quarantined".to_owned(),
+            |t| format!(": {}", inline(t)),
+        );
+
+        format!(
+            "candidate {} {} assistant untrusted{text}",
+            c.address, c.pin_type
+        )
+    }
+
+    fn candidate_value(&self, c: &Candidate) -> serde_json::Value {
+        json!({
+            "address": c.address.to_string(),
+            "type": c.pin_type,
+            "text": self.text_at(c.address, &c.text),
+            "provenance": "assistant",
+            "trust": "untrusted",
+        })
+    }
 }
 
 #[cfg(test)]

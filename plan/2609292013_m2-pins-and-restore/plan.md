@@ -65,6 +65,7 @@ LANE-35 the own-principal join needs.
 | 14    | sonnet | A named end-to-end test: a block over its limit is audited and counted       |
 | 15    | sonnet | A named end-to-end test: a created room's pin reaches no restore block       |
 | 16    | opus   | `@PIN-06` passes under cucumber                                              |
+| 17    | opus   | A named end-to-end test: a quarantined pin leaves the restore block          |
 
 ## Phases
 
@@ -106,6 +107,7 @@ footer: |
 | 15  | ✅     | [A principal creates a room and pins in it](phase-15.md)                                                                                                                                        |
 |     | ↳      | `parinn room create` creates a room through a new device seat, `parinn verify` shows a void create room act, and a pin in a created room reaches no restore block; `@LANE-35` stays `@pending`. |
 | 16  | ✅     | [The owner sets a room's intent, and it restores](phase-16.md)                                                                                                                                  |
+| 17  | ✅     | [A quarantined pin version leaves the restore block](phase-17.md)                                                                                                                               |
 <?/catalog?>
 
 ## Still pending

@@ -3,15 +3,28 @@
 
 use std::time::Duration;
 
+use administration::act::Recorded;
 use administration::refused_segment;
 use hook::Hook;
 use key::random::OsEntropy;
 use store::{Store, StoreError};
 
 use super::{Recording, count_untaken, held_beside};
-use crate::refused_store;
+use crate::{refused_store, settings};
 
 impl Recording<'_> {
+    /// The principal acts `store` holds. When they cannot be read, the
+    /// handler goes on without the accepted configuration (I9), which is
+    /// audited and counted (I6).
+    pub(super) fn acts(&self, store: &Store) -> Vec<Recorded> {
+        settings::acts_in(self.home, store).unwrap_or_else(|error| {
+            self.failed("acts not read");
+            // After the audit entry, which must not wait on the log.
+            tracing::warn!(%error, "read the principal acts");
+            Vec::new()
+        })
+    }
+
     /// What an opened `store` is owed before this handler holds its own:
     /// held entries past their expiry are taken, untaken ones counted,
     /// and each refused segment recorded in the device seat (REC-21). A

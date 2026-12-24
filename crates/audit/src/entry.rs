@@ -56,7 +56,8 @@ pub enum Counter {
     HookRejected,
     HookPanicked,
     McpPanicked,
-    /// A settings layer failed validation (ADM-04).
+    /// A settings layer failed validation, or the accepted configuration
+    /// could not be read (ADM-04, I6).
     SettingsLayerInvalid,
     /// A repository configuration key that does more than tighten was
     /// ignored (SEC-11).
@@ -244,8 +245,10 @@ pub enum Counter {
     /// A recall call's event could not be appended to the record, so the
     /// call went unrecorded (RCL-07, I6).
     RecallNotRecorded,
-    /// A recall call was refused: its scope was not served, or the record
-    /// holds a gap inside the range it asked for (RCL-04, RCL-05, I6).
+    /// A recall call was refused: its scope was not served, the record
+    /// holds a gap inside the range it asked for, the writer labels could
+    /// not be read or assigned, or `stat_list` could not read the record
+    /// (RCL-04, RCL-05, RCL-08, I6).
     RecallRefused,
     /// A pin candidate an agent proposed was refused, or its event could
     /// not be appended to the record (PIN-02, PIN-03, I6).

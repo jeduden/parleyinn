@@ -1,7 +1,8 @@
 //! The drifts the list of CI's gates exists to catch (ENG-27): a gate's
 //! command written in `ci.yml` as well as in `scripts/ci-gates.txt`, a
-//! gate with no job, a call of a gate the list does not define, and a
-//! push to main that does not inject every drift.
+//! gate with no job, a call of a gate the list does not define, a push
+//! to main that does not inject every drift, and a run that injects
+//! them all and saves its build for no other.
 
 use super::{Case, Injection, case, scenario};
 
@@ -45,6 +46,13 @@ pub(super) fn cases() -> Vec<Case> {
             ),
             scenario("ENG-27"),
             "sets DRIFT_SINCE on more than a pull request",
+        ),
+        case(
+            "CI's drift jobs saving the build they restore in no run",
+            "ENG-27",
+            Injection::replace(CI, "      full: ${{ steps.plan.outputs.full }}\n", ""),
+            scenario("ENG-27"),
+            "job drift-plan lacks \"full: ",
         ),
     ]
 }

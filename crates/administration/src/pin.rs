@@ -3,7 +3,10 @@
 //! `pin_unpin` and `verdict_unpin` acts of this node's
 //! device seats alone, so nothing a harness skill, an agent or a
 //! repository's configuration writes is ever one (I2). The pins, and
-//! which of them qualify, are a function of those acts (I10).
+//! which of them qualify by which version ([`qualifying()`]), are a
+//! function of principal acts alone (I10).
+
+mod qualifying;
 
 use record::event::EventKind;
 use record::id::{Address, Seq, WriterId};
@@ -14,6 +17,8 @@ use crate::AdminError;
 use crate::act::{self, Recorded};
 use crate::node::Node;
 use crate::quarantine;
+
+pub use qualifying::{qualifying, removed_from_restore_block};
 
 /// The act's name in the record.
 pub const ADD: &str = "pin_add";
@@ -136,45 +141,56 @@ pub fn candidates(store: &Store, node: &Node) -> Result<Vec<Candidate>, AdminErr
         .collect())
 }
 
+/// A pin version: the text an act gave its pin, verbatim, and the seq of
+/// that act in the writer of the pin's acts. No act changes one (PIN-04).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Version {
+    pub seq: Seq,
+    pub text: String,
+}
+
 /// A pin as the record holds it: the act that added it, its room, its
-/// pin type, its pin priority, the text of its current version and of
-/// every earlier one, each verbatim.
+/// pin type, its pin priority, the version it stands at and every earlier
+/// one, each verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
     /// The writer of the act that added it: with `seq`, its id.
     pub writer: WriterId,
     pub seq: Seq,
-    /// The seq of the act that holds its current version's text: `seq`
-    /// until an edit.
+    /// The seq of the act that holds the text of the version it stands at:
+    /// its newest, or, in a pin [`qualifying()`] returns, the one it
+    /// restores by.
     pub current: Seq,
     pub room: String,
     pub pin_type: String,
     pub priority: u64,
+    /// The text of the version it stands at.
     pub text: String,
-    /// The texts of the versions before the current one, version 1
-    /// first; no act changes one (PIN-04).
-    pub earlier: Vec<String>,
+    /// The versions before that one, version 1 first.
+    pub earlier: Vec<Version>,
 }
 
 impl Pin {
-    /// The text of each of its versions, version 1 first.
+    /// The text of each of its versions up to the one it stands at,
+    /// version 1 first.
     pub fn versions(&self) -> impl Iterator<Item = &str> {
-        let earlier = self.earlier.iter().map(String::as_str);
+        let earlier = self.earlier.iter().map(|v| v.text.as_str());
 
         earlier.chain(std::iter::once(self.text.as_str()))
     }
 
-    /// The number of its current version.
+    /// The seq of the act of each of its versions up to the one it stands
+    /// at, version 1 first.
+    pub fn seqs(&self) -> impl DoubleEndedIterator<Item = Seq> {
+        let earlier = self.earlier.iter().map(|v| v.seq);
+
+        earlier.chain(std::iter::once(self.current))
+    }
+
+    /// The number of the version it stands at.
     #[must_use]
     pub fn version(&self) -> usize {
         self.earlier.len() + 1
-    }
-
-    /// Whether it qualifies: a pin of a type that restores. The act
-    /// that added it is its own trust (PIN-01).
-    #[must_use]
-    pub fn qualifies(&self) -> bool {
-        restores(&self.pin_type)
     }
 }
 
@@ -253,17 +269,28 @@ pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
 pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
     let mut pins: Vec<Pin> = Vec::new();
     for act in acts {
-        match act.name.as_str() {
-            ADD => add(&mut pins, act),
-            EDIT => edit(&mut pins, act),
-            UNPIN => unpin(&mut pins, act, false),
-            UNPIN_VERDICT => unpin(&mut pins, act, true),
-            _ => {}
-        }
+        change(&mut pins, act);
     }
-    pins.sort_by_key(|p| p.pin_type != INTENT);
+    intents_first(&mut pins);
 
     pins
+}
+
+/// Changes `pins` as `act` changes the pin list.
+fn change(pins: &mut Vec<Pin>, act: &Recorded) {
+    match act.name.as_str() {
+        ADD => add(pins, act),
+        EDIT => edit(pins, act),
+        UNPIN => unpin(pins, act, false),
+        UNPIN_VERDICT => unpin(pins, act, true),
+        _ => {}
+    }
+}
+
+/// Puts each room's intent before the other pins, which keep their order
+/// (LANE-20).
+fn intents_first(pins: &mut [Pin]) {
+    pins.sort_by_key(|p| p.pin_type != INTENT);
 }
 
 /// Whether, of the pins the acts `acts` added, unpinned since or not,
@@ -317,9 +344,10 @@ fn edit(pins: &mut [Pin], act: &Recorded) {
     };
     let text = act.content.get("text").and_then(Value::as_str);
     if let (Some(pin), Some(text)) = (pins.iter_mut().find(|p| at(p, address)), text) {
-        let earlier = std::mem::replace(&mut pin.text, text.to_owned());
-        pin.earlier.push(earlier);
-        pin.current = act.seq;
+        pin.earlier.push(Version {
+            seq: std::mem::replace(&mut pin.current, act.seq),
+            text: std::mem::replace(&mut pin.text, text.to_owned()),
+        });
     }
 }
 

@@ -93,6 +93,10 @@ fn worktree_content(w: &mut World, row: &str) -> Result<(), String> {
             // store's, however slow a loaded machine writes (NFR-02).
             steps.budget_ms = Some(6_000);
             steps.write_margin_ms = Some(5_000);
+            // A match stats each file, and 2 ms a stat is 4 s for them
+            // all, so no machine is fast enough to read the worktree in
+            // that 1 s.
+            steps.stat_delay_us = Some(2_000);
             steps.why = Some("worktree match unknown: the hook budget passed");
             steps.ids_required = true;
             Ok(())
@@ -198,14 +202,14 @@ fn git_configuration(w: &mut World, row: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Commits many small files, so a match walks them all: far more work
-/// than the hook budget this row sets leaves time for, and well within
-/// every other bound a match has.
+/// Commits 2,000 small files, so a match walks them all: at the row's
+/// stat delay, far more work than its hook budget leaves time for, and
+/// well within every other bound a match has.
 fn too_large(w: &mut World, repo: &Path) -> Result<(), String> {
-    for dir in 0..200 {
+    for dir in 0..20 {
         let path = repo.join(format!("many/{dir}"));
         fs::create_dir_all(&path).map_err(err)?;
-        for file in 0..200 {
+        for file in 0..100 {
             fs::write(path.join(file.to_string()), "x\n").map_err(err)?;
         }
     }
