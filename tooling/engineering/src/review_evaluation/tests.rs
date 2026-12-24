@@ -319,6 +319,21 @@ fn edit_section_changes_only_the_named_section_s_body() {
     assert_eq!(edit_section("own\n", "docs/agents/s.md"), None);
 }
 
+#[test]
+fn edit_section_finds_a_section_an_include_names_from_its_source_dir() {
+    let nested = "<?include\nsource-dir: \"docs/agents\"\nfile: t.md\n?>\nb\n<?/include?>";
+    let text = agent("own", &["docs/agents/s.md"], nested);
+
+    let (edited, sections) = edit_section(&text, "docs/agents/t.md").unwrap();
+
+    assert_eq!(sections, ["../../docs/agents/s.md", "t.md"]);
+    assert_eq!(
+        edited,
+        text.replace("t.md\n?>\n", &format!("t.md\n?>\n{SHARED_EDIT}\n"))
+    );
+    assert_eq!(edit_section(&text, "docs/other/t.md"), None);
+}
+
 fn planned(component: &str, reason: &str) -> Planned {
     Planned::new(component.to_owned(), reason.to_owned())
 }
@@ -489,12 +504,12 @@ fn copy_dir_copies_a_tree_and_fails_on_a_missing_one() {
 #[test]
 fn the_checkout_s_shared_sections_plan_one_component_per_set_and_model() {
     let checkout = Checkout::new(&testkit::repo_root());
-    // The specialists' outcome section reaches agents on two models, and
-    // review-security's reaches it on sonnet and its deep instance on
-    // opus.
+    // The generalists' weighing section reaches a generalist and its deep
+    // instance on one model, and review-security and its deep instance on
+    // two.
     for section in [
         "docs/agents/specialist-report.md",
-        "docs/agents/specialist-outcome.md",
+        "docs/agents/generalist-weighing.md",
         "docs/agents/review-security.md",
     ] {
         let head = TempDir::new().unwrap();
