@@ -4,9 +4,10 @@
 //! It runs `version`, `ingest`, `mcp`, `verify`, `hook`,
 //! `status`, `doctor`, `purge`, `quarantine`, `room create`, the first
 //! cut of `result-receipt`, and the principal acts
-//! `counter ack`, `configuration accept` and `risk-acceptance`. Every other
-//! command in the SRS's §9.5 is a pending scenario under features/, and
-//! lands with the plan that makes its scenario pass.
+//! `counter ack`, `configuration accept`, `risk-acceptance` and
+//! `run join`. Every other command in the SRS's §9.5 is a pending
+//! scenario under features/, and lands with the plan that makes its
+//! scenario pass.
 
 // A lint the core's code would quiet says so with an expectation and a
 // reason, which fails once nothing trips it; a bare allow does not
@@ -112,6 +113,7 @@ commands:
   risk-acceptance record [--json]        accept the open residual risks (widening)
   risk-acceptance withdraw [--json]      withdraw the risk acceptance (cut)
   room create TITLE [--json]             create a room you own, at a terminal
+  run join RUN ROOM [--json]             ask for one of your runs to join a room (widening)
   status [--json]                        show the home, the store, the settings and the counters
   verify [--json]                        check the record and the audit log
   version [--json]                       print the build version
@@ -386,6 +388,7 @@ pub fn run(
         Some("result-receipt") => result_receipt::result_receipt(args, ctx, stdout, stderr),
         Some("risk-acceptance") => act::risk_acceptance(args, ctx, stdout, stderr),
         Some("room") => room_command::room(args, ctx, stdout, stderr),
+        Some("run") => run_command::run(args, ctx, stdout, stderr),
         Some("status") => status(args, ctx, stdout, stderr),
         Some("verify") => verify_command(args, ctx, stdout, stderr),
         Some("version") => version(args, ctx.build, stdout, stderr),
@@ -939,6 +942,7 @@ mod restore;
 mod result_receipt;
 mod retention;
 mod room_command;
+mod run_command;
 mod segments;
 mod settings;
 mod sources;

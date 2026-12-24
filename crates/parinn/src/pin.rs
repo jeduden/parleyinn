@@ -138,9 +138,9 @@ fn checked(
         ));
     }
     check_pin_text(taking, ctx, operation, &parsed.text, stderr)?;
-    // This node's device seat holds a seat, and so the pin capability,
-    // in its personal room and in each room it created, until joins ship
-    // (LANE-23, LANE-26).
+    // This node has a device seat, and so the pin capability, in its
+    // personal room and in each room it created, until a device seat can
+    // join another (LANE-23, LANE-26).
     let seats = taking
         .node
         .device_seats(&taking.store)

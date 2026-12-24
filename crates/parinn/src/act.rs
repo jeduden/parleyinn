@@ -139,7 +139,7 @@ fn refuse(ctx: &Context, operation: &'static str, refusal: &Refusal, stderr: &mu
 }
 
 /// Audits a refused act with `detail` and reports `why`.
-fn refused(
+pub(crate) fn refused(
     ctx: &Context,
     operation: &'static str,
     detail: &'static str,
