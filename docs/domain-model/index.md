@@ -191,9 +191,9 @@ case; neither is a ParleyInn run, and a run-list entry is no span.
 
 Build and packaging words have no ParleyInn meaning: crate, lockfile, release
 build, build folder, executable, release target and GitHub action. They are
-engineering-tooling words.
-Requirements may use them in their ordinary sense for built artifacts and their
-folders, as ADM-01 does with "core executable" and §9.5's `licenses` entry.
+engineering-tooling words. Any text, definitions included, may use them in their
+ordinary sense. ADM-01 does so with "core executable", and §9.5 with its
+`licenses` entry.
 
 ## Changing the model
 
