@@ -191,17 +191,16 @@ with the reason for a skip: a gate that needs a CI runner (the end-to-end
 coverage shards, the benchmark, Miri), a core not built, or too little
 free disk. The exit status is 1 when a gate failed.
 
-CI's coverage merge wants every line of a crate covered by the unit,
-integration and end-to-end layers together. The unit-line floor is only
-the unit layer's share, so a line the unit layer misses can still pass
-here and fail there. Locally only the unit layer runs. After each
-crate's unit coverage `scripts/uncovered-added.sh` reads the report and
-the diff and lists the lines the diff adds that the unit layer leaves
-uncovered, as a `WARNING` in the summary: "CI also counts the
-integration and e2e layers; these added lines are uncovered by the unit
-layer". It never fails the gate, because the runner cannot tell a line
-an integration test covers from a line nothing covers. Cover each listed
-line with a unit test unless a test of another layer takes it.
+The tool CI runs measures a touched crate's unit coverage here too, through
+`cargo run -p coverage -- --crate NAME`, so both leave out the same files and
+entry points and hold the same floor. Here only the crate's own unit tests
+run; CI also counts the lines another crate's unit tests run.
+
+CI's coverage merge wants every line covered by some test layer, which the
+unit layer alone cannot show. So `scripts/uncovered-added.sh` lists the lines
+the diff adds that the crate's own unit tests leave uncovered, as a `WARNING`
+in the summary that never fails the gate. Cover each with a unit test unless
+a test of another layer takes it.
 
 Builds go to `target/ci-local` with `CARGO_PROFILE_DEV_DEBUG=0` and
 `CARGO_INCREMENTAL=0`: debug information and the incremental cache are
