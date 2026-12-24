@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use ::record::commitment::{CommitmentKey, commit};
 use ::record::digest::{Digest, RecordDigest};
 use ::record::event::{EventKind, Provenance};
-use ::record::id::WriterId;
+use ::record::id::{Address, WriterId};
 use administration::node::Node;
 use audit::log::Log;
 use cucumber::{given, then, when};
@@ -32,7 +32,10 @@ use store::{NewEvent, Store, Stored};
 use testkit::TempDir;
 
 use crate::World;
+use crate::administration::configure;
+use crate::erasure::{expect_success, person_runs, recall_all};
 use crate::record::{first_start, home, last_run, run_core};
+use crate::record_search::call_tool;
 use crate::record_transcript::{recorded_call, transcript_events};
 use crate::security_redaction::{append, transcript};
 
@@ -41,6 +44,8 @@ use crate::security_redaction::{append, transcript};
 #[derive(Debug, Default)]
 pub struct StoreSteps {
     markers: Vec<(u64, String)>,
+    /// The act whose payload file a step deleted.
+    unread: Option<Address>,
     /// The bytes of `store.db` before the step that must leave it be.
     before: Option<Vec<u8>>,
     /// The writer a step left with an open segment.
@@ -292,6 +297,105 @@ fn written_atomically(w: &mut World) -> Result<(), String> {
         return Ok(());
     }
     Err(format!("the store wrote its payload by {made:?}"))
+}
+
+#[when(
+    regex = r#"^the person's configuration sets "payload\.threshold_bytes" to (\d+) and the person quarantines "([^"]+)"$"#
+)]
+fn quarantined_above_threshold(w: &mut World, bytes: u64, run: String) -> Result<(), String> {
+    configure(w, &format!("[payload]\nthreshold_bytes = {bytes}\n"))?;
+    let add = format!("quarantine add --run {run} --reason 'suspect content'");
+    person_runs(w, &add)?;
+    expect_success(w, "parinn quarantine add")
+}
+
+/// The payload file of the act recording the person's quarantine, with
+/// the act's address.
+fn quarantine_act_payload(w: &World) -> Result<(PathBuf, Address), String> {
+    let home = home(w)?;
+    let store = Store::open(&home.store()).map_err(|e| e.to_string())?;
+    let node = Node::find(&home, &store).map_err(|e| e.to_string())?;
+    let act = store
+        .log(node.device_writer())
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|s| {
+            s.content
+                .as_ref()
+                .is_some_and(|c| c["act"] == "quarantine_add")
+        })
+        .ok_or("the device seat recorded no quarantine")?;
+    let reference = act.payload.ok_or("the act keeps its content inline")?;
+
+    Ok((
+        home.root().join("payloads").join(reference.name),
+        act.link.header.address,
+    ))
+}
+
+/// The writers of the run `name`.
+fn writers_of(w: &World, name: &str) -> Result<Vec<WriterId>, String> {
+    let store = Store::open(&home(w)?.store()).map_err(|e| e.to_string())?;
+    let writers: Vec<WriterId> = store
+        .ingested_runs()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|run| run.harness_session == name)
+        .map(|run| run.writer)
+        .collect();
+    if writers.is_empty() {
+        return Err(format!("no run {name:?} was ingested"));
+    }
+
+    Ok(writers)
+}
+
+#[then(
+    regex = r#"^the content of the act recording the quarantine is stored in the payload store, and recall returns a quarantine marker and no event of "([^"]+)"$"#
+)]
+fn quarantine_is_read_back(w: &mut World, run: String) -> Result<(), String> {
+    let (payload, _) = quarantine_act_payload(w)?;
+    if !payload.is_file() {
+        return Err(format!("{} is no payload file", payload.display()));
+    }
+    for writer in writers_of(w, &run)? {
+        let seen = recall_all(w, writer)?;
+        if !seen.items.is_empty() || !seen.quarantined(1) {
+            return Err(format!("recall returned {:?} of {writer}", seen.items));
+        }
+    }
+
+    Ok(())
+}
+
+#[when(regex = r"^that act's payload file is deleted$")]
+fn quarantine_act_payload_deleted(w: &mut World) -> Result<(), String> {
+    let (payload, address) = quarantine_act_payload(w)?;
+    steps(w).unread = Some(address);
+    fs::remove_file(&payload).map_err(|e| format!("{}: {e}", payload.display()))
+}
+
+#[then(
+    regex = r#"^recall is refused and "parinn quarantine list" fails, neither counting the quarantine as absent$"#
+)]
+fn unread_quarantine_is_an_error(w: &mut World) -> Result<(), String> {
+    let writer = writers_of(w, "main-run")?[0];
+    let answer = call_tool(w, "event_get", json!({"address": format!("{writer}:1")}))?;
+    if !answer.is_error {
+        return Err(format!("recall returned {}", answer.text));
+    }
+    let unread = steps(w).unread.ok_or("no step deleted a payload file")?;
+    run_core(w, &["quarantine", "list"], None)?;
+    let out = last_run(w)?;
+    let said = String::from_utf8_lossy(&out.stderr);
+    if out.status.success() || !said.contains(&unread.to_string()) {
+        return Err(format!(
+            "parinn quarantine list exited {} and did not fail on {unread}: {said}",
+            out.status
+        ));
+    }
+
+    Ok(())
 }
 
 /// A transcript line of the run `n`, with `timestamp` when given.
