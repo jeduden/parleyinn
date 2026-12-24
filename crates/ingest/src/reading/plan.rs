@@ -668,7 +668,8 @@ impl Plan {
                 found.extend((other == Decision::Conflict).then_some(Found::Conflict));
                 found.extend((other == Decision::Released).then_some(Found::Released));
                 let content = content(at.number, &redacted.text, redacted.rules.len());
-                found.extend(redacted.rules.into_iter().map(Found::Redaction));
+                let rules = redacted.rules;
+                found.extend((!rules.is_empty()).then_some(Found::Redactions(rules)));
                 found.extend(redacted.limited.then_some(Found::ScanLimited));
                 (kind, provenance, content)
             }

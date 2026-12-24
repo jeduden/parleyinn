@@ -120,7 +120,7 @@ Feature: Administration and lifecycle (ADM)
     And once the purge reports the range erased, with encryption at rest on and off, no file in the home or the storage engine's temporary directory, read decrypted, contains a canary token only the purged events carried, their commitment keys or a search index entry naming a purged address
     And while another process holds a read transaction on the store, the purge does not report the range erased and audits and counts each residue; once that transaction closes, the purge reports the range erased and the residue check passes
     And when a kill stops the purge after its erasure is recorded, the purge stays pending, "event_search" matches no purged event, and the next "parinn purge", "parinn ingest" or "parinn rebuild" each finishes it before its own work, after which "parinn verify" reports no pending purge
-    And the audit log records the purge with its scope, ranges, reason and the principal act behind it, never the purged content
+    And the audit log holds one entry for each range purged, naming the scope, that range, the reason and the principal act behind it, never the purged content
     And no arrival event, node identity change event, key event or certificate record is purged, whatever the scope, and the origin of every remaining event derives as before
 
     Examples:
@@ -242,7 +242,7 @@ Feature: Administration and lifecycle (ADM)
     And a node that holds the events that the seat "s-alice" of the principal "alice" wrote
     When the person runs "parinn purge <scope>" on the node
     Then the node holds no event of the selected scope
-    And its audit log records the purge with its scope and ranges
+    And its audit log records the purge in one entry for each range, naming the scope and that range
 
     Examples:
       | scope             |

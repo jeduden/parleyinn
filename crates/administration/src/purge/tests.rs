@@ -4,7 +4,8 @@ use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use key::random::OsEntropy;
 use serde_json::json;
-use store::{Position, StoredSeat};
+use std::mem::MaybeUninit;
+use store::{Position, Reinstate, StoredSeat};
 use testkit::TempDir;
 
 pub(super) fn seq(n: u64) -> Seq {
@@ -13,6 +14,7 @@ pub(super) fn seq(n: u64) -> Seq {
 
 pub(super) struct Fixture {
     _dir: TempDir,
+    home: Home,
     pub(super) store: Store,
     pub(super) node: Node,
     pub(super) ingest: StoredSeat,
@@ -56,6 +58,7 @@ pub(super) fn fixture() -> Fixture {
 
     Fixture {
         _dir: dir,
+        home,
         store,
         node,
         ingest,
@@ -441,7 +444,10 @@ fn a_retention_purge_records_a_tombstone_and_no_act() {
 fn a_purge_that_cannot_draw_a_key_changes_nothing() {
     struct Dry;
     impl Entropy for Dry {
-        fn fill(&mut self, _: &mut [u8]) -> Result<(), key::KeyError> {
+        fn fill<'b>(
+            &mut self,
+            _: &'b mut [MaybeUninit<u8>],
+        ) -> Result<&'b mut [u8], key::KeyError> {
             Err(key::KeyError::Malformed("entropy".into()))
         }
     }
@@ -846,15 +852,54 @@ fn a_scope_but_room_and_author_still_keeps_principal_acts() {
 }
 
 #[test]
-fn a_room_and_an_author_scope_are_named_in_words() {
-    let f = fixture();
-    let room = f.node.personal_room();
+fn no_scope_erases_an_arrival_event_and_a_range_holding_one_is_refused() {
+    let content = json!({"writer": "w", "first": 1, "last": 2, "headers": "h", "arrived": "peer"});
 
-    assert_eq!(Scope::Room(room).describe(), format!("room {room}"));
-    assert_eq!(
-        Scope::Author(f.ingest.seat).describe(),
-        format!("author {}", f.ingest.seat)
+    keeps(
+        EventKind::Arrival,
+        content,
+        "is an arrival event, which a purge keeps: it says how a range reached this node",
     );
+}
+
+/// PRV-01, ADM-06: it names no path and no content to erase.
+#[test]
+fn no_scope_erases_a_backup_event_and_a_range_holding_one_is_refused() {
+    keeps(
+        EventKind::Backup,
+        json!({"writers": 2, "events": 9}),
+        "is a backup event, which a purge keeps: it says only how much a backup held",
+    );
+}
+
+/// Asserts that no scope over the device seat erases its event of `kind`
+/// that holds `content`, and that a range of it is refused, saying `why`.
+fn keeps(kind: EventKind, content: serde_json::Value, why: &str) {
+    let mut f = fixture();
+    let device = f.node.device_writer();
+    let event = NewEvent {
+        provenance: Provenance::Structural,
+        content,
+        ..line(9, kind)
+    };
+    let at = f.store.append(device, &[event]).unwrap()[0];
+    take(&mut f, &pin_add("r"));
+    let kept = Refusal::Kept { address: at, kind };
+    let seat = f.store.seat(device).unwrap().unwrap().seat;
+
+    for scope in [Scope::Room(f.node.personal_room()), Scope::Author(seat)] {
+        let got = selected(&f, &scope);
+
+        assert!(got.kept.contains(&kept), "{}", scope.describe());
+        assert!(got.plans.iter().all(|p| !p.tombstone.covers(at)));
+        carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
+        take(&mut f, &pin_add("r"));
+    }
+
+    assert!(f.store.event(at).unwrap().unwrap().content.is_some());
+    let range = plan(&f.store, device, at.seq, at.seq, &Reason::Purged).unwrap();
+    assert_eq!(kept.to_string(), format!("{at} {why}"));
+    assert_eq!(range, Planned::Refused(vec![kept]));
 }
 
 #[test]
@@ -879,56 +924,44 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
     assert_eq!(acts[1].1["text"], "keep it small");
 }
 
-/// SEC-31, I6: a payload file no event references is counted, and where
-/// it cannot be removed the erasure stands and says so, with its record.
 #[test]
-fn a_purge_reports_the_payload_files_no_event_references_and_the_step_that_failed() {
-    for removable in [true, false] {
-        let mut f = fixture();
-        let stray = f.payloads().join("a".repeat(64));
-        std::fs::create_dir_all(f.payloads()).unwrap();
-        if removable {
-            std::fs::write(&stray, "a copy of a purged line").unwrap();
-        } else {
-            std::fs::create_dir(&stray).unwrap();
-        }
-        let plan = ready(f.plan(1, 1));
-
-        let done = carry_out(&mut f.store, &f.node, &[plan], None, &[], &mut OsEntropy).unwrap();
-
-        assert_eq!((done.erased, done.tombstones.len()), (1, 1));
-        assert_eq!(done.unreferenced, 1);
-        assert_eq!(done.finish_failure.is_none(), removable);
-        assert_eq!(done.finished.vacuumed, removable);
-        assert_eq!(stray.exists(), !removable);
-    }
-}
-
-/// ADM-07, I6: a person reads why a purge took nothing, and the audit log
-/// names the same cause in words of its own, never content.
-#[test]
-fn each_refusal_says_why_and_audits_its_cause() {
-    let writer = WriterId::derive(&[1; 32]);
-    let kept = Refusal::Kept {
-        address: Address::new(writer, seq(3)),
-        kind: EventKind::KeyEvent,
+fn a_scope_takes_a_range_only_where_it_would_erase_something_of_it() {
+    let mut f = fixture();
+    let device = f.node.device_writer();
+    let text = take(&mut f, &pin_add("r")).seq.get();
+    let structure = take(&mut f, &Act::CaptureOff).seq.get();
+    let room = Scope::Room(f.node.personal_room());
+    let takes = |scope: &Scope, writer, first, last| {
+        let range = Reinstate {
+            writer,
+            first: seq(first),
+            last: seq(last),
+        };
+        takes(&f.store, scope, &[range]).unwrap()
     };
-    let causes = [
-        (Refusal::NothingHeld, "holds no event in the range"),
-        (Refusal::NothingSelected, "no prompt commitment left"),
-        (kept, "a purge keeps"),
-        (Refusal::PendingIngest { writer }, "parinn ingest"),
-    ];
 
-    let mut details = Vec::new();
-    for (refusal, said) in causes {
-        let shown = refusal.to_string();
-        assert!(shown.contains(said), "{shown}");
-        assert!(refusal.detail().starts_with("refused: "));
-        details.push(refusal.detail());
-    }
-
-    details.sort_unstable();
-    details.dedup();
-    assert_eq!(details.len(), 4, "each cause has a detail of its own");
+    let ingest = f.ingest.writer;
+    assert!(takes(&room, ingest, 1, 4) && takes(&room, ingest, 4, 4));
+    assert!(!takes(&room, ingest, 3, 3), "of a kind a purge keeps");
+    assert!(takes(&room, device, text, text), "a pin's text");
+    let kept = "an act of structural fields alone, all of them kept";
+    assert!(!takes(&room, device, structure, structure), "{kept}");
+    let web = Scope::Provenance(Provenance::Web);
+    assert!(takes(&web, ingest, 1, 1) && !takes(&web, device, 1, structure));
+    let elsewhere = Scope::Writer(device);
+    assert!(!takes(&elsewhere, ingest, 1, 4), "another writer");
+    let got = selected(&f, &Scope::Writer(ingest));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
+    let all = Reinstate {
+        writer: ingest,
+        first: seq(1),
+        last: seq(4),
+    };
+    assert!(
+        !super::takes(&f.store, &room, &[all]).unwrap(),
+        "erased already"
+    );
 }
+
+mod created_rooms;
+mod said;

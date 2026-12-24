@@ -1,6 +1,7 @@
 //! `parinn pin add|edit|unpin|list` (§9.5): a pin is text a principal adds
 //! in a widening act at a terminal (PIN-01, OWN-12), recorded as an
-//! `operator` event in this node's device seat; an edit adds a version and
+//! `operator` event in this node's device seat in the pin's room, the
+//! personal room or one the principal created; an edit adds a version and
 //! keeps every earlier one (PIN-04). No other verb, tool or file makes or
 //! changes a pin but `parinn intent set`, for a room's intent, and an
 //! accepted configuration (I2). `pin list` names the version each pin
@@ -13,11 +14,11 @@ use std::collections::BTreeSet;
 use std::io::Write;
 
 use administration::AdminError;
-use administration::act::{self, Act};
+use administration::act::{self, Act, Recorded};
 use administration::pin::{self, Candidate, Pin};
 use administration::quarantine::Quarantine;
 use audit::entry::{Counter, Kind, Occurrence};
-use record::id::{Address, Seq};
+use record::id::{Address, RoomId, Seq, WriterId};
 use redaction::Redactor;
 use serde_json::json;
 
@@ -35,22 +36,29 @@ pub(crate) struct Pins {
 }
 
 impl Pins {
-    /// The pins of the node `taking` holds open.
+    /// The pins in the personal room of the node `taking` holds open.
     pub(crate) fn of(taking: &Taking) -> Result<Self, AdminError> {
-        let acts = act::acts(&taking.store, &taking.node)?;
+        Self::by(taking, &act::acts(&taking.store, &taking.node)?)
+    }
 
+    /// Those, then the pins in each room its principal created here. None
+    /// of these qualifies: no run has a seat in such a room yet (PIN-10).
+    fn of_every_room(taking: &Taking) -> Result<Self, AdminError> {
+        Self::by(taking, &pin::acts(&taking.store, &taking.node)?)
+    }
+
+    /// The pins `acts` leave.
+    fn by(taking: &Taking, acts: &[Recorded]) -> Result<Self, AdminError> {
         Ok(Self {
-            listed: pin::pins(&acts),
-            qualifying: pin::qualifying(&taking.store, &taking.node, &acts)?.to_vec(),
+            listed: pin::pins(acts),
+            qualifying: pin::qualifying(&taking.store, &taking.node, acts)?.to_vec(),
         })
     }
 
     /// `listed`, a pin of the pin list, at the version it restores by;
     /// none when it does not restore.
     pub(crate) fn restoring(&self, listed: &Pin) -> Option<&Pin> {
-        let address = Address::new(listed.writer, listed.seq);
-
-        pin::find(&self.qualifying, listed.writer, address)
+        pin::find(&self.qualifying, Address::new(listed.writer, listed.seq))
     }
 }
 
@@ -164,7 +172,7 @@ fn checked(
     operation: &'static str,
     parsed: Add,
     stderr: &mut dyn Write,
-) -> Result<Act, u8> {
+) -> Result<(Act, WriterId), u8> {
     if !pin::is_type(&parsed.pin_type) {
         return Err(rejected(
             ctx,
@@ -175,11 +183,17 @@ fn checked(
         ));
     }
     check_pin_text(taking, ctx, operation, &parsed.text, stderr)?;
-    // This node's device seat holds a seat, and so the pin capability,
-    // in its personal room alone until joins ship (LANE-23, LANE-26).
-    let personal = taking.node.personal_room().to_string();
-    let room = parsed.room.unwrap_or_else(|| personal.clone());
-    if room != personal {
+    // Until joins ship, the principal has a device seat of this node, and
+    // so the pin capability, in the personal room and in each room they
+    // created here (LANE-23, LANE-26).
+    let seats = taking
+        .node
+        .device_seats(&taking.store)
+        .map_err(|e| failed(operation, &e, stderr))?;
+    let room = parsed
+        .room
+        .unwrap_or_else(|| taking.node.personal_room().to_string());
+    let Some((_, writer)) = seats.into_iter().find(|(r, _)| r.to_string() == room) else {
         return Err(rejected(
             ctx,
             operation,
@@ -187,14 +201,15 @@ fn checked(
             EXIT_FAILURE,
             stderr,
         ));
-    }
-
-    Ok(Act::PinAdd {
+    };
+    let act = Act::PinAdd {
         room,
         pin_type: parsed.pin_type,
         priority: parsed.priority,
         text: parsed.text,
-    })
+    };
+
+    Ok((act, writer))
 }
 
 /// Every check a pin version's `text` passes before an act records it,
@@ -215,36 +230,45 @@ fn check_pin_text(
             stderr,
         ));
     }
+    if holds_secret(taking, ctx, operation, text, stderr)? {
+        return Err(rejected(
+            ctx,
+            operation,
+            "pin text holds a secret",
+            EXIT_USAGE,
+            stderr,
+        ));
+    }
+
+    Ok(())
+}
+
+/// Whether the redaction rules in force would change `text`, which is
+/// then stored neither verbatim with a secret nor altered (SEC-08,
+/// PIN-03). Errs, with the exit code reported, while the principal's
+/// configuration fails or the redaction rule set does not compile.
+pub(crate) fn holds_secret(
+    taking: &Taking,
+    ctx: &Context,
+    operation: &'static str,
+    text: &str,
+    stderr: &mut dyn Write,
+) -> Result<bool, u8> {
     // While the principal's configuration fails, its redaction patterns
     // are unknown, so no text is checked against them (SEC-08).
     let loaded = &taking.settings.loaded;
     if loaded.principal_layer_failed() {
         return Err(crate::invalid_layers(operation, loaded, stderr));
     }
-    // A pin's text is stored verbatim, so text a redaction would change
-    // is refused, never stored altered or with its secret (SEC-08, PIN-03).
     let redactor = crate::ingest_command::redactor(ctx, &taking.settings.resolved.settings, stderr);
-    let unchanged = |r: Redactor| {
+    let changed = |r: Redactor| {
         let redacted = r.redact_text(text);
-        redacted.text == text && !redacted.limited
+        redacted.text != text || redacted.limited
     };
-    let clean = redactor
-        .map(unchanged)
-        .map_err(|e| failed(operation, &e, stderr));
-    if clean != Ok(true) {
-        let mut secret = || {
-            rejected(
-                ctx,
-                operation,
-                "pin text holds a secret",
-                EXIT_USAGE,
-                stderr,
-            )
-        };
-        return Err(clean.map_or_else(|code| code, |_| secret()));
-    }
 
-    Ok(())
+    redactor
+        .map(changed)
+        .map_err(|e| failed(operation, &e, stderr))
 }
 
 /// Reads the arguments of `parinn pin edit` and `unpin`: the pin's
@@ -273,20 +297,21 @@ fn parse_change(
 }
 
 /// The home opened for an act on the pin at `address`, and that pin's
-/// type. The pin must be pinned here: a pin of no such address, or
-/// unpinned, is refused, audited and counted.
+/// type and writer, the writer its acts are in. The pin must be pinned
+/// here: a pin of no such address, or unpinned, is refused, audited and
+/// counted.
 fn held(
     ctx: &Context,
     operation: &'static str,
     address: Address,
     stderr: &mut dyn Write,
-) -> Result<(Taking, String), u8> {
+) -> Result<(Taking, String, WriterId), u8> {
     let taking = Taking::open(ctx).map_err(|e| failed(operation, &e, stderr))?;
-    let pins = act::acts(&taking.store, &taking.node)
+    let pins = pin::acts(&taking.store, &taking.node)
         .map_err(|e| failed(operation, &e, stderr))
         .map(|acts| pin::pins(&acts))?;
-    let found = pin::find(&pins, taking.node.device_writer(), address).map(|p| p.pin_type.clone());
-    let Some(pin_type) = found else {
+    let found = pin::find(&pins, address).map(|p| (p.pin_type.clone(), p.writer));
+    let Some((pin_type, writer)) = found else {
         return Err(rejected(
             ctx,
             operation,
@@ -296,7 +321,7 @@ fn held(
         ));
     };
 
-    Ok((taking, pin_type))
+    Ok((taking, pin_type, writer))
 }
 
 fn edit(
@@ -315,14 +340,14 @@ fn edit(
     };
     let taken = at_terminal(ctx, OP, stderr)
         .and_then(|()| held(ctx, OP, address, stderr))
-        .and_then(|(mut taking, pin_type)| {
+        .and_then(|(mut taking, pin_type, writer)| {
             if pin_type == "verdict" {
                 let why = "a verdict is not edited";
                 return Err(rejected(ctx, OP, why, EXIT_FAILURE, stderr));
             }
             check_pin_text(&taking, ctx, OP, &text, stderr)?;
             let act = Act::PinEdit { pin: address, text };
-            let recorded = taking.take(ctx, OP, &act, stderr)?;
+            let recorded = taking.take_in(ctx, OP, writer, &act, stderr)?;
             say_if_excluded(&taking, ctx, OP, recorded, stderr);
             taking.all_noted()?;
 
@@ -351,13 +376,13 @@ fn unpin(
     };
     let taken = at_terminal(ctx, OP, stderr)
         .and_then(|()| held(ctx, OP, address, stderr))
-        .and_then(|(mut taking, pin_type)| {
+        .and_then(|(mut taking, pin_type, writer)| {
             let act = if pin_type == "verdict" {
                 Act::VerdictUnpin { pin: address }
             } else {
                 Act::PinUnpin { pin: address }
             };
-            taking.take(ctx, OP, &act, stderr)?;
+            taking.take_in(ctx, OP, writer, &act, stderr)?;
 
             taking.all_noted()
         });
@@ -377,8 +402,8 @@ pub(crate) fn place(
     parsed: Add,
     stderr: &mut dyn Write,
 ) -> Result<Address, u8> {
-    let act = checked(taking, ctx, operation, parsed, stderr)?;
-    let address = taking.take(ctx, operation, &act, stderr)?;
+    let (act, writer) = checked(taking, ctx, operation, parsed, stderr)?;
+    let address = taking.take_in(ctx, operation, writer, &act, stderr)?;
     say_if_excluded(taking, ctx, operation, address, stderr);
 
     Ok(address)
@@ -387,8 +412,9 @@ pub(crate) fn place(
 /// Says when a quarantine in force excludes the pin version just recorded
 /// at `address` from a restore block (SEC-12); pins that cannot be read
 /// are said so, audited and counted (I6). The act stands whatever is
-/// said, so no exit code changes. A second intent is on no pin list, and
-/// `place_intent` says so.
+/// said, so no exit code changes. Of a pin outside the personal room it
+/// says nothing: that pin restores nowhere yet, which no quarantine causes
+/// (PIN-10). A second intent is on no pin list, and `place_intent` says so.
 fn say_if_excluded(
     taking: &Taking,
     ctx: &Context,
@@ -568,7 +594,16 @@ fn list(
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
-    let listed = Listed::of(&taking).map_err(|e| failed(OP, &e, stderr));
+    // A listing off a terminal is a recall, which extends to none of the
+    // principal's rooms the agent has no seat in (RCL-05): the personal
+    // room's pins alone.
+    let pins = match ctx.terminal {
+        true => Pins::of_every_room(&taking),
+        false => Pins::of(&taking),
+    };
+    let listed = pins
+        .and_then(|pins| Listed::of(&taking, pins))
+        .map_err(|e| failed(OP, &e, stderr));
 
     listed.map_or_else(
         |code| code,
@@ -607,7 +642,7 @@ fn recall_listing(
 
 /// What a message on stderr adds when the audit log did not take the entry
 /// of what it says; nothing when it did.
-fn also_unaudited<T>(audited: Result<T, Box<dyn std::error::Error>>) -> String {
+pub(crate) fn also_unaudited<T>(audited: Result<T, Box<dyn std::error::Error>>) -> String {
     let unaudited = audited.err().map(|e| format!("; audit it: {e}"));
 
     unaudited.unwrap_or_default()
@@ -636,15 +671,16 @@ pub(crate) fn rejected(
 /// What `parinn pin list` lists: a node's pins and pin candidates, and the
 /// addresses of those of their events that are quarantined.
 struct Listed {
+    /// The personal room: only the line of a pin elsewhere names its room.
+    personal: RoomId,
     pins: Pins,
     candidates: Vec<Candidate>,
     quarantined: BTreeSet<Address>,
 }
 
 impl Listed {
-    /// What the node `taking` holds open has to list.
-    fn of(taking: &Taking) -> Result<Self, AdminError> {
-        let pins = Pins::of(taking)?;
+    /// What the node `taking` holds open has to list, `pins` of its pins.
+    fn of(taking: &Taking, pins: Pins) -> Result<Self, AdminError> {
         let candidates = pin::candidates(&taking.store, &taking.node)?;
         let quarantine = Quarantine::load(&taking.store, taking.node.personal_room())?;
         let versions = pins
@@ -659,6 +695,7 @@ impl Listed {
         }
 
         Ok(Self {
+            personal: taking.node.personal_room(),
             pins,
             candidates,
             quarantined,
@@ -696,8 +733,9 @@ impl Listed {
     }
 
     /// The line of `pin`: its address, its newest version, pin type and
-    /// pin priority, how it stands, and the text of the version it restores
-    /// by, or of the newest when by none.
+    /// pin priority, its room when that is not the personal room, how it
+    /// stands, and the text of the version it restores by, or of the newest
+    /// when by none.
     fn pin_line(&self, pin: &Pin) -> String {
         let restoring = self.pins.restoring(pin);
         let text = self
@@ -705,9 +743,14 @@ impl Listed {
             .map_or_else(String::new, |text| format!(": {text}"));
         let (address, version) = (Address::new(pin.writer, pin.seq), pin.version());
         let (kind, priority) = (&pin.pin_type, pin.priority);
+        let room = if pin.room == self.personal.to_string() {
+            String::new()
+        } else {
+            format!(" in room {}", pin.room)
+        };
         let standing = self.standing(pin, restoring);
 
-        format!("{address} v{version} {kind} {priority} {standing}{text}")
+        format!("{address} v{version} {kind} {priority}{room} {standing}{text}")
     }
 
     /// How `pin` stands: whether it qualifies, by which version when not by

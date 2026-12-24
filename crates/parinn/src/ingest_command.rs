@@ -482,8 +482,12 @@ pub(crate) fn redactor(
 
 /// Audits each redaction an ingest made, one entry per redaction
 /// (SEC-08, I6), naming its rule and nothing of what it removed.
-pub(crate) fn audit_redactions(ctx: &Context, rules: &[String], stderr: &mut dyn Write) {
-    for rule in rules {
+pub(crate) fn audit_redactions(
+    ctx: &Context,
+    rules: &redaction::rule_names::RuleNames,
+    stderr: &mut dyn Write,
+) {
+    for rule in rules.iter() {
         let occurrence = Occurrence::Keyed {
             kind: Kind::Redacted,
             counter: Counter::Redacted,

@@ -2,6 +2,8 @@
 //! ingest records it. Any other line that names one in an envelope is
 //! recorded, and its address reported (SEC-31, I1).
 
+use std::mem::MaybeUninit;
+
 use record::id::{Address, Seq};
 use store::search_index::DEFAULT_CAP;
 use testkit::transcript::{self, mcp_pair, pair};
@@ -95,7 +97,10 @@ struct Between<F: FnMut()> {
 }
 
 impl<F: FnMut()> key::random::Entropy for Between<F> {
-    fn fill(&mut self, bytes: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(
+        &mut self,
+        bytes: &'b mut [MaybeUninit<u8>],
+    ) -> Result<&'b mut [u8], key::KeyError> {
         self.left = self.left.wrapping_sub(1);
         if self.left == 0 {
             (self.then)();

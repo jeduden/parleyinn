@@ -215,6 +215,25 @@ pub(crate) fn safe(text: &str) -> String {
     out
 }
 
+/// `value` as JSON safe to put on a terminal (SEC-06): each character it
+/// would act on stands as its JSON escape, which names its code point, so
+/// a program reads the same text from it. Such a character stands only
+/// inside a string of the JSON, where an escape may take its place.
+pub(crate) fn safe_json(value: &Value) -> String {
+    let mut out = String::new();
+    for c in value.to_string().chars() {
+        if acts(c) {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+
+    out
+}
+
 /// Whether a terminal may act on `c`, or `c` hides or reorders what is
 /// shown.
 fn acts(c: char) -> bool {

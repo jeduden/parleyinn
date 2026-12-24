@@ -91,12 +91,43 @@ fn an_audit_log_that_takes_no_entry_leaves_it_owed() {
     let act = cut_short(&mut store, &node);
     break_the_audit_log(&p);
 
-    assert!(settled(&p, &mut store).is_err());
+    let refused = settled(&p, &mut store).unwrap_err();
 
+    let log = p.parinn_home().join("audit");
+    let said = format!("{}: ", log.display());
+    assert!(refused.starts_with(&said), "{refused}");
     assert_eq!(acts(&store).unwrap(), [act.to_string()]);
     mend_the_audit_log(&p);
     settled(&p, &mut store).unwrap();
     assert_eq!(entries_of(&p, act), 1);
+}
+
+/// The store fails to strike the first entry off, so the second is never
+/// reached.
+#[test]
+fn entries_are_written_oldest_first_and_a_failure_leaves_the_later_ones_owed() {
+    let (p, mut store, node) = started();
+    let first = cut_short(&mut store, &node);
+    let second = cut_short(&mut store, &node);
+    let other = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    other
+        .execute_batch(
+            "CREATE TRIGGER stuck BEFORE DELETE ON audit_outbox
+             BEGIN SELECT RAISE(ABORT, 'stuck'); END",
+        )
+        .unwrap();
+
+    let refused = settled(&p, &mut store).unwrap_err();
+
+    assert!(refused.contains("stuck"), "{refused}");
+    assert_eq!((entries_of(&p, first), entries_of(&p, second)), (1, 0));
+    let both = [first.to_string(), second.to_string()];
+    assert_eq!(acts(&store).unwrap(), both);
+    other.execute_batch("DROP TRIGGER stuck").unwrap();
+    settled(&p, &mut store).unwrap();
+    let noted: Vec<_> = audited(&p).iter().filter_map(|e| e.act).collect();
+    assert_eq!(noted[noted.len() - 2..], [first, second]);
+    assert_eq!((entries_of(&p, first), entries_of(&p, second)), (1, 1));
 }
 
 #[test]
@@ -142,6 +173,38 @@ fn an_act_that_owes_several_entries_is_named_once_and_gets_each() {
     );
 }
 
+/// A purge whose erasure stands but which fails after it, here on a
+/// payload file it cannot remove, still notes its act.
+#[test]
+fn a_purge_that_fails_after_its_erasure_gets_its_entry() {
+    let p = Process::new();
+    let transcript = p.transcript(&format!("{}\n", "x".repeat(9_000)));
+    p.invoke(&["ingest", "--path", &transcript], &DEV);
+    p.invoke(&["risk-acceptance", "record"], &DEV);
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = Store::open(&home.store()).unwrap();
+    let writer = store.ingested_runs().unwrap()[0].writer;
+    let payload = store.log(writer).unwrap()[0].payload.clone().unwrap();
+    let path = p.parinn_home().join("payloads").join(&payload.name);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir_all(path.join("inside")).unwrap();
+    crate::tests::set_mode(&path.join("inside"), 0o700);
+    crate::tests::set_mode(&path, 0o700);
+    let range = format!("{writer}:1-1");
+
+    let (code, _, err) = p.invoke(&["purge", "--range", &range], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert!(store.purge_pending().unwrap(), "the erasure stands");
+    let mut noted = audited(&p);
+    noted.retain(|e| e.kind == audit::entry::PURGE);
+    assert_eq!(noted.len(), 1, "{noted:?}");
+    let act = noted[0].act.unwrap();
+    let said = format!("purge of {range} (purged) by principal act {act}");
+    assert_eq!(noted[0].detail, said);
+    assert_eq!(acts(&store).unwrap(), Vec::<String>::new());
+}
+
 #[test]
 fn the_finding_counts_the_acts_and_is_none_without_one() {
     assert_eq!(finding(&[]), None);
@@ -150,4 +213,15 @@ fn the_finding_counts_the_acts_and_is_none_without_one() {
     assert!(one.ends_with(" writes: w:1"), "{one}");
     let two = finding(&["w:1".to_owned(), "w:2".to_owned()]).unwrap();
     assert!(two.starts_with("2 principal acts are still owed their audit entry, "));
+}
+
+/// OPS-07 asks for the address of every act that owes an entry.
+#[test]
+fn the_finding_names_every_act_however_many_there_are() {
+    let owing: Vec<String> = (1..=50).map(|n| format!("w:{n}")).collect();
+
+    let said = finding(&owing).unwrap();
+
+    let named = format!(" writes: {}", owing.join(", "));
+    assert!(said.ends_with(&named), "{said}");
 }

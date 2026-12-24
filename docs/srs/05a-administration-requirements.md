@@ -176,8 +176,9 @@ recorded positions, never the harness's transcript file (SEC-31), and vacuum the
 store so that, once the purge completes, SEC-31's rule on residue holds, and
 rewrite the affected segments, keeping their seals verifiable once REC-18 ships.
 Every purge, by the principal, under a retention policy or by an applied erasure
-request, MUST append an audit-log entry naming its scope, ranges, reason and the
-principal act or retention policy behind it, never purged content.
+request, MUST append one audit-log entry for each range it purged, naming its
+scope, that range, its reason and the principal act or retention policy behind
+it, never purged content.
 No purge scope MAY cover an arrival event, a node identity change event, a key
 event or a certificate record, which hold no content and from which origin
 derives (PRV-13, REC-24, PRV-12, PRV-16).

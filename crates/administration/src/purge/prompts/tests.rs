@@ -80,7 +80,7 @@ fn a_scope_takes_the_prompt_commitments_recorded_inside_it() {
     }
     undated(&mut f.store, "inside", "p4");
     let ids = |scope: Scope, writers: &[WriterId]| -> Vec<String> {
-        let names = inside(&f.store, &scope, writers).unwrap();
+        let names = inside(&f.store, &scope, &writers.iter().copied().collect()).unwrap();
         names.into_iter().map(|(_, id)| id).collect()
     };
 

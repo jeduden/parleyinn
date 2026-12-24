@@ -46,6 +46,7 @@ fn each_counter_of_the_hooks_and_settings_has_its_name() {
         ),
         (Counter::ManagedPolicyInvalid, "managed_policy_invalid"),
         (Counter::PrincipalActRefused, "principal_act_refused"),
+        (Counter::RoomActRefused, "room_act_refused"),
         (Counter::Redacted, "redactions"),
         (
             Counter::RedactionPatternRefused,
@@ -182,6 +183,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         ),
         (Counter::ForkConflict, "fork_conflict"),
         (Counter::BackupFailed, "backup_failed"),
+        (Counter::BackupRestoreFailed, "backup_restore_failed"),
         (
             Counter::SearchIndexGapLookupFailed,
             "search_index_gap_lookup_failed",
@@ -322,6 +324,31 @@ fn an_entry_names_the_act_it_notes_and_no_other_entry_names_one() {
         let line = canonical::encode(&value).unwrap();
         assert_eq!(Entry::parse(&line), Err("not an entry"), "{line}");
     }
+}
+
+#[test]
+fn an_entry_of_another_kind_that_names_an_act_is_refused() {
+    let named = |occurrence| {
+        let e = Entry {
+            act: Some(act_address()),
+            ..Entry::next(&occurrence, 1, 5, Digest::ZERO).unwrap()
+        };
+        let hash = e.digest().unwrap();
+        Entry { hash, ..e }.line().unwrap()
+    };
+    let purge = Occurrence::Purged {
+        what: Erased::Range("w:1-2"),
+        reason: "purged",
+        by: "principal act",
+        behind: &["w:3"],
+        act: None,
+        chosen: None,
+        counter: None,
+    };
+
+    assert_eq!(Entry::parse(&named(REJECTED)), Err("not an entry"));
+    let noted = Entry::parse(&named(purge)).unwrap();
+    assert_eq!(noted.act, Some(act_address()));
 }
 
 #[test]
@@ -534,6 +561,7 @@ fn the_entry_of_a_removed_backup_names_where_it_was() {
     let e = Entry::next(&gone, 4, 5, Digest::ZERO).unwrap();
 
     assert_eq!((e.kind.as_str(), &e.counter), (BACKUP, &None));
+    assert_eq!(e.operation, "backup create");
     assert_eq!(e.detail, "failed backup removed from /mnt/backups/home one");
     assert_eq!(e.removed_backup(), Some("/mnt/backups/home one"));
     assert_eq!(e.started_backup(), None);
@@ -541,22 +569,52 @@ fn the_entry_of_a_removed_backup_names_where_it_was() {
 }
 
 #[test]
+fn the_entry_of_a_backup_restore_names_the_copy_it_started_from_as_a_backup() {
+    let started = Occurrence::BackupRestoreStarted {
+        copy: "/mnt/backups/home one",
+    };
+
+    let e = Entry::next(&started, 4, 5, Digest::ZERO).unwrap();
+
+    assert_eq!((e.kind.as_str(), &e.counter), (BACKUP, &None));
+    assert_eq!(e.operation, "backup restore");
+    assert_eq!(
+        e.detail,
+        "backup restore started from /mnt/backups/home one"
+    );
+    assert_eq!(e.started_backup(), Some("/mnt/backups/home one"));
+    assert_eq!(e.removed_backup(), None);
+    assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
+}
+
+#[test]
 fn a_backup_path_no_line_should_hold_is_replaced_by_a_fixed_phrase() {
+    let said = |occurrence| {
+        let e = Entry::next(&occurrence, 1, 5, Digest::ZERO).unwrap();
+        e.detail
+    };
     assert!(holds_path(&"a".repeat(4096)));
-    for destination in ["", "/a\nb", "/\u{1b}[2J", &"a".repeat(4097)] {
-        assert!(!holds_path(destination));
-        let made = Occurrence::BackupStarted { destination };
+    for path in ["", "/a\nb", "/\u{1b}[2J", &"a".repeat(4097)] {
+        assert!(!holds_path(path));
 
-        let e = Entry::next(&made, 1, 5, Digest::ZERO).unwrap();
-
-        assert_eq!(e.detail, "backup started at a path an entry does not hold");
+        assert_eq!(
+            [
+                said(Occurrence::BackupStarted { destination: path }),
+                said(Occurrence::BackupRestoreStarted { copy: path }),
+            ],
+            [
+                "backup started at a path an entry does not hold",
+                "backup restore started from a path an entry does not hold",
+            ]
+        );
     }
 }
 
 #[test]
-fn only_a_backup_entry_gives_a_destination() {
+fn only_a_backup_entry_gives_a_path() {
     for detail in [
         "backup started at /not one",
+        "backup restore started from /not one",
         "failed backup removed from /not one",
     ] {
         let act = Occurrence::PrincipalAct {

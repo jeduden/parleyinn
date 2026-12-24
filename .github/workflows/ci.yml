@@ -600,6 +600,12 @@ jobs:
   # shard. Each job builds in the checkout of its own side: the head's,
   # or its first parent's, the base. The shards and the gate download
   # both sides' artifacts into one suites/ directory, head/ and base/.
+  #
+  # When both sides build the same programs, byte for byte, from the
+  # same ci.yml, neither can be slower, so nothing is sampled: one shard starts, compares them
+  # and stops, and the gate compares them again before it passes. The
+  # digests only size the matrix: a wrong one costs time, and never
+  # passes a change the gate did not compare.
   benchmark-suites:
     name: benchmark suite (${{ matrix.side }})
     runs-on: ubuntu-latest
@@ -608,6 +614,10 @@ jobs:
       fail-fast: false
       matrix:
         side: [head, base]
+    # Each side sets its own output and leaves the other's unset.
+    outputs:
+      head: ${{ steps.digest.outputs.head }}
+      base: ${{ steps.digest.outputs.base }}
     env:
       SIDE: ${{ matrix.side }}
     steps:
@@ -647,6 +657,7 @@ jobs:
       # This side's release suite and core, for every shard and the
       # gate, so each builds nothing.
       - name: Collect this side's suite and core
+        id: digest
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/suites/$SIDE"
@@ -657,6 +668,15 @@ jobs:
             if [ -x "$base/benchmark" ]; then
               cp "$base/benchmark" "$base/parinn" "$RUNNER_TEMP/suites/base/"
             fi
+          fi
+          cd "$RUNNER_TEMP/suites/$SIDE"
+          if [ -x benchmark ]; then
+            # A change to this workflow samples, to prove its steps.
+            root="$GITHUB_WORKSPACE"
+            [ "$SIDE" = head ] || root="$RUNNER_TEMP/base"
+            cp "$root/.github/workflows/ci.yml" .
+            digest="$(sha256sum benchmark parinn ci.yml | sha256sum | cut -d' ' -f1)"
+            echo "$SIDE=$digest" >> "$GITHUB_OUTPUT"
           fi
       # A base without a suite uploads nothing, which the rounds read as
       # no base; the head always has one.
@@ -677,7 +697,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        # One shard when both sides built the same programs: it samples
+        # nothing. A base without a suite has no digest, so all start.
+        shard: ${{ fromJSON(needs.benchmark-suites.outputs.head == needs.benchmark-suites.outputs.base && '[0]' || '[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]') }}
     env:
       ROUNDS: 30
       SHARDS: ${{ strategy.job-total }}
@@ -704,6 +726,11 @@ jobs:
           if [ ! -x "$base/benchmark" ]; then
             suite "$head" > "$out/head.samples"
             touch "$out/no-base"
+            exit 0
+          fi
+          if diff -rq "$head" "$base"; then
+            echo "both sides built the same programs: nothing to sample"
+            touch "$out/identical"
             exit 0
           fi
           # Both sides' files read once: a fresh runner's first start of
@@ -775,41 +802,7 @@ jobs:
           pattern: benchmark-samples-*
           path: ${{ runner.temp }}/shards
       - name: Pool the shards and gate
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod +x "$RUNNER_TEMP"/suites/*/*
-          head="$RUNNER_TEMP/suites/head"
-          out="$RUNNER_TEMP/samples"
-          mkdir -p "$out"
-          # Each shard's samples under a stratum line naming the shard,
-          # which the gate pairs across the two sides.
-          pool() {
-            for dir in "$RUNNER_TEMP"/shards/benchmark-samples-*/; do
-              shard="$(basename "$dir")"
-              { echo "# stratum ${shard#benchmark-samples-}"; cat "$dir/$1.samples"; } >> "$out/$1.samples"
-            done
-          }
-          pool head
-          if ls "$RUNNER_TEMP"/shards/*/no-base >/dev/null 2>&1; then
-            msg="the base has no benchmark suite to compare with; the head's suite ran"
-            echo "::warning::$msg"
-            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          pool base
-          status=0
-          # A regression the head's record accepts, and the base's does
-          # not yet, passes as accepted (ENG-15).
-          "$head/benchmark" gate --base "$out/base.samples" --head "$out/head.samples" \
-            --accepted "$GITHUB_WORKSPACE/tooling/benchmark/accepted.txt" \
-            --accepted-on-base "$RUNNER_TEMP/base/tooling/benchmark/accepted.txt" \
-            > "$out/report.md" 2> "$out/failures.txt" || status=$?
-          tee -a "$GITHUB_STEP_SUMMARY" < "$out/report.md"
-          while IFS= read -r line; do
-            echo "::error title=benchmark gate::${line#benchmark: }"
-          done < "$out/failures.txt"
-          exit "$status"
+        run: scripts/benchmark-gate.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

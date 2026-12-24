@@ -1,3 +1,4 @@
+use std::mem::MaybeUninit;
 use std::path::PathBuf;
 
 use key::certificate::SeatCertificate;
@@ -649,7 +650,7 @@ fn a_source_gone_before_its_prefix_is_hashed_fails_as_a_read() {
 struct Deletes(PathBuf, usize);
 
 impl Entropy for Deletes {
-    fn fill(&mut self, buf: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(&mut self, buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
         self.1 = self.1.saturating_sub(1);
         if self.1 == 0 {
             let _ = std::fs::remove_file(&self.0);

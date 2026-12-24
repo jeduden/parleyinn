@@ -18,8 +18,9 @@
 //! run, a writer, a room, an author, a time window or a provenance
 //! class) instead leaves such events in place, names them, and purges
 //! the ranges between them. A room or an author scope erases principal
-//! acts too: their tombstone keeps their structural fields ([`kept`]),
-//! so what derives from them derives as before.
+//! acts too, and each create room act that holds text, its room's title.
+//! Their tombstone keeps their structural fields ([`kept`]), so what
+//! derives from them derives as before.
 //! A scope holding a writer with a pending ingest marker is refused,
 //! until `parinn ingest` brings its run in.
 
@@ -36,13 +37,18 @@ use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{Beside, Erase, NewEvent, Owing, PromptCommitmentName, RangeEvent, Store, StoredSeat};
+use store::{
+    Beside, Erase, NewEvent, Owing, PromptCommitmentName, RangeEvent, Reinstate, Store, StoredSeat,
+};
 
 use crate::AdminError;
 use crate::node::Node;
 use crate::purge::copies::{Copies, EnvelopeLines};
 use crate::purge::kept::KeptAct;
 use crate::quarantine::{Invalid, Selector, utc_seconds};
+
+/// The act's name in the record.
+pub const ACT: &str = "purge";
 
 /// The kinds of event whose content a purge may erase: a transcript
 /// line, a line the parser could not read, a hook observation, a recall
@@ -93,7 +99,7 @@ pub struct Tombstone {
     pub policy: Option<String>,
     /// A digest over the commitments of the events, in seq order.
     pub commitments: RecordDigest,
-    /// What it keeps of each principal act in the range.
+    /// What it keeps of each act in the range.
     pub acts: Vec<KeptAct>,
 }
 
@@ -225,6 +231,20 @@ impl std::fmt::Display for Refusal {
             Self::NothingSelected => {
                 f.write_str("the scope holds no event and no prompt commitment left to purge")
             }
+            Self::Kept {
+                address,
+                kind: EventKind::Arrival,
+            } => write!(
+                f,
+                "{address} is an arrival event, which a purge keeps: it says how a range reached this node"
+            ),
+            Self::Kept {
+                address,
+                kind: EventKind::Backup,
+            } => write!(
+                f,
+                "{address} is a backup event, which a purge keeps: it says only how much a backup held"
+            ),
             Self::Kept { address, kind } => write!(
                 f,
                 "{address} is a {} event, which a purge keeps: the key set or room state derives from it",
@@ -409,12 +429,29 @@ impl Scope {
         }
     }
 
+    /// The scope `text` names, as [`describe`](Self::describe) writes it
+    /// into the principal act; none for text that names none.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let (by, value) = text.split_once(' ')?;
+
+        match by {
+            "run" => Self::run(value).ok(),
+            "writer" => WriterId::parse(value).ok().map(Self::Writer),
+            "room" => RoomId::parse(value).ok().map(Self::Room),
+            "author" => SeatId::parse(value).ok().map(Self::Author),
+            "before" => Self::before(value).ok(),
+            "provenance" => Self::provenance(value).ok(),
+            _ => None,
+        }
+    }
+
     /// Whether the scope may erase an event of `kind`: a room or an
-    /// author scope takes the principal acts too, their tombstone
-    /// keeping their structural fields (ADM-07).
+    /// author scope takes acts too, their tombstone keeping their
+    /// structural fields (ADM-07), but not one that [`stays`].
     fn erases(&self, kind: EventKind) -> bool {
         PURGEABLE.contains(&kind)
-            || (kind == EventKind::PrincipalAct && matches!(self, Self::Room(_) | Self::Author(_)))
+            || (kept::ACTS.contains(&kind) && matches!(self, Self::Room(_) | Self::Author(_)))
     }
 }
 
@@ -423,7 +460,7 @@ impl Scope {
 pub struct Selection {
     /// One plan for each contiguous range, by writer and seq.
     pub plans: Vec<Plan>,
-    /// The events the scope holds of a kind a purge keeps.
+    /// The events the scope holds that a purge keeps.
     pub kept: Vec<Refusal>,
     /// The events a time window could not date: they hold content of a
     /// kind a purge may erase, and no transcript timestamp.
@@ -458,20 +495,7 @@ enum Match {
 ///
 /// Fails when the store does.
 pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
-    let writers: Vec<WriterId> = match scope {
-        Scope::Run(name) => store
-            .ingested_runs()?
-            .into_iter()
-            .filter(|r| r.run_name() == *name)
-            .map(|r| r.writer)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect(),
-        Scope::Writer(writer) => vec![*writer],
-        Scope::Room(room) => seat_writers(store, |s| s.room == *room)?,
-        Scope::Author(seat) => seat_writers(store, |s| s.seat == *seat)?,
-        Scope::Before(_) | Scope::Provenance(_) => store.writers()?,
-    };
+    let writers = scope_writers(store, scope)?;
     let mut refusals = Vec::new();
     for writer in &writers {
         if pending_ingest(store, *writer)? {
@@ -495,6 +519,64 @@ pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
     }
 
     Ok(Selected::Ready(selection))
+}
+
+/// Whether a purge of `scope` in `store` would erase content of an event
+/// in one of `ranges`. A principal act or a create room act that holds its
+/// structural fields alone has none to erase.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub(crate) fn takes(
+    store: &Store,
+    scope: &Scope,
+    ranges: &[Reinstate],
+) -> Result<bool, AdminError> {
+    let writers = scope_writers(store, scope)?;
+    for range in ranges.iter().filter(|r| writers.contains(&r.writer)) {
+        for event in store.range_events(range.writer, range.first, range.last)? {
+            if !event.erased
+                && scope.erases(event.kind)
+                && matches(store, range.writer, scope, &event)? == Match::In
+                && loses_content(store, range.writer, &event)?
+            {
+                return Ok(true);
+            }
+        }
+    }
+
+    Ok(false)
+}
+
+/// Whether a purge of `event` of `writer`, whose content is held, loses
+/// any of it: of an act its tombstone keeps the structure of, its text.
+fn loses_content(store: &Store, writer: WriterId, event: &RangeEvent) -> Result<bool, AdminError> {
+    if !kept::ACTS.contains(&event.kind) {
+        return Ok(true);
+    }
+    let act = content_of(store, writer, event)?;
+
+    Ok(act.is_some_and(|content| kept::holds_text(&content)))
+}
+
+/// The writers `scope` may hold an event of: a time window's and a
+/// provenance class's are every writer.
+fn scope_writers(store: &Store, scope: &Scope) -> Result<BTreeSet<WriterId>, AdminError> {
+    let writers = match scope {
+        Scope::Run(name) => store
+            .ingested_runs()?
+            .into_iter()
+            .filter(|r| r.run_name() == *name)
+            .map(|r| r.writer)
+            .collect(),
+        Scope::Writer(writer) => vec![*writer],
+        Scope::Room(room) => seat_writers(store, |s| s.room == *room)?,
+        Scope::Author(seat) => seat_writers(store, |s| s.seat == *seat)?,
+        Scope::Before(_) | Scope::Provenance(_) => store.writers()?,
+    };
+
+    Ok(writers.into_iter().collect())
 }
 
 /// The writers of the seats `wanted` accepts.
@@ -529,9 +611,9 @@ fn select_writer(
         } else {
             matches(store, writer, scope, &event)?
         };
-        let purgeable = scope.erases(event.kind);
+        let purgeable = scope.erases(event.kind) && !stays(store, writer, &event)?;
         if found == Match::In && purgeable {
-            if event.kind == EventKind::PrincipalAct {
+            if kept::ACTS.contains(&event.kind) {
                 acts.extend(kept_act(store, writer, &event)?);
             }
             run.push(event);
@@ -553,19 +635,40 @@ fn select_writer(
     Ok(())
 }
 
-/// What the tombstone keeps of the principal act `event` of `writer`.
+/// Whether `event` of `writer` is a create room act that holds no text:
+/// it stays in place, whatever the scope. The personal room's is one,
+/// which verification reads where it lies.
+fn stays(store: &Store, writer: WriterId, event: &RangeEvent) -> Result<bool, AdminError> {
+    if event.kind != EventKind::CreateRoom {
+        return Ok(false);
+    }
+    let content = content_of(store, writer, event)?;
+
+    Ok(!content.is_some_and(|c| kept::holds_text(&c)))
+}
+
+/// What the tombstone keeps of the act `event` of `writer`.
 fn kept_act(
     store: &Store,
     writer: WriterId,
     event: &RangeEvent,
 ) -> Result<Option<KeptAct>, AdminError> {
-    let stored = store.event(Address::new(writer, event.seq))?;
-
-    Ok(stored.and_then(|s| s.content).map(|content| KeptAct {
+    Ok(content_of(store, writer, event)?.map(|content| KeptAct {
         seq: event.seq,
         provenance: event.provenance.clone(),
         fields: kept::structural(&content),
     }))
+}
+
+/// The content `event` of `writer` still holds.
+fn content_of(
+    store: &Store,
+    writer: WriterId,
+    event: &RangeEvent,
+) -> Result<Option<Value>, AdminError> {
+    let stored = store.event(Address::new(writer, event.seq))?;
+
+    Ok(stored.and_then(|s| s.content))
 }
 
 /// Plans the range gathered in `run`, if any, and empties it and the

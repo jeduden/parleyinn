@@ -6,8 +6,9 @@
 //! set and its encoding in `meta` (§8.3), and refuses a store of a
 //! newer or older version before anything in it changes (ADM-05).
 //!
-//! - [`Store::copy_to`]: a consistent copy of the store for a backup
-//!   (ADM-06).
+//! - [`Store::copy_to`]: a consistent copy of the store for a backup,
+//!   and [`Store::reinstate`]: events a backup restore takes back from
+//!   one (ADM-06).
 //! - [`payload`]: content above the payload threshold, kept in the
 //!   payload store beside `store.db` (REC-09).
 //! - [`hook`]: the hook observations and prompt commitments the hook
@@ -23,6 +24,7 @@
 mod copy;
 pub mod hook;
 mod index_and_seats;
+mod insert;
 mod integrity;
 mod long_line;
 mod merge;
@@ -33,6 +35,7 @@ mod permissions;
 mod purge;
 mod recall;
 mod refusal;
+mod reinstate;
 mod repository;
 pub mod search_index;
 pub mod segment;
@@ -63,6 +66,7 @@ pub use hook::{
     Held, Observation, PromptCommitment, PromptState, Side, WorktreeDigest, WorktreeMatch,
     WorktreeMatchState,
 };
+use insert::{Body, Inserts};
 pub use long_line::{HeldContent, HeldLine, LongText};
 pub use outbox::{Owed, Owing};
 pub use payload::{Disk, OsDisk, PayloadReference, Payloads};
@@ -70,7 +74,8 @@ use permissions::{create_owner_only, owner_only};
 pub use purge::{
     Beside, Erase, Finished, HeldPromptCommitment, Owes, PromptCommitmentName, Purged, Scan, Unread,
 };
-pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};
+pub use recall::{EventFacts, HeldHash, RangeEvent, RecallReach, Stats};
+pub use reinstate::{NotReinstated, PayloadsLeft, Reinstate, Reinstated};
 pub use search::rank::Hit;
 pub use search_index::{GapClass, IndexGap, Search};
 pub use segment::{SEGMENT_VERSION, Segment, cut_unsupported};
@@ -201,6 +206,22 @@ pub enum StoreError {
     /// A purge has steps still to finish, so a copy made now could hold
     /// what it erases (SEC-31).
     PurgePending,
+    /// The copy's event at `address` does not follow the newest event
+    /// this store holds of its writer, by seq and by hash, so a backup
+    /// restore cannot reinstate it (ADM-06, REC-10).
+    NotNext { address: Address },
+    /// The copy lacks the event at `address`, or holds it in a segment
+    /// of an unsupported format version, so a backup restore cannot
+    /// reinstate the range it ends (ADM-06).
+    NotInCopy { address: Address },
+    /// The payload of the copy's event at `address` has the name of one
+    /// this store holds, which a backup restore would overwrite: no two
+    /// events share a commitment key, which names it (REC-09, ADM-06).
+    PayloadHeld { address: Address },
+    /// The search index slot of the copy's writer `writer` is held by
+    /// `with`, whose events a backup restore would drop from the index, or
+    /// else leave `writer`'s out (REC-11, ADM-06).
+    SlotHeld { writer: WriterId, with: WriterId },
     /// The store has no search index: one a parinn that never wrote to
     /// it made.
     NoIndex,
@@ -273,6 +294,22 @@ impl fmt::Display for StoreError {
             Self::PurgePending => {
                 f.write_str("a purge is pending: run parinn rebuild to finish it")
             }
+            Self::NotNext { address } => write!(
+                f,
+                "the copy's event {address} does not follow the newest event this store holds of its writer"
+            ),
+            Self::NotInCopy { address } => write!(
+                f,
+                "the copy holds no event {address} in a supported segment"
+            ),
+            Self::PayloadHeld { address } => write!(
+                f,
+                "the payload of the copy's event {address} has the name of one this store already holds"
+            ),
+            Self::SlotHeld { writer, with } => write!(
+                f,
+                "writer {with} holds the search index slot of writer {writer}, of the copy"
+            ),
             Self::NoIndex => f.write_str("the store has no search index: open it for writing once"),
             Self::Cancelled => f.write_str("the search ran past its deadline and was cancelled"),
         }
@@ -643,10 +680,7 @@ impl Out<'_> {
         let (mut next, mut prev_hash) = newest(tx, writer)?;
         let mut heads = advanced_heads(tx, writer)?;
         let mut out = Vec::with_capacity(new_events.len());
-        let mut inserts = Inserts {
-            event: tx.prepare(INSERT_EVENT)?,
-            head: tx.prepare(INSERT_HEAD)?,
-        };
+        let mut inserts = Inserts::prepare(tx)?;
         // The index opens for the writer's first event: a writer with no
         // events claims no slot, nor evicts the writer holding it (I10).
         let mut indexing = None;
@@ -666,7 +700,7 @@ impl Out<'_> {
                 commitment,
             };
             let hash = header.hash();
-            insert_event(&mut inserts, &header, hash, new, &body)?;
+            inserts.event(&header, hash, Some((new, &body)))?;
             let open = match indexing.as_mut() {
                 Some(open) => open,
                 None => indexing.insert(search_index::Indexing::open(tx, writer)?),
@@ -687,13 +721,32 @@ impl Out<'_> {
     }
 
     /// The commitment to the content of the event at `address`, and where
-    /// that content goes: inline, or, above the payload threshold, in the
-    /// payload store, written now, with the row keeping its reference.
+    /// that content goes.
     fn body(&self, address: Address, new: &NewEvent) -> Result<(Commitment, Body), StoreError> {
         let canonical = canonical::encode(&new.content).map_err(StoreError::Encoding)?;
         let commitment = commit_encoded(&new.commitment_key, &canonical);
-        if canonical.len() <= self.threshold {
-            return Ok((commitment, Body::Inline(canonical)));
+
+        Ok((commitment, self.kept(address, new, canonical)?))
+    }
+
+    /// Whether content whose canonical encoding is `canonical` goes to
+    /// the payload store.
+    fn is_payload(&self, canonical: &str) -> bool {
+        canonical.len() > self.threshold
+    }
+
+    /// Where the content of the event at `address`, whose canonical
+    /// encoding is `canonical`, goes: inline, or, above the payload
+    /// threshold, in the payload store, written now, with the row keeping
+    /// its reference.
+    fn kept(
+        &self,
+        address: Address,
+        new: &NewEvent,
+        canonical: String,
+    ) -> Result<Body, StoreError> {
+        if !self.is_payload(&canonical) {
+            return Ok(Body::Inline(canonical));
         }
         let reference = PayloadReference {
             name: payload::name(&new.commitment_key),
@@ -704,7 +757,7 @@ impl Out<'_> {
             .write(&reference.name, canonical.as_bytes())
             .map_err(|source| StoreError::Payload { address, source })?;
 
-        Ok((commitment, Body::Payload(reference)))
+        Ok(Body::Payload(reference))
     }
 }
 
@@ -758,82 +811,6 @@ fn payload_reference(row: &mut Row) -> Result<Option<PayloadReference>, &'static
         })),
         _ => Err("payload reference: its name, size and preview stand together"),
     }
-}
-
-/// Where a new event's content goes.
-enum Body {
-    /// Inline in its row: its canonical encoding.
-    Inline(String),
-    /// In the payload store, its row keeping the reference.
-    Payload(PayloadReference),
-}
-
-/// Inserts an event's row.
-const INSERT_EVENT: &str =
-    "INSERT INTO events (writer, seq, kind, provenance, prev_hash, commitment, hash, content,
-                         commitment_key, preview, payload, payload_size, transcript_timestamp)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)";
-
-/// Inserts one head an event cites.
-const INSERT_HEAD: &str =
-    "INSERT INTO event_heads (writer, seq, other_writer, other_seq, other_hash)
-     VALUES (?1, ?2, ?3, ?4, ?5)";
-
-/// The statements an append transaction inserts its events with,
-/// prepared once for all of them.
-struct Inserts<'t> {
-    event: rusqlite::Statement<'t>,
-    head: rusqlite::Statement<'t>,
-}
-
-/// Inserts the row of the new event `new`, whose header is `header` and
-/// hash `hash`, its content kept as `body`, and the heads it cites.
-fn insert_event(
-    inserts: &mut Inserts<'_>,
-    header: &EventHeader,
-    hash: RecordDigest,
-    new: &NewEvent,
-    body: &Body,
-) -> Result<(), StoreError> {
-    let id = header.address.writer.to_string();
-    let seq = sql(header.address.seq);
-    let (content, reference) = match body {
-        Body::Inline(text) => (Some(text.as_str()), None),
-        Body::Payload(r) => (None, Some(r)),
-    };
-    inserts.event.execute(params![
-        id,
-        seq,
-        header.kind.as_str(),
-        header.provenance.name(),
-        header.prev_hash.to_string(),
-        header.commitment.to_string(),
-        hash.to_string(),
-        content,
-        new.commitment_key.to_hex(),
-        reference.map(|r| r.preview.as_str()),
-        reference.map(|r| r.name.as_str()),
-        reference.map(|r| sql_size(r.size)),
-        new.transcript_timestamp,
-    ])?;
-    for seen in &header.heads {
-        let inserted = inserts.head.execute(params![
-            id,
-            seq,
-            seen.address.writer.to_string(),
-            sql(seen.address.seq),
-            seen.head.to_string()
-        ]);
-        inserted?;
-    }
-
-    Ok(())
-}
-
-/// A payload's size as SQLite stores it: a payload is no longer than a
-/// string in memory, so it fits.
-fn sql_size(size: u64) -> i64 {
-    i64::try_from(size).unwrap_or(i64::MAX)
 }
 
 /// Refuses `writer` when it holds a segment of an unsupported format

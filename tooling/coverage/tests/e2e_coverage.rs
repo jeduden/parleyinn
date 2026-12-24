@@ -27,6 +27,7 @@ fn coverage_in(home: &Path, args: &[&str], cargo: &str) -> Output {
         .args(args)
         .env("CARGO", cargo)
         .env_remove("GITHUB_STEP_SUMMARY")
+        .env_remove("GITHUB_ACTIONS")
         .env_remove(coverage::MEASURING);
     testkit::isolate(&mut command, home)
         .output()
@@ -115,6 +116,34 @@ fn the_executable_holds_one_crate_s_own_unit_tests_to_its_unit_floor() {
         let written = home.path().join(OUT_DIR).join(crate_file_name("a"));
         assert_eq!(fs::read_to_string(written).unwrap(), report);
     }
+}
+
+#[test]
+fn the_executable_leaves_a_partial_profile_out_and_warns_of_it() {
+    let home = testkit::TempDir::new().unwrap();
+    let report = format!(
+        "SF:{}/crates/a/src/lib.rs\nDA:1,1\nend_of_record\n",
+        home.path().display()
+    );
+    stand_in_for_cargo(home.path(), 99, &report);
+    let script = home.path().join("llvm-cov");
+    let strict = fs::read_to_string(&script).unwrap();
+    let partial = strict.replace(
+        "  'report --lcov -p a')",
+        "  'report --lcov -p a') exit 1 ;;
+  'report --lcov -p a --failure-mode all')
+    echo 'warning: /t/a-1-2_0.profraw: invalid (file header is corrupt)' >&2;",
+    );
+    fs::write(&script, partial).unwrap();
+
+    let out = coverage_in(home.path(), &["--crate", "a"], "sh");
+
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "coverage: left out 1 profile cut short: a-1-2_0; a program killed while it exits \
+         leaves one, and the lines only it ran count as missed\n"
+    );
+    assert_eq!(out.status.code(), Some(0));
 }
 
 #[test]

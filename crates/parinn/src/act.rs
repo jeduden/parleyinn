@@ -2,7 +2,8 @@
 //! `parinn configuration accept` and `parinn risk-acceptance`. Each
 //! refuses without a terminal before any other check (OWN-12), audits
 //! and counts every refusal (OWN-02, I6), records the act in this node's
-//! device seat (OWN-02) and has the audit log note it (OPS-07).
+//! device seat in its personal room (OWN-02) and has the audit log note
+//! it (OPS-07).
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -17,7 +18,7 @@ use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
 use key::random::OsEntropy;
 use record::digest::Digest;
-use record::id::Address;
+use record::id::{Address, WriterId};
 use serde_json::{Value, json};
 use store::Store;
 
@@ -90,7 +91,7 @@ impl Taking {
     }
 
     /// Checks that the gate permits `act`: audits and reports the refusal
-    /// when it does not.
+    /// when it does not, and when what it decides from cannot be read.
     pub(crate) fn permit(
         &self,
         ctx: &Context,
@@ -98,10 +99,29 @@ impl Taking {
         act: &Act,
         stderr: &mut dyn Write,
     ) -> Result<(), u8> {
+        const UNREAD: &str = "refused: the open residual risks could not be read";
         let gate = self
             .gate(ctx, act)
-            .map_err(|e| failed(operation, &e, stderr))?;
+            .map_err(|e| refused(ctx, operation, UNREAD, &e, stderr))?;
         permit(act, &gate).map_err(|refusal| refuse(ctx, operation, &refusal, stderr))
+    }
+
+    /// [`Self::permit`] by the acts and settings of now, for an act that took
+    /// long to get ready: meanwhile another process may have withdrawn the
+    /// risk acceptance, or changed the settings (OWN-22).
+    pub(crate) fn permit_again(
+        &mut self,
+        ctx: &Context,
+        operation: &'static str,
+        act: &Act,
+        stderr: &mut dyn Write,
+    ) -> Result<(), u8> {
+        const UNREAD: &str = "refused: the recorded principal acts could not be read";
+        self.acts = act::acts(&self.store, &self.node)
+            .map_err(|e| refused(ctx, operation, UNREAD, &e.to_string(), stderr))?;
+        self.settings = in_force(ctx, &self.home, &self.acts);
+
+        self.permit(ctx, operation, act, stderr)
     }
 
     /// Takes `act` if the gate permits it, as [`Self::record`] does, or
@@ -113,15 +133,27 @@ impl Taking {
         act: &Act,
         stderr: &mut dyn Write,
     ) -> Result<Address, u8> {
-        self.permit(ctx, operation, act, stderr)?;
-        self.record(ctx, operation, act, stderr)
+        let writer = self.node.device_writer();
+
+        self.take_in(ctx, operation, writer, act, stderr)
     }
 
-    /// Records the permitted `act` with the audit entry it owes, then
-    /// writes what is owed to the audit log. An act the log takes no note
-    /// of stands, its entry still owed, and is named on stderr; the verb
-    /// finishes what the act began, then fails by [`Self::all_noted`]
-    /// (OPS-07).
+    /// [`take`](Self::take), recording the act in `writer`, the writer of
+    /// this node's device seat in the room the act acts on (OWN-02).
+    pub(crate) fn take_in(
+        &mut self,
+        ctx: &Context,
+        operation: &'static str,
+        writer: WriterId,
+        act: &Act,
+        stderr: &mut dyn Write,
+    ) -> Result<Address, u8> {
+        self.permit(ctx, operation, act, stderr)?;
+        self.record_in(ctx, operation, writer, act, stderr)
+    }
+
+    /// Records the permitted `act` in this node's device seat in its
+    /// personal room, as [`Self::record_in`] does.
     pub(crate) fn record(
         &mut self,
         ctx: &Context,
@@ -129,15 +161,46 @@ impl Taking {
         act: &Act,
         stderr: &mut dyn Write,
     ) -> Result<Address, u8> {
+        let writer = self.node.device_writer();
+
+        self.record_in(ctx, operation, writer, act, stderr)
+    }
+
+    /// Records the permitted `act` in `writer` with the audit entry it
+    /// owes, then writes what is owed to the audit log. An act the log
+    /// takes no note of stands, its entry still owed, and is named on
+    /// stderr; the verb finishes what the act began, then fails by
+    /// [`Self::all_noted`] (OPS-07).
+    fn record_in(
+        &mut self,
+        ctx: &Context,
+        operation: &'static str,
+        writer: WriterId,
+        act: &Act,
+        stderr: &mut dyn Write,
+    ) -> Result<Address, u8> {
         let owed = [audit_outbox::owing(operation, act)];
-        let address = act::record(&mut self.store, &self.node, act, &owed, &mut OsEntropy)
+        let address = act::record_in(&mut self.store, writer, act, &owed, &mut OsEntropy)
             .map_err(|e| failed(operation, &e, stderr))?;
+        self.settle(ctx, operation, address, stderr);
+
+        Ok(address)
+    }
+
+    /// Writes what is owed to the audit log once the act at `address` is
+    /// recorded with its entry: what [`Self::record`] does for each act but
+    /// one recorded in a transaction of its own (OPS-07).
+    pub(crate) fn settle(
+        &mut self,
+        ctx: &Context,
+        operation: &'static str,
+        address: Address,
+        stderr: &mut dyn Write,
+    ) {
         if let Err(e) = audit_outbox::settle(ctx, &mut self.store) {
             failed(operation, &unnoted(address, e), stderr);
             self.unnoted = true;
         }
-
-        Ok(address)
     }
 
     /// Fails when the audit log took no note of an act taken here. Every

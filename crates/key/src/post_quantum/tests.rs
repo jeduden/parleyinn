@@ -1,3 +1,5 @@
+use std::mem::MaybeUninit;
+
 use ml_dsa::{ExpandedSigningKey, ExpandedSigningKeyBytes, MlDsa87};
 use serde_json::Value;
 
@@ -62,7 +64,7 @@ fn a_key_is_its_seed_and_signs_the_same_message_alike() {
 fn a_failing_random_source_mints_no_key() {
     struct Dry;
     impl Entropy for Dry {
-        fn fill(&mut self, _: &mut [u8]) -> Result<(), KeyError> {
+        fn fill<'b>(&mut self, _: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
             Err(KeyError::Entropy("dry".into()))
         }
     }

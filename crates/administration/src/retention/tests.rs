@@ -2,6 +2,7 @@ use super::*;
 use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use crate::purge::prompts::tests::{prompted, recorded_by, undated};
+use crate::tests::Draws;
 use key::random::OsEntropy;
 use testkit::{TempDir, transcript};
 
@@ -386,19 +387,6 @@ fn a_range_a_purge_refuses_is_reported_not_purged() {
         }]
     );
     assert!(f.store.log(f.ingest.writer).unwrap()[0].content.is_some());
-}
-
-/// A random source that fails after this many draws.
-struct Draws(u32);
-
-impl Entropy for Draws {
-    fn fill(&mut self, out: &mut [u8]) -> Result<(), key::KeyError> {
-        self.0 = self
-            .0
-            .checked_sub(1)
-            .ok_or_else(|| key::KeyError::Malformed("entropy".into()))?;
-        OsEntropy.fill(out)
-    }
 }
 
 #[test]

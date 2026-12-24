@@ -48,12 +48,15 @@ pub struct Planned {
 
 /// What the samples of a run share, made the first time a benchmark
 /// needs it and removed when dropped: each generated clone, by the core
-/// that planned its check and its size, and each home holding pins, by
-/// the core that took them and its counts of pins and quarantines.
+/// that planned its check and its size, each home holding pins, by the
+/// core that took them and its counts of pins and quarantines, and each
+/// home holding runs, by the core that recorded them, how many and their
+/// lines.
 #[derive(Debug, Default)]
 pub struct Shared {
     planned: RefCell<BTreeMap<(PathBuf, usize, u64), Rc<Planned>>>,
     prepared: RefCell<BTreeMap<(PathBuf, usize, usize), Rc<restore_block::Prepared>>>,
+    recorded: RefCell<BTreeMap<(PathBuf, usize, usize), Rc<fixture::Home>>>,
 }
 
 impl Shared {
@@ -89,6 +92,27 @@ impl Shared {
         }
         let made = Rc::new(restore_block::prepare(program, pins, quarantines)?);
         self.prepared.borrow_mut().insert(key, Rc::clone(&made));
+
+        Ok(made)
+    }
+
+    /// The home `program` recorded `runs` runs of `lines` lines in, made
+    /// now if no sample made it yet.
+    fn recorded(
+        &self,
+        program: &Path,
+        runs: usize,
+        lines: usize,
+    ) -> Result<Rc<fixture::Home>, String> {
+        let key = (program.to_path_buf(), runs, lines);
+        if let Some(made) = self.recorded.borrow().get(&key) {
+            return Ok(Rc::clone(made));
+        }
+        let home = fixture::Home::with_runs(&std::env::temp_dir(), runs, lines)
+            .map_err(|e| format!("make a home: {e}"))?;
+        time_program_in(program, &["ingest", "--all"], &home.env(), PREPARE_DEADLINE)?;
+        let made = Rc::new(home);
+        self.recorded.borrow_mut().insert(key, Rc::clone(&made));
 
         Ok(made)
     }
@@ -211,8 +235,16 @@ pub fn time_benchmark(
             time_program_in(program, benchmark.args, &home.env(), deadline)
         }
         Fixture::HookInput { hook } => retried(ATTEMPTS, settle, || {
-            hook_sample(program, benchmark, hook, deadline)
+            hook_sample(program, benchmark, hook, None, deadline)
         }),
+        Fixture::RecordedRuns { hook, runs, lines } => {
+            let recorded = shared
+                .recorded(program, runs, lines)
+                .map_err(|e| format!("prepare the fixture of {}: {e}", benchmark.name))?;
+            retried(ATTEMPTS, settle, || {
+                hook_sample(program, benchmark, hook, Some(&recorded), deadline)
+            })
+        }
         Fixture::RestoreBlock { pins, quarantines } => {
             let prepared = shared
                 .prepared(program, pins, quarantines)
@@ -289,16 +321,22 @@ fn retried(
     }
 }
 
-/// One sample of a hook handler over a fresh home, failed as
+/// One sample of a hook handler over a fresh home, holding a copy of
+/// the ParleyInn home of `recorded` if given, failed as
 /// [`Attempt::Overran`] when its handler counted an overrun.
 fn hook_sample(
     program: &Path,
     benchmark: &Benchmark,
     hook: &str,
+    recorded: Option<&fixture::Home>,
     deadline: Duration,
 ) -> Result<Duration, Attempt> {
     let home =
         fixture::Home::with_transcript(&std::env::temp_dir(), &fixture::transcript(HOOK_LINES))
+            .and_then(|home| {
+                recorded.map_or(Ok(()), |from| home.copy_parinn_home(from))?;
+                Ok(home)
+            })
             .map_err(|e| Attempt::Failed(format!("make the fixture of {}: {e}", benchmark.name)))?;
     // Flush what earlier work left dirty, so the handler's own durable
     // commit does not wait on it. A flush that fails or times out only

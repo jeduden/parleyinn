@@ -1,6 +1,7 @@
 //! What an ingest recorded, and the counts its caller audits (I6).
 
 use record::id::{Address, RoomId, SeatId, WriterId};
+use redaction::rule_names::RuleNames;
 
 use crate::IngestError;
 
@@ -60,7 +61,7 @@ pub struct Ingested {
     /// How many repeat owner events it recorded in the device seat.
     pub owners_chosen: usize,
     /// The rule of each redaction made, line by line.
-    pub redactions: Vec<String>,
+    pub redactions: RuleNames,
     /// How many lines' redaction scan limit was reached before the text
     /// beside the last match was scanned again, so a secret that match
     /// hid may stand in the record (SEC-08, I9); no redaction is
@@ -146,7 +147,7 @@ impl Ingested {
             references,
             conflicts,
             owners_chosen,
-            redactions,
+            mut redactions,
             scan_limited,
             unparsed,
             drifts,
@@ -184,7 +185,8 @@ impl Ingested {
         self.references += references;
         self.conflicts += conflicts;
         self.owners_chosen += owners_chosen;
-        self.redactions.splice(..0, redactions);
+        redactions.append(std::mem::take(&mut self.redactions));
+        self.redactions = redactions;
         self.scan_limited += scan_limited;
         self.unparsed += unparsed;
         self.drifts.splice(..0, drifts);

@@ -53,7 +53,7 @@ fn report(n: usize, named: &str, runs: Vec<RunReport>) -> Ingested {
         references: n,
         conflicts: n,
         owners_chosen: n,
-        redactions: vec![format!("{named} rule")],
+        redactions: [format!("{named} rule")].iter().collect(),
         scan_limited: n,
         unparsed: n,
         drifts: vec![format!("{named} drift")],
@@ -97,7 +97,7 @@ fn a_report_of_a_read_that_went_on_counts_what_the_read_before_it_recorded() {
     want.generation = 2;
     want.new_generation = true;
     want.hold_started = true;
-    want.redactions = vec!["earlier rule".to_owned(), "later rule".to_owned()];
+    want.redactions = ["earlier rule", "later rule"].iter().collect();
     want.drifts = vec!["earlier drift".to_owned(), "later drift".to_owned()];
     want.possible_copies = vec![copy("earlier"), copy("later")];
     want.unread_sources = vec![unread("both"), unread("later"), unread("earlier")];

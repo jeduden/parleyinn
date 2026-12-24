@@ -7,6 +7,7 @@
 use std::collections::BTreeSet;
 
 use record::id::WriterId;
+use redaction::rule_names::RuleNames;
 
 /// Something found of a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,8 +34,8 @@ pub(super) enum Found {
     Chosen(WriterId, WriterId),
     /// It repeats a `uuid` with other content.
     Conflict,
-    /// The rule of a redaction made in it.
-    Redaction(String),
+    /// The rules of the redactions made in it.
+    Redactions(RuleNames),
     /// Its redaction scan limit was reached (I9).
     ScanLimited,
     /// Stored as an `unparsed` event (REC-05).
@@ -57,7 +58,7 @@ pub(super) struct Tally {
     pub(super) references: usize,
     pub(super) chosen: BTreeSet<(WriterId, WriterId)>,
     pub(super) conflicts: usize,
-    pub(super) redactions: Vec<String>,
+    pub(super) redactions: RuleNames,
     pub(super) scan_limited: usize,
     pub(super) unparsed: usize,
     pub(super) drifts: Vec<String>,
@@ -78,7 +79,7 @@ impl Tally {
                 self.chosen.insert((owner, repeating));
             }
             Found::Conflict => self.conflicts += 1,
-            Found::Redaction(rule) => self.redactions.push(rule),
+            Found::Redactions(rules) => self.redactions.append(rules),
             Found::ScanLimited => self.scan_limited += 1,
             Found::Unparsed => self.unparsed += 1,
             Found::Drift(said) => self.drifts.push(said),

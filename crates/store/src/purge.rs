@@ -154,7 +154,7 @@ impl Store {
     ///
     /// As [`purge`](Self::purge), and [`StoreError::Overtaken`], erasing
     /// and recording nothing, when the store gained an event since that
-    /// `scan` has not read. Nothing is owed when nothing is recorded.
+    /// `scan` has not read. Nothing is owed when no act is appended.
     pub fn purge_unless_overtaken(
         &mut self,
         device: WriterId,
@@ -477,6 +477,17 @@ pub(crate) fn pending_ranges(conn: &Connection) -> Result<Vec<(WriterId, Seq, Se
         .iter()
         .filter_map(|(_, target)| parse_range(target))
         .collect())
+}
+
+/// The names of the payloads a purge has still to remove, as `conn`
+/// reads them.
+pub(crate) fn pending_payloads(conn: &Connection) -> Result<Vec<String>, StoreError> {
+    if !has_journal(conn)? {
+        return Ok(Vec::new());
+    }
+    let pending = journalled(conn, PAYLOAD)?;
+
+    Ok(pending.into_iter().map(|(_, name)| name).collect())
 }
 
 /// Whether the store made the journal.

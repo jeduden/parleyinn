@@ -1,4 +1,5 @@
 use std::fs;
+use std::mem::MaybeUninit;
 
 use super::*;
 use key::key_store::FileKeyStore;
@@ -256,6 +257,16 @@ fn a_run_seat_is_certified_as_a_run_seat_and_no_ingest_seat_and_its_key_is_not_k
         seat.seat,
         SeatId::derive(&node.personal_room(), key.public().as_bytes())
     );
+    // The store tells the two seats apart by their certificates' kind.
+    let devices = store.device_seats().unwrap();
+    assert_eq!(
+        devices.iter().map(|s| s.writer).collect::<Vec<_>>(),
+        [node.device_writer()]
+    );
+    assert_eq!(
+        store.run_seat_writers(node.personal_room()).unwrap(),
+        [seat.writer]
+    );
     assert!(
         SeatKey::fetch(&files(&home), &Entry::seat(seat.seat))
             .unwrap_err()
@@ -292,7 +303,7 @@ fn a_failure_on_the_way_is_returned() {
 struct Failing;
 
 impl key::random::Entropy for Failing {
-    fn fill(&mut self, _: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(&mut self, _: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
         Err(key::KeyError::Entropy("none".into()))
     }
 }
@@ -909,3 +920,5 @@ fn a_device_seat_that_begins_with_no_key_event_is_no_algorithm_refusal() {
 
     assert!(matches!(err, AdminError::Node(_)), "{err}");
 }
+
+mod rooms;

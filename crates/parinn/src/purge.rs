@@ -36,6 +36,7 @@ use serde_json::json;
 use store::Store;
 
 use crate::act::{Taking, at_terminal, unnoted};
+use crate::event::safe_json;
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, audit_outbox, failed, written};
 
 const OP: &str = "purge";
@@ -256,7 +257,7 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
                "unreferenced_payloads": done.unreferenced, "unread": done.unread,
                "undated": selection.undated});
         backups.add_to(&mut out);
-        out.to_string()
+        safe_json(&out)
     } else {
         let mut out = said(&done, &ranges, &tombstones, &selection);
         if let Some(listed) = backups.said().filter(|_| done.erased > 0) {

@@ -1,4 +1,6 @@
-use key::random::Entropy;
+use std::mem::MaybeUninit;
+
+use key::random::{Entropy, OsEntropy};
 
 use super::*;
 
@@ -8,11 +10,23 @@ use super::*;
 pub(crate) struct CountingFrom(pub(crate) u8);
 
 impl Entropy for CountingFrom {
-    fn fill(&mut self, out: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(&mut self, out: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
         self.0 = self.0.wrapping_add(1);
-        out.fill(self.0);
 
-        Ok(())
+        Ok(out.write_copy_of_slice(&vec![self.0; out.len()]))
+    }
+}
+
+/// A random source that fails after this many draws.
+pub(crate) struct Draws(pub(crate) u32);
+
+impl Entropy for Draws {
+    fn fill<'b>(&mut self, out: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
+        self.0 = self
+            .0
+            .checked_sub(1)
+            .ok_or_else(|| key::KeyError::Malformed("entropy".into()))?;
+        OsEntropy.fill(out)
     }
 }
 

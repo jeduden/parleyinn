@@ -66,6 +66,15 @@ pub enum EventKind {
     /// A segment refusal event: a writer's segment this node refused,
     /// recorded once per writer and reason in its device seat (REC-21).
     SegmentRefusal,
+    /// An arrival event: a range of a writer's events this node accepted
+    /// from elsewhere, by its writer id, its seqs, a digest of its chained
+    /// headers and how it arrived, never its content, recorded in this
+    /// node's device seat (PRV-13).
+    Arrival,
+    /// A backup event: how many writers and events a backup of this home
+    /// held once its copy was written, never where that is, recorded in
+    /// this node's device seat (PRV-01, ADM-06). The copy does not hold it.
+    Backup,
 }
 
 impl EventKind {
@@ -92,6 +101,8 @@ impl EventKind {
             Self::CompletionEvent => "completion_event",
             Self::PinCandidate => "pin_candidate",
             Self::SegmentRefusal => "segment_refusal",
+            Self::Arrival => "arrival",
+            Self::Backup => "backup",
         }
     }
 
@@ -118,6 +129,8 @@ impl EventKind {
             Self::CompletionEvent,
             Self::PinCandidate,
             Self::SegmentRefusal,
+            Self::Arrival,
+            Self::Backup,
         ]
         .into_iter()
         .find(|k| k.as_str() == name)

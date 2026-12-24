@@ -5,6 +5,7 @@ use key::random::OsEntropy;
 use record::event::Provenance;
 use record::id::{RoomId, WriterId};
 use serde_json::json;
+use std::mem::MaybeUninit;
 use store::NewEvent;
 use testkit::transcript;
 
@@ -331,7 +332,10 @@ struct Racing {
 }
 
 impl key::random::Entropy for Racing {
-    fn fill(&mut self, bytes: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(
+        &mut self,
+        bytes: &'b mut [MaybeUninit<u8>],
+    ) -> Result<&'b mut [u8], key::KeyError> {
         if self.times > 0 {
             self.times -= 1;
             let event = std::slice::from_ref(&self.event);

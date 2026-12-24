@@ -2,7 +2,7 @@
 //! `prompt_id` its events carry: each recorded inside its scope or time
 //! window (SEC-31).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use record::event::Provenance;
 use record::id::WriterId;
@@ -45,7 +45,7 @@ pub(crate) fn main_writers(store: &Store) -> Result<BTreeMap<String, Vec<WriterI
 pub(super) fn inside(
     store: &Store,
     scope: &Scope,
-    writers: &[WriterId],
+    writers: &BTreeSet<WriterId>,
 ) -> Result<Vec<PromptCommitmentName>, AdminError> {
     let sessions = main_writers(store)?;
     let held = store

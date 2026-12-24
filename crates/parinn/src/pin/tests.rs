@@ -1,5 +1,5 @@
 use administration::pin::{Candidate, Pin};
-use record::id::Seq;
+use record::id::{RoomId, Seq};
 
 use super::*;
 use crate::intent::HAS_INTENT;
@@ -7,6 +7,7 @@ use crate::tests::{DEV, Process};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 use administration::home::Home;
 
+mod created_rooms;
 mod excluded;
 mod listing;
 mod noted;
@@ -18,12 +19,17 @@ fn args(list: &[&str]) -> impl Iterator<Item = String> {
         .into_iter()
 }
 
+/// The personal room of the node whose pins these tests list.
+fn personal() -> RoomId {
+    RoomId::derive(&[2; 32], &[0; 16])
+}
+
 fn pin(pin_type: &str) -> Pin {
     Pin {
         writer: record::id::WriterId::derive(&[0; 32]),
         seq: Seq::new(4).unwrap(),
         current: Seq::new(4).unwrap(),
-        room: "r".to_owned(),
+        room: personal().to_string(),
         pin_type: pin_type.to_owned(),
         priority: 2,
         text: "Never push to main".to_owned(),
@@ -45,6 +51,7 @@ fn candidate() -> Candidate {
 /// `candidates`, with nothing quarantined.
 fn unquarantined(listed: Vec<Pin>, qualifying: Vec<Pin>, candidates: Vec<Candidate>) -> Listed {
     Listed {
+        personal: personal(),
         pins: Pins { listed, qualifying },
         candidates,
         quarantined: BTreeSet::new(),

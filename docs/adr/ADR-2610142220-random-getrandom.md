@@ -44,4 +44,7 @@ generator that could be seeded wrong or forked into repeating.
   it calls the system through, and `r-efi`, linked only on UEFI
   targets.
 - A failure of the random source is an error the caller returns;
-  nothing falls back to a weaker source.
+  nothing falls back to a weaker source. A draw starts from memory that
+  holds no value and takes only the bytes the source returns as filled,
+  so one that fills fewer than asked is an error, never a zero key or
+  nonce.

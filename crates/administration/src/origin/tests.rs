@@ -422,3 +422,39 @@ fn a_forged_device_seat_is_no_device_key_s() {
 
     assert_eq!(keys.device_writer(), None);
 }
+
+#[test]
+fn a_seat_that_only_claims_the_device_seat_kind_hides_neither_the_node_nor_its_key() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let room = node.personal_room();
+    let mut cert = SeatCertificate::issue(node.device(), &key, room, SeatKind::Run, false).unwrap();
+    // Signed as a run seat's, so naming it a device seat voids it.
+    cert.seat_kind = SeatKind::Device;
+    let void = StoredSeat {
+        writer: cert.writer_id(),
+        seat: cert.seat_id(),
+        room,
+        certificate: cert.to_value(),
+    };
+    // Its certificate holds nothing else, and the lowest writer id has it
+    // read before the node's own device seat.
+    let unread = StoredSeat {
+        writer: WriterId::parse(&"0".repeat(64)).unwrap(),
+        seat: record::id::SeatId::derive(&room, &[0; 32]),
+        room,
+        certificate: serde_json::json!({"seat_kind": "device"}),
+    };
+    store.add_seat(&void).unwrap();
+    store.add_seat(&unread).unwrap();
+    assert_eq!(store.device_seats().unwrap().len(), 3);
+
+    let keys = KeySet::load(&store, &node.device().public()).unwrap();
+    let found = Node::find(&home, &store).unwrap();
+
+    assert_eq!(keys.device_writer(), Some(node.device_writer()));
+    assert_eq!(found.device_writer(), node.device_writer());
+}

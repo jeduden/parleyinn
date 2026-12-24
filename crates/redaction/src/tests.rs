@@ -1,7 +1,7 @@
 use super::account::HarnessAccountIdentifiers;
 use super::{
     Match, PatternRefused, Piece, Redacted, Redactor, SCAN_LIMIT_MARKER, extra_pattern, index,
-    literal_end, merged, pieces,
+    literal_end, pieces,
 };
 
 const AWS: &str = "AKIAIOSFODNN7EXAMPLE";
@@ -27,7 +27,7 @@ fn redact_text_replaces_each_secret_with_its_rules_marker() {
         out,
         Redacted {
             text: "a [REDACTED:aws_access_key] b [REDACTED:extra_pattern_1] c".to_owned(),
-            rules: vec!["aws_access_key".to_owned(), "extra_pattern_1".to_owned()],
+            rules: ["aws_access_key", "extra_pattern_1"].iter().collect(),
             limited: false,
         }
     );
@@ -68,15 +68,6 @@ fn a_match_takes_in_one_that_overlaps_it_but_no_neighbour() {
     assert!(first.merges(at(2, 6, 0)) && first == at(0, 6, 1));
     assert!(first.merges(at(3, 5, 0)) && first == at(0, 6, 1));
     assert!(!first.merges(at(6, 8, 0)) && first == at(0, 6, 1));
-}
-
-#[test]
-fn merged_joins_overlaps_but_not_neighbours() {
-    assert_eq!(
-        merged(vec![at(0, 4, 1), at(2, 6, 0), at(6, 8, 2), at(7, 7, 3)]),
-        [at(0, 6, 1), at(6, 8, 2)]
-    );
-    assert!(merged(Vec::new()).is_empty());
 }
 
 #[test]
@@ -183,7 +174,7 @@ fn redact_line_keeps_everything_but_the_redacted_strings_byte_for_byte() {
 #[test]
 fn pieces_cut_a_line_at_its_string_literals() {
     assert_eq!(
-        pieces(r#"{"a": "b\"c", x"open"#),
+        pieces(r#"{"a": "b\"c", x"open"#).collect::<Vec<_>>(),
         [
             Piece::Between("{"),
             Piece::String(r#""a""#),
@@ -193,7 +184,7 @@ fn pieces_cut_a_line_at_its_string_literals() {
             Piece::String(r#""open"#),
         ]
     );
-    assert!(pieces("").is_empty());
+    assert!(pieces("").collect::<Vec<_>>().is_empty());
     // An escape at the very end runs past it, and the literal ends there.
     assert_eq!(literal_end(b"ab\\", 0), 3);
 }
@@ -291,72 +282,6 @@ fn redact_line_replaces_only_the_string_that_reached_the_scan_limit() {
     let undecodable = r.redact_line(&format!("\"{}", key.repeat(20_000)));
     assert_eq!(undecodable.text, format!("\"{SCAN_LIMIT_MARKER}\""));
     assert!(!r.redact_line(r#"{"a":"x"}"#).limited);
-}
-
-/// Every match in `text`, at the offset 100, with `allowance` bytes to
-/// read, in order, and what is left of those.
-fn found(r: &Redactor, text: &str, mut allowance: u64) -> Option<(Vec<Match>, u64)> {
-    let mut found = Vec::new();
-    r.find(text, 100, &mut allowance, (usize::MAX, &mut found))?;
-    found.sort_unstable();
-
-    Some((found, allowance))
-}
-
-/// SEC-05 bounds the matches held of a string longer than 6 MiB, whose
-/// search gives `find` the most: those past it are never added.
-#[test]
-fn find_adds_no_more_matches_than_may_be_held() {
-    let r = redactor(&["ACME"]);
-    let of = |most| {
-        let mut found = vec![];
-        let done = r.find("ACME ACME", 0, &mut 100, (most, &mut found));
-        (done.is_some(), found.len())
-    };
-
-    assert_eq!(of(2), (true, 2));
-    assert_eq!(of(1), (false, 0));
-}
-
-#[test]
-fn find_scans_each_stretch_between_two_matches_on_its_own() {
-    let r = redactor(&["ACME", r"\Ax", r"y\z"]);
-
-    // The scans read all 9 bytes, the 2 and the 1 between two matches, and
-    // the 1 a match in the first of those leaves.
-    assert_eq!(
-        found(&r, "xayACMExy", 100),
-        Some((
-            vec![
-                at(100, 101, 10),
-                at(102, 103, 11),
-                at(103, 107, 9),
-                at(107, 108, 10),
-                at(108, 109, 11)
-            ],
-            100 - 9 - 2 - 1 - 1
-        ))
-    );
-    assert_eq!(found(&r, "", 0), Some((Vec::new(), 0)));
-}
-
-#[test]
-fn find_ends_when_its_scans_ask_for_more_than_they_may_read() {
-    let r = redactor(&["ACME"]);
-
-    assert_eq!(found(&r, "a ACME b", 12), Some((vec![at(102, 106, 9)], 0)));
-    assert_eq!(found(&r, "a ACME b", 11), None);
-}
-
-#[test]
-fn matches_lists_the_merged_spans_of_every_rule_in_order() {
-    let r = redactor(&["ACME-[0-9]{8}", "1 AKIA"]);
-    let piece = format!("x ACME-11111111 {AWS} y");
-    let matches = r.matches(&piece, 40);
-    assert_eq!(matches, [at(42, 76, 9)]);
-    let matches = r.matches(&piece[..15], 0);
-    assert_eq!(matches, [at(2, 15, 9)]);
-    assert!(r.matches("nothing", 0).is_empty());
 }
 
 #[test]
