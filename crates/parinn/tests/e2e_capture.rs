@@ -1,0 +1,261 @@
+//! Capture off, end to end (ADM-02): `parinn uninstall` at a terminal
+//! stops the capture of a harness session already running, where nothing
+//! in the harness's settings registers ParleyInn, as after a plugin
+//! install, and `parinn capture on` resumes it. The built core runs in an
+//! isolated home, every start confined to its boundary (ENG-12): the hook
+//! handlers and the MCP server below the stand-in harness, the person's
+//! commands at a terminal.
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "a test's helpers unwrap: a failure is the assertion"
+)]
+#![allow(
+    clippy::panic,
+    reason = "a start the confinement refuses fails the test with its message"
+)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use administration::origin::is_device_seat;
+use record::id::{Address, Seq, WriterId};
+use serde_json::{Value, json};
+use store::Store;
+use testkit::TempDir;
+use testkit::boundary::{Component, Confinement};
+use testkit::harness::{Harness, wait_until};
+use testkit::transcript::append_lines;
+
+const CORE: &str = env!("CARGO_BIN_EXE_parinn");
+const SESSION: &str = "686aa14f-b535-45bc-9ed0-5400ea84bec7";
+const PIN: &str = "Never push to main; open a pull request instead.";
+
+/// A hook budget no loaded machine reaches: a hook handler stopped at its
+/// own would hold nothing whether capture is on or off.
+const ENV: [(&str, &str); 1] = [("PARINN_TEST_HOOK_BUDGET_MS", "20000")];
+
+fn core() -> Confinement {
+    Confinement::of(Component::Core).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// What the person sees of the command `args`, run in `home` at a
+/// terminal.
+#[track_caller]
+fn person(home: &Path, args: &[&str]) -> String {
+    let out = core()
+        .run_at_terminal(Path::new(CORE), args, home, &[])
+        .unwrap_or_else(|e| panic!("{e}"));
+    let shown = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{args:?}: {shown}");
+
+    shown
+}
+
+/// What capture recorded so far: the last event of each run seat's log,
+/// and how many hook observations and prompt commitments the store holds,
+/// and how many observations wait beside it.
+#[derive(Debug, PartialEq, Eq)]
+struct Captured {
+    runs: Vec<(WriterId, Option<Seq>)>,
+    observations: i64,
+    commitments: i64,
+    beside: usize,
+}
+
+/// A running harness session whose MCP server serves its run.
+struct Session {
+    home: TempDir,
+    transcript: PathBuf,
+    harness: Harness,
+}
+
+impl Session {
+    /// Starts it in `home` on a transcript of `lines` lines, and waits
+    /// until its MCP server holds its session binding and recorded them.
+    #[track_caller]
+    fn start(home: TempDir, lines: u64) -> Self {
+        let dir = home.path().join(".claude/projects/-w-my-app");
+        fs::create_dir_all(&dir).unwrap();
+        let transcript = dir.join(format!("{SESSION}.jsonl"));
+        append_lines(&transcript, lines).unwrap();
+        let harness = Harness::start(home.path(), Path::new(CORE), true, &ENV).unwrap();
+        let mut session = Self {
+            home,
+            transcript,
+            harness,
+        };
+        session.hook("SessionStart", &json!({"source": "startup"}));
+        session.wait_for_binding("held");
+        session.wait_for_lines(lines);
+
+        session
+    }
+
+    /// The input of its hook `name`: the common fields and `fields`.
+    fn input(&self, name: &str, fields: &Value) -> Value {
+        let mut input = json!({
+            "session_id": SESSION,
+            "transcript_path": self.transcript,
+            "cwd": self.home.path(),
+            "hook_event_name": name,
+        });
+        for (key, value) in fields.as_object().unwrap() {
+            input[key] = value.clone();
+        }
+
+        input
+    }
+
+    /// Runs its hook `name`, as the harness does.
+    #[track_caller]
+    fn hook(&mut self, name: &str, fields: &Value) {
+        let input = self.input(name, fields);
+        self.harness.hook(name, &input).unwrap();
+    }
+
+    /// What its `SessionStart` hook hands the model as it resumes.
+    #[track_caller]
+    fn context(&self) -> String {
+        let input = self.input("SessionStart", &json!({"source": "resume"}));
+        let out: Output = core()
+            .run_in(
+                Path::new(CORE),
+                &["hook", "SessionStart"],
+                self.home.path(),
+                &ENV,
+                Some(input.to_string().as_bytes()),
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+        let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
+
+        answer["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    /// What its MCP server answers a call of `tool` that names no tool-use
+    /// id, so that no run is found for it.
+    #[track_caller]
+    fn call(&mut self, tool: &str, arguments: &Value) -> Value {
+        let params = json!({"name": tool, "arguments": arguments});
+        let reply = self.harness.request("tools/call", params).unwrap();
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+
+        serde_json::from_str(text).unwrap()
+    }
+
+    /// Waits until its MCP server says its session binding is `state`.
+    #[track_caller]
+    fn wait_for_binding(&mut self, state: &str) {
+        let what = format!("the MCP server to say its session binding is {state}");
+        wait_until(&what, || {
+            Ok(self.call("mcp_server_get", &json!({}))["session_binding"] == state)
+        })
+        .unwrap();
+    }
+
+    /// Waits until the record holds `lines` lines of its transcript.
+    #[track_caller]
+    fn wait_for_lines(&self, lines: u64) {
+        wait_until(&format!("{lines} recorded lines"), || {
+            Ok(self.recorded().len() as u64 >= lines)
+        })
+        .unwrap();
+    }
+
+    fn store(&self) -> Store {
+        Store::open(&self.home.path().join(".parinn/store.db")).unwrap()
+    }
+
+    /// The number and address of each line of its transcript the record
+    /// holds.
+    fn recorded(&self) -> Vec<(u64, Address)> {
+        let store = self.store();
+        let path = fs::canonicalize(&self.transcript).unwrap();
+        let generations = store.generations(path.to_str().unwrap()).unwrap();
+
+        generations
+            .iter()
+            .flat_map(|generation| store.placed(generation.id).unwrap())
+            .map(|placed| (placed.place.line, placed.address))
+            .collect()
+    }
+
+    fn captured(&self) -> Captured {
+        let store = self.store();
+        let runs = store
+            .seats()
+            .unwrap()
+            .iter()
+            .filter(|seat| !is_device_seat(seat))
+            .map(|seat| (seat.writer, store.head(seat.writer).unwrap()))
+            .collect();
+        let home = self.home.path().join(".parinn");
+        let db = rusqlite::Connection::open(home.join("store.db")).unwrap();
+        let rows = |table: &str| {
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap()
+        };
+
+        Captured {
+            runs,
+            observations: rows("hook_observations"),
+            commitments: rows("prompt_commitments"),
+            beside: fs::read_dir(home.join("held-observations")).map_or(0, Iterator::count),
+        }
+    }
+}
+
+#[test]
+fn uninstall_stops_a_running_harness_session_s_capture_until_capture_is_on_again() {
+    let home = TempDir::new().unwrap();
+    person(home.path(), &["pin", "add", "--type", "constraint", PIN]);
+    let mut session = Session::start(home, 2);
+    let first = session.recorded()[0].1;
+    // Its recorded run leaves the residual risks open, so turning capture
+    // off needs them accepted (OWN-22).
+    person(session.home.path(), &["risk-acceptance", "record"]);
+
+    let shown = person(session.home.path(), &["uninstall"]);
+    assert!(shown.starts_with("turning capture off: "), "{shown}");
+    session.wait_for_binding("not_held");
+
+    let before = session.captured();
+    append_lines(&session.transcript, 2).unwrap();
+    let context = session.context();
+    session.hook("SessionStart", &json!({"source": "resume"}));
+    session.hook(
+        "UserPromptSubmit",
+        &json!({"prompt_id": "p1", "permission_mode": "default", "prompt": "go on"}),
+    );
+    session.hook("SessionEnd", &json!({"reason": "other"}));
+
+    // Four hook handlers ran since the transcript gained its lines, far
+    // longer than the 100 ms between two rounds of live ingest.
+    assert_eq!(session.captured(), before);
+    assert!(context.contains(PIN), "{context}");
+    let address = format!("{}:{}", first.writer, first.seq);
+    let recalled = session.call("event_get", &json!({"address": address, "scope": "room"}));
+    assert!(
+        recalled["items"][0]["content"]
+            .as_str()
+            .is_some_and(|line| line.contains("line 1")),
+        "{recalled}"
+    );
+    let status = person(session.home.path(), &["status", "--json"]);
+    let status: Value = serde_json::from_str(&status).unwrap();
+    assert_eq!(status["capture"], "off");
+
+    person(session.home.path(), &["capture", "on"]);
+    session.wait_for_lines(4);
+    session.wait_for_binding("held");
+    let lines: Vec<u64> = session.recorded().iter().map(|(line, _)| *line).collect();
+    assert_eq!(lines, [1, 2, 3, 4], "each line once");
+    let Session { home, harness, .. } = session;
+    harness.stop().unwrap();
+    person(home.path(), &["verify"]);
+}
