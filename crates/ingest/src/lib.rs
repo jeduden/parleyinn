@@ -113,13 +113,14 @@ pub enum IngestError {
     /// The ingest stopped once it had begun to record the `lines` lines
     /// it read: what `report` counts stays, and the ingest position
     /// stands after it. The caller audits that report as any other (I6).
-    /// `follow_failure` is why what follows from the recorded lines, such as
-    /// a prompt match, failed beside `source`: no later ingest records it.
+    /// `follow_failures` is each reason why what follows from the recorded
+    /// lines, such as a prompt match, failed beside `source`: no later
+    /// ingest records it.
     Partial {
         report: Box<Ingested>,
         lines: usize,
         source: Box<IngestError>,
-        follow_failure: Option<Box<IngestError>>,
+        follow_failures: Vec<IngestError>,
     },
     /// A live ingest left the rewritten transcript source shown as
     /// `name` waiting for `parinn ingest`: a purge erased a line of it
@@ -158,14 +159,15 @@ impl fmt::Display for IngestError {
                 report,
                 lines,
                 source,
-                follow_failure,
+                follow_failures,
             } => {
-                let follow_failure = follow_failure.as_ref().map_or_else(String::new, |why| {
-                    format!("; what follows from them was not recorded: {why}")
-                });
+                let follow_failures: String = follow_failures
+                    .iter()
+                    .map(|why| format!("; what follows from them was not recorded: {why}"))
+                    .collect();
                 write!(
                     f,
-                    "writer {} recorded {} of {lines} lines before the ingest stopped: {source}{follow_failure}",
+                    "writer {} recorded {} of {lines} lines before the ingest stopped: {source}{follow_failures}",
                     report.writer, report.events
                 )
             }
@@ -263,8 +265,8 @@ pub fn ingest_path(
 /// and at the end of what this ingest appends to it (REC-19). When the
 /// MCP server ingesting the same source live got ahead of an append, or
 /// a purge did, the source is read again from where it left off, up to
-/// [`ATTEMPTS`] times; the report counts what each read recorded
-/// (REC-06, SEC-31).
+/// [`ATTEMPTS`] times; the report counts what each read recorded, and how
+/// often it was read again (REC-06, SEC-31, I6).
 ///
 /// # Errors
 ///
@@ -279,16 +281,16 @@ pub fn ingest_with(
     inputs: &Inputs,
     entropy: &mut dyn Entropy,
 ) -> Result<Ingested, IngestError> {
-    let mut attempt = 1;
+    let mut read_again = 0;
     let mut cut = None;
     loop {
         let read = ingest_once(home, path, redactor, inputs, entropy);
         match report::joined(cut.take(), read) {
-            Err(e) if e.position_moved() && attempt < ATTEMPTS => {
-                attempt += 1;
+            Err(e) if e.position_moved() && read_again + 1 < ATTEMPTS => {
+                read_again += 1;
                 cut = report::Cut::of(e);
             }
-            done => return done,
+            done => return report::read_again(done, read_again),
         }
     }
 }
@@ -324,9 +326,9 @@ impl IngestError {
             Self::Store(source) => source.moved(),
             Self::Partial {
                 source,
-                follow_failure,
+                follow_failures,
                 ..
-            } => follow_failure.is_none() && source.position_moved(),
+            } => follow_failures.is_empty() && source.position_moved(),
             _ => false,
         }
     }
@@ -341,12 +343,12 @@ impl IngestError {
                 report,
                 lines,
                 source,
-                follow_failure,
+                follow_failures,
             } => Self::Partial {
                 report,
                 lines,
                 source: Box::new(source.once_found()),
-                follow_failure,
+                follow_failures,
             },
             Self::Read { path, source } if source.kind() == std::io::ErrorKind::NotFound => {
                 Self::Gone { path, source }

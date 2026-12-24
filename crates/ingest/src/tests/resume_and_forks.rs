@@ -192,7 +192,7 @@ fn an_ingest_leaves_its_ingest_marker_at_the_time_on_its_clock() {
 }
 
 /// Inputs naming the harness session `fork` a fork, at `now_ms`.
-fn forked(fork: &str, now_ms: u64) -> Inputs {
+pub(super) fn forked(fork: &str, now_ms: u64) -> Inputs {
     Inputs {
         forks: [fork.to_owned()].into(),
         now_ms,
@@ -569,18 +569,18 @@ fn only_a_position_another_ingest_moved_or_a_plan_a_purge_overtook_is_read_again
         &mut OsEntropy,
     );
     let report = Box::new(read.unwrap());
-    let partial = |follow_failure| IngestError::Partial {
+    let partial = |follow_failures| IngestError::Partial {
         report: report.clone(),
         lines: 2,
         source: Box::new(IngestError::Store(moved())),
-        follow_failure,
+        follow_failures,
     };
-    let lost = Box::new(IngestError::Empty(std::path::PathBuf::new()));
+    let lost = IngestError::Empty(std::path::PathBuf::new());
 
     assert!(IngestError::Store(moved()).position_moved());
-    assert!(partial(None).position_moved());
+    assert!(partial(Vec::new()).position_moved());
     assert!(
-        !partial(Some(lost)).position_moved(),
+        !partial(vec![lost]).position_moved(),
         "a failure of its own"
     );
     assert!(IngestError::Store(store::StoreError::Overtaken).position_moved());

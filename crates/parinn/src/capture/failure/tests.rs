@@ -114,8 +114,14 @@ fn what_a_live_ingest_cut_short_recorded_is_audited() {
             &mut OsEntropy,
         )
         .unwrap_err();
-        if let (true, IngestError::Partial { follow_failure, .. }) = (follow_failure, &mut read) {
-            *follow_failure = Some(Box::new(IngestError::Empty(f.main())));
+        if let (
+            true,
+            IngestError::Partial {
+                follow_failures, ..
+            },
+        ) = (follow_failure, &mut read)
+        {
+            follow_failures.push(IngestError::Empty(f.main()));
         }
 
         running.failed(&f.main(), &read);

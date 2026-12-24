@@ -114,7 +114,11 @@ pub(crate) fn ingest(
         events: appending.landed,
         generation: resume.source.generation,
         new_generation: resume.new_generation,
-        held: appending.whole && recorded.plan.hold,
+        // One cut short leaves the hold as it was.
+        held: match appending.whole {
+            true => recorded.plan.hold,
+            false => resume.source.held_since.is_some(),
+        },
         hold_started: followed.hold_started,
         released: found.released,
         references: found.references,
@@ -126,6 +130,7 @@ pub(crate) fn ingest(
         drifts: found.drifts,
         redacted_path: named.redacted_path,
         name: named.name,
+        read_again: 0,
     };
 
     crate::report::ended(report, appending.lines, recorded.failures)

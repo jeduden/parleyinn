@@ -449,13 +449,13 @@ impl Running {
         if let IngestError::Partial {
             report,
             source,
-            follow_failure,
+            follow_failures,
             ..
         } = e
         {
             self.audit_ingested(report);
             stopped = source;
-            if follow_failure.is_some() {
+            for _ in follow_failures {
                 self.audit(&ingest_failed(
                     "what follows from the transcript lines recorded, such as a prompt match, could not be recorded, and no later ingest records it",
                 ));

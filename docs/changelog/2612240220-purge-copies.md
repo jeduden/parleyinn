@@ -20,7 +20,10 @@ summary: >-
 - The audit log names a copy's range as one, and counts what lies in no
   range. It names the ranges of a purge whose last step failed too.
 - Ingest refuses, audits and counts a recall result that names a purged
-  event, so one still in a transcript does not come back.
+  event, so one still in a transcript does not come back. The new counter
+  `recall_result_of_purged_refused` rises for each.
+- A time window or a retention policy audits and counts the prompt
+  commitments whose time is not recorded, which it cannot date.
 - A purge and an ingest take as a recall result only what ParleyInn's own MCP
   server returned. They keep any other event that names a purged one in an
   envelope, such as a shell command's output, a web page or a prompt: it may
@@ -28,7 +31,11 @@ summary: >-
   `possible_copy_of_purged_kept` rises for each, the audit log gives its
   address, and `parinn purge` lists its range, in `possible_copy_ranges` with
   `--json`, for you to purge.
-- An ingest that fails partway keeps and reports what it recorded.
+- An ingest that fails partway keeps and reports what it recorded, and
+  names every failure. `parinn ingest` says how often it read a transcript
+  again because another ingest or a purge went first, in `read_again` with
+  `--json`.
 - `parinn purge` first finishes a purge that is pending.
 - `parinn ingest` no longer fails on a line that carries the `prompt_id`
-  of an erased prompt commitment: the line is a conflict (PRV-08).
+  of an erased prompt commitment: the line matches no prompt, and is a
+  conflict when that commitment was matched before (PRV-08).

@@ -476,8 +476,8 @@ enum Copied {
 
 /// What a line of `class` holds of the events a purge erased: `text`, its
 /// redacted text, or the whole of `long`, of which `text` is only the
-/// head. No recall result is that long, so a long line possibly holds a
-/// copy and is never one. None when no envelope in it names an erased
+/// head. One recall returns at most 8,000 tokens, far less than a long
+/// line, so such a line possibly holds a copy and is no recall result. None when no envelope in it names an erased
 /// event.
 fn copied(
     store: &Store,

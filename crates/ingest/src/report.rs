@@ -117,6 +117,10 @@ pub struct Ingested {
     /// recorded its events all the same, and the caller counts and says
     /// the failure (I6).
     pub index_gaps_unread: Option<String>,
+    /// How many times it began to read the source again, because another
+    /// ingest or a purge moved the ingest position first, or the source
+    /// changed meanwhile: no line of it was lost (I6).
+    pub read_again: usize,
 }
 
 impl Ingested {
@@ -165,6 +169,8 @@ impl Ingested {
             unchecked,
             index_gaps: _,
             index_gaps_unread,
+            // Set once, when the last read is done.
+            read_again: _,
         } = earlier;
         for run in runs {
             match self.runs.iter_mut().find(|r| r.writer == run.writer) {
@@ -199,7 +205,10 @@ impl Ingested {
         self.recall_results_refused += recall_results_refused;
         self.possible_copies.splice(..0, possible_copies);
         self.unchecked += unchecked;
-        self.index_gaps_unread = self.index_gaps_unread.or(index_gaps_unread);
+        self.index_gaps_unread = match (index_gaps_unread, self.index_gaps_unread) {
+            (Some(earlier), Some(later)) if earlier != later => Some(format!("{earlier}; {later}")),
+            (earlier, later) => later.or(earlier),
+        };
 
         self
     }
@@ -207,26 +216,44 @@ impl Ingested {
 
 /// What came of an ingest that recorded what `report` counts of the
 /// `lines` lines it read: that report, or, beside it, the first of
-/// `failures` as what stopped it, and the next as what failed of what
-/// follows from the recorded lines.
+/// `failures` as what stopped it, and each other as what failed of what
+/// follows from the recorded lines (I6).
 pub(crate) fn ended(
     report: Ingested,
     lines: usize,
     failures: Vec<IngestError>,
 ) -> Result<Ingested, IngestError> {
-    let mut failures = failures.into_iter().map(Box::new);
+    let mut failures = failures.into_iter();
     match failures.next() {
         None => Ok(report),
         Some(source) => Err(IngestError::Partial {
             report: Box::new(report),
             lines,
-            source,
-            follow_failure: failures.next(),
+            source: Box::new(source),
+            follow_failures: failures.collect(),
         }),
     }
 }
 
-/// What a read of a transcript source recorded before it was cut short.
+/// What came of an ingest, `read`, that began to read its source again
+/// `times` times: whatever it reports says so (I6).
+pub(crate) fn read_again(
+    mut read: Result<Ingested, IngestError>,
+    times: usize,
+) -> Result<Ingested, IngestError> {
+    match &mut read {
+        Ok(report) => report.read_again = times,
+        Err(IngestError::Partial { report, .. }) => report.read_again = times,
+        Err(_) => {}
+    }
+
+    read
+}
+
+/// What a read of a transcript source recorded before it was cut short,
+/// by another ingest or a purge that moved its ingest position: the next
+/// read goes on from there, so what cut it is no failure, and the ingest
+/// counts it as read again.
 pub(crate) struct Cut {
     report: Box<Ingested>,
     /// How many lines it had read.
@@ -262,20 +289,20 @@ pub(crate) fn joined(
             report,
             lines: rest,
             source,
-            follow_failure,
+            follow_failures,
         }) => Err(IngestError::Partial {
             // The later read took up the lines the earlier one had not
             // passed, and none that it had.
             lines: earlier.passed() + rest,
             report: Box::new(report.after(*earlier)),
             source,
-            follow_failure,
+            follow_failures,
         }),
         Err(source) => Err(IngestError::Partial {
             report: earlier,
             lines,
             source: Box::new(source),
-            follow_failure: None,
+            follow_failures: Vec::new(),
         }),
     }
 }

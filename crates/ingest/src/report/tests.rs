@@ -74,6 +74,7 @@ fn report(n: usize, named: &str, runs: Vec<RunReport>) -> Ingested {
             class: store::GapClass::WriterUnindexed,
         }],
         index_gaps_unread: Some(named.to_owned()),
+        read_again: 0,
     }
 }
 
@@ -91,6 +92,8 @@ fn a_report_of_a_read_that_went_on_counts_what_the_read_before_it_recorded() {
     let both = found.after(earlier.clone());
     let failed = both.index_gaps_unread.as_deref();
     assert_eq!(failed, Some("earlier"), "its lookup failed all the same");
+    let same = later.clone().after(later.clone()).index_gaps_unread;
+    assert_eq!(same.as_deref(), Some("later"), "one cause is said once");
     let both = later.clone().after(earlier);
 
     let mut want = report(3, "later", vec![run(1, 3), run(3, 8), run(2, 4)]);
@@ -102,11 +105,12 @@ fn a_report_of_a_read_that_went_on_counts_what_the_read_before_it_recorded() {
     want.possible_copies = vec![copy("earlier"), copy("later")];
     want.unread_sources = vec![unread("both"), unread("later"), unread("earlier")];
     want.index_gaps = later.index_gaps;
+    want.index_gaps_unread = Some("earlier; later".to_owned());
     assert_eq!(both, want);
 }
 
-/// I6: the first failure is why the ingest stopped, and the next is said
-/// beside it.
+/// I6: the first failure is why the ingest stopped, and every other is
+/// said beside it.
 #[test]
 fn an_ingest_that_failed_reports_what_it_recorded_beside_its_failures() {
     let failed = |what: &str| IngestError::Waits {
@@ -114,15 +118,18 @@ fn an_ingest_that_failed_reports_what_it_recorded_beside_its_failures() {
     };
     let recorded = || report(1, "a", vec![run(1, 1)]);
     for (failures, beside) in [
-        (vec![failed("first")], None),
-        (vec![failed("first"), failed("next")], Some("next")),
-        (["first", "next", "last"].map(failed).into(), Some("next")),
+        (vec![failed("first")], &[][..]),
+        (vec![failed("first"), failed("next")], &["next"]),
+        (
+            ["first", "next", "last"].map(failed).into(),
+            &["next", "last"],
+        ),
     ] {
         let IngestError::Partial {
             report,
             lines,
             source,
-            follow_failure,
+            follow_failures,
         } = ended(recorded(), 5, failures).unwrap_err()
         else {
             panic!("{beside:?}");
@@ -130,8 +137,9 @@ fn an_ingest_that_failed_reports_what_it_recorded_beside_its_failures() {
 
         assert_eq!((*report, lines), (recorded(), 5));
         assert_eq!(source.to_string(), failed("first").to_string());
-        let beside = beside.map(|what| failed(what).to_string());
-        assert_eq!(follow_failure.map(|e| e.to_string()), beside);
+        let beside: Vec<String> = beside.iter().map(|b| failed(b).to_string()).collect();
+        let said: Vec<String> = follow_failures.iter().map(ToString::to_string).collect();
+        assert_eq!(said, beside);
     }
     assert_eq!(ended(recorded(), 5, Vec::new()).unwrap(), recorded());
 }
@@ -142,7 +150,7 @@ fn cut_short(report: Ingested, lines: usize) -> IngestError {
         report: Box::new(report),
         lines,
         source: Box::new(IngestError::Store(store::StoreError::Overtaken)),
-        follow_failure: None,
+        follow_failures: Vec::new(),
     }
 }
 
@@ -186,4 +194,22 @@ fn a_read_that_fails_outright_after_one_cut_short_still_reports_that_one() {
     assert_eq!((report.events, lines), (1, 5));
     assert!(matches!(*source, IngestError::Empty(_)), "{source}");
     assert!(Cut::of(*source).is_none(), "it recorded nothing itself");
+}
+
+/// I6: a source read again lost nothing, and the ingest says how often it
+/// was, also where it then failed.
+#[test]
+fn an_ingest_reports_how_often_it_read_its_source_again() {
+    let recorded = || report(1, "a", Vec::new());
+
+    let whole = read_again(Ok(recorded()), 2).unwrap();
+    let cut = read_again(Err(cut_short(recorded(), 5)), 7).unwrap_err();
+    let none = read_again(Err(IngestError::Empty("/t/a.jsonl".into())), 1).unwrap_err();
+
+    assert_eq!(whole.read_again, 2);
+    let IngestError::Partial { report, .. } = cut else {
+        panic!("{cut}");
+    };
+    assert_eq!(report.read_again, 7);
+    assert!(matches!(none, IngestError::Empty(_)), "{none}");
 }
