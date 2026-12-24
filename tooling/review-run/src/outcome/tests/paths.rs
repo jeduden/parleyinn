@@ -154,6 +154,7 @@ fn a_short_and_a_long_spelling_of_one_path_reported_together_are_one_place() {
 
     for answered in [
         "docs/domain-model/trust-and-flow.md:24",
+        "pr-head/docs/domain-model/trust-and-flow.md:24",
         "trust-and-flow.md:24",
     ] {
         assert!(

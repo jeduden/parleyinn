@@ -675,7 +675,7 @@ fn named_by(line: &str, path: &str, number: usize, reported: &BTreeSet<(String, 
         // One longer spelling reported beside the bare name is the same
         // file, so a line naming it weighs the bare place too.
         if let (Some(only), None) = (longer.next(), longer.next())
-            && names(line, only, number)
+            && (names(line, only, number) || names(line, &format!("{PR_HEAD}/{only}"), number))
         {
             return true;
         }
