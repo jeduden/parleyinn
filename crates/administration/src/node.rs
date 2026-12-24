@@ -45,7 +45,7 @@ use record::digest::{Digest, hex, unhex};
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{NewEvent, Store, Stored, StoredSeat};
+use store::{NewEvent, Store, StoreError, Stored, StoredSeat};
 
 use crate::AdminError;
 use crate::home::Home;
@@ -169,9 +169,7 @@ impl Node {
             if cert.seat_kind != SeatKind::Device || cert.certifying_key != key {
                 continue;
             }
-            let first = store.event(Address::new(seat.writer, Seq::FIRST))?;
-            let second_seq = Seq::FIRST.next().unwrap_or(Seq::FIRST);
-            let second = store.event(Address::new(seat.writer, second_seq))?;
+            let [first, second] = first_events(store, seat.writer)?;
             if holds_inception(first.as_ref(), second.as_ref(), &key) {
                 return Ok(Self {
                     device,
@@ -676,6 +674,26 @@ fn staged_entries() -> [Entry; 3] {
         Entry::staged(&Entry::recovery()),
         Entry::staged_seat(),
     ]
+}
+
+/// The first two events of the device seat's writer `writer`, where
+/// [`holds_inception`] looks. No inception follows a create room act
+/// (LANE-35), so none is read after one: an act of a created room that
+/// does not read keeps nothing from finding the node.
+pub(crate) fn first_events(
+    store: &Store,
+    writer: WriterId,
+) -> Result<[Option<Stored>; 2], StoreError> {
+    let first = store.event(Address::new(writer, Seq::FIRST))?;
+    let creates_room = first
+        .as_ref()
+        .is_some_and(|s| s.link.header.kind == EventKind::CreateRoom);
+    let second = match Seq::FIRST.next() {
+        Some(second) if !creates_room => store.event(Address::new(writer, second))?,
+        _ => None,
+    };
+
+    Ok([first, second])
 }
 
 /// Whether `first` and `second`, a device seat's first two events, hold

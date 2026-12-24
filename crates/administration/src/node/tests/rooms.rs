@@ -137,3 +137,37 @@ fn a_room_whose_random_source_fails_records_nothing() {
     assert!(err.is_err());
     assert_eq!(store.seats().unwrap(), seats);
 }
+
+#[test]
+fn an_act_of_a_created_room_that_does_not_read_keeps_no_start_from_finding_the_node() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let created = node
+        .create_room(&home, &mut store, "a", &mut OsEntropy)
+        .unwrap();
+    // It sorts before every other writer, so find meets it first.
+    let writer = WriterId::parse(&"0".repeat(64)).unwrap();
+    let seat = SeatId::derive(&created.room, &[9; 32]);
+    let act = |kind| new_event([1; 32], kind, Provenance::Operator, json!({}));
+    let acts = [act(EventKind::CreateRoom), act(EventKind::PrincipalAct)];
+    store
+        .add_seat(&StoredSeat {
+            writer,
+            seat,
+            ..created
+        })
+        .unwrap();
+    store.append(writer, &acts).unwrap();
+    rusqlite::Connection::open(home.store())
+        .unwrap()
+        .execute_batch("UPDATE events SET content = '{' WHERE kind = 'principal_act'")
+        .unwrap();
+
+    let found = Node::find(&home, &store).unwrap();
+
+    assert_eq!(found.device_writer(), node.device_writer());
+    let keys = crate::origin::DeviceKeys::load(&store, &node.device().public()).unwrap();
+    assert_eq!(keys.device_writer(), Some(node.device_writer()));
+}
