@@ -247,7 +247,8 @@ Two of ADM-02's rules landed ahead of this phase: capture off stops this
 node's hook handlers and MCP servers, however ParleyInn was installed,
 until `parinn capture on`; and uninstall shows each change before it
 makes it. `@ADM-02` has steps for both, which this phase binds with the
-rest.
+rest. `parinn capture off` and `parinn capture pause` (§9.5) are not
+built yet: this phase first settles in ADM-02 how a pause ends.
 
 ## Phase 13: Rebuild and the crash test
 
