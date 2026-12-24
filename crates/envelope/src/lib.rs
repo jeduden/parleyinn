@@ -4,7 +4,6 @@
 //! how far to trust it, so no recalled text reads as anything but data
 //! (I2).
 
-use record::id::Address;
 use serde_json::{Value, json};
 
 pub mod tokens;
@@ -341,49 +340,6 @@ impl Envelope {
             json!(self.next_cursor),
         )
     }
-}
-
-/// The key every envelope opens with, and so what marks a text as
-/// holding a recall result.
-pub const MARK: &str = "parinn_envelope";
-
-/// What every full address starts with.
-const FULL: &str = "parinn:room/";
-
-/// The addresses the items of the recall results in `text` name
-/// (SEC-31): each is a copy of that event's content. `text` is a
-/// recorded line, so a recall result sits in it as JSON escaped any
-/// number of times, or cut short by the harness; it is read as text,
-/// not parsed. A range a tombstone or a quarantine marker names holds
-/// no content and is not read.
-#[must_use]
-pub fn recalled(text: &str) -> Vec<Address> {
-    if !text.contains(MARK) {
-        return Vec::new();
-    }
-
-    text.match_indices(FULL)
-        .filter(|(at, _)| is_address_value(&text[..*at]))
-        .filter_map(|(at, _)| address_at(&text[at..]))
-        .collect()
-}
-
-/// Whether `before` ends in the key of an item's address.
-fn is_address_value(before: &str) -> bool {
-    before
-        .trim_end_matches(['"', '\\', ':', ' '])
-        .ends_with("address")
-}
-
-/// The full address `text` starts with.
-fn address_at(text: &str) -> Option<Address> {
-    let end = text
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == ':' || c == '/'))
-        .unwrap_or(text.len());
-
-    Address::parse(&text[..end])
-        .ok()
-        .map(|(address, _)| address)
 }
 
 #[cfg(test)]

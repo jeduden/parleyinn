@@ -314,7 +314,7 @@ fn refused_copies_are_cut_to_the_offsets_a_transaction_covers() {
 fn result(owner: &Ingested, seq: u64) -> String {
     let at = record::id::Address::new(owner.writer, record::id::Seq::new(seq).unwrap());
     let items = [serde_json::json!({"address": at.full(&owner.room)})];
-    let result = serde_json::json!({(envelope::MARK): 1, "items": items}).to_string();
+    let result = serde_json::json!({(record::recall_result::MARK): 1, "items": items}).to_string();
 
     format!(
         "{}\n",

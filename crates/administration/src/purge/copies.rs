@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use record::event::EventKind;
 use record::id::{Address, Seq};
+use record::recall_result;
 use store::{Scan, Store};
 
 use super::{Plan, Reason, planned};
@@ -31,7 +32,7 @@ impl RecallResults {
     /// Those of a record not read yet.
     pub(super) fn new() -> Self {
         Self {
-            scan: Scan::new(&COPYING, envelope::MARK),
+            scan: Scan::new(&COPYING, recall_result::MARK),
             lines: BTreeMap::new(),
             unread: 0,
         }
@@ -47,7 +48,7 @@ impl RecallResults {
         let lines = &mut self.lines;
         self.unread += store.scan(&mut self.scan, &mut |address, content| {
             let text = content["text"].as_str().unwrap_or_default();
-            let named = envelope::recalled(text);
+            let named = recall_result::addresses(text);
             if !named.is_empty() {
                 lines.insert(address, named);
             }

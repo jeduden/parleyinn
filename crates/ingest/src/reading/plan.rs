@@ -13,6 +13,7 @@ use provenance::{Classified, Classifier, Session};
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use record::id::WriterId;
+use record::recall_result;
 use redaction::Redactor;
 use serde_json::{Value, json};
 use store::{NewEvent, Place, Source, Store};
@@ -424,7 +425,7 @@ impl<'a> Planner<'a> {
 /// Whether the line `text` holds a recall result naming a purged event:
 /// a copy of it, never recorded (SEC-31).
 fn copies_purged(store: &Store, text: &str) -> Result<bool, IngestError> {
-    for address in envelope::recalled(text) {
+    for address in recall_result::addresses(text) {
         if store.event_facts(address)?.is_some_and(|f| f.erased) {
             return Ok(true);
         }

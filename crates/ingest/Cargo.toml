@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 administration.workspace = true
-envelope.workspace = true
 key.workspace = true
 provenance.workspace = true
 record.workspace = true
@@ -28,5 +27,5 @@ workspace = true
 # ENG-02: see crates/parinn/Cargo.toml.
 [package.metadata.parinn]
 responsibility = "Reads harness transcripts into the record"
-may-depend-on = ["administration", "envelope", "key", "provenance", "record", "redaction", "store", "transcript"]
+may-depend-on = ["administration", "key", "provenance", "record", "redaction", "store", "transcript"]
 may-dev-depend-on = ["testkit"]

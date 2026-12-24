@@ -6,7 +6,6 @@ version = 4
 name = "administration"
 version = "0.0.0"
 dependencies = [
- "envelope",
  "key",
  "platform",
  "record",
@@ -533,7 +532,6 @@ dependencies = [
 name = "envelope"
 version = "0.0.0"
 dependencies = [
- "record",
  "serde_json",
 ]
 
@@ -901,7 +899,6 @@ name = "ingest"
 version = "0.0.0"
 dependencies = [
  "administration",
- "envelope",
  "key",
  "provenance",
  "record",

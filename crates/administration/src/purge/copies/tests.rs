@@ -14,7 +14,7 @@ fn result_line(n: u8, kind: EventKind, addresses: &[Address]) -> NewEvent {
         .iter()
         .map(|a| json!({"address": a.full(&room)}))
         .collect();
-    let result = json!({(envelope::MARK): 1, "items": items}).to_string();
+    let result = json!({(recall_result::MARK): 1, "items": items}).to_string();
 
     NewEvent {
         content: json!({"line": n, "text": json!({"content": result}).to_string()}),
