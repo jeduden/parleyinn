@@ -211,9 +211,14 @@ fn takes_the_act_unaudited(w: &mut World, verb: String) -> Result<(), String> {
     take(w, &verb)
 }
 
-#[then(regex = r"^the verb fails naming the address of the act, which is in the record$")]
+#[then(
+    regex = r"^the act stands in the record without an audit entry, and the verb fails naming its address$"
+)]
 fn fails_naming_the_act(w: &mut World) -> Result<(), String> {
     let act = act_taken(w)?;
+    if notes(w)?.len() != w.section::<Acts>().noted {
+        return Err("the audit log took an entry of the act".to_owned());
+    }
     let out = last_run(w)?;
     let said = String::from_utf8_lossy(&out.stdout);
     let named = format!("the act is recorded at {act}, but the audit log took no note of it");

@@ -98,7 +98,7 @@ Feature: Observability (OPS)
     Then the audit log holds one new entry of a principal act, which names the operation "<operation>" and says "<what the act did>"
     And that entry holds none of the act's content and feeds no counter
     When the audit log takes no entry and the person takes the principal act of "<verb>" at a terminal
-    Then the verb fails naming the address of the act, which is in the record
+    Then the act stands in the record without an audit entry, and the verb fails naming its address
 
     Examples:
       | verb                                  | operation                | what the act did          |
