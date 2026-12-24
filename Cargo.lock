@@ -532,6 +532,7 @@ dependencies = [
 name = "envelope"
 version = "0.0.0"
 dependencies = [
+ "record",
  "serde_json",
 ]
 

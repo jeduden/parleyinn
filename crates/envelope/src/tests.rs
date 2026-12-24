@@ -1,4 +1,5 @@
 use super::*;
+use record::id::{RoomId, Seq, WriterId};
 use serde_json::json;
 
 fn item() -> Item {
@@ -310,4 +311,42 @@ fn an_item_costs_the_estimate_of_its_rendering() {
     assert!(big.tokens() > small.tokens() + 1000);
     assert_eq!(Envelope::default().items, vec![]);
     assert!(!Envelope::default().truncated);
+}
+
+#[test]
+fn the_addresses_a_recall_result_names_are_read_at_any_escaping() {
+    let room = RoomId::derive(&[2; 32], &[3; 16]);
+    let writer = WriterId::derive(&[1; 32]);
+    let address = Address::new(writer, Seq::new(12).unwrap());
+    let item = Item {
+        address: address.full(&room),
+        ..item()
+    };
+    let envelope = Envelope {
+        items: vec![item],
+        ..Envelope::default()
+    };
+    let rendered = envelope.render();
+    let once = serde_json::json!({"text": rendered}).to_string();
+    let twice = serde_json::json!({"line": once}).to_string();
+    let cut = &rendered[..rendered.find("\"writer\"").unwrap()];
+    for text in [&rendered, &once, &twice, &cut.to_owned()] {
+        assert_eq!(recalled(text), [address], "{text}");
+    }
+}
+
+#[test]
+fn an_address_no_recall_result_item_holds_is_not_recalled() {
+    let room = RoomId::derive(&[2; 32], &[3; 16]);
+    let writer = WriterId::derive(&[1; 32]);
+    let full = format!("parinn:room/{room}/w/{writer}/3");
+    let envelope = "parinn_envelope";
+    for text in [
+        format!("{envelope} \"range\":\"{full}\""),
+        format!("see {full} {envelope}"),
+        format!("\"address\":\"{full}\""),
+        format!("{envelope} \"address\":\"parinn:room/x/w/y/z\""),
+    ] {
+        assert_eq!(recalled(&text), [], "{text}");
+    }
 }
