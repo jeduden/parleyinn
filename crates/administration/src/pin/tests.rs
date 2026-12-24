@@ -263,3 +263,53 @@ fn the_most_recently_added_pin_with_a_text_decides_its_type_and_priority() {
     assert!(last_pinned_as(&acts, "Never push to main", "intent", 1));
     assert!(!last_pinned_as(&acts, "Never push to main", "fact", 1));
 }
+
+/// An intent of `room` that says `text`.
+fn intent_in(seq: u64, room: &str, text: &str) -> Recorded {
+    recorded(
+        seq,
+        ADD,
+        json!({"room": room, "pin_type": INTENT, "priority": 0, "text": text}),
+    )
+}
+
+#[test]
+fn a_room_s_intent_is_its_pin_of_type_intent() {
+    let found = pins(&[add(1, "constraint"), intent_in(2, "r", "Ship CSV export")]);
+
+    let intent = intent_of(&found, "r").unwrap();
+    assert_eq!(intent.text, "Ship CSV export");
+    assert!(intent.qualifies());
+    assert_eq!(intent_of(&found, "s"), None);
+    assert_eq!(intent_of(&pins(&[add(1, "constraint")]), "r"), None);
+}
+
+/// The texts of the pins `acts` leave on the pin list.
+fn texts(acts: &[Recorded]) -> Vec<String> {
+    pins(acts).into_iter().map(|p| p.text).collect()
+}
+
+#[test]
+fn a_room_that_has_an_intent_keeps_it_until_it_is_unpinned() {
+    let (first, second) = (intent_in(1, "r", "one"), intent_in(2, "r", "two"));
+
+    assert_eq!(texts(&[first.clone(), second.clone()]), ["one"]);
+    // The unpin leaves the room without an intent: a void act stays void.
+    let unpinned = [first.clone(), second, unpin_of(3, 1)];
+    assert!(texts(&unpinned).is_empty());
+    let later = [&unpinned[..], &[intent_in(4, "r", "three")]].concat();
+    assert_eq!(texts(&later), ["three"]);
+    assert_eq!(texts(&[first, intent_in(2, "s", "two")]), ["one", "two"]);
+}
+
+#[test]
+fn the_intent_is_first_on_the_pin_list() {
+    let acts = [
+        add(1, "constraint"),
+        add(2, "preference"),
+        intent_in(3, "r", "Ship CSV export"),
+    ];
+    let seqs: Vec<u64> = pins(&acts).iter().map(|p| p.seq.get()).collect();
+
+    assert_eq!(seqs, [3, 1, 2]);
+}

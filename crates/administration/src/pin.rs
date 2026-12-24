@@ -50,6 +50,16 @@ pub fn is_type(pin_type: &str) -> bool {
     TYPES.contains(&pin_type)
 }
 
+/// The pin type of an intent, a room's lead pin (LANE-20).
+pub const INTENT: &str = "intent";
+
+/// The intent on `room`'s pin list, if the room has one; it has at most
+/// one (LANE-35).
+#[must_use]
+pub fn intent_of<'a>(pins: &'a [Pin], room: &str) -> Option<&'a Pin> {
+    pins.iter().find(|p| p.pin_type == INTENT && p.room == room)
+}
+
 /// The most characters a pin's text holds (PIN-03; frozen in M2 with its
 /// evidence).
 pub const MAX_CHARS: usize = 1_000;
@@ -236,19 +246,20 @@ pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
 /// does not read as a pin, an edit or an unpin is none, and so is one
 /// naming a pin that is not there; an unpin act names only a pin of its
 /// own kind, `verdict_unpin` a verdict and `pin_unpin` any other
-/// (OWN-11).
+/// (OWN-11). A room's intent is before its other pins (LANE-20).
 #[must_use]
 pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
     let mut pins: Vec<Pin> = Vec::new();
     for act in acts {
         match act.name.as_str() {
-            ADD => pins.extend(read(act)),
+            ADD => add(&mut pins, act),
             EDIT => edit(&mut pins, act),
             UNPIN => unpin(&mut pins, act, false),
             UNPIN_VERDICT => unpin(&mut pins, act, true),
             _ => {}
         }
     }
+    pins.sort_by_key(|p| p.pin_type != INTENT);
 
     pins
 }
@@ -327,6 +338,13 @@ fn read(act: &Recorded) -> Option<Pin> {
         text: field("text")?.to_owned(),
         earlier: Vec::new(),
     })
+}
+
+/// Adds the pin `act` holds. A second intent for a room whose pin list
+/// holds one is void: the room keeps the one it has (LANE-35).
+fn add(pins: &mut Vec<Pin>, act: &Recorded) {
+    let added = read(act);
+    pins.extend(added.filter(|p| p.pin_type != INTENT || intent_of(pins, &p.room).is_none()));
 }
 
 #[cfg(test)]
