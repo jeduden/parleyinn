@@ -364,8 +364,9 @@ fn a_writer_that_leaves_a_main_run_ended_elsewhere_ends_its_harness_session_s_ru
     feed(&mut index, log(1, vec![line(None, 1), observed(false)]));
     feed(&mut index, log(2, vec![line(None, 2)]));
     feed(&mut index, log(3, vec![line(Some("r"), 1)]));
-    assert_eq!(index.due(None, &Ends::default()).0, []);
-    index.settle(&BTreeSet::from(["s".to_owned()]));
+    let session = BTreeSet::from(["s".to_owned()]);
+    assert_eq!(index.due(&session, &Ends::default()).0, []);
+    index.settle(&session);
 
     let elsewhere = Marks {
         run: Some(run(Some("z"))),
@@ -374,7 +375,7 @@ fn a_writer_that_leaves_a_main_run_ended_elsewhere_ends_its_harness_session_s_ru
     index.take(writer(2), Seq::new(2).unwrap(), elsewhere);
 
     let ended: Vec<Address> = index
-        .due(None, &Ends::default())
+        .due(&session, &Ends::default())
         .0
         .iter()
         .map(|e| e.last)
@@ -590,6 +591,7 @@ fn every_way() -> Vec<Log> {
 #[test]
 fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
     let logs = every_way();
+    let sessions = BTreeSet::from(["s", "t", "u"].map(str::to_owned));
     let mut ended = 0;
     // A small generator, so each arrival order is the same on every run.
     let mut state = 7_u64;
@@ -628,12 +630,12 @@ fn taking_events_in_as_they_arrive_ends_what_a_read_from_scratch_ends() {
                 index.take(logs[i].writer, *seq, marks.clone());
             }
 
-            let got = index.due(None, &ends).0;
+            let got = index.due(&sessions, &ends).0;
 
             assert_eq!(got, due(&held, &recorded), "order {order}: {held:?}");
             ends.add(&got);
             recorded.extend(&got);
-            index.settle(&["s", "t", "u"].map(str::to_owned).into());
+            index.settle(&sessions);
         }
         ended += recorded.len();
     }

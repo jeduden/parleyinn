@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use administration::node::Node;
-use administration::origin::{KeySet, is_device_seat};
+use administration::origin::KeySet;
 use key::random::{Entropy, draw};
 use key::signing::PublicKey;
 use record::commitment::CommitmentKey;
@@ -146,18 +146,6 @@ struct ReadLog {
     observed: Option<bool>,
 }
 
-impl ReadLog {
-    /// Whether its lines name a harness session not among `wanted`, as
-    /// far as it was read. It is read no further until that one is asked
-    /// for.
-    fn skipped(&self, wanted: Option<&BTreeSet<String>>) -> bool {
-        self.run
-            .as_ref()
-            .zip(wanted)
-            .is_some_and(|(run, wanted)| !wanted.contains(&run.harness_session))
-    }
-}
-
 /// The runs of each harness session, and what each writer's log said.
 #[derive(Debug, Default)]
 struct Index {
@@ -209,16 +197,15 @@ impl Index {
         log.run = Some(run);
     }
 
-    /// The run ends the noted runs of the harness sessions `wanted`, or
-    /// of all, call for and `closed` and `used` hold none of, in run
-    /// order, and how many runs were looked at.
-    fn due(&self, wanted: Option<&BTreeSet<String>>, recorded: &Ends) -> (Vec<RunEnd>, usize) {
-        let graphs: Vec<&Graph> = match wanted {
-            Some(wanted) => wanted.iter().filter_map(|s| self.sessions.get(s)).collect(),
-            None => self.sessions.values().collect(),
-        };
-        let mut runs: Vec<(&RunKey, &Graph)> = graphs
-            .into_iter()
+    /// The run ends the noted runs of the harness sessions `wanted` call
+    /// for and `recorded` holds none of, in run order, and how many runs
+    /// were looked at. A harness session not `wanted` is left out even
+    /// where a writer's lines moved to it: its other writers were not
+    /// read, so an end would rest on part of its logs.
+    fn due(&self, wanted: &BTreeSet<String>, recorded: &Ends) -> (Vec<RunEnd>, usize) {
+        let mut runs: Vec<(&RunKey, &Graph)> = wanted
+            .iter()
+            .filter_map(|session| self.sessions.get(session))
             .flat_map(|graph| graph.changed().map(move |run| (run, graph)))
             .collect();
         runs.sort_by_key(|(run, _)| *run);
@@ -289,8 +276,9 @@ pub fn due(logs: &[Log], recorded: &[RunEnd]) -> Vec<RunEnd> {
     }
     let mut ends = Ends::default();
     ends.add(recorded);
+    let all = index.sessions.keys().cloned().collect();
 
-    index.due(None, &ends).0
+    index.due(&all, &ends).0
 }
 
 /// What a device seat holds of run ends.
@@ -345,7 +333,7 @@ pub fn spans(store: &Store, node_key: &PublicKey, ends: &[RunEnd]) -> Result<Rea
     // writer's first lines are of the run its first naming line names.
     for writer in own_runs(store, node_key)? {
         let mut first = None;
-        visit(store, writer, &mut |event| {
+        visit(store, writer, 0, &mut |event| {
             purged += usize::from(
                 event.content.is_none() && event.link.header.kind == EventKind::TranscriptLine,
             );
@@ -357,7 +345,7 @@ pub fn spans(store: &Store, node_key: &PublicKey, ends: &[RunEnd]) -> Result<Rea
     }
     for (writer, run) in named {
         let mut read = WriterSpans::new(writer, run);
-        visit(store, writer, &mut |event| {
+        visit(store, writer, 0, &mut |event| {
             let (seq, marks) = marked(event);
             spans.take(&mut read, seq, &marks);
         })?;
@@ -370,9 +358,15 @@ pub fn spans(store: &Store, node_key: &PublicKey, ends: &[RunEnd]) -> Result<Rea
     })
 }
 
-/// Hands each event of `writer`'s log to `take`, in seq order.
-fn visit(store: &Store, writer: WriterId, take: &mut dyn FnMut(&Stored)) -> Result<(), StoreError> {
-    let mut read = 0;
+/// Hands each event of `writer`'s log after seq `after`, 0 for its
+/// start, to `take`, in seq order, a page at a time.
+fn visit(
+    store: &Store,
+    writer: WriterId,
+    after: u64,
+    take: &mut dyn FnMut(&Stored),
+) -> Result<(), StoreError> {
+    let mut read = after;
     loop {
         let events = store.events_after(writer, read, CHUNK)?;
         let Some(last) = events.last() else {
@@ -387,7 +381,9 @@ fn visit(store: &Store, writer: WriterId, take: &mut dyn FnMut(&Stored)) -> Resu
 const CHUNK: u32 = 256;
 
 /// The writers of this node's own runs, by writer id; a peer's is none
-/// (I8).
+/// (I8). The spans are derived from them, so they come from the seats and
+/// the key set, never from [`Store::ingested_runs`], which is no part of
+/// the record (I10).
 fn own_runs(store: &Store, node_key: &PublicKey) -> Result<Vec<WriterId>, StoreError> {
     let keys = KeySet::load(store, node_key)?;
 
@@ -410,27 +406,11 @@ fn marked(event: &Stored) -> (Seq, Marks) {
 }
 
 /// What the MCP server keeps of the record to record run ends, so each
-/// event is read once, a read asks the store only for the writers that
-/// gained, and only the runs a gain can end are looked at again.
+/// event of its harness sessions' runs is read once, no other run's is
+/// read, and only the runs a gain can end are looked at again.
 #[derive(Debug, Default)]
 pub struct Tracker {
     index: Index,
-    keys: Option<KeySet>,
-    /// The writers found to be of a run of this node's own, and the
-    /// device seats' writers: what a seat is never changes once it is one
-    /// of these.
-    own: BTreeSet<WriterId>,
-    devices: BTreeSet<WriterId>,
-    /// The writers seen to gain that are neither, so far: a seat or a
-    /// certificate record not yet read may still make one a run's of this
-    /// node, so they are asked again when a device seat gains (I10).
-    unsettled: BTreeSet<WriterId>,
-    /// The writers found to be of this node's own runs and not yet read.
-    unread_own: BTreeSet<WriterId>,
-    /// The writers left unread until their harness session is asked for.
-    parked: BTreeMap<String, BTreeSet<WriterId>>,
-    /// The store read up to, as [`Store::writers_since`] tells it.
-    cursor: u64,
     recorded: Option<Ends>,
     /// The recorded run ends that did not read, until taken.
     unread: usize,
@@ -441,141 +421,37 @@ pub struct Tracker {
 /// (NFR-01, NFR-05): never time, so a test can count it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cost {
-    /// Writers whose logs were asked for.
-    pub writers_read: usize,
     /// Events read from the logs of runs.
     pub events_read: usize,
-    /// Times the node's key set was loaded.
-    pub key_loads: usize,
     /// Runs looked at for an end.
     pub runs_weighed: usize,
 }
 
 impl Tracker {
-    /// Takes in what each writer of this node's own runs gained whose
-    /// lines name a harness session of `harness_sessions`, and what one
-    /// left unread for them holds. A peer's writer is never read (I8).
+    /// Takes in what each writer of the runs of `harness_sessions`
+    /// gained, and reads no other log; a read that fails part way keeps
+    /// what it took. The writers come from [`Store::ingested_runs`],
+    /// which ingest keeps before a writer's first event and which names
+    /// no peer's (I8): a run end is recorded, not derived, so they need
+    /// not come from the record, as those of [`own_runs`] must (I10).
     fn read(
         &mut self,
         store: &Store,
-        node_key: &PublicKey,
         harness_sessions: &BTreeSet<String>,
     ) -> Result<(), StoreError> {
-        let (grown, cursor) = store.writers_since(self.cursor)?;
-        self.classify(store, node_key, &grown)?;
-        let mut writers: BTreeSet<WriterId> =
-            grown.into_iter().filter(|w| self.own.contains(w)).collect();
-        writers.extend(&self.unread_own);
-        for session in harness_sessions {
-            writers.extend(self.parked.get(session).into_iter().flatten());
-        }
-        for writer in writers {
-            self.read_writer(store, writer, harness_sessions)?;
-        }
-        for session in harness_sessions {
-            self.parked.remove(session);
-        }
-        // Only now, so a failed read asks for the same writers again.
-        self.unread_own.clear();
-        self.cursor = cursor;
-
-        Ok(())
-    }
-
-    /// Finds out which writers of `grown`, and, once a device seat
-    /// gained, which of those still unsettled, are of this node's own
-    /// runs. The key set is loaded once, then only reads what its device
-    /// seat gained, unless a device seat is new.
-    fn classify(
-        &mut self,
-        store: &Store,
-        node_key: &PublicKey,
-        grown: &[WriterId],
-    ) -> Result<(), StoreError> {
-        let mut device_gained = grown.iter().any(|w| self.devices.contains(w));
-        let mut seats = Vec::new();
-        for writer in grown {
-            if self.own.contains(writer) || self.devices.contains(writer) {
+        for run in store.ingested_runs()? {
+            if !harness_sessions.contains(&run.harness_session) {
                 continue;
             }
-            let seat = store.seat(*writer)?;
-            device_gained |= seat.as_ref().is_some_and(is_device_seat);
-            seats.push((*writer, seat));
-        }
-        let new_device = seats
-            .iter()
-            .any(|(_, s)| s.as_ref().is_some_and(is_device_seat));
-        if device_gained {
-            for writer in self.unsettled.iter().filter(|w| !grown.contains(w)) {
-                seats.push((*writer, store.seat(*writer)?));
-            }
-        }
-        if seats.is_empty() {
-            return Ok(());
-        }
-        let keys = match self.keys.take() {
-            Some(mut keys) if !new_device => {
-                keys.refresh(store)?;
-                keys
-            }
-            _ => {
-                self.cost.key_loads += 1;
-                KeySet::load(store, node_key)?
-            }
-        };
-        for (writer, seat) in seats {
-            match seat {
-                Some(seat) if is_device_seat(&seat) => {
-                    self.devices.insert(writer);
-                }
-                Some(seat) if keys.is_own_run(&seat) => {
-                    self.own.insert(writer);
-                    self.unread_own.insert(writer);
-                }
-                _ => {
-                    self.unsettled.insert(writer);
-                    continue;
-                }
-            }
-            self.unsettled.remove(&writer);
-        }
-        self.keys = Some(keys);
-
-        Ok(())
-    }
-
-    fn read_writer(
-        &mut self,
-        store: &Store,
-        writer: WriterId,
-        harness_sessions: &BTreeSet<String>,
-    ) -> Result<(), StoreError> {
-        self.cost.writers_read += 1;
-        loop {
-            let log = self.index.writers.entry(writer).or_default();
-            if let Some(run) = log
-                .run
-                .as_ref()
-                .filter(|_| log.skipped(Some(harness_sessions)))
-            {
-                let session = run.harness_session.clone();
-                self.parked.entry(session).or_default().insert(writer);
-                return Ok(());
-            }
-            let events = store.events_after(writer, log.read, CHUNK)?;
-            if events.is_empty() {
-                return Ok(());
-            }
-            for event in &events {
+            let read = self.index.writers.get(&run.writer).map_or(0, |l| l.read);
+            visit(store, run.writer, read, &mut |event| {
                 let (seq, marks) = marked(event);
                 self.cost.events_read += 1;
-                self.index.take(writer, seq, marks);
-                let log = self.index.writers.entry(writer).or_default();
-                if log.skipped(Some(harness_sessions)) {
-                    break;
-                }
-            }
+                self.index.take(run.writer, seq, marks);
+            })?;
         }
+
+        Ok(())
     }
 
     /// What the tracker has done so far.
@@ -605,7 +481,7 @@ impl Tracker {
         entropy: &mut dyn Entropy,
     ) -> Result<usize, IngestError> {
         let device = node.device_writer();
-        self.read(store, &node.device().public(), harness_sessions)?;
+        self.read(store, harness_sessions)?;
         let held = match self.recorded.take() {
             Some(held) => held,
             None => {
@@ -617,7 +493,7 @@ impl Tracker {
             }
         };
         let held = self.recorded.insert(held);
-        let (ends, weighed) = self.index.due(Some(harness_sessions), held);
+        let (ends, weighed) = self.index.due(harness_sessions, held);
         self.cost.runs_weighed += weighed;
         // The store appends a hundred events to a transaction, so each
         // hundred is taken as recorded once it is in.

@@ -1,119 +1,68 @@
 //! Run ends as the [`Tracker`] records them, in a store.
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use administration::home::Home;
 use administration::node::Node;
 use key::KeyError;
 use key::random::{Entropy, OsEntropy};
-use key::signing::SeatKey;
-use serde_json::json;
+use redaction::Redactor;
+use serde_json::{Value, json};
 use store::{NewEvent, Store, StoreError};
 
 use super::*;
 use crate::event_marks::{Answer, Turn};
+use crate::live::{RunSeats, ingest_live};
 use crate::spans::Start;
 use crate::spans::tests::log;
 
-#[test]
-fn a_run_end_whose_key_cannot_be_drawn_is_not_recorded() {
-    struct Dry;
-    impl Entropy for Dry {
-        fn fill(&mut self, _: &mut [u8]) -> Result<(), KeyError> {
-            Err(KeyError::Entropy("dry".to_owned()))
-        }
-    }
-    let mut held = Held::reported();
-    let mut tracker = Tracker::default();
-
-    let failed = held.record(&mut tracker, "s", &mut Dry);
-
-    assert!(
-        matches!(&failed, Err(IngestError::Key(KeyError::Entropy(why))) if why == "dry"),
-        "{failed:?}"
-    );
-    assert_eq!(held.ends(), []);
-    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
-}
-
-/// The transcript line making the `Agent` calls `ids`.
-fn agent_calls(ids: &[&str]) -> serde_json::Value {
+/// The transcript line of `session` making the `Agent` calls `ids`.
+fn agent_calls(session: &str, ids: &[&str]) -> Value {
     let calls: Vec<_> = ids
         .iter()
         .map(|id| json!({"type": "tool_use", "id": id, "name": "Agent"}))
         .collect();
-    json!({"type": "assistant", "sessionId": "s", "message": {"content": calls}})
+    json!({"type": "assistant", "sessionId": session, "message": {"content": calls}})
 }
 
-/// A node whose store holds `subagents` foreground subagents' reports.
-fn many_reported(subagents: usize) -> Held {
-    let held = Held::new();
-    let projects = held._dir.path().join("s");
-    std::fs::create_dir_all(projects.join("subagents")).unwrap();
-    let redactor = redaction::Redactor::new(&[]).unwrap().0;
-    let ids: Vec<String> = (0..subagents).map(|n| format!("c{n}")).collect();
-    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-    let mut reports = format!("{}\n", agent_calls(&ids));
-    let mut paths = Vec::new();
-    for n in 0..subagents {
-        let report = json!({"type": "user", "sessionId": "s",
-            "toolUseResult": {"status": "completed", "agentId": format!("a{n}")},
-            "message": {"content": [{"type": "tool_result", "tool_use_id": format!("c{n}")}]}});
-        reports.push_str(&format!("{report}\n"));
-        let child = json!({"type": "assistant", "sessionId": "s", "agentId": format!("a{n}"),
-            "message": {"content": []}});
-        let path = projects.join(format!("subagents/agent-a{n}.jsonl"));
-        std::fs::write(&path, format!("{child}\n")).unwrap();
-        paths.push(path);
+/// The report, in the transcript of `session`, that the call `call` got
+/// of the subagent `agent`.
+fn report(session: &str, call: &str, agent: &str) -> Value {
+    json!({"type": "user", "sessionId": session,
+        "toolUseResult": {"status": "completed", "agentId": agent},
+        "message": {"content": [{"type": "tool_result", "tool_use_id": call}]}})
+}
+
+/// A reply of the subagent `agent` of `session`, or of its main agent.
+fn reply(session: &str, agent: Option<&str>) -> Value {
+    json!({"type": "assistant", "sessionId": session, "agentId": agent,
+        "message": {"content": []}})
+}
+
+/// A structural event of `kind` holding `content`.
+fn event(kind: EventKind, content: Value) -> NewEvent {
+    NewEvent {
+        kind,
+        provenance: Provenance::Structural,
+        content,
+        commitment_key: CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
     }
-    let main = held._dir.path().join("s.jsonl");
-    std::fs::write(&main, reports).unwrap();
-    paths.push(main);
-    for path in &paths {
-        crate::ingest_path(&held.home, path, &redactor, &mut OsEntropy).unwrap();
-    }
-    held
 }
 
-#[test]
-fn run_ends_a_store_refuses_are_not_taken_as_recorded() {
-    let mut held = many_reported(150);
-    let store = rusqlite::Connection::open(held.home.store()).unwrap();
-    // The append fails part way: after the first hundred are in.
-    store
-        .execute_batch(
-            "CREATE TRIGGER refuse BEFORE INSERT ON events WHEN NEW.kind = 'run_end' \
-             AND (SELECT count(*) FROM events WHERE kind = 'run_end') >= 100 \
-             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
-        )
-        .unwrap();
-    let mut tracker = Tracker::default();
-
-    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
-
-    assert!(matches!(failed, Err(IngestError::Store(_))), "{failed:?}");
-    assert_eq!(held.ends().len(), 100);
-    store.execute_batch("DROP TRIGGER refuse").unwrap();
-    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 50);
-    let closed: BTreeSet<Address> = held.ends().iter().map(|e| e.last).collect();
-    assert_eq!((held.ends().len(), closed.len()), (150, 150));
-}
-
-#[test]
-fn a_resumed_harness_session_is_not_ended() {
-    let logs = [
-        log(1, vec![line(None, 1), observed(false)]),
-        log(2, vec![observed(true), line(None, 2)]),
-        log(3, vec![observed(false)]),
-    ];
-
-    assert_eq!(due(&logs, &[]), []);
+/// The event of the transcript line `line`, whose number is `number`.
+fn line_event(number: u64, line: &Value) -> NewEvent {
+    event(
+        EventKind::TranscriptLine,
+        json!({"line": number, "text": line.to_string()}),
+    )
 }
 
 /// A node in its own home, whose store holds nothing but what it is
 /// given.
 struct Held {
-    _dir: testkit::TempDir,
+    dir: testkit::TempDir,
     home: Home,
     store: Store,
     node: Node,
@@ -127,7 +76,7 @@ impl Held {
         let mut store = Store::open(&home.store()).unwrap();
         let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
         Self {
-            _dir: dir,
+            dir,
             home,
             store,
             node,
@@ -138,23 +87,61 @@ impl Held {
     /// subagent reported.
     fn reported() -> Self {
         let held = Self::new();
-        let projects = held._dir.path().join("s");
-        std::fs::create_dir_all(projects.join("subagents")).unwrap();
-        let report = json!({"type": "user", "sessionId": "s",
-            "toolUseResult": {"status": "completed", "agentId": "a"},
-            "message": {"content": [{"type": "tool_result", "tool_use_id": "c"}]}});
-        let child = json!({"type": "assistant", "sessionId": "s", "agentId": "a",
-            "message": {"content": []}});
-        let call = agent_calls(&["c"]);
-        let main = held._dir.path().join("s.jsonl");
-        let sub = projects.join("subagents/agent-a.jsonl");
-        std::fs::write(&main, format!("{call}\n{report}\n")).unwrap();
-        std::fs::write(&sub, format!("{child}\n")).unwrap();
-        let redactor = redaction::Redactor::new(&[]).unwrap().0;
-        for path in [&main, &sub] {
-            crate::ingest_path(&held.home, path, &redactor, &mut OsEntropy).unwrap();
-        }
+        held.ingest_reported("s");
+
         held
+    }
+
+    /// Ingests the harness session `session`, whose foreground subagent
+    /// `a` reported, two lines of its main run and one of the
+    /// subagent's; the main run's writer.
+    fn ingest_reported(&self, session: &str) -> WriterId {
+        let lines = [agent_calls(session, &["c"]), report(session, "c", "a")];
+        let main = self.ingest(&format!("{session}.jsonl"), &lines);
+        let child = format!("{session}/subagents/agent-a.jsonl");
+        self.ingest(&child, &[reply(session, Some("a"))]);
+
+        main
+    }
+
+    /// Ingests the transcript at `path`, which holds `lines`, as `parinn
+    /// ingest` does; its own run's writer.
+    fn ingest(&self, path: &str, lines: &[Value]) -> WriterId {
+        let path = self.write(path, lines);
+        let redactor = Redactor::new(&[]).unwrap().0;
+        let ingested = crate::ingest_path(&self.home, &path, &redactor, &mut OsEntropy);
+
+        ingested.unwrap().writer
+    }
+
+    /// Ingests what the transcript at `path` gained, which now holds
+    /// `lines`, as an MCP server holding `seats` does; its own run's
+    /// writer.
+    fn ingest_live(&self, path: &str, lines: &[Value], seats: &mut RunSeats) -> WriterId {
+        let path = self.write(path, lines);
+        let redactor = Redactor::new(&[]).unwrap().0;
+        let inputs = crate::Inputs::default();
+        let gained = ingest_live(
+            &self.home,
+            &path,
+            &redactor,
+            &inputs,
+            seats,
+            None,
+            &mut OsEntropy,
+        );
+
+        gained.unwrap().unwrap().writer
+    }
+
+    /// Writes the transcript at `path`, holding `lines`; where it lies.
+    fn write(&self, path: &str, lines: &[Value]) -> PathBuf {
+        let path = self.dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        std::fs::write(&path, text).unwrap();
+
+        path
     }
 
     fn record(
@@ -171,6 +158,10 @@ impl Held {
         recorded(&self.store, self.node.device_writer())
             .unwrap()
             .ends
+    }
+
+    fn spans(&self) -> Result<Read, StoreError> {
+        spans(&self.store, &self.node.device().public(), &self.ends())
     }
 
     fn logs(&self) -> Vec<Log> {
@@ -201,6 +192,36 @@ impl Held {
             }
         }
     }
+
+    /// Runs `sql` on the store's database, past the store.
+    fn sql(&self, sql: &str) {
+        rusqlite::Connection::open(self.home.store())
+            .unwrap()
+            .execute_batch(sql)
+            .unwrap();
+    }
+}
+
+/// A node whose store holds `subagents` foreground subagents' reports.
+fn many_reported(subagents: usize) -> Held {
+    let held = Held::new();
+    let calls: Vec<String> = (0..subagents).map(|n| format!("c{n}")).collect();
+    let made: Vec<&str> = calls.iter().map(String::as_str).collect();
+    let mut lines = vec![agent_calls("s", &made)];
+    for (n, call) in calls.iter().enumerate() {
+        let agent = format!("a{n}");
+        lines.push(report("s", call, &agent));
+        let child = format!("s/subagents/agent-{agent}.jsonl");
+        held.ingest(&child, &[reply("s", Some(&agent))]);
+    }
+    held.ingest("s.jsonl", &lines);
+
+    held
+}
+
+/// Whether `done` failed for a row of the store that does not read.
+fn corrupt(done: &Result<usize, IngestError>) -> bool {
+    matches!(done, Err(IngestError::Store(StoreError::Corrupt { .. })))
 }
 
 #[test]
@@ -238,35 +259,18 @@ fn the_tracker_records_each_run_end_once_for_the_harness_sessions_asked_for() {
 }
 
 #[test]
-fn a_log_that_does_not_read_fails_the_spans_and_the_record_of_run_ends() {
+fn recording_one_harness_session_s_run_ends_reads_none_of_another_s_events() {
     let mut held = Held::reported();
-    let key = held.node.device().public();
-    let store = rusqlite::Connection::open(held.home.store()).unwrap();
-    let spoil = |sql: &str| {
-        let sql = format!("UPDATE events SET provenance = {sql} WHERE kind = 'transcript_line'");
-        store.execute(&sql, []).unwrap();
-    };
-    spoil("provenance || '?'");
+    held.ingest_reported("t");
     let mut tracker = Tracker::default();
 
-    let listed = spans(&held.store, &key, &[]);
-    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+    let count = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
 
-    assert!(
-        matches!(listed, Err(StoreError::Corrupt { .. })),
-        "{listed:?}"
-    );
-    assert!(
-        matches!(failed, Err(IngestError::Store(StoreError::Corrupt { .. }))),
-        "{failed:?}"
-    );
-    // The failed read asks for the same writers again.
-    spoil("rtrim(provenance, '?')");
-    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
+    assert_eq!((count, tracker.cost().events_read), (1, 3));
 }
 
 #[test]
-fn a_tracker_reads_on_once_a_writer_s_harness_session_is_asked_for() {
+fn a_harness_session_asked_for_later_is_read_then() {
     let mut held = Held::reported();
     let mut tracker = Tracker::default();
 
@@ -277,27 +281,69 @@ fn a_tracker_reads_on_once_a_writer_s_harness_session_is_asked_for() {
 }
 
 #[test]
-fn a_writer_keeps_its_harness_session_past_an_event_that_names_no_run() {
-    let mut held = Held::reported();
-    let writer = held.logs()[0].writer;
-    let observed = NewEvent {
-        kind: EventKind::HookObservation,
-        provenance: Provenance::Structural,
-        content: json!({"hook": "SessionEnd", "harness_session": "s"}),
-        commitment_key: CommitmentKey::from_bytes([1; 32]),
-        transcript_timestamp: None,
-    };
-    held.store.append(writer, &[observed]).unwrap();
+fn a_harness_session_not_asked_for_is_not_ended_from_part_of_its_logs() {
+    // The writer of `s` goes on into `t`, then observes an end; `t`'s own
+    // transcript goes on past that line, so `t` has not ended.
+    let mut held = Held::new();
+    let writer = held.ingest("s.jsonl", &[reply("s", None), reply("t", None)]);
+    let end = json!({"hook": "SessionEnd", "harness_session": "t"});
+    held.store
+        .append(writer, &[event(EventKind::HookObservation, end)])
+        .unwrap();
+    held.ingest("t.jsonl", &vec![reply("t", None); 3]);
     let mut tracker = Tracker::default();
-    let asked = BTreeSet::from(["s".to_owned()]);
-    let other = BTreeSet::from(["other".to_owned()]);
 
-    let key = held.node.device().public();
-    tracker.read(&held.store, &key, &asked).unwrap();
+    let part = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    let both = BTreeSet::from(["s", "t"].map(str::to_owned));
+    let whole = tracker
+        .record(&mut held.store, &held.node, &both, &mut OsEntropy)
+        .unwrap();
 
-    let log = &tracker.index.writers[&writer];
-    assert!(!log.skipped(Some(&asked)));
-    assert!(log.skipped(Some(&other)));
+    assert_eq!((part, whole), (0, 0), "{:?}", held.ends());
+}
+
+#[test]
+fn a_run_seat_ingest_starts_later_is_read() {
+    let mut held = Held::reported();
+    let mut tracker = Tracker::default();
+    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+    let first = tracker.cost();
+
+    // An MCP server goes on with the main run in a run seat of its own,
+    // and starts one for a second subagent.
+    let mut seats = RunSeats::default();
+    let lines = [
+        agent_calls("s", &["c"]),
+        report("s", "c", "a"),
+        agent_calls("s", &["d"]),
+        report("s", "d", "b"),
+    ];
+    let main = held.ingest_live("s.jsonl", &lines, &mut seats);
+    let child = "s/subagents/agent-b.jsonl";
+    let child = held.ingest_live(child, &[reply("s", Some("b"))], &mut seats);
+    let count = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    assert_eq!(count, 1);
+    assert_eq!(tracker.cost().events_read, first.events_read + 3);
+    let end = held.ends()[1];
+    let ended_by = end.ended_by.map(|line| line.writer);
+    assert_eq!((end.last.writer, ended_by), (child, Some(main)));
+}
+
+#[test]
+fn a_peer_s_runs_and_run_ends_are_no_part_of_this_node_s() {
+    let mut peer = Held::reported();
+    peer.record(&mut Tracker::default(), "s", &mut OsEntropy)
+        .unwrap();
+    let mut held = Held::new();
+    held.take(&peer);
+    let mut tracker = Tracker::default();
+
+    let count = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    assert_eq!((count, tracker.cost()), (0, Cost::default()));
+    assert_eq!(held.ends(), []);
+    assert_eq!(held.logs(), []);
 }
 
 #[test]
@@ -311,25 +357,217 @@ fn a_poll_costs_what_it_gained_not_what_the_record_holds() {
     assert_eq!(tracker.cost(), first, "nothing gained, nothing done");
 
     let writer = held.logs()[0].writer;
-    let plain = NewEvent {
-        kind: EventKind::TranscriptLine,
-        provenance: Provenance::Structural,
-        content: json!({"line": 9, "text": "{}"}),
-        commitment_key: CommitmentKey::from_bytes([1; 32]),
-        transcript_timestamp: None,
-    };
-    held.store.append(writer, &[plain]).unwrap();
+    let gained = line_event(9, &json!({}));
+    held.store.append(writer, &[gained]).unwrap();
     held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
 
     let after = tracker.cost();
     assert_eq!(after.events_read, first.events_read + 1);
-    assert_eq!(after.key_loads, first.key_loads);
-    assert_eq!(
-        after.writers_read,
-        first.writers_read + 1,
-        "one writer grew"
-    );
     assert_eq!(after.runs_weighed, first.runs_weighed + 1);
+}
+
+#[test]
+fn a_read_that_fails_part_way_goes_on_from_what_it_took() {
+    let mut held = Held::new();
+    let main = held.ingest_reported("s");
+    let more: Vec<NewEvent> = (3..=300)
+        .map(|n| line_event(n, &reply("s", None)))
+        .collect();
+    held.store.append(main, &more).unwrap();
+    held.sql("UPDATE events SET provenance = provenance || '?' WHERE seq = 300");
+    let mut tracker = Tracker::default();
+
+    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+
+    assert!(corrupt(&failed), "{failed:?}");
+    assert_eq!(tracker.cost().events_read, 256, "its first page");
+    held.sql("UPDATE events SET provenance = rtrim(provenance, '?') WHERE seq = 300");
+    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
+    assert_eq!(tracker.cost().events_read, 301, "each event once");
+}
+
+#[test]
+fn a_log_that_does_not_read_fails_the_spans_and_the_record_of_run_ends() {
+    let mut held = Held::reported();
+    held.sql("UPDATE events SET provenance = provenance || '?' WHERE kind = 'transcript_line'");
+    let mut tracker = Tracker::default();
+
+    let listed = held.spans();
+    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+
+    assert!(
+        matches!(listed, Err(StoreError::Corrupt { .. })),
+        "{listed:?}"
+    );
+    assert!(corrupt(&failed), "{failed:?}");
+    held.sql("UPDATE events SET provenance = rtrim(provenance, '?')");
+    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
+}
+
+#[test]
+fn a_store_that_cannot_list_its_runs_fails_the_record_until_it_can() {
+    let mut held = Held::reported();
+    held.sql("UPDATE ingested_runs SET writer = writer || '?'");
+    let mut tracker = Tracker::default();
+
+    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+
+    assert!(corrupt(&failed), "{failed:?}");
+    held.sql("UPDATE ingested_runs SET writer = rtrim(writer, '?')");
+    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
+}
+
+#[test]
+fn run_ends_that_do_not_read_from_the_device_seat_fail_the_record_until_they_do() {
+    let mut held = Held::reported();
+    let device = held.node.device_writer();
+    let unread = event(EventKind::RunEnd, json!({}));
+    held.store.append(device, &[unread]).unwrap();
+    held.sql("UPDATE events SET provenance = provenance || '?' WHERE kind = 'run_end'");
+    let mut tracker = Tracker::default();
+
+    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+
+    assert!(corrupt(&failed), "{failed:?}");
+    held.sql("UPDATE events SET provenance = rtrim(provenance, '?')");
+    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
+}
+
+#[test]
+fn a_run_end_whose_key_cannot_be_drawn_is_not_recorded() {
+    struct Dry;
+    impl Entropy for Dry {
+        fn fill(&mut self, _: &mut [u8]) -> Result<(), KeyError> {
+            Err(KeyError::Entropy("dry".to_owned()))
+        }
+    }
+    let mut held = Held::reported();
+    let mut tracker = Tracker::default();
+
+    let failed = held.record(&mut tracker, "s", &mut Dry);
+
+    assert!(
+        matches!(&failed, Err(IngestError::Key(KeyError::Entropy(why))) if why == "dry"),
+        "{failed:?}"
+    );
+    assert_eq!(held.ends(), []);
+    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
+}
+
+#[test]
+fn run_ends_a_store_refuses_are_not_taken_as_recorded() {
+    let mut held = many_reported(150);
+    // The append fails part way: after the first hundred are in.
+    held.sql(
+        "CREATE TRIGGER refuse BEFORE INSERT ON events WHEN NEW.kind = 'run_end' \
+         AND (SELECT count(*) FROM events WHERE kind = 'run_end') >= 100 \
+         BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+    );
+    let mut tracker = Tracker::default();
+
+    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
+
+    assert!(matches!(failed, Err(IngestError::Store(_))), "{failed:?}");
+    assert_eq!(held.ends().len(), 100);
+    held.sql("DROP TRIGGER refuse");
+    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 50);
+    let closed: BTreeSet<Address> = held.ends().iter().map(|e| e.last).collect();
+    assert_eq!((held.ends().len(), closed.len()), (150, 150));
+}
+
+#[test]
+fn a_recorded_run_end_that_does_not_read_is_counted_once() {
+    let mut held = Held::reported();
+    let device = held.node.device_writer();
+    let unread = event(EventKind::RunEnd, json!({"cause": "background_end"}));
+    held.store.append(device, &[unread]).unwrap();
+    let mut tracker = Tracker::default();
+
+    let count = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
+
+    assert_eq!(count, 1);
+    assert_eq!(recorded(&held.store, device).unwrap().unread, 1);
+    assert_eq!((tracker.take_unread(), tracker.take_unread()), (1, 0));
+}
+
+#[test]
+fn a_device_seat_whose_log_does_not_read_fails_the_read_of_run_ends() {
+    let held = Held::new();
+    held.sql("UPDATE events SET provenance = 'x'");
+
+    let read = recorded(&held.store, held.node.device_writer());
+
+    assert!(matches!(read, Err(StoreError::Corrupt { .. })), "{read:?}");
+}
+
+#[test]
+fn spans_read_page_by_page_are_those_of_the_whole_logs() {
+    let mut held = Held::new();
+    let main = held.ingest_reported("s");
+    let compaction = json!({"sessionId": "s", "type": "system", "subtype": "compact_boundary"});
+    let lines: Vec<NewEvent> = (3..600).map(|n| line_event(n, &compaction)).collect();
+    held.store.append(main, &lines).unwrap();
+    held.record(&mut Tracker::default(), "s", &mut OsEntropy)
+        .unwrap();
+
+    let read = held.spans().unwrap();
+
+    assert_eq!(read.spans.len(), 600);
+    assert_eq!(read.spans, crate::spans::derive(&held.logs(), &held.ends()));
+    assert_eq!(read.purged, 0);
+}
+
+#[test]
+fn spans_rest_on_the_record_alone_not_on_the_runs_ingest_keeps() {
+    let held = Held::reported();
+    let kept = held.spans().unwrap();
+    assert_eq!(kept.spans.len(), 3);
+
+    held.sql("DELETE FROM ingested_runs");
+
+    assert_eq!(held.spans().unwrap(), kept);
+}
+
+#[test]
+fn a_store_that_cannot_list_its_seats_fails_the_spans() {
+    let held = Held::reported();
+    held.sql("UPDATE seats SET certificate = 'x'");
+
+    assert!(held.spans().is_err());
+}
+
+#[test]
+fn a_stored_typed_line_starts_a_user_turn_only_as_its_provenance_says() {
+    let line = json!({"type": "user", "sessionId": "s", "promptSource": "sdk",
+        "message": {"content": "hi"}});
+    for (provenance, turn) in [
+        (Provenance::User, Turn::User),
+        (Provenance::HarnessText, Turn::Typed),
+    ] {
+        let mut held = Held::new();
+        let main = held.ingest_reported("s");
+        let typed = NewEvent {
+            provenance,
+            ..line_event(3, &line)
+        };
+        held.store.append(main, &[typed]).unwrap();
+
+        let logs = held.logs();
+
+        let log = logs.iter().find(|l| l.writer == main).unwrap();
+        assert_eq!(log.events.last().unwrap().1.turn, Some(turn));
+    }
+}
+
+#[test]
+fn a_resumed_harness_session_is_not_ended() {
+    let logs = [
+        log(1, vec![line(None, 1), observed(false)]),
+        log(2, vec![observed(true), line(None, 2)]),
+        log(3, vec![observed(false)]),
+    ];
+
+    assert_eq!(due(&logs, &[]), []);
 }
 
 #[test]
@@ -365,110 +603,6 @@ fn what_a_line_before_the_first_naming_one_says_is_of_the_run_it_names() {
 }
 
 #[test]
-fn spans_read_page_by_page_are_those_of_the_whole_logs() {
-    let mut held = Held::reported();
-    let writer = held.logs()[0].writer;
-    let lines: Vec<NewEvent> = (2..600)
-        .map(|n| NewEvent {
-            kind: EventKind::TranscriptLine,
-            provenance: Provenance::Structural,
-            content: json!({"line": n, "text": r#"{"sessionId":"s","type":"system","subtype":"compact_boundary"}"#}),
-            commitment_key: CommitmentKey::from_bytes([1; 32]),
-            transcript_timestamp: None,
-        })
-        .collect();
-    held.store.append(writer, &lines).unwrap();
-    held.record(&mut Tracker::default(), "s", &mut OsEntropy)
-        .unwrap();
-    let key = held.node.device().public();
-    let ends = held.ends();
-
-    let spans = spans(&held.store, &key, &ends).unwrap();
-
-    assert!(spans.spans.len() > 500, "{}", spans.spans.len());
-    assert_eq!(spans.spans, crate::spans::derive(&held.logs(), &ends));
-    assert_eq!(spans.purged, 0);
-}
-
-#[test]
-fn a_new_run_seat_s_log_is_read_without_loading_the_key_set_again() {
-    let mut held = Held::reported();
-    let mut tracker = Tracker::default();
-    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
-    let first = tracker.cost();
-
-    let key = SeatKey::mint(&mut OsEntropy).unwrap();
-    let seat = held
-        .node
-        .certify_run_seat(&mut held.store, &key, &mut OsEntropy)
-        .unwrap();
-    let line = NewEvent {
-        kind: EventKind::TranscriptLine,
-        provenance: Provenance::Structural,
-        content: json!({"line": 1, "text": "{\"sessionId\":\"s\"}"}),
-        commitment_key: CommitmentKey::from_bytes([1; 32]),
-        transcript_timestamp: None,
-    };
-    held.store.append(seat.writer, &[line]).unwrap();
-    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
-
-    assert_eq!(tracker.cost().key_loads, first.key_loads);
-    assert_eq!(tracker.cost().events_read, first.events_read + 1);
-}
-
-#[test]
-fn a_new_device_seat_has_the_key_set_loaded_again() {
-    let mut held = Held::reported();
-    let mut tracker = Tracker::default();
-    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
-    let first = tracker.cost();
-
-    held.take(&Held::new());
-    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
-
-    assert_eq!(tracker.cost().key_loads, first.key_loads + 1);
-    assert_eq!(tracker.cost().events_read, first.events_read);
-}
-
-#[test]
-fn a_recorded_run_end_that_does_not_read_is_counted_once() {
-    let mut held = Held::reported();
-    let unread = NewEvent {
-        kind: EventKind::RunEnd,
-        provenance: Provenance::Structural,
-        content: json!({"cause": "background_end"}),
-        commitment_key: CommitmentKey::from_bytes([1; 32]),
-        transcript_timestamp: None,
-    };
-    let device = held.node.device_writer();
-    held.store.append(device, &[unread]).unwrap();
-    let mut tracker = Tracker::default();
-
-    let count = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
-
-    assert_eq!(count, 1);
-    assert_eq!(recorded(&held.store, device).unwrap().unread, 1);
-    assert_eq!((tracker.take_unread(), tracker.take_unread()), (1, 0));
-}
-
-#[test]
-fn a_peer_s_runs_and_run_ends_are_no_part_of_this_node_s() {
-    let mut peer = Held::reported();
-    peer.record(&mut Tracker::default(), "s", &mut OsEntropy)
-        .unwrap();
-    let mut held = Held::new();
-    held.take(&peer);
-
-    let count = held
-        .record(&mut Tracker::default(), "s", &mut OsEntropy)
-        .unwrap();
-
-    assert_eq!(count, 0);
-    assert_eq!(held.ends(), []);
-    assert_eq!(held.logs(), []);
-}
-
-#[test]
 fn a_run_that_reports_itself_is_looked_at_once() {
     let own = made(Marks {
         answer: Some(Answer::Started {
@@ -484,195 +618,4 @@ fn a_run_that_reports_itself_is_looked_at_once() {
 
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].cause, Cause::BackgroundEnd);
-}
-
-#[test]
-fn a_device_seat_whose_log_does_not_read_fails_the_read_of_run_ends() {
-    let dir = testkit::TempDir::new().unwrap();
-    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
-    home.create().unwrap();
-    let mut store = Store::open(&home.store()).unwrap();
-    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
-    rusqlite::Connection::open(home.store())
-        .unwrap()
-        .execute("UPDATE events SET provenance = 'x'", [])
-        .unwrap();
-
-    assert!(matches!(
-        recorded(&store, node.device_writer()),
-        Err(StoreError::Corrupt { .. })
-    ));
-}
-
-#[test]
-fn a_stored_typed_line_starts_a_user_turn_only_as_its_provenance_says() {
-    let line = json!({"type": "user", "sessionId": "s", "promptSource": "sdk",
-        "message": {"content": "hi"}});
-    let content = json!({"line": 1, "text": line.to_string()});
-    for (provenance, turn) in [
-        (Provenance::User, Turn::User),
-        (Provenance::HarnessText, Turn::Typed),
-    ] {
-        let mut held = Held::reported();
-        let writer = held.logs()[0].writer;
-        let event = NewEvent {
-            kind: EventKind::TranscriptLine,
-            provenance,
-            content: content.clone(),
-            commitment_key: CommitmentKey::from_bytes([1; 32]),
-            transcript_timestamp: None,
-        };
-        held.store.append(writer, &[event]).unwrap();
-
-        let log = held
-            .logs()
-            .into_iter()
-            .find(|l| l.writer == writer)
-            .unwrap();
-
-        assert_eq!(log.events.last().unwrap().1.turn, Some(turn));
-    }
-}
-
-/// Runs `sql` on the store of `held`.
-fn spoil(held: &Held, sql: &str) {
-    rusqlite::Connection::open(held.home.store())
-        .unwrap()
-        .execute(sql, [])
-        .unwrap();
-}
-
-/// A run end that does not read, appended to the device seat of `held`.
-fn append_end(held: &mut Held) {
-    let end = NewEvent {
-        kind: EventKind::RunEnd,
-        provenance: Provenance::Structural,
-        content: json!({}),
-        commitment_key: CommitmentKey::from_bytes([1; 32]),
-        transcript_timestamp: None,
-    };
-    let device = held.node.device_writer();
-    held.store.append(device, &[end]).unwrap();
-}
-
-#[test]
-fn run_ends_that_do_not_read_from_the_device_seat_fail_the_record() {
-    let mut held = Held::reported();
-    append_end(&mut held);
-    let mut tracker = Tracker::default();
-    let key = held.node.device().public();
-    let asked = BTreeSet::from(["s".to_owned()]);
-    tracker.read(&held.store, &key, &asked).unwrap();
-    spoil(
-        &held,
-        "UPDATE events SET provenance = 'x' WHERE kind = 'run_end'",
-    );
-
-    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
-
-    assert!(
-        matches!(failed, Err(IngestError::Store(StoreError::Corrupt { .. }))),
-        "{failed:?}"
-    );
-}
-
-#[test]
-fn a_store_that_cannot_list_its_seats_or_writers_fails_the_spans_and_the_record() {
-    for sql in [
-        "UPDATE seats SET certificate = 'x'",
-        "UPDATE events SET writer = 'x' WHERE rowid = (SELECT max(rowid) FROM events)",
-    ] {
-        let mut held = Held::reported();
-        let key = held.node.device().public();
-        spoil(&held, sql);
-        let mut tracker = Tracker::default();
-
-        let failed = held.record(&mut tracker, "s", &mut OsEntropy);
-
-        assert!(
-            matches!(failed, Err(IngestError::Store(_))),
-            "{sql}: {failed:?}"
-        );
-        if sql.contains("seats") {
-            assert!(spans(&held.store, &key, &[]).is_err(), "{sql}");
-        }
-    }
-}
-
-#[test]
-fn a_device_seat_that_does_not_read_on_fails_the_key_set_s_refresh() {
-    let mut held = Held::reported();
-    let mut tracker = Tracker::default();
-    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
-    let key = SeatKey::mint(&mut OsEntropy).unwrap();
-    let seat = held
-        .node
-        .certify_run_seat(&mut held.store, &key, &mut OsEntropy)
-        .unwrap();
-    let line = NewEvent {
-        kind: EventKind::TranscriptLine,
-        provenance: Provenance::Structural,
-        content: json!({"line": 1, "text": "{}"}),
-        commitment_key: CommitmentKey::from_bytes([1; 32]),
-        transcript_timestamp: None,
-    };
-    held.store.append(seat.writer, &[line]).unwrap();
-    append_end(&mut held);
-    spoil(
-        &held,
-        "UPDATE events SET provenance = 'x' WHERE kind = 'run_end'",
-    );
-
-    let failed = held.record(&mut tracker, "s", &mut OsEntropy);
-
-    assert!(
-        matches!(failed, Err(IngestError::Store(StoreError::Corrupt { .. }))),
-        "{failed:?}"
-    );
-    // The key set is loaded again once the log reads.
-    spoil(&held, "DELETE FROM events WHERE provenance = 'x'");
-    assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 0);
-}
-
-#[test]
-fn a_writer_read_before_its_seat_is_certified_is_read_once_it_is() {
-    let mut held = Held::reported();
-    let key = SeatKey::mint(&mut OsEntropy).unwrap();
-    let writer = WriterId::derive(key.public().as_bytes());
-    let line = NewEvent {
-        kind: EventKind::TranscriptLine,
-        provenance: Provenance::Structural,
-        content: json!({"line": 1, "text": "{\"sessionId\":\"s\"}"}),
-        commitment_key: CommitmentKey::from_bytes([1; 32]),
-        transcript_timestamp: None,
-    };
-    held.store.append(writer, &[line]).unwrap();
-    let mut tracker = Tracker::default();
-    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
-    let first = tracker.cost();
-
-    held.node
-        .certify_run_seat(&mut held.store, &key, &mut OsEntropy)
-        .unwrap();
-    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
-
-    // Its certificate is in the device seat, which gained; the writer
-    // itself gained nothing since.
-    assert_eq!(tracker.cost().events_read, first.events_read + 1);
-}
-
-#[test]
-fn a_writer_of_no_run_of_this_node_is_not_looked_up_until_something_gains() {
-    let mut peer = Held::reported();
-    peer.record(&mut Tracker::default(), "s", &mut OsEntropy)
-        .unwrap();
-    let mut held = Held::new();
-    held.take(&peer);
-    let mut tracker = Tracker::default();
-    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
-    let first = tracker.cost();
-
-    held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
-
-    assert_eq!(tracker.cost(), first);
 }

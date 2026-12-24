@@ -213,8 +213,8 @@ impl Capture {
         };
         running.bind();
         // Run ends wait for the first poll after the server answers: the
-        // first record reads what the record already holds, which must
-        // not delay the first answer (I9).
+        // first record reads what the record already holds of its harness
+        // sessions' runs, which must not delay the first answer (I9).
         running.read_transcripts();
 
         running
