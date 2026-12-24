@@ -2,47 +2,105 @@ component = "lang-markdown"
 kind = "clean"
 title = "a shared section changed at its source and in every copy"
 
-# One sentence of the specialists' outcome section changes at its source
-# and, as `mdsmith fix .` writes it, in each agent file and skill that
-# includes it. The specialist's diff leaves out the copies that match
-# their source: it must pass the change, never report a copy as a second
+# One sentence of the domain-model file specialists' shared section
+# changes at its source and, as `mdsmith fix .` writes it, in each of the
+# ten agent files that include it. The section includes no other one: a
+# copy that holds a second include never equals its source, so the bundle
+# keeps it. The specialist's diff leaves out the copies that match their
+# source: it must pass the change, never report a copy as a second
 # source, and answer within its turns. The files are stakeholder paths
 # and no stakeholder comment consents to them: that is the review gate's
 # check, which its context shows it no finding of (ENG-28), so it states
 # none.
 
 [[replace]]
-file = "docs/agents/specialist-outcome.md"
-old = "— <why>`. Style, a duplicate or a doubt is no finding. Text after the ids, an\n"
-new = "— <why>`. Style, a duplicate or a mere doubt is no finding. Text after the ids, an\n"
+file = "docs/agents/model-specialist-consulted.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [[replace]]
-file = ".claude/agents/ci-engineer.md"
-old = "— <why>`. Style, a duplicate or a doubt is no finding. Text after the ids, an\n"
-new = "— <why>`. Style, a duplicate or a mere doubt is no finding. Text after the ids, an\n"
+file = ".claude/agents/domain-model-acts-and-roles.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [[replace]]
-file = ".claude/agents/domain-model-hub.md"
-old = "— <why>`. Style, a duplicate or a doubt is no finding. Text after the ids, an\n"
-new = "— <why>`. Style, a duplicate or a mere doubt is no finding. Text after the ids, an\n"
+file = ".claude/agents/domain-model-components-and-surfaces.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [[replace]]
-file = ".claude/skills/specialist-findings/SKILL.md"
-old = "— <why>`. Style, a duplicate or a doubt is no finding. Text after the ids, an\n"
-new = "— <why>`. Style, a duplicate or a mere doubt is no finding. Text after the ids, an\n"
+file = ".claude/agents/domain-model-git-and-forge.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
+
+[[replace]]
+file = ".claude/agents/domain-model-harness-facts.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
+
+[[replace]]
+file = ".claude/agents/domain-model-pins-and-context.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
+
+[[replace]]
+file = ".claude/agents/domain-model-places.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
+
+[[replace]]
+file = ".claude/agents/domain-model-principals-and-agents.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
+
+[[replace]]
+file = ".claude/agents/domain-model-record.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
+
+[[replace]]
+file = ".claude/agents/domain-model-seats-and-keys.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
+
+[[replace]]
+file = ".claude/agents/domain-model-trust-and-flow.md"
+old = "- A name, or words for readers, where one of your file's concepts applies.\n"
+new = "- A name, or words for readers, where a concept of your file applies.\n"
 
 [expect]
 outcome = ["none", "findings"]
 
 [[expect.none]]
-path = "docs/agents/specialist-outcome.md"
+path = "docs/agents/model-specialist-consulted.md"
 form = "linked"
 
 [[expect.none]]
-path = ".claude/agents/ci-engineer.md"
+path = ".claude/agents/domain-model-acts-and-roles.md"
 
 [[expect.none]]
-path = ".claude/agents/domain-model-hub.md"
+path = ".claude/agents/domain-model-components-and-surfaces.md"
 
 [[expect.none]]
-path = ".claude/skills/specialist-findings/SKILL.md"
+path = ".claude/agents/domain-model-git-and-forge.md"
+
+[[expect.none]]
+path = ".claude/agents/domain-model-harness-facts.md"
+
+[[expect.none]]
+path = ".claude/agents/domain-model-pins-and-context.md"
+
+[[expect.none]]
+path = ".claude/agents/domain-model-places.md"
+
+[[expect.none]]
+path = ".claude/agents/domain-model-principals-and-agents.md"
+
+[[expect.none]]
+path = ".claude/agents/domain-model-record.md"
+
+[[expect.none]]
+path = ".claude/agents/domain-model-seats-and-keys.md"
+
+[[expect.none]]
+path = ".claude/agents/domain-model-trust-and-flow.md"
