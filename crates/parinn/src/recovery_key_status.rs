@@ -15,7 +15,7 @@ pub(crate) fn name(kept: &KeptRecoveryKey) -> &'static str {
 
 /// Why it is not the recovery key to keep, as `parinn doctor` and
 /// `parinn status` say it after its name; none when it is kept.
-pub(crate) fn failure(kept: &KeptRecoveryKey) -> Option<String> {
+fn failure(kept: &KeptRecoveryKey) -> Option<String> {
     match kept {
         KeptRecoveryKey::Kept => None,
         KeptRecoveryKey::Missing => {
@@ -33,12 +33,16 @@ pub(crate) fn failure(kept: &KeptRecoveryKey) -> Option<String> {
     }
 }
 
+/// `parinn doctor`'s finding on it; none when it is kept.
+pub(crate) fn finding(kept: &KeptRecoveryKey) -> Option<String> {
+    failure(kept).map(|why| format!("recovery key: {why}"))
+}
+
 /// `parinn status`'s line on it.
 pub(crate) fn line(kept: &KeptRecoveryKey) -> String {
-    let says = failure(kept)
-        .unwrap_or_else(|| "kept, as the device key's key event commits to it".to_owned());
-
-    format!("recovery key: {says}")
+    finding(kept).unwrap_or_else(|| {
+        "recovery key: kept, as the device key's key event commits to it".to_owned()
+    })
 }
 
 #[cfg(test)]

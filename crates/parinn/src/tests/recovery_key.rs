@@ -2,6 +2,7 @@
 //! keeps (OPS-03).
 
 use super::*;
+use administration::recovery_key::KeptRecoveryKey;
 
 const MISMATCHED: &str = "recovery key: does not match the digest the device key's key event \
      commits to, so it cannot sign that key's rotation";
@@ -67,4 +68,21 @@ fn doctor_fails_on_a_missing_recovery_key_whatever_was_acknowledged() {
          be rotated\n"
     );
     assert_eq!(shown(&p), "missing");
+}
+
+#[test]
+fn what_is_opened_holds_no_recovery_key_before_the_first_start_and_fails_without_a_device_key() {
+    let fresh = Process::new();
+    let home = Home::locate(Some(fresh.parinn_home().as_os_str()), None).unwrap();
+    let (store, acts, kept) = opened(&home).unwrap();
+    assert!(store.is_none() && acts.is_empty() && kept.is_none());
+
+    let (p, _) = started();
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    assert!(matches!(
+        opened(&home).unwrap().2,
+        Some(KeptRecoveryKey::Kept)
+    ));
+    std::fs::remove_file(p.parinn_home().join("keys/device.key")).unwrap();
+    assert!(opened(&home).is_err());
 }

@@ -35,6 +35,15 @@ fn only_the_kept_recovery_key_is_no_failure() {
 }
 
 #[test]
+fn a_finding_names_the_recovery_key() {
+    assert_eq!(finding(&KeptRecoveryKey::Kept), None);
+    assert_eq!(
+        finding(&KeptRecoveryKey::Missing).as_deref(),
+        Some("recovery key: missing from the key store, so the device key cannot be rotated")
+    );
+}
+
+#[test]
 fn the_line_says_it_is_kept_or_why_not() {
     assert_eq!(
         line(&KeptRecoveryKey::Kept),

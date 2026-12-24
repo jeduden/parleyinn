@@ -80,12 +80,8 @@ pub(crate) fn doctor(
     {
         return store_failed(ctx, "doctor", &e, stderr);
     }
-    let (store, acts) = match settings::opened_acts(&home) {
+    let (_, acts, recovery_key) = match opened(&home) {
         Ok(opened) => opened,
-        Err(e) => return doctor_failed(&e, stderr),
-    };
-    let recovery_key = match kept_recovery_key(&home, store.as_ref()) {
-        Ok(kept) => kept,
         Err(e) => return doctor_failed(&e, stderr),
     };
     let counts = match home_counts("doctor", &home, &acts, stderr) {
@@ -93,12 +89,7 @@ pub(crate) fn doctor(
         Err(code) => return code,
     };
     let mut failures = commands.failures();
-    failures.extend(
-        recovery_key
-            .as_ref()
-            .and_then(recovery_key_status::failure)
-            .map(|why| format!("recovery key: {why}")),
-    );
+    failures.extend(recovery_key.as_ref().and_then(recovery_key_status::finding));
     let code = if counts.as_ref().is_some_and(Counts::risen) || !failures.is_empty() {
         EXIT_FAILURE
     } else {
@@ -143,13 +134,24 @@ pub(crate) fn doctor(
     }
 }
 
-/// What `home`'s key store holds as the recovery key, checked against
-/// the record in `store`; none before the node's first start finished.
-fn kept_recovery_key(
-    home: &Home,
-    store: Option<&Store>,
-) -> Result<Option<KeptRecoveryKey>, administration::AdminError> {
-    store.map_or(Ok(None), |store| recovery_key::check(home, store))
+/// A home's store, opened when it exists, the principal acts it holds
+/// and what the recovery key's entry holds (OPS-03).
+pub(crate) type Opened = (
+    Option<Store>,
+    Vec<act_record::Recorded>,
+    Option<KeptRecoveryKey>,
+);
+
+/// What `status` and `doctor` read of `home`'s record and key store; no
+/// act and no recovery key while no start of the node has finished.
+pub(crate) fn opened(home: &Home) -> Result<Opened, String> {
+    let (store, acts) = settings::opened_acts(home)?;
+    let kept = store
+        .as_ref()
+        .map_or(Ok(None), |store| recovery_key::check(home, store))
+        .map_err(|e| e.to_string())?;
+
+    Ok((store, acts, kept))
 }
 
 /// Reports why `doctor` failed, a file name in it escaped.
@@ -392,7 +394,7 @@ pub(crate) fn status(
         Ok(s) => s,
         Err(e) => return store_failed(ctx, "status", &e, stderr),
     };
-    let (mut store, acts) = match settings::opened_acts(&home) {
+    let (mut store, acts, recovery_key) = match opened(&home) {
         Ok(opened) => opened,
         Err(e) => return failed("status", &e, stderr),
     };
@@ -417,10 +419,7 @@ pub(crate) fn status(
     };
     let refused = segments.as_ref().is_some_and(|s| !s.unsupported.is_empty());
     let mut status = status_of(&home, counted, &in_force);
-    status.recovery_key = match kept_recovery_key(&home, store.as_ref()) {
-        Ok(kept) => kept,
-        Err(e) => return failed("status", &e, stderr),
-    };
+    status.recovery_key = recovery_key;
     status.schema_version = segments.as_ref().map(|s| s.schema_version);
     status.segments = segments;
     status.bindings = store
