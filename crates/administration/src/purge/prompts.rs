@@ -35,7 +35,9 @@ pub(crate) fn main_writers(store: &Store) -> Result<BTreeMap<String, Vec<WriterI
 /// The prompt commitments recorded inside `scope`, whose writers are
 /// `writers`: those of each harness session one of them records the main
 /// run of, those whose hook ran before a time window's end, and every one
-/// for the `user` class, which is what they commit to.
+/// for the `user` class, which is what they commit to. One of a harness
+/// session whose main run no ingest recorded lies in no run, writer or
+/// room yet, so only a time window or that class reaches it.
 ///
 /// # Errors
 ///

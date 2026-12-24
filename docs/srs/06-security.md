@@ -561,7 +561,7 @@ line zeroed, or, where its transcript cannot be read or no longer holds what the
 stored hash covers, store one that confirms nothing, so that ingest starts a new
 transcript generation of the source (ADM-07, ADM-09), and verify and resume MUST
 zero the same bytes, so that source's hash confirms no guess at the purged bytes
-and the source still resumes: only each purged line's position, length and the
+and the source still resumes: only each such line's position, length and the
 harness's own `uuid` remain.
 Purge changes only ParleyInn's own record of a source, its ingest position's
 hash and recorded positions, never the harness's transcript file.

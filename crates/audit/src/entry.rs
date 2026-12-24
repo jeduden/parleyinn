@@ -273,8 +273,8 @@ pub enum Counter {
     /// learn its `uuid`s, so a repeated line may have been recorded as its
     /// own event; the ingest went on without it (REC-04, I6).
     IngestSourceUnread,
-    /// A retention policy aged a range out and the node purged it
-    /// (REC-15, SEC-22).
+    /// A purge under a retention policy erased a range, prompt
+    /// commitments or payload files (REC-15, SEC-22).
     RetentionPurged,
     /// Applying the retention policies failed: the store or the random
     /// source did; the next ingest tries again (SEC-22, I6).

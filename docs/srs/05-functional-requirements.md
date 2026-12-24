@@ -124,9 +124,9 @@ No node-local ordering MAY be accepted or shown as an address.
 - Traces: I1, I6
 
 If a transcript source shrinks or its consumed prefix, with each byte span a
-purge erased zeroed (SEC-31), no longer matches the stored hash, ParleyInn MUST
-start a new transcript generation, retain every previously ingested event, and
-write an audit entry.
+purge erased or ingest refused zeroed (SEC-31), no longer matches the stored
+hash, ParleyInn MUST start a new transcript generation, retain every previously
+ingested event, and write an audit entry.
 It MUST ingest the new generation past the longest prefix equal, by content, to
 the earlier generation's ingested lines, and refuse a line a purge erased by the
 harness's own `uuid`, kept beside the tombstone (REC-04, SEC-31), keeping each

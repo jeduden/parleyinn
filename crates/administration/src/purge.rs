@@ -676,8 +676,8 @@ pub const TRIES: usize = 8;
 /// Purges the planned ranges and every copy of them the record holds
 /// (SEC-31): records `act` if there is one, then a tombstone for each
 /// range, in the node's device seat, in the one transaction that erases
-/// their content and the prompt commitments they carry and `prompts`
-/// names (ADM-07). A purge another command overtakes, by recording a
+/// their content and the prompt commitments whose `prompt_id` they carry
+/// or that `prompts` names (ADM-07). A purge another command overtakes, by recording a
 /// line that may be a copy or moving an ingest position, is planned
 /// again, up to [`TRIES`] times.
 ///

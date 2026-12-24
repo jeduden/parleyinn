@@ -166,11 +166,11 @@ keep each commitment), and the structural fields, provenance and recorder of
 each purged act, tombstone and event the key set holds, never its text, so that
 room state, the key set, the quarantine set and every other derived artifact
 derive as before but for the purged content, recompute the consumed-prefix hash
-of each transcript source with a purged line, with the bytes of each purged
-transcript line zeroed, or, where its transcript cannot be read or no longer
-holds what the stored hash covers, store a hash that confirms nothing, audited
-and counted, which `parinn verify` then reports as ADM-09 says, so only each
-purged line's position, length and the harness's own `uuid` remain, changing
+of each transcript source with a purged line, with the bytes of each purged or
+refused transcript line zeroed, or, where its transcript cannot be read or no
+longer holds what the stored hash covers, store a hash that confirms nothing,
+audited and counted, which `parinn verify` then reports as ADM-09 says, so only
+each such line's position, length and the harness's own `uuid` remain, changing
 only ParleyInn's own record of the source, its ingest position's hash and
 recorded positions, never the harness's transcript file (SEC-31), and vacuum the
 store so that, once the purge completes, SEC-31's rule on residue holds, and
@@ -245,8 +245,9 @@ starting the source's generation or moving its ingest position.
 A running MCP server holds a source while its start marker names the source and
 the server holds that start marker's lock.
 Verify MUST hash each recorded source's bytes up to its ingest position again,
-zeroing the bytes of each purged transcript line (SEC-31), and fail a source
-that holds fewer bytes or whose hash differs from its consumed-prefix hash (I1).
+zeroing the bytes of each purged or refused transcript line (SEC-31), and fail a
+source that holds fewer bytes or whose hash differs from its consumed-prefix
+hash (I1).
 A source a purge left a hash that confirms nothing (ADM-07) so fails, as
 replaced, while its transcript is there, until `parinn ingest` starts a new
 transcript generation of it (REC-07); once its transcript is gone, it fails only

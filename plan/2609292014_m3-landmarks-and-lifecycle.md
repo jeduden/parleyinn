@@ -167,12 +167,13 @@ purge finished by the next command. SEC-31 in part; its backup clauses
 are phase 11's.
 
 Done so far: a purge takes each recall result that names a purged event,
-in any writer, and each payload file no event names. It erases the prompt
-commitments its lines carry and those recorded in its scope or window,
-also when no event is left. A copy recorded while it plans makes it plan
-again, and ingest refuses one that comes later.
+in any writer, and each payload file no event references. It erases the
+prompt commitments whose `prompt_id` its lines carry and those recorded in
+its scope or window, also when no event is left. A copy recorded while it
+plans makes it plan again, and ingest refuses one that comes later.
 `a_purge_of_one_event_leaves_no_canary_token_in_any_file_of_the_home`
-passes. The next purge finishes a pending one before its own work.
+passes. The next purge finishes a pending one before its own work, and one
+whose last step failed is audited with its ranges.
 
 Still open:
 
@@ -182,7 +183,10 @@ Still open:
 - The copies recorded whole under one harness `uuid`: the lines a live
   harness fork repeats, a held fork's once released, and a rewritten
   transcript's. A purge of one leaves the others.
-- OQ-57's source hash.
+- The harness's own lines that repeat a prompt's text under another type,
+  which no address reaches.
+- OQ-57's source hash, and that of a rewritten transcript's later
+  generation, which covers the lines it skipped.
 
 The signed purge receipt is SEC-33, which §12 names in no milestone.
 

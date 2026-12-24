@@ -226,7 +226,7 @@ pub fn aged(
 /// the policy that did: those older than the window of the policy
 /// covering the `user` class, which is what they commit to, in the room
 /// the main run of its harness session is in, or in every room when no
-/// ingested run is that session's (SEC-31).
+/// ingested run is that harness session's (SEC-31).
 fn aged_prompt_commitments<'a>(
     store: &Store,
     policies: &'a [Policy],
