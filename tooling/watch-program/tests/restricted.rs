@@ -12,16 +12,7 @@ mod support;
 use std::fs;
 
 use serde_json::Value;
-use support::{Watched, World};
-
-/// Watches `script`, keeps its file-access report to restrict to and removes it.
-fn listed(world: &World, script: &str) -> Value {
-    let watched = world.watch(&["sh", "-c", script]);
-    assert_eq!(watched.status, Some(0), "{watched:?}");
-    fs::write(world.path("earlier.json"), watched.report.to_string()).unwrap();
-    fs::remove_file(world.path("report.json")).unwrap();
-    watched.report
-}
+use support::{Watched, World, listed};
 
 /// Leaves the opened file `name` out of the `watched` report to restrict to.
 fn leave_out(world: &World, watched: &Value, name: &str) {

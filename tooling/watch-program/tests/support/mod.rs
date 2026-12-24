@@ -169,6 +169,15 @@ impl World {
     }
 }
 
+/// Watches `script`, keeps its file-access report to restrict to and removes it.
+pub fn listed(world: &World, script: &str) -> Value {
+    let watched = world.watch(&["sh", "-c", script]);
+    assert_eq!(watched.status, Some(0), "{watched:?}");
+    std::fs::write(world.path("earlier.json"), watched.report.to_string()).unwrap();
+    std::fs::remove_file(world.path("report.json")).unwrap();
+    watched.report
+}
+
 impl Watched {
     fn full(&self, name: &str) -> String {
         if name.starts_with('/') {
