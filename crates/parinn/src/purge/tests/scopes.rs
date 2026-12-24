@@ -168,3 +168,42 @@ fn what_a_purge_kept_is_said_and_a_long_list_is_cut_and_counted() {
         "{out}"
     );
 }
+
+#[test]
+fn a_room_scope_and_an_author_scope_purge_what_their_seats_wrote() {
+    for flag in ["--room", "--author"] {
+        let (p, writer) = with_a_run();
+        let (_, store) = open(&p);
+        let seat = store.seat(writer).unwrap().unwrap();
+        drop(store);
+        let id = if flag == "--room" {
+            seat.room.to_string()
+        } else {
+            seat.seat.to_string()
+        };
+
+        let (code, out, err) = p.invoke(&["purge", flag, &id], &DEV);
+
+        assert_eq!((code, err.as_str()), (EXIT_OK, ""), "{flag}: {out}");
+        assert_eq!(held(&p, writer), [false; 4], "{flag}");
+        let acts = crate::tests::recorded(&p);
+        let act = acts.iter().find(|a| a["act"] == "purge").unwrap();
+        assert_eq!(
+            act["scope"],
+            format!("{} {id}", flag.trim_start_matches("--"))
+        );
+        assert_eq!(p.invoke(&["verify"], &DEV).0, EXIT_OK, "{flag}");
+    }
+}
+
+#[test]
+fn a_room_or_author_that_is_no_id_is_a_usage_error() {
+    let p = Process::new();
+
+    for (flag, what) in [("--room", "a room id"), ("--author", "a seat id")] {
+        let (code, _, err) = p.invoke(&["purge", flag, "nope"], &DEV);
+
+        assert_eq!(code, EXIT_USAGE);
+        assert_eq!(err, format!("parinn purge: {flag} wants {what}\n"));
+    }
+}
