@@ -42,7 +42,7 @@ pub(crate) fn verify_command(
     let mut shape = Shape::Checked;
     let verified = match verify_audited(ctx, &home, &store, stderr) {
         Ok(verified) => verified.and_then(|(r, staged)| {
-            shape = checked_shape(ctx, &store)?;
+            shape = checked_shape(ctx, "verify", &store)?;
             Ok((r, staged))
         }),
         Err(e) => return failed("verify", &e, stderr),
@@ -224,22 +224,28 @@ pub(crate) struct Checks<'a> {
     pub(crate) unfinished: &'a [String],
 }
 
-/// How long `parinn verify` derives the search index again before it
-/// leaves the index unchecked (ADM-09, ENG-03), in seconds on its clock.
+/// How long a check of a store, the home's or a backup's, derives the
+/// search index again before it leaves the index unchecked (ADM-09,
+/// ENG-03), in seconds on its clock.
 pub(crate) const INDEX_CHECK_SECS: u64 = 60;
 
 /// The shape of `store`, its search index derived again while
 /// [`INDEX_CHECK_SECS`] last on `ctx`'s clock and compared outside the
 /// ranges a pending purge has still to clear, whose residue it holds; a
-/// derivation that ran out of time is audited and counted (I6).
-pub(crate) fn checked_shape(ctx: &Context, store: &Store) -> Result<Shape, VerifyError> {
+/// derivation that ran out of time is audited as `operation`'s and
+/// counted (I6).
+pub(crate) fn checked_shape(
+    ctx: &Context,
+    operation: &'static str,
+    store: &Store,
+) -> Result<Shape, VerifyError> {
     let ends = (ctx.clock)().saturating_add(INDEX_CHECK_SECS);
     let shape = administration::verify::verify_shape(store, &|| (ctx.clock)() < ends)?;
     if shape == Shape::IndexUnfinished {
         let _ = ctx.audit(&Occurrence::Degraded {
             kind: Kind::TimedOut,
             counter: Counter::VerifyTimedOut,
-            operation: "verify",
+            operation,
             detail: "the search index was not derived again in time and is unchecked",
         });
     }

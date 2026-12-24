@@ -385,6 +385,9 @@ impl Store {
         if found > SCHEMA_VERSION {
             return Err(StoreError::Newer { found });
         }
+        if found < SCHEMA_VERSION {
+            return Err(StoreError::Older { found });
+        }
         for (key, want) in [
             ("header_field_set", FIELD_SET),
             ("header_encoding", ENCODING),

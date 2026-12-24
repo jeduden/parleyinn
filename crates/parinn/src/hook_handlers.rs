@@ -407,7 +407,7 @@ impl<'j> Recording<'j> {
         let mut opened = (!holds_nothing || self.home.store().exists())
             .then(|| Store::open(&self.home.store()).and_then(Store::without_checkpoint_on_close))
             .transpose()
-            .map_err(|_| "store could not be opened")?;
+            .map_err(|e| self.unopened(&e))?;
         let acts = opened
             .as_ref()
             .map(|store| settings::acts_in(self.home, store).unwrap_or_default())

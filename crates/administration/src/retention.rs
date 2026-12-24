@@ -232,7 +232,9 @@ pub struct Applied {
 /// Applies `policies` at `now`: records a time mark if one is due, then
 /// purges every range the policies have aged out, each as the node's own
 /// purge naming its policy (SEC-22). With no policy it does nothing: the
-/// default policy keeps everything (REC-15).
+/// default policy keeps everything (REC-15). It adds each range to
+/// `applied` as it goes, so that every purge before a failure is still
+/// reported.
 ///
 /// # Errors
 ///
@@ -244,10 +246,10 @@ pub fn apply(
     policies: &[Policy],
     now: u64,
     entropy: &mut dyn Entropy,
-) -> Result<Applied, AdminError> {
-    let mut applied = Applied::default();
+    applied: &mut Applied,
+) -> Result<(), AdminError> {
     if policies.is_empty() {
-        return Ok(applied);
+        return Ok(());
     }
     mark(store, node, now, entropy)?;
     for range in aged(store, node.personal_room(), policies, now)? {
@@ -264,7 +266,7 @@ pub fn apply(
         }
     }
 
-    Ok(applied)
+    Ok(())
 }
 
 #[cfg(test)]
