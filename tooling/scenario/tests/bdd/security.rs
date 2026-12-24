@@ -367,19 +367,28 @@ fn hook_runs_with(w: &mut World, hook: String, input: String) -> Result<(), Stri
 
 /// The release build of the core as a program that starts it with the
 /// long line's address space, its allocator held to one arena, so a
-/// server's threads reserve none of it for arenas of their own.
+/// server's threads reserve none of it for arenas of their own; what it
+/// says on stderr is kept for [`said_by`].
 fn limited_core(w: &World) -> Result<PathBuf, String> {
     use std::os::unix::fs::PermissionsExt;
 
     let core = testkit::release_core_executable()?;
     let path = w.home.join("limited-core");
     let script = format!(
-        "#!/bin/sh\nulimit -v {ADDRESS_SPACE_KIB} || exit 125\nMALLOC_ARENA_MAX=1 exec '{}' \"$@\"\n",
-        core.display()
+        "#!/bin/sh\nulimit -v {ADDRESS_SPACE_KIB} || exit 125\nMALLOC_ARENA_MAX=1 exec '{}' \"$@\" 2>>'{}'\n",
+        core.display(),
+        path.with_extension("stderr").display()
     );
     fs::write(&path, script).map_err(|e| e.to_string())?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
     Ok(path)
+}
+
+/// What the core the program `limited` starts said on stderr, such as
+/// that an allocation failed.
+fn said_by(limited: &Path) -> String {
+    let said = fs::read_to_string(limited.with_extension("stderr")).unwrap_or_default();
+    format!("the core said {:?}", said.trim())
 }
 
 /// Has the MCP server of a harness session, with too little address
@@ -396,7 +405,8 @@ fn captured_live(w: &mut World, core: &Path, long: &Path) -> Result<(), String> 
     harness.hook("SessionStart", &session_start(w, session, "startup")?)?;
     live::wait_until("the MCP server to record the long line", || {
         Ok(home(w)?.store().exists() && live::lines_read(w, &path)? == 2)
-    })?;
+    })
+    .map_err(|e| format!("{e}: {}", said_by(core)))?;
     harness.stop()
 }
 
@@ -420,7 +430,7 @@ fn long_line_streamed(w: &mut World) -> Result<(), String> {
         return Err(format!(
             "ingest within {ADDRESS_SPACE_KIB} KiB of address space exited {}: {}",
             out.status,
-            String::from_utf8_lossy(&out.stderr).trim()
+            said_by(&limited)
         ));
     }
     let secrets = [ACCESS_KEY.as_bytes().to_vec(), b"KEYMATERIAL".to_vec()];
