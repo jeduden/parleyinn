@@ -19,8 +19,9 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 
 use crate::find::every_match;
 use crate::markers::Markers;
+use crate::rule_names::RuleNames;
 use crate::windows::{Edge, Windows};
-use crate::{Match, Redactor, SCAN_LIMIT_MARKER};
+use crate::{Match, Redacted, Redactor, SCAN_LIMIT_MARKER};
 
 /// How much of a long piece is held at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +54,7 @@ impl Chunking {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Scrubbed {
     /// One rule name per marker, in the order they appear.
-    pub rules: Vec<String>,
+    pub rules: RuleNames,
     /// Whether the redaction scan limit was reached somewhere.
     pub limited: bool,
 }
@@ -242,12 +243,13 @@ impl Line<'_, '_> {
     fn close(&mut self) -> Result<(), StreamError> {
         let held = std::mem::take(&mut self.piece.held);
         let text = std::str::from_utf8(&held).map_err(not_utf8)?;
-        let redacted = if self.piece.literal {
-            self.redactor.redact_literal(text)
+        let mut redacted = Redacted::default();
+        if self.piece.literal {
+            self.redactor.literal_into(text, &mut redacted);
         } else {
-            self.redactor.redact_text(text)
-        };
-        self.out.rules.extend(redacted.rules);
+            self.redactor.text_into(text, &mut redacted);
+        }
+        self.out.rules.append(redacted.rules);
         self.out.limited |= redacted.limited;
 
         self.write(&redacted.text)

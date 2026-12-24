@@ -69,6 +69,7 @@ use key::KeyError;
 use key::random::Entropy;
 use record::id::{RoomId, SeatId, WriterId};
 use redaction::Redactor;
+use redaction::rule_names::RuleNames;
 use serde_json::{Value, json};
 use store::StoreError;
 
@@ -128,7 +129,7 @@ pub struct Ingested {
     /// How many repeat owner events it recorded in the device seat.
     pub owners_chosen: usize,
     /// The rule of each redaction made, line by line.
-    pub redactions: Vec<String>,
+    pub redactions: RuleNames,
     /// How many lines' redaction scan limit was reached before the text
     /// beside the last match was scanned again, so a secret that match
     /// hid may stand in the record (SEC-08, I9); no redaction is

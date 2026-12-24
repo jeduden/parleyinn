@@ -1,5 +1,5 @@
 //! Every match in a text too long to hold (SEC-05), found before any of it
-//! is written: what [`Redactor::find`] finds in it held whole.
+//! is written: what [`Matches`] finds in it held whole.
 //!
 //! All of the text, then each stretch between two of the matches found, is
 //! scanned as a text of its own, in two goes. First each rule that can
@@ -7,7 +7,7 @@
 //! matches are found however far apart they start and end. Then a buffer
 //! moves over it that holds each match of the other rules whole, and what
 //! both found is merged in order. A stretch the buffer holds when the match
-//! after it is known is scanned by [`Redactor::find`] itself.
+//! after it is known is scanned by [`Matches`] itself.
 //!
 //! Every scan takes what it reads off one allowance, so the redaction scan
 //! limit is reached where it is for a text held whole. Here alone it is
@@ -19,6 +19,7 @@ use std::io::{Read, Seek};
 use std::iter::Peekable;
 use std::vec::IntoIter;
 
+use crate::held::Matches;
 use crate::rule::RedactionRule;
 use crate::stream::{Chunking, Halt, characters};
 use crate::walk::{Program, Step, Walk};
@@ -335,14 +336,14 @@ impl<'r> Finder<'r> {
         }
         let text = &scene.text[index(from - scene.base)..index(to - scene.base)];
 
-        self.redactor
-            .find(
-                text,
-                from,
-                &mut self.allowance,
-                (self.most, &mut self.found),
-            )
-            .ok_or(Halt::Limited)
+        for found in Matches::new(&self.redactor.rules, text, from, &mut self.allowance) {
+            if self.found.len() == self.most {
+                return Err(Halt::Limited);
+            }
+            self.found.push(found?);
+        }
+
+        Ok(())
     }
 }
 

@@ -1,11 +1,10 @@
 //! A text written with the marker of each match in its place (SEC-08): at
 //! once when it is held whole, a piece at a time when it is not (SEC-05).
 
-use std::borrow::Cow;
-
 use serde_json::Value;
 
 use crate::rule::RedactionRule;
+use crate::rule_names::RuleNames;
 use crate::{Match, index};
 
 /// The markers of the matches in one text, on their way to being written.
@@ -42,36 +41,41 @@ impl<'m> Markers<'m> {
         text: &str,
         decoded: bool,
         out: &mut String,
-        rules: &mut Vec<String>,
+        rules: &mut RuleNames,
     ) {
         let base = self.at;
         let past = base + text.len() as u64;
         let part = |from: u64, to: u64| &text[index(from - base)..index(to - base)];
         while let Some((next, left)) = self.left.split_first().filter(|(m, _)| m.start < past) {
-            out.push_str(&escaped(part(self.at, next.start), decoded));
-            let name = self.rules[next.rule].name();
-            out.push_str(&format!("[REDACTED:{name}]"));
-            rules.push(name.to_owned());
+            put(part(self.at, next.start), decoded, out);
+            put_marker(self.rules[next.rule].name(), out, rules);
             self.at = next.end;
             self.left = left;
         }
         if self.at < past {
-            out.push_str(&escaped(part(self.at, past), decoded));
+            put(part(self.at, past), decoded, out);
             self.at = past;
         }
     }
 }
 
-/// `text`, escaped as inside a JSON string when it is `decoded` from one.
-fn escaped(text: &str, decoded: bool) -> Cow<'_, str> {
-    if !decoded {
-        return Cow::Borrowed(text);
+/// Writes `text` to `out`, escaped as inside a JSON string when it is
+/// `decoded` from one.
+pub(crate) fn put(text: &str, decoded: bool, out: &mut String) {
+    if decoded {
+        let quoted = Value::from(text).to_string();
+        out.push_str(&quoted[1..quoted.len() - 1]);
+    } else {
+        out.push_str(text);
     }
-    let mut quoted = Value::from(text).to_string();
-    quoted.pop();
-    quoted.remove(0);
+}
 
-    Cow::Owned(quoted)
+/// Writes the marker of the rule `name` to `out`, and `name` to `rules`.
+pub(crate) fn put_marker(name: &str, out: &mut String, rules: &mut RuleNames) {
+    out.push_str("[REDACTED:");
+    out.push_str(name);
+    out.push(']');
+    rules.push(name);
 }
 
 #[cfg(test)]
