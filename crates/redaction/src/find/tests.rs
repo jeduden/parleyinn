@@ -178,7 +178,9 @@ fn scans_that_read_more_than_they_may_halt() {
 
 #[test]
 fn more_matches_than_are_held_at_a_time_halt() {
-    // Those of a walk, those in the buffer, and those of stretches.
+    // Those of a walk, those in the buffer, and those of stretches: `\ba`
+    // matches the first `a`, then again where each stretch left after a
+    // match starts, a text of its own as in [`Redactor::find`].
     for (pattern, text) in [("a+", "a a a a"), ("a", "a a a a"), (r"\ba", "aaaa")] {
         let redactor = redactor(&[pattern]);
         let scan = |most| {

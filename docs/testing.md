@@ -98,9 +98,9 @@ They also check that Appendix C gives every requirement a persona, and that
 
 A scenario tagged `@pending` is declared, not written: skipped and
 counted, never a pass, but for an Examples block tagged `@runs`, whose
-rows run. The `bdd` target in
-[tooling/scenario](../tooling/scenario/tests/bdd/main.rs) runs the rest
-through cucumber-rs; a step no binding matches fails. It prints
+rows run. Without `@pending` every row runs, and `@runs` goes. The `bdd`
+target in [tooling/scenario](../tooling/scenario/tests/bdd/main.rs) runs the
+rest through cucumber-rs; a step no binding matches fails. It prints
 `scenarios: N bound, M pending`; CI's `scenarios` jobs summarize it.
 
 The runner reads features with the same gherkin parser as the gate.
