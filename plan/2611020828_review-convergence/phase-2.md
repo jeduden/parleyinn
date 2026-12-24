@@ -56,4 +56,4 @@ with the rulings applied. `review-run previous settle` applies them to a
 reused review outcome. The choice of round (`round::of`) reads them too.
 
 Gate. The ENG-37 and ENG-47 scenarios pass with what they gained, and
-each of the thirteen drift cases fails its check.
+each of the fifteen drift cases fails its check.

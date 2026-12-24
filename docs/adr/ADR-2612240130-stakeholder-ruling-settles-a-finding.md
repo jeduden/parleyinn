@@ -39,10 +39,11 @@ a merge past the review ended it.
    long for an author to search for a file name whose finding takes the
    handle of one already ruled on. The posted review shows it before the
    finding's text, where no agent's text stands.
-3. **What an agent raised, alone.** A finding the review raised about
-   itself has no handle: an agent that did not run, a leak, a mass
-   failure, a stalled agent. The deterministic findings never pass
-   through this code.
+3. **What an agent raised on the change, alone.** A finding the review
+   raised about itself has no handle: an agent that did not run, a leak,
+   a mass failure, a stalled agent. Nor has one on a file under
+   `review/`, the review's own and no part of the change. The
+   deterministic findings never pass through this code.
 4. **Read again, never kept.** Each review reads the rulings from the
    comments. It keeps its review outcome as raised, `review/raised.json`,
    so a comment's review applies the rulings to a reused one with no
@@ -67,7 +68,7 @@ a merge past the review ended it.
 
 ## Consequences
 
-- ENG-37 and ENG-47 ask for it, with a scenario step and thirteen drift
+- ENG-37 and ENG-47 ask for it, with a scenario step and fifteen drift
   cases.
 - A ruling is bound to the finding's path and text, not to the diff as a
   consent is (ADR-2612222200). It outlives an edit of the file, until its

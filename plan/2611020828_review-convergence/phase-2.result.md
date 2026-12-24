@@ -10,7 +10,7 @@ summary: >-
   never stalled, and a review with nothing else blocking approves, from a
   reused review outcome with no agent run. Rulings are read again on
   every review and never kept, and once each blocking finding is settled
-  the next review is a full round (ENG-47). The scenario steps, thirteen
+  the next review is a full round (ENG-47). The scenario steps, fifteen
   drift cases and ADR-2612240130 land with it; a live ruling waits for
   main.
 ---
@@ -45,7 +45,7 @@ summary: >-
 
 - The scenarios @ENG-28, @ENG-37, @ENG-38 and @ENG-47; the tests of
   `review-run`, `engineering` and `drift`; unit line coverage of 99% or
-  more in each; the thirteen new drift cases, each caught.
+  more in each; the fifteen new drift cases, each caught.
   `scripts/review-verdict.sh` ran against stand-ins for `gh` and `cargo`.
 
 ## Not verified
