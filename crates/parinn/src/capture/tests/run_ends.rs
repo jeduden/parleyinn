@@ -318,6 +318,30 @@ fn a_run_end_that_cannot_be_recorded_is_logged_as_the_error_with_its_cause() {
 }
 
 #[test]
+fn live_ingest_logs_where_the_mcp_server_that_starts_it_does() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let _store = refusing(&f);
+    let running = f.running(Some(HARNESS), None);
+    f.shared.stop();
+    let p = Process::new();
+    p.configure("");
+
+    log_with(&p, None, || {
+        crate::spawn_capture(running)
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap();
+    });
+
+    assert_eq!(failures(&f), 1, "{:?}", f.counted());
+    let lines = logged_lines(&p);
+    assert!(
+        lines.iter().any(|l| l["msg"] == "record run ends"),
+        "{lines:?}"
+    );
+}
+
+#[test]
 fn a_later_read_neither_reopens_the_store_nor_finds_the_node_again() {
     let f = Fixture::new();
     bound_report(&f);

@@ -649,13 +649,14 @@ fn now_instant() -> Instant {
     Instant::now()
 }
 
-/// Runs `capture` on a thread of its own; what it sends tells it ended.
+/// Runs `capture` on a thread of its own, logging where this one does;
+/// what it sends tells it ended.
 fn spawn_capture(capture: capture::Running) -> Receiver<()> {
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    std::thread::spawn(log_destination::carried(move || {
         capture.run();
         let _ = tx.send(());
-    });
+    }));
 
     rx
 }
