@@ -145,45 +145,47 @@ name its fields. Examples are frit's plan skills and plan files, and the
 repository's own engineering tooling, such as ENG-28's review gate and the
 requirement naming its fields. The domain-model agent skips them.
 
-The review's tooling words are engineering-tooling words too, described in
+The review's words are engineering-tooling words too, described in
 [review-evaluation.md](../review-evaluation.md) and [ci.md](../ci.md):
 
 - **Reviewer component, case, scorecard**: the review's agents, the cases that
   hold them and the published results.
-- **Review context, review class, touched ids, dispatch row**: the file
-  `review/context/<specialist>.md` that the review bundle writes for one
-  specialist, holding the review class (light, standard or deep), the ids the
-  change touches, the dispatch row that names the specialist, the
-  deterministic findings on its files, the ENG-29 record a guarded
-  change lands with, and each touched requirement its files change or
-  name, by place, unquoted.
-- **Stability measurement**: reviews of the same pull-request snapshots,
-  repeated to measure how stable the review is.
-- **Flip rate, finding overlap**: how stable the review is: the share of a
-  snapshot's reviews whose verdict differs from the most common one, and per
-  agent the Jaccard overlap of its finding sets across those reviews.
+- **Review context, review class, touched ids, dispatch row**: the review
+  bundle's file for one specialist, `review/context/<specialist>.md`: the
+  review class (light, standard or deep), the ids the change touches, the
+  dispatch row naming the specialist, the deterministic findings on its files, a
+  guarded change's ENG-29 record and, by place, unquoted, each touched
+  requirement its files change or name.
+- **Stability measurement**: repeated reviews of the same pull-request
+  snapshots, measuring how stable the review is.
+- **Flip rate, finding overlap**: the share of a snapshot's reviews whose
+  verdict differs from the most common one, and per agent the Jaccard overlap of
+  its finding sets across those reviews.
 - **Snapshot**: a pull request's base and head commits, frozen, which a
-  stability measurement reviews. It is a head and its inputs, not the forge's
-  pull-request state.
-- **Run list**: a review's file with one entry per agent run, holding its
-  tokens, its cost and why its answer was not taken.
-- **Run report**: the static HTML of the run list or of the run logs.
-- **Answer key, answer store**: a hash of everything one review agent's answer
-  depends on, and the directory of accepted answers filed under such keys. The
-  key is a content hash, not a ParleyInn key and not a seat or signing key.
+  stability measurement reviews; not the forge's pull-request state.
+- **Run list**: a review's file with one entry per agent run: its tokens, cost
+  and why its answer was not taken.
+- **Run report**: the run list or the run logs as static HTML.
+- **Answer key, answer store**: a content hash of everything one review agent's
+  answer depends on, no ParleyInn, seat or signing key, and the directory of
+  accepted answers filed under such keys.
 - **Stalled**: an agent whose gap came back in the tool's limit of resumes in a
   row, or a blocking finding kept in three reviews in a row on an unchanged
   file; a person acts on it.
-- **Size list**: `tooling/engineering/oversize.txt`, which lists each file past
-  its kind's line limit with the lines it holds (ENG-34).
-- **Review outcome**: what a review's agents decided: its verdict, summary and
-  findings.
+- **Stakeholder ruling, finding handle, settled**: a code owner's pull-request
+  comment settling the finding whose handle, a short hash of its identity, it
+  names: `accepted` lets it stand, `rejected` says it is wrong. A settled
+  finding is a nit, never open or stalled.
+- **Size list**: `tooling/engineering/oversize.txt`, each file past its kind's
+  line limit with its line count (ENG-34).
+- **Review outcome**: what a review's agents decided, its verdict, summary and
+  findings, each stakeholder ruling applied; **as raised**, before any.
 - **Dispatch**: the agents the review bundle chose for a change.
-- **Specialist report**: what one of the review's specialist agents gives, its
-  findings and outcome; neither the run report nor a forge report.
+- **Specialist report**: a specialist's findings and outcome, no run or forge
+  report.
 
-The run list's `verdict` and `attempt` fields are ENG-28 and ENG-32 tool
-fields, covered by the engineering-tooling carve-out above.
+The run list's `verdict` and `attempt` are ENG-28 and ENG-32 tool fields under
+the engineering-tooling carve-out above.
 
 A review here is one run of the whole review of a pull request. An agent run is
 one run of a review's agent, a case run one run of a reviewer component on a
