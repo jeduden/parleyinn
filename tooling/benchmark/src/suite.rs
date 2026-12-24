@@ -15,13 +15,14 @@
 //! pins past the quarantines the home records, `UserPromptSubmit` a
 //! floor of NFR-01's target, which a store of 1M events under fleet
 //! load sets. Both are timed again over a home that recorded 300 runs,
-//! so a cost each run adds to a hook shows. Its planned check benchmarks time `PreToolUse` and
-//! `PostToolUse` on a planned check's call over a generated clone of
-//! NFR-01's 3,000 tracked files and 32 MiB, each worktree match
-//! included: floors of NFR-01 too. Its scale benchmark times one
-//! ingest of 50 runs, a floor of NFR-05's 50 runs writing at once into
-//! a store of 10M events. The ENG-15 scenario stays pending until
-//! every NFR id it names has a [`Coverage::Target`] benchmark.
+//! so a cost each run adds to a hook shows. Its planned check
+//! benchmarks time `PreToolUse` and `PostToolUse` on a planned check's
+//! call over a generated clone of NFR-01's 3,000 tracked files and
+//! 32 MiB, each worktree match included: floors of NFR-01 too. Its
+//! scale benchmark times one ingest of 50 runs, a floor of NFR-05's 50
+//! runs writing at once into a store of 10M events. The ENG-15 scenario
+//! stays pending until every NFR id it names has a
+//! [`Coverage::Target`] benchmark.
 //!
 //! The CI job runs the base commit's suite and the head's. A benchmark
 //! renamed or removed on the head goes into [`RETIRED`] in the same

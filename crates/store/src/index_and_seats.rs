@@ -552,23 +552,39 @@ impl Store {
     /// Fails when SQLite does, when a device seat's row does not parse or
     /// when any seat's certificate is no JSON, which hides its seat kind.
     pub fn device_seats(&self) -> Result<Vec<StoredSeat>, StoreError> {
-        self.seat_rows(&format!("WHERE {MAY_BE_DEVICE} AND ?1 = ?1"), "")
+        self.seat_rows(&format!("WHERE {IS_DEVICE} IS NOT 0 AND ?1 = ?1"), "")
     }
 
     /// The writers of the seats in `room` that are no device seats, by
-    /// writer id, their certificates unread but for the seat kind. A seat
-    /// whose certificate is no JSON is left out: [`Self::device_seats`]
-    /// fails on it.
+    /// writer id, their certificates unread but for the seat kind.
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does or a writer id does not parse.
+    /// Fails when SQLite does, when the writer id of a run seat does not
+    /// parse or when the certificate of any seat in `room` is no JSON,
+    /// which hides its seat kind (I6).
     pub fn run_seat_writers(&self, room: RoomId) -> Result<Vec<WriterId>, StoreError> {
         let mut statement = self.conn.prepare(&format!(
-            "SELECT writer FROM seats WHERE room = ?1 AND NOT {MAY_BE_DEVICE} ORDER BY writer"
+            "SELECT writer, {IS_DEVICE} FROM seats WHERE room = ?1 ORDER BY writer"
         ))?;
-        let rows = statement.query_map([room.to_string()], |r| r.get::<_, String>(0))?;
-        rows.map(|row| writer_id(&row?)).collect()
+        let rows = statement.query_map([room.to_string()], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<bool>>(1)?))
+        })?;
+        let mut writers = Vec::new();
+        for row in rows {
+            match row? {
+                (writer, Some(false)) => writers.push(writer_id(&writer)?),
+                (_, Some(true)) => {}
+                (_, None) => {
+                    return Err(StoreError::Corrupt {
+                        address: None,
+                        what: "seat certificate".to_owned(),
+                    });
+                }
+            }
+        }
+
+        Ok(writers)
     }
 
     /// Every writer with an event or a seat, by writer id.
@@ -736,11 +752,11 @@ impl Store {
     }
 }
 
-/// Whether a seat's certificate names the device seat kind, or is no JSON
-/// and so may: [`Store::device_seats`] then reads that row and fails,
-/// rather than missing it (I6).
-const MAY_BE_DEVICE: &str = "CASE WHEN json_valid(certificate)
-    THEN json_extract(certificate, '$.seat_kind') IS 'device' ELSE 1 END";
+/// Whether a seat's certificate names the device seat kind; null when it
+/// is no JSON, which hides the kind. A reader of either kind of seat then
+/// fails on that row, rather than missing it (I6).
+const IS_DEVICE: &str = "CASE WHEN json_valid(certificate)
+    THEN json_extract(certificate, '$.seat_kind') IS 'device' END";
 
 /// The writer id a row holds as `text`.
 fn writer_id(text: &str) -> Result<WriterId, StoreError> {

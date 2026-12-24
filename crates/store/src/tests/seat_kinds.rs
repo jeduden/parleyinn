@@ -46,10 +46,11 @@ fn device_seats_and_run_seat_writers_tell_the_seats_by_their_certificates_kind()
 }
 
 #[test]
-fn device_seats_parses_no_run_seat_but_refuses_a_certificate_that_hides_its_kind() {
+fn no_run_seat_is_parsed_but_a_certificate_that_hides_its_kind_is_refused() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     let room = RoomId::derive(&[1; 32], &[2; 16]);
+    let elsewhere = RoomId::derive(&[3; 32], &[4; 16]);
     let device = seat_of_kind(1, room, "device");
     store.add_seat(&device).unwrap();
     store.add_seat(&seat_of_kind(2, room, "run")).unwrap();
@@ -64,11 +65,14 @@ fn device_seats_parses_no_run_seat_but_refuses_a_certificate_that_hides_its_kind
 
     set("seat", &SeatId::derive(&room, &[2; 32]).to_string());
     set("certificate", "{");
-    let err = store.device_seats().unwrap_err();
-    assert!(
-        matches!(&err, StoreError::Corrupt { address: None, what } if what == "seat certificate"),
-        "{err}"
-    );
-    // Nor is it taken for a run seat.
-    assert_eq!(store.run_seat_writers(room).unwrap(), []);
+    let refused = |err: StoreError| {
+        assert!(
+            matches!(&err, StoreError::Corrupt { address: None, what } if what == "seat certificate"),
+            "{err}"
+        );
+    };
+    refused(store.device_seats().unwrap_err());
+    // Nor does the listing of the run seats leave it out unsaid (I6).
+    refused(store.run_seat_writers(room).unwrap_err());
+    assert_eq!(store.run_seat_writers(elsewhere).unwrap(), []);
 }
