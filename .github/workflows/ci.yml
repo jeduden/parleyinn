@@ -532,6 +532,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
+      full: ${{ steps.plan.outputs.full }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -570,6 +571,9 @@ jobs:
       DRIFT_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
       DRIFT_TARGET_DIR: ${{ github.workspace }}-drift-target
       DRIFT_WORK_DIR: ${{ github.workspace }}-drift-work
+      DRIFT_SAVE: ${{ needs.drift-plan.outputs.full == 'true' && strategy.job-index == 0 }}
+      # No check reads debug information; it doubles the build restored.
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -581,11 +585,7 @@ jobs:
         with:
           tools: "rust github:jeduden/mdsmith aqua:tamasfe/taplo"
           cache: true
-      # ENG-12: the end-to-end suite starts the core in a user and
-      # network namespace of its own, under strace, and fails on any
-      # socket. The runner's AppArmor refuses unprivileged user
-      # namespaces, and its image may lack strace. A runner that still
-      # cannot confine fails the end-to-end tests, never skips them.
+      # ENG-12: as in the test job, the runner must confine the core.
       - name: Let the end-to-end suite confine the core
         id: confine
         timeout-minutes: 1
@@ -690,9 +690,9 @@ jobs:
           path: ${{ runner.temp }}/suites/
           if-no-files-found: ${{ matrix.side == 'head' && 'error' || 'ignore' }}
 
-  # The rounds, sharded across runners: each shard interleaves both
-  # sides on its one runner and keeps the global alternation of which
-  # side goes first. Thirty rounds of ten samples a side in all.
+  # Thirty rounds of ten samples a side, sharded across runners: each
+  # shard interleaves both sides on its one runner, in two rounds with
+  # each side first once. Three overran the limit on a slow disk.
   benchmark-rounds:
     name: benchmark (shard ${{ matrix.shard }})
     needs: benchmark-suites
@@ -701,7 +701,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     env:
       ROUNDS: 30
       SHARDS: ${{ strategy.job-total }}
@@ -739,9 +739,9 @@ jobs:
             exit 1
           fi
           for i in $(seq "$per"); do
-            round=$((SHARD * per + i))
+            # The side first turns each round, and from shard to shard.
             order="base head"
-            [ $((round % 2)) -eq 0 ] && order="head base"
+            [ $(((SHARD + i) % 2)) -eq 0 ] && order="head base"
             for side in $order; do
               bin="$head"
               [ "$side" = base ] && bin="$base"
