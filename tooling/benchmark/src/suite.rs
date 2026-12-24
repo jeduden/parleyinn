@@ -10,16 +10,17 @@
 //! handler. Its ingestion benchmark times `parinn ingest` over a
 //! synthetic transcript in a fresh home (NFR-04). Its hook handler
 //! benchmarks time each handler on a hook input over a fresh home:
-//! `SessionStart` against its hook budget (NFR-02), `UserPromptSubmit`
-//! a floor of NFR-01's target, which a store of 1M events under fleet
+//! `SessionStart` against its hook budget (NFR-02), once with nothing
+//! to restore and once building a restore block from its principal's
+//! pins past the quarantines the home records, `UserPromptSubmit` a
+//! floor of NFR-01's target, which a store of 1M events under fleet
 //! load sets. Its planned check benchmarks time `PreToolUse` and
 //! `PostToolUse` on a planned check's call over a generated clone of
 //! NFR-01's 3,000 tracked files and 32 MiB, each worktree match
-//! included: floors of NFR-01 too. Its scale benchmark times one ingest of 50 runs, a floor
-//! of NFR-05's 50 runs writing at once into a store of 10M events. The
-//! ENG-15
-//! scenario stays pending until every NFR id it names has a
-//! [`Coverage::Target`] benchmark.
+//! included: floors of NFR-01 too. Its scale benchmark times one
+//! ingest of 50 runs, a floor of NFR-05's 50 runs writing at once into
+//! a store of 10M events. The ENG-15 scenario stays pending until
+//! every NFR id it names has a [`Coverage::Target`] benchmark.
 //!
 //! The CI job runs the base commit's suite and the head's. A benchmark
 //! renamed or removed on the head goes into [`RETIRED`] in the same
@@ -52,6 +53,12 @@ pub enum Fixture {
     /// input of the hook this names, in Claude Code 2.1.296's recorded
     /// shape, naming that transcript.
     HookInput { hook: &'static str },
+    /// A fresh home as for [`Fixture::HookInput`], the hook input
+    /// `SessionStart`'s, holding a copy of the ParleyInn home of a
+    /// principal who added `pins` pins, edited each once and recorded
+    /// `quarantines` quarantines, one of them covering every edit. The
+    /// copied home is made once, at a pseudo-terminal, and shared.
+    RestoreBlock { pins: usize, quarantines: usize },
     /// A fresh home as for [`Fixture::Transcript`], prepared by running
     /// the core with `prepare`, outside the time. The core under test
     /// then reads the recall requests of [`crate::fixture::SEARCH_REQUESTS`]
@@ -113,6 +120,14 @@ pub const PLANNED_FILES: usize = 3_000;
 /// The bytes of those files: NFR-01's 32 MiB.
 pub const PLANNED_BYTES: u64 = 32 << 20;
 
+/// The pins the restore block's benchmark restores: as many of its
+/// texts as the default pin budget of 1,000 model tokens holds.
+pub const RESTORE_PINS: usize = 24;
+
+/// The quarantines its home records, as many as NFR-05's concurrent
+/// runs.
+pub const RESTORE_QUARANTINES: usize = 50;
+
 /// The lines the ingestion benchmark's transcript holds.
 pub const INGEST_LINES: usize = 2_000;
 
@@ -128,7 +143,7 @@ pub const SCALE_RUNS: usize = 50;
 pub const SCALE_LINES: usize = 10;
 
 /// The suite.
-pub const SUITE: [Benchmark; 9] = [
+pub const SUITE: [Benchmark; 10] = [
     Benchmark {
         name: "core_start_up",
         requirement: "NFR-01",
@@ -160,6 +175,22 @@ pub const SUITE: [Benchmark; 9] = [
         args: &["hook", "SessionStart"],
         fixture: Fixture::HookInput {
             hook: "SessionStart",
+        },
+    },
+    Benchmark {
+        name: "hook_session_start_restore_block",
+        requirement: "NFR-02",
+        coverage: Coverage::Target,
+        measures: "`parinn hook SessionStart` on a recorded-shape hook input in a home whose \
+                   principal added 24 pins, edited each once and recorded 50 quarantines, one \
+                   of them covering every pin's newest version, until it exits: the handler \
+                   holding its session binding, deriving the qualifying pins and building the \
+                   restore block that holds each pin's first version, against its 150 ms hook \
+                   budget",
+        args: &["hook", "SessionStart"],
+        fixture: Fixture::RestoreBlock {
+            pins: RESTORE_PINS,
+            quarantines: RESTORE_QUARANTINES,
         },
     },
     Benchmark {
