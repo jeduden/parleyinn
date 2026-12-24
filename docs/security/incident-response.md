@@ -150,13 +150,14 @@ then look for its use.
 Ask the node's principal to do this at a terminal, on each node that
 holds the writer's log.
 
-`parinn purge` and `parinn uninstall` are widening acts, and so is
-quarantining or unpinning a pin that restores. ParleyInn refuses them
-while a run on the node leaves a [residual
-risk](../srs/06a-threat-model.md) open that no risk acceptance covers.
-Today every recorded run leaves them all open (OWN-22). The principal
-decides whether to accept them with `parinn risk-acceptance record`, and
-takes that back afterwards with `parinn risk-acceptance withdraw`.
+`parinn purge`, `parinn uninstall` and a quarantine that removes a pin
+version from a restore block are widening acts. ParleyInn refuses them
+while a run on the node leaves a
+[residual risk](../srs/06a-threat-model.md) open that no risk acceptance
+covers. Today every recorded run leaves them all open (OWN-22). The
+principal decides whether to accept them with `parinn risk-acceptance
+record`, and takes that back afterwards with `parinn risk-acceptance
+withdraw`.
 
 1. `parinn verify` comes first. When it exits 3, an integrity check
    failed. Stop there, keep the home as it is, and ask for the output in
@@ -167,11 +168,14 @@ takes that back afterwards with `parinn risk-acceptance withdraw`.
    `--writer <writer>`, `--author <seat>`, `--room <room>`,
    `--provenance <class>`, `--flag <flag>` or `--since <time>`, a time
    such as `2026-01-01T00:00:00Z` (test:
-   `the_command_line_names_a_verb_one_selector_and_a_reason`). A pin
-   whose newest version is quarantined restores by an earlier one, if it
-   has one. The command names that version and its address, so quarantine
-   it too when it is bad (test:
-   `a_quarantined_pin_leaves_the_restore_block_until_its_release`).
+   `the_command_line_names_a_verb_one_selector_and_a_reason`).
+   A pin then restores by its newest version that is not quarantined, if
+   it has one. The command names that version and its address, so
+   quarantine it too when it is bad (test:
+   `a_quarantined_pin_leaves_the_restore_block_until_its_release`). A pin
+   version recorded later may still restore. When `parinn pin list` says
+   `quarantined but still restores`, run `parinn quarantine add` with that
+   selector again.
 3. To stop capture while the cause is open, take ParleyInn out of the
    harness the way it came in: `parinn uninstall` after `parinn install`,
    the harness's own plugin removal for the plugin, or an administrator
