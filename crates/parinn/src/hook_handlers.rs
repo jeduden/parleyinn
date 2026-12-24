@@ -410,7 +410,7 @@ impl<'j> Recording<'j> {
             .map_err(|e| self.unopened(&e))?;
         let acts = opened
             .as_ref()
-            .map(|store| settings::acts_in(self.home, store).unwrap_or_default())
+            .map(|store| self.acts(store))
             .unwrap_or_default();
         let in_force = settings::in_force_loaded(loaded, &acts);
         let settings = &in_force.resolved.settings;

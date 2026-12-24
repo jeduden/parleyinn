@@ -520,6 +520,9 @@ pub(crate) fn audit_settings(
             stderr,
             "parinn ingest: read the accepted configuration: {e}"
         );
+        if let Err(e) = ctx.audit(&settings::unread("ingest")) {
+            let _ = writeln!(stderr, "parinn ingest: audit the settings: {e}");
+        }
         Vec::new()
     });
     let in_force = settings::in_force(ctx, home, &acts);
