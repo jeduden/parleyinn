@@ -3,7 +3,7 @@
 //! a prompt while `restore_block.on_prompt` is on (INJ-04). Built by the `restore_block` crate from trusted
 //! text alone: nothing a stored event says reaches it (I2).
 
-use administration::act::{self, Recorded};
+use administration::act;
 use administration::home::Home;
 use administration::node::Node;
 use administration::origin::is_device_seat;
@@ -16,7 +16,7 @@ use key::KeyError;
 use key::key_store::Entry;
 use key::signing::DeviceKey;
 use record::id::{Address, RoomId, Seq};
-use restore_block::{PinBudget, PinLines, TrustedText, block, pin_lines, pins_block};
+use restore_block::{PinBudget, PinLines, TrustedText, block, over_limit, pin_lines, pins_block};
 use std::fmt;
 use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
@@ -24,7 +24,7 @@ use store::{Store, StoreError, StoredSeat};
 
 use administration::AdminError;
 
-use crate::settings;
+use crate::settings::{self, InForce};
 
 /// Where a restore block is returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,13 +112,15 @@ impl std::error::Error for RestoreError {
 }
 
 /// What a restore block's build gives: the hook answer carrying the
-/// block, how many pins it left out for the pin bounds, and how many
-/// the pin budget omitted and it names.
+/// block, how many pins it left out for the pin bounds, how many the
+/// pin budget omitted and it names, and whether the block is over the
+/// restore block limit.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Built {
     pub answer: String,
     pub refused: usize,
     pub omitted: usize,
+    pub over_limit: bool,
 }
 
 /// What a restore notes in the audit log.
@@ -130,6 +132,8 @@ enum Note {
     Refused,
     /// The pin budget omitted this many pins (PIN-08).
     Omitted(usize),
+    /// The block is over the restore block limit (INJ-07).
+    OverLimit,
 }
 
 impl Note {
@@ -141,6 +145,11 @@ impl Note {
                 Kind::Rejected,
                 Counter::RestorePinRefused,
                 "pin text no longer passes the pin bounds",
+            ),
+            Self::OverLimit => (
+                Kind::Failed,
+                Counter::RestoreOverLimit,
+                "restore block over its total limit",
             ),
             Self::Omitted(count) => {
                 return Occurrence::Counted {
@@ -162,17 +171,12 @@ impl Note {
     }
 }
 
-/// `pin_budget.max_model_tokens` as in force (PIN-08). The setting
-/// always has a default, so a value that is no count never occurs; it
-/// would omit every pin, by name.
-fn pin_budget(sources: &Sources, acts: &[Recorded]) -> u64 {
-    let in_force = settings::in_force_from(sources, acts);
-    tokens(
-        in_force
-            .resolved
-            .settings
-            .get("pin_budget.max_model_tokens"),
-    )
+/// The model tokens the setting `key` holds in `in_force`. Each key read
+/// so has a default, so a value that is no count never occurs; it would
+/// omit every pin, by name (PIN-08), or call every block over its limit
+/// (INJ-07).
+fn limit(in_force: &InForce, key: &str) -> u64 {
+    tokens(in_force.resolved.settings.get(key))
 }
 
 /// The model tokens `value` counts: none for a value that is no count.
@@ -185,7 +189,7 @@ fn tokens(value: Option<&configuration::Value>) -> u64 {
 
 /// The answer at `at`: a restore block of the node's qualifying pins
 /// within the pin budget `sources` and the acts set, and the recall
-/// hint. After a compaction the hint stands even without any
+/// hint, measured against the restore block limit (INJ-07). After a compaction the hint stands even without any
 /// pin (INJ-01); at a start or on a prompt only once the personal room
 /// has history, and with neither there is no block (INJ-02). A record
 /// that does not read is an error naming what failed.
@@ -198,15 +202,20 @@ pub(crate) fn build(
     let acts = act::acts(store, node).map_err(RestoreError::Acts)?;
     // Until room joins ship, a run has a seat in its personal room alone.
     let seated = [node.personal_room()];
+    let in_force = settings::in_force_from(sources, &acts);
     let budget = PinBudget {
         seated: &seated,
-        max_model_tokens: pin_budget(sources, &acts),
+        max_model_tokens: limit(&in_force, "pin_budget.max_model_tokens"),
     };
     let pins = pin_lines(&pin::pins(&acts), &budget);
     let hint = at == At::Compaction || has_history(store, node).map_err(RestoreError::Store)?;
 
+    let block = block_of(&pins, hint);
+    let total = limit(&in_force, "restore_block.max_model_tokens");
+
     Ok(Built {
-        answer: block_of(&pins, hint).map_or_else(String::new, |b| answer(at, &b)),
+        over_limit: block.as_ref().is_some_and(|b| over_limit(b, total)),
+        answer: block.map_or_else(String::new, |b| answer(at, &b)),
         refused: pins.refused,
         omitted: pins.omitted_count,
     })
@@ -337,8 +346,8 @@ pub(crate) fn of(home: &Home, sources: &Sources, at: At, now: u64) -> String {
     report(built, &note)
 }
 
-/// The answer `built` gives, each failure, each pin left out and the
-/// pins omitted noted.
+/// The answer `built` gives, each failure, each pin left out, the pins
+/// omitted and a block over its limit noted.
 fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
     match built {
         Ok(built) => {
@@ -347,6 +356,9 @@ fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
             }
             if built.omitted > 0 {
                 note(Note::Omitted(built.omitted));
+            }
+            if built.over_limit {
+                note(Note::OverLimit);
             }
             built.answer
         }
