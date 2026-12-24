@@ -303,7 +303,10 @@ fn a_node_whose_seats_are_gone_fails_the_list() {
     let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
 
     assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""), "{err}");
-    assert!(err.starts_with("parinn landmark list: "), "{err}");
+    assert_eq!(
+        err,
+        "parinn landmark list: the home holds a device key but the store no device seat it certified\n"
+    );
 }
 
 #[test]
