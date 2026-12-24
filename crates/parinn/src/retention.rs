@@ -6,6 +6,7 @@
 //! counted and tried again by the next.
 
 use administration::node::Node;
+use administration::purge::Done;
 use administration::retention::{self, Applied, Policy};
 use audit::entry::{Counter, Kind, Occurrence};
 use configuration::resolve::Settings;
@@ -16,7 +17,7 @@ use record::id::RoomId;
 use store::Store;
 
 use crate::Context;
-use crate::purge::audit_refusals;
+use crate::purge::{audit_refusals, audit_residue, audit_unread, range_of};
 
 /// The retention policies `settings` holds, by key. A key that does not
 /// read as a room and a provenance class holds none.
@@ -102,24 +103,32 @@ pub(crate) fn apply_opened(
 
 /// Audits each range purged and each refused (SEC-22, ADM-07, I6).
 fn audit(ctx: &Context, applied: &Applied) {
-    for (range, done) in &applied.purged {
-        let scope = format!("{}:{}-{}", range.writer, range.first, range.last);
+    if let Some(done) = &applied.purged {
+        audit_purged(ctx, done);
+    }
+    for (_, refusals) in &applied.refused {
+        audit_refusals(ctx, refusals);
+    }
+}
+
+/// Audits each range the policies purged, those of the copies too, by
+/// the policy its tombstone names, and what the purge could not read or
+/// clear.
+fn audit_purged(ctx: &Context, done: &Done) {
+    for plan in &done.plans {
         let occurrence = Occurrence::Purged {
-            scope: &scope,
+            scope: &range_of(plan),
             reason: "retention",
             by: "retention policy",
-            behind: &range.policy,
+            behind: plan.tombstone.policy.as_deref().unwrap_or_default(),
             selected: None,
             counter: Some(Counter::RetentionPurged),
         };
         crate::logged("audit a retention purge", ctx.audit(&occurrence));
-        if !done.finished.vacuumed {
-            crate::purge::audit_residue(ctx);
-        }
     }
-    crate::purge::audit_unread(ctx, applied.unread);
-    for (_, refusals) in &applied.refused {
-        audit_refusals(ctx, refusals);
+    audit_unread(ctx, done.unread);
+    if !done.finished.vacuumed {
+        audit_residue(ctx);
     }
 }
 

@@ -151,7 +151,10 @@ fn a_user_prompt_submit_keeps_only_the_prompt_id_and_a_prompt_commitment() {
         ),
         (Some("p1"), true, Some(0), None, None)
     );
-    let commitment = store(&p).prompt_commitment("s1", "p1").unwrap().unwrap();
+    let kept = store(&p).prompt_commitment("s1", "p1").unwrap();
+    let Some(store::PromptState::Held(commitment)) = kept else {
+        panic!("a prompt commitment is held: {kept:?}");
+    };
     let redacted = Redactor::new(&[])
         .unwrap()
         .0

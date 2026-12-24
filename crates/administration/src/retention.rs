@@ -248,9 +248,9 @@ fn aged_prompts(
         None => everywhere,
     };
     let aged = store.held_prompts()?.into_iter().filter(|p| {
-        covering_session(&p.name.0).zip(p.at).is_some_and(|(policy, at)| {
-            now > at.saturating_add(policy.days.saturating_mul(DAY))
-        })
+        covering_session(&p.name.0)
+            .zip(p.at)
+            .is_some_and(|(policy, at)| now > at.saturating_add(policy.days.saturating_mul(DAY)))
     });
 
     Ok(aged.map(|p| p.name).collect())

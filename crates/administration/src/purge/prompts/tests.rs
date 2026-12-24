@@ -58,7 +58,11 @@ fn a_scope_takes_the_prompt_commitments_recorded_inside_it() {
     let (main, subagent) = (f.ingest.writer, WriterId::derive(&[7; 32]));
     recorded_by(&mut f.store, main, "inside", None);
     recorded_by(&mut f.store, subagent, "inside", Some("a1"));
-    for (session, id, at) in [("inside", "p1", 10), ("inside", "p2", 99), ("other", "p3", 20)] {
+    for (session, id, at) in [
+        ("inside", "p1", 10),
+        ("inside", "p2", 99),
+        ("other", "p3", 20),
+    ] {
         prompted(&mut f.store, session, id, at);
     }
     let ids = |scope: Scope, writers: &[WriterId]| -> Vec<String> {

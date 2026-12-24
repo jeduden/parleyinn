@@ -866,15 +866,7 @@ fn a_store_that_refuses_after_a_purge_records_no_line_planned_before_one() {
     };
     let append = |store: &mut Store, n: u64| {
         let (events, places) = ([line(n, "a copy")], [place(n)]);
-        store.append_lines_refusing(
-            writer(3),
-            &events,
-            &places,
-            &[true],
-            source.id,
-            &to(n),
-            &[],
-        )
+        store.append_lines_refusing(writer(3), &events, &places, &[true], source.id, &to(n), &[])
     };
     append(&mut early, 1).unwrap();
     other.purge(writer(2), &[], &[range(1, 1)]).unwrap();

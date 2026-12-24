@@ -594,7 +594,15 @@ fn a_scope_with_nothing_left_to_erase_is_refused_naming_what_is_kept() {
     let mut f = fixture();
     let scope = Scope::Writer(f.ingest.writer);
     let first = selected(&f, &scope);
-    carry_out(&mut f.store, &f.node, &first.plans, None, &[], &mut OsEntropy).unwrap();
+    carry_out(
+        &mut f.store,
+        &f.node,
+        &first.plans,
+        None,
+        &[],
+        &mut OsEntropy,
+    )
+    .unwrap();
 
     let Selected::Refused(why) = select(&f.store, &scope).unwrap() else {
         panic!("the scope was selected again");

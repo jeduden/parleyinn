@@ -1,5 +1,6 @@
 use administration::home::Home;
 use administration::node::Node;
+use administration::purge::{Plan, Tombstone, commitments_digest};
 use key::random::{Entropy, OsEntropy};
 use record::event::Provenance;
 use store::Store;
@@ -294,28 +295,82 @@ fn a_key_is_a_policy_only_when_it_names_a_room_a_class_and_a_window() {
 
 #[test]
 fn a_purge_whose_logs_were_held_open_is_audited_as_residue_too() {
-    let p = Process::new();
-    let range = administration::retention::Aged {
-        writer: record::id::WriterId::derive(&[1; 32]),
-        first: record::id::Seq::FIRST,
-        last: record::id::Seq::FIRST,
-        policy: "retention_policy.*.web".to_owned(),
-    };
-    let done = administration::purge::Done {
-        act: None,
-        tombstones: vec![record::id::Address::new(range.writer, range.first)],
-        erased: 1,
-        finished: store::Finished::default(),
-    };
-    let applied = Applied {
-        purged: vec![(range, done)],
-        refused: Vec::new(),
-    };
+    let mut p = Process::new();
+    p.manage(EVERY_ROOM);
+    transcript_in(&p, "-w-a", "a.jsonl", b"one\n");
+    assert_eq!(p.invoke(&["ingest", "--all"], &DEV).0, EXIT_OK);
+    p.now = NOW + 31 * DAY;
+    let (home, _, _) = open(&p);
+    let reader = rusqlite::Connection::open(home.store()).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    reader
+        .query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0))
+        .unwrap();
 
-    p.with_context(&DEV, |ctx| audit(ctx, &applied));
+    let (code, _, err) = p.invoke(&["ingest", "--all"], &DEV);
 
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""), "it stops no ingest");
     assert_eq!(counted(&p, "retention_purged").len(), 1);
     assert_eq!(counted(&p, "purge_unfinished").len(), 1);
+    reader.execute_batch("COMMIT").unwrap();
+}
+
+/// SEC-31, I6: an aged event the pass could not read may hold a copy it
+/// cannot name.
+#[test]
+fn a_retention_purge_says_which_events_it_could_not_read_and_names_each_range_by_its_policy() {
+    let p = Process::new();
+    let writer = record::id::WriterId::derive(&[1; 32]);
+    let plan = |n: u64, policy: &str| {
+        let seq = record::id::Seq::new(n).unwrap();
+        Plan {
+            erase: store::Erase {
+                writer,
+                first: seq,
+                last: seq,
+            },
+            tombstone: Tombstone {
+                writer,
+                first: seq,
+                last: seq,
+                count: 1,
+                reason: "retention".to_owned(),
+                policy: Some(policy.to_owned()),
+                commitments: commitments_digest(&[]),
+                acts: Vec::new(),
+            },
+            held: 1,
+        }
+    };
+    let done = Done {
+        act: None,
+        plans: vec![
+            plan(1, "retention_policy.*.web"),
+            plan(5, "retention_policy.*.user"),
+        ],
+        tombstones: Vec::new(),
+        erased: 2,
+        copies: 1,
+        prompts: 0,
+        unread: 1,
+        finished: store::Finished {
+            vacuumed: true,
+            ..store::Finished::default()
+        },
+    };
+
+    p.with_context(&DEV, |ctx| audit_purged(ctx, &done));
+
+    let named = counted(&p, "retention_purged");
+    assert_eq!(named.len(), 2);
+    for (entry, (range, policy)) in named.iter().zip([("1-1", "web"), ("5-5", "user")]) {
+        assert!(entry.contains(&format!("{writer}:{range}")), "{entry}");
+        assert!(
+            entry.ends_with(&format!("retention_policy.*.{policy}")),
+            "{entry}"
+        );
+    }
+    assert_eq!(counted(&p, "purge_unfinished").len(), 1, "the unread event");
 }
 
 #[test]

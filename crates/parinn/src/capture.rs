@@ -540,8 +540,8 @@ impl Running {
     }
 
     /// Audits each line refused for its purged `uuid` or for copying a
-    /// purged event, and each recorded
-    /// unchecked against purged lines (REC-04, REC-07, I6).
+    /// purged event, and each recorded unchecked against purged lines
+    /// (REC-04, REC-07, I6).
     fn audit_purged_repeats(&self, ingested: &Ingested) {
         for _ in 0..ingested.refused {
             self.audit(&keyed(

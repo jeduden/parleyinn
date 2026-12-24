@@ -212,26 +212,17 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
     // A purge a kill cut short is finished before this one's own work
     // (ADM-07).
     finish(ctx, store);
-    let (mut selection, scope) = chosen(store, node, &asked.wanted)?;
-    let copies = purge::copies(store, &selection.plans, &Reason::Purged).map_err(plain)?;
-    let copied: u64 = copies.plans.iter().map(|p| p.held).sum();
-    selection.plans.extend(copies.plans);
-    let ranges: Vec<String> = selection.plans.iter().map(range_of).collect();
+    let (selection, scope) = chosen(store, node, &asked.wanted)?;
     let act = Act::Purge {
-        ranges: ranges.clone(),
+        ranges: selection.plans.iter().map(range_of).collect(),
         scope: scope.clone(),
         reason: asked.reason.clone(),
     };
     let event = administration::act::event(&act, &mut OsEntropy).map_err(plain)?;
-    let done = purge::carry_out(
-        store,
-        node,
-        &selection.plans,
-        Some(event),
-        &selection.commitments,
-        &mut OsEntropy,
-    );
+    let (plans, prompts) = (&selection.plans, &selection.prompts);
+    let done = purge::carry_out(store, node, plans, Some(event), prompts, &mut OsEntropy);
     let done = done.map_err(|e| stands(store, &e))?;
+    let ranges: Vec<String> = done.plans.iter().map(range_of).collect();
     let act_at = done.act.map(|a| a.to_string()).unwrap_or_default();
     for range in &ranges {
         let said = Occurrence::Purged {
@@ -246,7 +237,7 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
     }
     audit_refusals(ctx, &selection.kept);
     audit_undated(ctx, selection.undated);
-    audit_unread(ctx, copies.unread + done.unread);
+    audit_unread(ctx, done.unread);
     audit_unconfirmed(ctx, store);
     if !done.finished.vacuumed {
         return Err(Failure::Residue);
@@ -256,38 +247,28 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
     Ok(if asked.as_json {
         json!({"purged": done.erased, "ranges": ranges, "act": act_at,
                "tombstones": tombstones, "kept": selection.kept.len(),
-               "copies": copied, "prompts": done.prompts,
+               "copies": done.copies, "prompts": done.prompts,
                "undated": selection.undated})
         .to_string()
     } else {
-        said(&done, copied, &ranges, &tombstones, &selection)
+        said(&done, &ranges, &tombstones, &selection)
     })
 }
 
 /// What the purge did, for a person: what it purged, and what the scope
 /// held that it left.
-fn said(
-    done: &Done,
-    copied: u64,
-    ranges: &[String],
-    tombstones: &[String],
-    selection: &Selection,
-) -> String {
+fn said(done: &Done, ranges: &[String], tombstones: &[String], selection: &Selection) -> String {
     let (ranges, tombstones) = (listed(ranges), listed(tombstones));
     let erased = done.erased;
     let mut out = format!("purged {erased} events of {ranges}; tombstones {tombstones}");
-    if copied > 0 {
+    if done.copies > 0 {
         out.push_str(&format!(
-            "
-{copied} of them recall results that held a copy of a purged event"
+            "\n{} of them recall results that held a copy of a purged event",
+            done.copies
         ));
     }
     if done.prompts > 0 {
-        out.push_str(&format!(
-            "
-erased {} prompt commitments",
-            done.prompts
-        ));
+        out.push_str(&format!("\nerased {} prompt commitments", done.prompts));
     }
     if !selection.kept.is_empty() {
         out.push_str(&format!(
@@ -322,7 +303,7 @@ fn listed(items: &[String]) -> String {
 }
 
 /// The range a plan erases, as the act and the audit log name it.
-fn range_of(plan: &Plan) -> String {
+pub(crate) fn range_of(plan: &Plan) -> String {
     let erase = plan.erase;
 
     format!("{}:{}-{}", erase.writer, erase.first, erase.last)
