@@ -721,7 +721,12 @@ fn a_status_that_fails_still_says_that_capture_is_off() {
     let misconfigured = with_capture_off();
     misconfigured.configure("recal.max_k = 10\n");
 
-    for (p, code) in [(&keyless, EXIT_FAILURE), (&misconfigured, EXIT_USAGE)] {
+    let gone = "its device key is gone, so parinn capture on cannot turn it on";
+    let way_back = "parinn capture on turns it on";
+    for (p, code, how) in [
+        (&keyless, EXIT_FAILURE, gone),
+        (&misconfigured, EXIT_USAGE, way_back),
+    ] {
         for args in [&["status"][..], &["status", "--json"]] {
             let (failed, out, err) = p.invoke(args, &DEV);
 
@@ -733,11 +738,37 @@ fn a_status_that_fails_still_says_that_capture_is_off() {
             assert!(why.starts_with("parinn status: "), "{why}");
             assert_eq!(
                 off,
-                "parinn status: capture: off, so this node's hook handlers and MCP servers \
-                 record none of its runs' events (parinn capture on turns it on)"
+                format!(
+                    "parinn status: capture: off, so this node's hook handlers and MCP servers \
+                     record none of its runs' events ({how})"
+                )
             );
         }
     }
+}
+
+/// ADM-02: without the device key no act is recorded, so `parinn capture
+/// on` fails and capture stays off.
+#[test]
+fn capture_on_fails_and_changes_nothing_once_the_device_key_is_gone() {
+    let p = Process::new();
+    let remove = ["uninstall", "--remove", "device-key"];
+    assert_eq!(p.invoke(&remove, &DEV).0, EXIT_OK);
+    let events = || -> i64 {
+        let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+        conn.query_row("SELECT count(*) FROM events", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = events();
+
+    let (code, out, err) = p.invoke(&["capture", "on"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
+    assert!(err.contains("device key"), "{err}");
+    assert_eq!(events(), before);
+    assert!(!p.parinn_home().join("keys/device.key").exists());
+    let (_, _, status) = p.invoke(&["status"], &DEV);
+    assert!(status.contains("capture: off, "), "{status}");
 }
 
 #[test]

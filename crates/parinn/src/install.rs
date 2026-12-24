@@ -13,7 +13,7 @@ use audit::entry::{Counter, Kind, Occurrence};
 use hook::Hook;
 use serde_json::{Map, Value, json};
 
-use crate::act::CAPTURE_OFF;
+use crate::act::capture_off;
 use crate::event::inline;
 use crate::settings::{capture_is_on_in_home, capture_unread};
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, written};
@@ -369,7 +369,7 @@ fn finished(ctx: &Context, how: &str, stdout: &mut dyn Write, stderr: &mut dyn W
     let capture_on = capture_is_on_in_home(ctx);
     let mut lines = vec![how];
     if capture_on == Ok(false) {
-        lines.push(CAPTURE_OFF);
+        lines.push(capture_off(ctx));
     }
     let code = written(writeln!(stdout, "{}", lines.join("\n")), stderr);
     if let Err(why) = capture_on {

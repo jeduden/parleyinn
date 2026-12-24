@@ -16,6 +16,7 @@ use administration::home::Home;
 use administration::node::Node;
 use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
+use key::key_store::Entry;
 use key::random::OsEntropy;
 use record::digest::Digest;
 use record::id::Address;
@@ -31,6 +32,28 @@ use crate::{
 /// capture is off, with the way back (ADM-02).
 pub(crate) const CAPTURE_OFF: &str = "capture: off, so this node's hook handlers and MCP servers \
                                       record none of its runs' events (parinn capture on turns it on)";
+
+/// The same once the home holds no device key, without which no act is
+/// recorded and `parinn capture on` fails.
+const CAPTURE_OFF_KEYLESS: &str = "capture: off, so this node's hook handlers and MCP servers \
+                                   record none of its runs' events (its device key is gone, so \
+                                   parinn capture on cannot turn it on)";
+
+/// What a verb says of `ctx`'s home while capture is off, by whether its
+/// key store still holds the device key (ADM-02). One that does not read
+/// may still hold it.
+pub(crate) fn capture_off(ctx: &Context) -> &'static str {
+    let held = |home: Home| home.key_store().get(&Entry::device());
+    let gone = ctx
+        .home()
+        .is_ok_and(|home| held(home).is_err_and(|e| e.is_missing()));
+
+    if gone {
+        CAPTURE_OFF_KEYLESS
+    } else {
+        CAPTURE_OFF
+    }
+}
 
 /// What an act is taken in: the home, its store and node, the acts it
 /// recorded, and the settings in force.

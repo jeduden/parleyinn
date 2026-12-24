@@ -16,7 +16,7 @@ use audit::entry::{Counter, Kind, Occurrence};
 use serde_json::Value;
 
 use super::{Change, HOOKS, changes_by, diffs, hook_entry, object};
-use crate::act::{CAPTURE_OFF, Taking, at_terminal};
+use crate::act::{Taking, at_terminal, capture_off};
 use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE, failed, written};
 
 const OP: &str = "uninstall";
@@ -256,7 +256,7 @@ fn report(
         };
         out.push_str(&format!("registration {}: {state}\n", c.path.display()));
     }
-    out.push_str(&format!("{CAPTURE_OFF}\n"));
+    let mut artifacts = String::new();
     let mut code = 0;
     for artifact in ARTIFACTS {
         let name = artifact.0;
@@ -275,18 +275,20 @@ fn report(
             .then(|| writeln!(stderr, "parinn {OP}: {}", failures.join("; ")));
         code = code.max(u8::from(!failures.is_empty()) * EXIT_FAILURE);
         if choice.removes(name) && failures.is_empty() {
-            out.push_str(&format!(
+            artifacts.push_str(&format!(
                 "artifact {name}: removed ({})\n",
                 shown.join(", ")
             ));
             continue;
         }
         let also = left(ctx, name);
-        out.push_str(&format!(
+        artifacts.push_str(&format!(
             "artifact {name}: {} (remove with: parinn uninstall --remove {name}){also}\n",
             shown.join(", ")
         ));
     }
+    // Said once the artifacts are removed, the device key maybe among them.
+    out.push_str(&format!("{}\n{artifacts}", capture_off(ctx)));
     out.push_str(&format!(
         "store {}: only parinn purge removes its content\n",
         root.join("store.db").display()

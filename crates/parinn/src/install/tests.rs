@@ -12,6 +12,10 @@ const TURNING_OFF: &str = "turning capture off: this node's hook handlers and MC
 /// off.
 const OFF: &str = "capture: off, so this node's hook handlers and MCP servers record none of its \
                    runs' events (parinn capture on turns it on)\n";
+/// The same once the home holds no device key.
+const OFF_KEYLESS: &str = "capture: off, so this node's hook handlers and MCP servers record none \
+                           of its runs' events (its device key is gone, so parinn capture on \
+                           cannot turn it on)\n";
 
 fn settings(p: &Process) -> PathBuf {
     p.dir.path().join(".claude").join("settings.json")
@@ -404,7 +408,10 @@ fn an_uninstall_removes_the_registrations_and_keeps_the_principal_s_own_entries(
 /// acts do not read.
 #[test]
 fn an_install_says_while_capture_is_off_that_nothing_is_recorded() {
-    for uninstall in [&["uninstall"][..], &["uninstall", "--remove", "device-key"]] {
+    for (uninstall, off) in [
+        (&["uninstall"][..], OFF),
+        (&["uninstall", "--remove", "device-key"], OFF_KEYLESS),
+    ] {
         let p = installed();
         assert_eq!(p.invoke(uninstall, &DEV).0, EXIT_OK);
 
@@ -414,12 +421,12 @@ fn an_install_says_while_capture_is_off_that_nothing_is_recorded() {
 
         assert!(!declined.contains("capture"), "{declined}");
         assert!(
-            applied.ends_with(&format!("\ninstalled\n{OFF}")),
+            applied.ends_with(&format!("\ninstalled\n{off}")),
             "{applied}"
         );
         assert_eq!(
             again,
-            (EXIT_OK, format!("already installed\n{OFF}"), String::new())
+            (EXIT_OK, format!("already installed\n{off}"), String::new())
         );
     }
 }
@@ -623,6 +630,30 @@ fn an_uninstall_with_nothing_registered_shows_only_that_capture_is_turned_off() 
     );
     assert!(out.contains(&format!(": none installed\n{OFF}")), "{out}");
     assert_eq!(recorded(&p)[0]["act"], "capture_off");
+}
+
+/// ADM-02: `parinn capture on` is the way back only while the home holds
+/// the device key, so uninstall names it by what it leaves there.
+#[test]
+fn an_uninstall_names_the_way_back_only_where_it_leaves_the_device_key() {
+    for (flags, off) in [
+        (&["--remove", "device-key"][..], OFF_KEYLESS),
+        (&["--remove", "all"], OFF_KEYLESS),
+        (&["--remove", "all", "--keep", "device-key"], OFF),
+        (&["--remove", "logs"], OFF),
+    ] {
+        let p = installed();
+
+        let (code, out, err) = p.invoke(&[&["uninstall"], flags].concat(), &DEV);
+
+        assert_eq!(code, EXIT_OK, "{flags:?}: {err}");
+        let said = out.split_once(": removed\n").unwrap().1;
+        assert!(
+            said.contains(&format!("\n{off}artifact ")),
+            "{flags:?}: {out}"
+        );
+        assert_eq!(out.matches("capture: off").count(), 1, "{flags:?}: {out}");
+    }
 }
 
 #[test]

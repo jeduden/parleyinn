@@ -398,7 +398,7 @@ pub(crate) fn status(
         // The acts that turned capture off may read where the rest does
         // not, as once `parinn uninstall` removed the device key (ADM-02).
         if settings::capture_is_on_in_home(ctx) == Ok(false) {
-            failed("status", &act::CAPTURE_OFF, stderr);
+            failed("status", &act::capture_off(ctx), stderr);
         }
 
         code
