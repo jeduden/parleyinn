@@ -10,6 +10,8 @@ use administration::node::Node;
 use record::id::{Seq, WriterId};
 use store::Store;
 
+use crate::settings::on_by_every_device_seat;
+
 /// What a running MCP server last read of whether capture is on.
 #[derive(Debug, Default)]
 pub(super) struct CaptureState {
@@ -58,10 +60,13 @@ impl CaptureState {
         store: &Store,
         started_with: WriterId,
     ) -> Result<LastRead, AdminError> {
-        let (device, seats) = self.device(home, store, started_with)?;
+        let (found, seats) = self.device(home, store)?;
+        let known = self.last.map_or(started_with, |last| last.device);
+        let device = found.unwrap_or(known);
         let to = store.head(device)?;
         let same = |last: &LastRead| last.device == device && last.to == to;
         let off = match self.last.filter(same) {
+            _ if found.is_none() => !on_by_every_device_seat(store)?,
             Some(last) => last.off,
             None => !capture_is_on_in(store, device)?,
         };
@@ -75,26 +80,28 @@ impl CaptureState {
     }
 
     /// The current device seat's writer, and the number of seats it holds
-    /// for. Where the node is not found, as once its device key is gone, the
-    /// writer known last stands. A start records its new device seat before
-    /// it places the device key, so while one is staged the number is left
-    /// out and the next round looks again.
+    /// for. No writer where the node is not found, as once its device key is
+    /// gone: a seat added since may be its last device seat, so any device
+    /// seat then keeps capture off, as in `parinn status`. A start records
+    /// its new device seat before it places the device key, so while one is
+    /// staged the number is left out and the next round looks again.
     fn device(
         &self,
         home: &Home,
         store: &Store,
-        started_with: WriterId,
-    ) -> Result<(WriterId, Option<i64>), AdminError> {
+    ) -> Result<(Option<WriterId>, Option<i64>), AdminError> {
         let seats = store.seat_count()?;
         if let Some(last) = self.last.filter(|last| last.seats == Some(seats)) {
-            return Ok((last.device, last.seats));
+            return Ok((Some(last.device), last.seats));
         }
         // Read before the device key: a start clears it once that is placed.
         let staged = home.staged().exists();
-        let known = self.last.map_or(started_with, |last| last.device);
-        let device = Node::find(home, store).map_or(known, |node| node.device_writer());
+        let node = Node::find(home, store).ok();
 
-        Ok((device, (!staged).then_some(seats)))
+        Ok((
+            node.map(|node| node.device_writer()),
+            (!staged).then_some(seats),
+        ))
     }
 
     /// Keeps what a round read. Where it could not, what was read last

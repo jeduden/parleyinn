@@ -613,9 +613,9 @@ fn turn_capture_on(ctx: &Context, operation: &'static str) -> Result<Option<Addr
 /// `parinn capture on [--json]`: turns capture on again, a cut act, or
 /// records nothing while it is on already (ADM-02). It says what reads the
 /// transcripts written while capture was off: the ingest of a harness
-/// session already running resumes, and one that started meanwhile, which
-/// left no session binding, waits for `parinn ingest`. §9.5's `off` and
-/// `pause` are not built: `parinn uninstall` turns capture off.
+/// session still running resumes, and one that started meanwhile, which
+/// left no session binding, or ended waits for `parinn ingest`. §9.5's
+/// `off` and `pause` are not built: `parinn uninstall` turns capture off.
 pub(crate) fn capture(
     mut args: impl Iterator<Item = String>,
     ctx: &Context,
@@ -642,7 +642,7 @@ pub(crate) fn capture(
         (true, a) => json!({"capture": "on", "act": a.map(|a| a.to_string())}).to_string(),
         (false, Some(_)) => "capture is on: ingest resumes each transcript where it stopped, \
                              and reads what was written meanwhile; parinn ingest --all reads \
-                             those of harness sessions that started meanwhile"
+                             those of harness sessions that started or ended meanwhile"
             .to_owned(),
         (false, None) => "capture is on already".to_owned(),
     };

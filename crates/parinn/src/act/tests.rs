@@ -611,7 +611,7 @@ fn capture_on_turns_capture_on_again_by_a_cut_act() {
             EXIT_OK,
             "capture is on: ingest resumes each transcript where it stopped, \
              and reads what was written meanwhile; parinn ingest --all reads \
-             those of harness sessions that started meanwhile\n"
+             those of harness sessions that started or ended meanwhile\n"
                 .into(),
             String::new()
         )

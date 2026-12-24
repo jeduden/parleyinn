@@ -136,7 +136,7 @@ pub(crate) fn capture_unread(operation: &'static str) -> Occurrence<'static> {
 /// its personal room either, and one of another node could so only keep
 /// capture off, never turn it on. It fails on a seat whose certificate does
 /// not read, which may be a device seat's.
-fn on_by_every_device_seat(store: &Store) -> Result<bool, AdminError> {
+pub(crate) fn on_by_every_device_seat(store: &Store) -> Result<bool, AdminError> {
     let mut on = true;
     for seat in store.seats()? {
         if SeatCertificate::from_value(&seat.certificate)?.seat_kind == SeatKind::Device {

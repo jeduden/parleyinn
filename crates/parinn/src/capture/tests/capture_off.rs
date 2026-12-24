@@ -129,6 +129,28 @@ fn a_server_running_since_before_a_node_identity_change_stops_once_capture_is_of
     assert!(!serves_a_run(&f));
 }
 
+/// One uninstall may find the machine changed, turn capture off in the new
+/// device seat and remove the device key, all between two rounds.
+#[test]
+fn a_server_stops_where_one_uninstall_starts_a_new_device_seat_and_removes_its_key() {
+    let (f, _, mut running) = started();
+    write_lines(&f, 1..=1);
+    f.bind(SESSION, &f.main(), HARNESS);
+    running.look();
+    std::fs::write(f.dir.path().join("machine-id"), "second").unwrap();
+    let mut store = Store::open(&f.home.store()).unwrap();
+    let node = Node::open(&f.home, &mut store, &mut OsEntropy).unwrap();
+    take(&f, &node, &Act::CaptureOff);
+    std::fs::remove_file(f.home.root().join("keys").join("device.key")).unwrap();
+    write_lines(&f, 1..=2);
+
+    running.look();
+    running.look();
+
+    assert_eq!(recorded(&f), [1]);
+    assert!(!serves_a_run(&f));
+}
+
 #[test]
 fn once_capture_is_on_again_a_server_resumes_where_it_stopped() {
     let (f, node, mut running) = started();
