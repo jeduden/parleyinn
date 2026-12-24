@@ -148,10 +148,6 @@ The first release.
 - The stakeholder consents with a pull-request comment that says only
   `/consent`, posted through no app and never edited. It covers the
   diffs the review listed before it, and no others (ENG-21).
-- The stakeholder settles a review finding with a comment that says
-  `ruling: <handle> accepted|rejected — <reason>`, the handle the posted
-  review shows beside it. Every later review of the pull request lists it
-  as a settled nit and raises no stall on it (ENG-37).
 - Every reviewer component of the layered review, and every other agent
   under `.claude/agents`, is held to evaluation cases, run on the model
   its front matter names by the review of a pull request that changes
