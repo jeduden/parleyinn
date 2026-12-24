@@ -7,6 +7,7 @@ use record::event::EventKind;
 use store::Store;
 use testkit::TempDir;
 
+use super::completions::background_end;
 use super::resume_and_forks::{observe_prompt, observe_start, typed};
 
 /// Has the store count a purge once `when` happens to `table`, as
@@ -92,6 +93,35 @@ fn a_purge_between_two_transactions_loses_no_line_prompt_match_or_count() {
     assert_eq!(read.runs[0].events, 150);
     assert_eq!(held(&home, &LINES), 150);
     assert_eq!(held(&home, &[EventKind::PromptMatch]), 1);
+}
+
+/// REC-20, REC-28: what a line's event leads to in the device seat is
+/// recorded with the lines that landed, never again with the rest.
+#[test]
+fn a_purge_after_a_repeated_and_a_background_end_line_records_one_event_of_each() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let parent = transcript(&dir, &numbered("p", 1, 1));
+    ingest_path(&home, &parent, &redactor(), &mut OsEntropy).unwrap();
+    let path = dir.path().join("fork.jsonl");
+    let lines = [
+        numbered("f", 1, 1),
+        background_end("toolu_1", true),
+        numbered("f", 3, 150),
+    ];
+    std::fs::write(&path, lines.concat()).unwrap();
+    purging(&home, "events", "WHEN NEW.seq = 50");
+
+    let read = ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
+
+    assert_eq!((read.events, read.references), (150, 1), "{read:?}");
+    let once = [
+        EventKind::RepeatReference,
+        EventKind::RepeatOwner,
+        EventKind::CompletionEvent,
+    ];
+    assert_eq!(once.map(|kind| held(&home, &[kind])), [1, 1, 1]);
+    verifies(&home);
 }
 
 #[test]

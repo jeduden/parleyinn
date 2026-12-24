@@ -11,7 +11,7 @@ use testkit::TempDir;
 
 /// A background-end line ending `tool_use_id`, as Claude Code 2.1.296
 /// records it; `opens` is false for one whose opening fields do not read.
-fn background_end(tool_use_id: &str, opens: bool) -> String {
+pub(super) fn background_end(tool_use_id: &str, opens: bool) -> String {
     let content = if opens {
         format!(
             "<task-notification>\n<task-id>a71726b5680b41103</task-id>\n\

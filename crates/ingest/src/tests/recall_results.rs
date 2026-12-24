@@ -107,7 +107,8 @@ fn a_recall_result_planned_before_a_purge_is_read_again_and_refused() {
     assert_eq!(store.log(read.writer).unwrap(), []);
 }
 
-/// A line of the recorded session that ran one tool, `edit` made to it.
+/// A line of the recorded harness session that ran one tool, `edit` made
+/// to it.
 fn recorded_line(number: usize, edit: impl FnOnce(&mut Value)) -> String {
     let session = "projects/-w-my-app/205beaae-e4b8-4798-a1aa-cdf50c807136.jsonl";
     let root = testkit::repo_root().join("testdata/claude-code/2.1.296/transcripts");

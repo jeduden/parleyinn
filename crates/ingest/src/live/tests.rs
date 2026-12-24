@@ -467,6 +467,29 @@ fn a_witnessed_line_whose_uuid_names_a_purged_event_is_refused() {
     assert_eq!(ingested.witnessed_repeats, 0);
 }
 
+/// SEC-31: the live ingest records no copy of a purged event either.
+#[test]
+fn a_recall_result_that_names_a_purged_event_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let parent = dir.path().join("parent.jsonl");
+    std::fs::write(&parent, line(1)).unwrap();
+    let owner = crate::ingest_path(&home, &parent, &redactor(), &mut OsEntropy).unwrap();
+    purge_event(&home, owner.writer, 1);
+    let first = record::id::Address::new(owner.writer, record::id::Seq::FIRST);
+    let items = json!([{"address": first.full(&owner.room)}]);
+    let result = json!({(record::recall_result::ENVELOPE_KEY): 1, "items": items});
+    let copy = json!({"type": "x", "uuid": "r1", "content": result.to_string()});
+    let path = main_transcript(&dir, &format!("{copy}\n{}", line(2)));
+
+    let ingested = ingest(&home, &path, &mut RunSeats::default(), None).unwrap();
+
+    assert_eq!((ingested.recall_results_refused, ingested.events), (1, 1));
+    let kept = contents(&home, ingested.writer);
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].to_string().contains("u2"), "{kept:?}");
+}
+
 #[test]
 fn a_purged_line_of_a_served_transcript_does_not_read_as_a_rewrite() {
     let dir = TempDir::new().unwrap();
