@@ -126,7 +126,7 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
   keys for M8, confirmation
   from another device for PRV-10, and rotation, recovery, their confirms, choose
   and reject, their surfacing and authenticator-supplied recovery keys for M7,
-  ADR-2611211400); on the stakeholder's ruling of 14 October 2026, ADM-07 in
+  ADR-2611211400); on the stakeholder's decision of 14 October 2026, ADM-07 in
   part (`parinn purge --range`; its other scopes, SEC-31 and seal rewrites stay
   in M3); on the stakeholder's choice of 29 November 2026 (plan 2611280904),
   REC-27, ENG-42, ENG-44 in part (a receipt checked through a token certificate
@@ -159,7 +159,7 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
 
 ### The sandbox slice — a node beside its agent in any sandbox
 
-The slice's place in the order is the stakeholder's planning ruling of
+The slice's place in the order is the stakeholder's planning decision of
 14 December 2026, in force now. ADR-2612221930 is accepted (ENG-29) and
 OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 
@@ -180,7 +180,7 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 - Open: how the record leaves a sandbox. Plan 2612141057 names SEC-26's export,
   REC-23's import (P2, M9's), the foreign-room model (M7's) and PEER-10's
   refusal of a forking chain (M8's) as pulled forward, each only on the
-  stakeholder's ruling and its own ENG-29 decision record; until then they stay
+  stakeholder's decision and its own ENG-29 decision record; until then they stay
   where this section puts them.
 - Exit criteria: the probe reports each of R1 to R8 as blocked or open in two
   technologies, reproducibly; an unsandboxed run is still recorded; every

@@ -754,7 +754,7 @@ fn plan_problems(
 }
 
 /// Copies the tree at `from` to `to`, directories included.
-fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     let read = |e: std::io::Error| format!("read {}: {e}", from.display());
     fs::create_dir_all(to).map_err(|e| format!("write {}: {e}", to.display()))?;
     for entry in fs::read_dir(from).map_err(read)? {
