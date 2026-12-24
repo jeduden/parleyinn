@@ -1,7 +1,7 @@
 ---
 n: 19
 title: "A subagent joins the rooms of its harness session's main run"
-status: "🔳"
+status: "✅"
 result: false
 ---
 # Phase 19: one ask seats a run and its subagents

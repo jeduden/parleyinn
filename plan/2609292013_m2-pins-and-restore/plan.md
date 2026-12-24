@@ -91,28 +91,29 @@ footer: |
 
 ?>
 
-| #   | Status | Phase                                                                                                                                                                                           |
-| --- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | ✅     | [Proving slice: a pin only a principal creates, a candidate never](phase-1.md)                                                                                                                  |
-| 2   | ✅     | [A pin candidate an agent proposes never restores](phase-2.md)                                                                                                                                  |
-| 3   | ✅     | [A pin survives one compaction in the restore block](phase-3.md)                                                                                                                                |
-| 4   | ✅     | [A configuration pin restores once accepted](phase-4.md)                                                                                                                                        |
-| 5   | ✅     | [Install shows its diff and never writes managed settings](phase-5.md)                                                                                                                          |
-| 6   | ✅     | [Uninstall turns capture off first and offers every artifact](phase-6.md)                                                                                                                       |
-| 7   | ✅     | [The plugin registers the hooks and the MCP server](phase-7.md)                                                                                                                                 |
-| 8   | ✅     | [The builder takes trusted text, and the block ends with the recall hint](phase-8.md)                                                                                                           |
-| 9   | ✅     | [Doctor shows each change before it makes a home owner-only](phase-9.md)                                                                                                                        |
-| 10  | ✅     | [A restore block on a fresh start and on a prompt](phase-10.md)                                                                                                                                 |
-| 11  | ✅     | [An edit adds a pin version and keeps every earlier one](phase-11.md)                                                                                                                           |
-| 12  | ✅     | [Doctor reports the executable each installed command resolves to](phase-12.md)                                                                                                                 |
-| 13  | ✅     | [Pins over the pin budget are omitted whole and named](phase-13.md)                                                                                                                             |
-| 14  | ✅     | [A block over the restore block limit is audited and counted](phase-14.md)                                                                                                                      |
-| 15  | ✅     | [A principal creates a room and pins in it](phase-15.md)                                                                                                                                        |
-|     | ↳      | `parinn room create` creates a room through a new device seat, `parinn verify` shows a void create room act, and a pin in a created room reaches no restore block; `@LANE-35` stays `@pending`. |
-| 16  | ✅     | [The owner sets a room's intent, and it restores](phase-16.md)                                                                                                                                  |
-| 17  | ✅     | [A run joins a room at its principal's ask, and the room's pins restore to it](phase-17.md)                                                                                                     |
-|     | ↳      | `parinn run join` records the ask and the run's MCP server its join; a restore block holds a joined room's pins, or names them after an ambiguous compaction; five scenarios stay `@pending`.   |
-| 19  | 🔳     | [A subagent joins the rooms of its harness session's main run](phase-19.md)                                                                                                                     |
+| #   | Status | Phase                                                                                                                                                                                                         |
+| --- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | ✅     | [Proving slice: a pin only a principal creates, a candidate never](phase-1.md)                                                                                                                                |
+| 2   | ✅     | [A pin candidate an agent proposes never restores](phase-2.md)                                                                                                                                                |
+| 3   | ✅     | [A pin survives one compaction in the restore block](phase-3.md)                                                                                                                                              |
+| 4   | ✅     | [A configuration pin restores once accepted](phase-4.md)                                                                                                                                                      |
+| 5   | ✅     | [Install shows its diff and never writes managed settings](phase-5.md)                                                                                                                                        |
+| 6   | ✅     | [Uninstall turns capture off first and offers every artifact](phase-6.md)                                                                                                                                     |
+| 7   | ✅     | [The plugin registers the hooks and the MCP server](phase-7.md)                                                                                                                                               |
+| 8   | ✅     | [The builder takes trusted text, and the block ends with the recall hint](phase-8.md)                                                                                                                         |
+| 9   | ✅     | [Doctor shows each change before it makes a home owner-only](phase-9.md)                                                                                                                                      |
+| 10  | ✅     | [A restore block on a fresh start and on a prompt](phase-10.md)                                                                                                                                               |
+| 11  | ✅     | [An edit adds a pin version and keeps every earlier one](phase-11.md)                                                                                                                                         |
+| 12  | ✅     | [Doctor reports the executable each installed command resolves to](phase-12.md)                                                                                                                               |
+| 13  | ✅     | [Pins over the pin budget are omitted whole and named](phase-13.md)                                                                                                                                           |
+| 14  | ✅     | [A block over the restore block limit is audited and counted](phase-14.md)                                                                                                                                    |
+| 15  | ✅     | [A principal creates a room and pins in it](phase-15.md)                                                                                                                                                      |
+|     | ↳      | `parinn room create` creates a room through a new device seat, `parinn verify` shows a void create room act, and a pin in a created room reaches no restore block; `@LANE-35` stays `@pending`.               |
+| 16  | ✅     | [The owner sets a room's intent, and it restores](phase-16.md)                                                                                                                                                |
+| 17  | ✅     | [A run joins a room at its principal's ask, and the room's pins restore to it](phase-17.md)                                                                                                                   |
+|     | ↳      | `parinn run join` records the ask and the run's MCP server its join; a restore block holds a joined room's pins, or names them after an ambiguous compaction; five scenarios stay `@pending`.                 |
+| 19  | ✅     | [A subagent joins the rooms of its harness session's main run](phase-19.md)                                                                                                                                   |
+|     | ↳      | One ask seats a run and the subagents its MCP server holds run-seat keys of, later ones at their start; `parinn run join` lists each; a compaction then holds the room's pins; the scenarios stay `@pending`. |
 <?/catalog?>
 
 ## Still pending
@@ -127,14 +128,13 @@ The phases above are done, and eight P0 scenarios of the scope are still
 | `PIN-10` | an agent's `room_create` (LANE-35), REC-02's last step, the statement of other pins, and the key states of PRV-10, PRV-16 and PRV-18 |
 | `INJ-01` | M3's landmark index (phase 7) and PIN-10's statement                                                                                 |
 | `INJ-02` | M3's landmark index, for `restore_block.landmarks_on_start`                                                                          |
-| `INJ-05` | a subagent's seat in a room its parent has none in; an ambiguity's end, by signed sandbox states (OQ-40); the landmark index         |
+| `INJ-05` | an ambiguity's end, by signed sandbox states (OQ-40); the landmark index                                                             |
 | `INJ-07` | M3's landmark index                                                                                                                  |
 | `INJ-08` | a structural field that holds a path, which M3's landmarks bring                                                                     |
 
-M2's scope in §12.2 holds LANE-23's own-principal join. Phase 17 builds
-`parinn run join`, and no phase above builds the rest: a subagent's join under
-its parent's, then REC-02's last step, which gives a later run of an agent the
-pins of the rooms its earlier runs joined.
+M2's scope in §12.2 holds LANE-23's own-principal join, which phases 17 and
+19 build. No phase above builds REC-02's last step, which gives a later run of
+an agent the pins of the rooms its earlier runs joined.
 
 INJ-05's rule for pins landed with that join. Once M3's phase 7 adds the
 landmark index, an ambiguous compaction leaves it out in the same change.
