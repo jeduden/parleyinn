@@ -660,24 +660,6 @@ fn a_store_whose_header_field_set_or_encoding_differs_is_refused() {
     }
 }
 
-#[cfg(unix)]
-#[test]
-fn a_new_store_file_is_created_readable_only_by_its_owner_before_sqlite_opens_it() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = TempDir::new().unwrap();
-    let path = dir.path().join("store.db");
-
-    create_owner_only(&path).unwrap();
-    create_owner_only(&path).unwrap();
-
-    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o600);
-    assert!(matches!(
-        create_owner_only(&dir.path().join("no/such/dir/store.db")),
-        Err(StoreError::Io(_))
-    ));
-}
-
 #[test]
 fn a_snapshot_reads_the_store_as_it_stood_when_it_began() {
     let dir = TempDir::new().unwrap();
