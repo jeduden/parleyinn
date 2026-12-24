@@ -27,13 +27,14 @@ Feature: Engineering quality: result receipts (ENG)
     And the agent runs "parinn result-receipt make" on that commit again
     Then every result of the new result receipt is unbound and signed as "claim", named on stderr by its check's name with why, never its command, for the check to be run again, and counted and audited under "result_receipt_unbound"
     And neither command opened a socket or started a program
+    And the default branch's device key list, under ".github/", holds one device key to a line, never one key per node, with its public keys, each naming its algorithm
 
   @ENG-43 @P1 @pending
   Scenario: the GitHub action is a stable interface that runs nothing the pull request supplies
     Given a parinn release with its GitHub action, both signed through Sigstore with provenance
-    And a pull request whose tree carries its own list of checks, its own keys and its own parinn executable
+    And a pull request whose tree carries its own list of checks, its own device key list and its own parinn executable
     When the default branch's workflow runs the action on the pull request's head
-    Then the action runs the executable, the list of checks, the keys and what each key may answer of the default branch, never those of the pull request
+    Then the action runs the executable, the list of checks, the device key list and what each of its keys may answer of the default branch, never those of the pull request
     And it refuses an executable whose digest the default branch does not lock or whose Sigstore identity is not the release workflow's
     And it holds no model credential and no permission to write, and posts no forge approval
     And its inputs, outputs and exit statuses are those its documentation names, and a release that changes one follows semantic versioning and keeps a deprecated one for at least one minor release
@@ -41,7 +42,7 @@ Feature: Engineering quality: result receipts (ENG)
   @ENG-44 @P1 @pending
   Scenario Outline: a result receipt is checked with no network, and each failing line is a refusal or a gap
     Given a result receipt signed for a pull request's head by a key the default branch lists
-    When the receipt is changed so that <change>
+    When the receipt, or what it is checked against, is changed so that <change>
     And "parinn result-receipt check" runs on it with no network, no agent and no model credential
     Then it reports <outcome>, counted and named with its reason
     And the check opened no socket and started no program
@@ -52,8 +53,11 @@ Feature: Engineering quality: result receipts (ENG)
       | one signed byte differs                                      | a refusal                               |
       | its domain tag is a principal act's                          | a refusal                               |
       | its signing key is not on the default branch's list          | a refusal                               |
+      | it is signed with Ed25519 alone                              | a refusal                               |
+      | its key's line of the device key list has no ML-DSA-87 key   | a refusal                               |
       | a token key signs, certified by a listed device key          | an accepted receipt                     |
       | a token key signs, its certificate signed by an unlisted key | a refusal                               |
+      | a token key signs, its certificate signed with Ed25519 alone | a refusal                               |
       | its executable digest is not one the default branch locks    | a refusal                               |
       | its list of checks is not the default branch's               | a refusal                               |
       | its commit is not the head under check                       | a refusal                               |
@@ -98,6 +102,8 @@ Feature: Engineering quality: result receipts (ENG)
     Then the pass answers the check as a reused pass, marked as reused, naming the run it came from, with its evidence class unraised
     When a tree changes only the contents of a file of the input list
     Then the check runs as a restricted check of that list
+    And each file it tries to read or start is refused but those of that list, its build folder and its own temporary folder, beside /proc, /sys and /dev devices that hold no file
+    And it stores no pass when its build folder holds a build at its start
     And if that fails, the check runs again watched in the same tool call, that outcome is the check's, and the failure is no retry and no answer
     And a new input list counts only after a restricted check of it passes
     When a tree adds a name the check found absent, or a name to a folder it listed

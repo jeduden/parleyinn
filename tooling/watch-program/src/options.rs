@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub const USAGE: &str = "usage: watch-program --checkout DIR --report FILE \
-[--timeout SECS] [--env NAME]... -- COMMAND...";
+[--restrict-to REPORT] [--timeout SECS] [--env NAME]... -- COMMAND...";
 
 /// How long a check may run when no time is given.
 const TIMEOUT: Duration = Duration::from_secs(3600);
@@ -41,6 +41,8 @@ impl std::error::Error for UsageError {
 pub struct Options {
     pub checkout: PathBuf,
     pub report: PathBuf,
+    /// The report of an earlier watched run, to lock the check to.
+    pub restrict_to: Option<PathBuf>,
     pub timeout: Duration,
     pub env: Vec<String>,
     pub command: Vec<String>,
@@ -49,7 +51,7 @@ pub struct Options {
 impl Options {
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, UsageError> {
         let mut args = args.into_iter();
-        let (mut checkout, mut report) = (None, None);
+        let (mut checkout, mut report, mut restrict_to) = (None, None, None);
         let (mut timeout, mut env) = (TIMEOUT, Vec::new());
         while let Some(flag) = args.next() {
             if flag == "--" {
@@ -60,6 +62,7 @@ impl Options {
                 "--checkout" => checkout = Some(PathBuf::from(value)),
                 "--report" => report = Some(PathBuf::from(value)),
                 "--env" => env.push(value),
+                "--restrict-to" => restrict_to = Some(PathBuf::from(value)),
                 "--timeout" => {
                     let seconds = value.parse().map_err(|source| UsageError {
                         why: format!("not a number of seconds: {value}"),
@@ -77,6 +80,7 @@ impl Options {
         Ok(Self {
             checkout: checkout.ok_or("no --checkout")?,
             report: report.ok_or("no --report")?,
+            restrict_to,
             timeout,
             env,
             command,
