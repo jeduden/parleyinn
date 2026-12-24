@@ -159,20 +159,20 @@ fn a_joined_seat_whose_row_does_not_read_is_corrupt() {
 }
 
 #[test]
-fn what_was_recorded_past_a_mark_is_read_once_whichever_writer_recorded_it() {
+fn what_was_recorded_past_a_position_is_read_once_whichever_writer_recorded_it() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     let act = |n| event(EventKind::PrincipalAct, n);
     store.append(writer(1), &[act(1)]).unwrap();
-    let mark = store.recorded_to().unwrap();
-    let nothing = store.recorded_past(mark, EventKind::PrincipalAct).unwrap();
-    assert_eq!(nothing, (Vec::new(), mark));
+    let from = store.recorded_to().unwrap();
+    let nothing = store.recorded_past(from, EventKind::PrincipalAct).unwrap();
+    assert_eq!(nothing, (Vec::new(), from));
 
     store
         .append(writer(1), &[act(2), event(EventKind::TimeMark, 3)])
         .unwrap();
     store.append(writer(2), &[act(4)]).unwrap();
-    let (found, next) = store.recorded_past(mark, EventKind::PrincipalAct).unwrap();
+    let (found, next) = store.recorded_past(from, EventKind::PrincipalAct).unwrap();
 
     let seq = |n| crate::Seq::new(n).unwrap();
     assert_eq!(
@@ -185,20 +185,24 @@ fn what_was_recorded_past_a_mark_is_read_once_whichever_writer_recorded_it() {
     let again = store.recorded_past(next, EventKind::PrincipalAct).unwrap();
     assert_eq!(again, (Vec::new(), next));
     let every = store.recorded_past(RecordedTo::default(), EventKind::PrincipalAct);
-    assert_eq!(every.unwrap().0.len(), 3, "the default mark is before all");
+    assert_eq!(
+        every.unwrap().0.len(),
+        3,
+        "the default position is before all"
+    );
 }
 
 #[test]
-fn an_empty_store_has_recorded_nothing_past_its_mark() {
+fn an_empty_store_has_recorded_nothing_past_its_position() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
-    let mark = store.recorded_to().unwrap();
+    let from = store.recorded_to().unwrap();
 
     store
         .append(writer(1), &[event(EventKind::PrincipalAct, 1)])
         .unwrap();
 
-    let (found, _) = store.recorded_past(mark, EventKind::PrincipalAct).unwrap();
+    let (found, _) = store.recorded_past(from, EventKind::PrincipalAct).unwrap();
     assert_eq!(found.len(), 1);
 }
 
@@ -206,14 +210,14 @@ fn an_empty_store_has_recorded_nothing_past_its_mark() {
 fn a_recorded_event_a_purge_erased_has_no_content_and_one_that_does_not_read_is_left_out() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
-    let mark = store.recorded_to().unwrap();
+    let from = store.recorded_to().unwrap();
     let act = |n| event(EventKind::PrincipalAct, n);
     store.append(writer(1), &[act(1), act(2), act(3)]).unwrap();
     let set = |update: &str| store.conn.execute(update, []).unwrap();
     set("UPDATE events SET content = NULL WHERE seq = 1");
     set("UPDATE events SET content = '{' WHERE seq = 2");
 
-    let (found, _) = store.recorded_past(mark, EventKind::PrincipalAct).unwrap();
+    let (found, _) = store.recorded_past(from, EventKind::PrincipalAct).unwrap();
 
     let at = |n| Address::new(writer(1), crate::Seq::new(n).unwrap());
     assert_eq!(found, [(at(1), None), (at(3), Some(json!({"n": 3})))]);
@@ -224,7 +228,7 @@ fn a_recorded_event_whose_address_does_not_read_is_corrupt() {
     for damage in ["writer = 'x'", "seq = 0"] {
         let dir = TempDir::new().unwrap();
         let mut store = open(&dir);
-        let mark = store.recorded_to().unwrap();
+        let from = store.recorded_to().unwrap();
         store
             .append(writer(1), &[event(EventKind::PrincipalAct, 1)])
             .unwrap();
@@ -234,7 +238,7 @@ fn a_recorded_event_whose_address_does_not_read_is_corrupt() {
             .unwrap();
 
         assert!(matches!(
-            store.recorded_past(mark, EventKind::PrincipalAct),
+            store.recorded_past(from, EventKind::PrincipalAct),
             Err(StoreError::Corrupt { address: None, .. })
         ));
     }
