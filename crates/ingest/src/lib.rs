@@ -537,10 +537,22 @@ fn well_formed(text: &str) -> bool {
     date_time && zone
 }
 
-/// A line's content: its number and redacted text, and how many
+/// What the content of a line's event says of its place: its number, and
+/// its transcript generation past the first (REC-07).
+fn place_of(generation: u64, line: u64) -> Value {
+    let mut content = json!({"line": line});
+    if generation > 1 {
+        content["generation"] = json!(generation);
+    }
+
+    content
+}
+
+/// A line's content: its `place`, its redacted text, and how many
 /// redactions the text holds when it holds any.
-fn content(line: u64, text: &str, redactions: usize) -> Value {
-    let mut content = json!({"line": line, "text": text});
+fn content(place: Value, text: &str, redactions: usize) -> Value {
+    let mut content = place;
+    content["text"] = json!(text);
     if redactions > 0 {
         content["redactions"] = json!(redactions);
     }

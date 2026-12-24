@@ -25,7 +25,7 @@ use crate::prompt::{self, Outcome, PromptLine};
 use crate::read::{self, Line};
 use crate::repeat::{self, Decision, Facts, Owner, Rule};
 use crate::run::{Defaults, RunKey};
-use crate::{IngestError, Inputs, content, turn_end, well_formed};
+use crate::{IngestError, Inputs, content, place_of, turn_end, well_formed};
 
 /// What every window of one ingest is read with.
 pub(super) struct Read<'r> {
@@ -33,6 +33,8 @@ pub(super) struct Read<'r> {
     pub(super) home: &'r Home,
     pub(super) defaults: &'r Defaults,
     pub(super) redactor: &'r Redactor,
+    /// The source's transcript generation.
+    pub(super) generation: u64,
     /// The offset of each run's last line in the source.
     pub(super) last_of_run: &'r BTreeMap<RunKey, u64>,
     /// The source's path, and where its long lines are spooled.
@@ -233,6 +235,7 @@ impl<'a> Planner<'a> {
             let at = Planned {
                 writer,
                 last,
+                generation: read.generation,
                 number,
                 line,
                 parsed: &parsed,
@@ -559,6 +562,7 @@ struct Planned<'p, 'a> {
     writer: WriterId,
     /// Whether it is its run's last line.
     last: bool,
+    generation: u64,
     number: u64,
     line: &'p Line<'a>,
     parsed: &'p Value,
@@ -592,6 +596,7 @@ impl Plan {
         self.drifts.extend(drift.map(|d| d.describe(&describe)));
         self.scan_limited += limited.get();
         let end = at.last || turn_end(at.parsed) || provenance == Provenance::SubagentResult;
+        let mut place = place_of(at.generation, at.number);
         let (kind, provenance, content) = match decision {
             Decision::Reference {
                 owner,
@@ -602,13 +607,13 @@ impl Plan {
                 if rule == Rule::FirstRecorded {
                     self.chosen.insert((owner.writer, at.writer));
                 }
-                let content = json!({"line": at.number, "repeats": owner.to_string()});
-                (EventKind::RepeatReference, provenance, content)
+                place["repeats"] = json!(owner.to_string());
+                (EventKind::RepeatReference, provenance, place)
             }
             other => {
                 self.conflicts += usize::from(other == Decision::Conflict);
                 self.released += usize::from(other == Decision::Released);
-                let content = content(at.number, &redacted.text, redacted.rules.len());
+                let content = content(place, &redacted.text, redacted.rules.len());
                 self.redactions.extend(redacted.rules);
                 self.scan_limited += usize::from(redacted.limited);
                 (kind, provenance, content)

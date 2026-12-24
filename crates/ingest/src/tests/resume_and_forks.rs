@@ -49,6 +49,71 @@ fn a_shrunk_or_rewritten_source_starts_a_new_generation_keeping_every_event() {
     verifies(&home);
 }
 
+/// Each event of `writer` in the store of `home`: its kind, and the
+/// transcript generation and line number its content says.
+fn said_places(home: &Home, writer: WriterId) -> Vec<(EventKind, Option<u64>, Option<u64>)> {
+    let log = Store::open(&home.store()).unwrap().log(writer).unwrap();
+    let said = |event: &store::Stored| {
+        let content = event.content.as_ref().unwrap();
+        (
+            event.link.header.kind,
+            content["generation"].as_u64(),
+            content["line"].as_u64(),
+        )
+    };
+
+    log.iter().map(said).collect()
+}
+
+#[test]
+fn a_line_says_its_transcript_generation_past_the_first() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let owner = dir.path().join("owner.jsonl");
+    std::fs::write(&owner, typed("mine", "p1", "typed")).unwrap();
+    ingest_path(&home, &owner, &redactor(), &mut OsEntropy).unwrap();
+    // A line that parses, one that does not, one too long to hold and,
+    // the second time, one the owner's transcript holds.
+    let long = format!("{{\"text\":\"{}\"}}\n", "x".repeat(600));
+    let lines = |uuid: &str| {
+        let mut line: serde_json::Value =
+            serde_json::from_str(&typed("mine", "p1", "typed")).unwrap();
+        if !uuid.is_empty() {
+            line["uuid"] = uuid.into();
+        }
+        format!("{line}\nx{uuid}\n{long}")
+    };
+    let path = transcript(&dir, &lines("u7"));
+    let inputs = Inputs {
+        window_bytes: Some(100),
+        forks: ["t".to_owned()].into(),
+        ..Inputs::default()
+    };
+    let read = || ingest_with(&home, &path, &redactor(), &inputs, &mut OsEntropy).unwrap();
+
+    let first = read();
+    std::fs::write(&path, lines("") + &lines("u8")).unwrap();
+    let second = read();
+
+    assert_eq!((first.generation, second.generation), (1, 2));
+    let (line, unparsed) = (EventKind::TranscriptLine, EventKind::UnparsedLine);
+    let repeat = EventKind::RepeatReference;
+    assert_eq!(
+        said_places(&home, first.writer),
+        [
+            (line, None, Some(1)),
+            (unparsed, None, Some(2)),
+            (unparsed, None, Some(3)),
+            (repeat, Some(2), Some(1)),
+            (unparsed, Some(2), Some(2)),
+            (unparsed, Some(2), Some(3)),
+            (line, Some(2), Some(4)),
+            (unparsed, Some(2), Some(5)),
+            (unparsed, Some(2), Some(6)),
+        ]
+    );
+}
+
 #[test]
 fn a_new_generation_compares_with_the_lines_its_predecessor_skipped_too() {
     let dir = TempDir::new().unwrap();

@@ -81,6 +81,7 @@ pub(crate) fn ingest(
         home,
         defaults: &defaults,
         redactor: &redactor,
+        generation: resume.source.generation,
         last_of_run: &survey.last_of_run,
         path,
         spools,
