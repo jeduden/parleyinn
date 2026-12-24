@@ -815,3 +815,71 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
     assert_eq!(acts[0].1.get("text"), None);
     assert_eq!(acts[1].1["text"], "keep it small");
 }
+
+/// A transcript line holding a recall result whose items name
+/// `addresses`.
+fn recall_line(n: u8, addresses: &[Address]) -> NewEvent {
+    let items: Vec<String> = addresses
+        .iter()
+        .map(|a| format!("{{\"address\":\"{}\"}}", a.full(&RoomId::derive(&[1; 32], &[1; 16]))))
+        .collect();
+    let envelope = format!("{{\"parinn_envelope\":1,\"items\":[{}]}}", items.join(","));
+
+    NewEvent {
+        content: json!({"line": n, "text": json!({"content": envelope}).to_string()}),
+        ..line(n, EventKind::TranscriptLine)
+    }
+}
+
+#[test]
+fn a_purge_takes_each_recall_result_naming_a_purged_event_and_each_naming_those() {
+    let mut f = fixture();
+    let writer = f.ingest.writer;
+    let at = |n| Address::new(writer, seq(n));
+    f.store
+        .append(
+            writer,
+            &[
+                recall_line(5, &[at(1)]),
+                line(6, EventKind::TranscriptLine),
+                recall_line(7, &[at(5), at(6)]),
+                recall_line(8, &[at(2)]),
+            ],
+        )
+        .unwrap();
+    let plan = ready(f.plan(1, 1));
+
+    let copies = copies(&f.store, std::slice::from_ref(&plan), &Reason::Purged).unwrap();
+
+    let ranges: Vec<(u64, u64)> = copies
+        .iter()
+        .map(|p| (p.erase.first.get(), p.erase.last.get()))
+        .collect();
+    assert_eq!(ranges, [(5, 5), (7, 7)]);
+}
+
+#[test]
+fn copies_of_one_writer_in_a_row_are_one_range_and_a_planned_or_erased_one_is_none() {
+    let mut f = fixture();
+    let writer = f.ingest.writer;
+    let at = |n| Address::new(writer, seq(n));
+    f.store
+        .append(
+            writer,
+            &[recall_line(5, &[at(1)]), recall_line(6, &[at(1)])],
+        )
+        .unwrap();
+    let plan = ready(f.plan(1, 1));
+
+    let found = copies(&f.store, std::slice::from_ref(&plan), &Reason::Purged).unwrap();
+
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].erase.first, found[0].erase.last), (seq(5), seq(6)));
+    let mut all = vec![plan.clone()];
+    all.extend(found);
+    carry_out(&mut f.store, &f.node, &all, None, &mut OsEntropy).unwrap();
+
+    let again = copies(&f.store, std::slice::from_ref(&plan), &Reason::Purged).unwrap();
+
+    assert_eq!(again, []);
+}

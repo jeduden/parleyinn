@@ -284,9 +284,15 @@ pub fn plan(
         return Ok(Planned::Refused(refusals));
     }
 
-    let plan = planned(writer, &events, Vec::new(), reason);
+    let plan = planned_range(writer, &events, reason);
 
     Ok(Planned::Ready(Box::new(plan)))
+}
+
+/// The plan that purges `events`, a contiguous run of `writer`'s that
+/// holds no principal act, under `reason`.
+fn planned_range(writer: WriterId, events: &[RangeEvent], reason: &Reason) -> Plan {
+    planned(writer, events, Vec::new(), reason)
 }
 
 /// The plan that purges `events`, a contiguous run of `writer`'s, under
@@ -318,6 +324,80 @@ fn planned(writer: WriterId, events: &[RangeEvent], acts: Vec<KeptAct>, reason: 
         },
         held: events.iter().filter(|e| !e.erased).count() as u64,
     }
+}
+
+/// The kinds of event that may hold a recall result: a transcript line,
+/// read or not.
+const COPYING: [EventKind; 2] = [EventKind::TranscriptLine, EventKind::UnparsedLine];
+
+/// The copies `plans` leave behind (SEC-31): the recorded lines, in any
+/// writer, whose recall results name an event the plans purge, and in
+/// turn those naming a copy, one plan under `reason` for each
+/// contiguous range of them. Every line that still holds content is
+/// read, so this is not for a hook's budget.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn copies(store: &Store, plans: &[Plan], reason: &Reason) -> Result<Vec<Plan>, AdminError> {
+    let planned = |a: Address| {
+        plans
+            .iter()
+            .any(|p| p.tombstone.covers(a))
+    };
+    let mut lines = Vec::new();
+    for writer in store.writers()? {
+        let Some(head) = store.head(writer)? else {
+            continue;
+        };
+        for event in store.range_events(writer, Seq::FIRST, head)? {
+            let address = Address::new(writer, event.seq);
+            if event.erased || !COPYING.contains(&event.kind) || planned(address) {
+                continue;
+            }
+            let content = store.event(address)?.and_then(|s| s.content);
+            let named = content
+                .as_ref()
+                .and_then(|c| c["text"].as_str())
+                .map(envelope::recalled)
+                .unwrap_or_default();
+            if !named.is_empty() {
+                lines.push((writer, event, named));
+            }
+        }
+    }
+    let mut found: BTreeSet<Address> = BTreeSet::new();
+    loop {
+        let before = found.len();
+        for (writer, event, named) in &lines {
+            if named.iter().any(|a| planned(*a) || found.contains(a)) {
+                found.insert(Address::new(*writer, event.seq));
+            }
+        }
+        if found.len() == before {
+            break;
+        }
+    }
+    let mut out = Vec::new();
+    let mut run: Vec<RangeEvent> = Vec::new();
+    let mut of = None;
+    for (writer, event, _) in lines {
+        if !found.contains(&Address::new(writer, event.seq)) {
+            continue;
+        }
+        let follows = run.last().and_then(|e| e.seq.next()) == Some(event.seq);
+        if let Some(held) = of.filter(|held| *held != writer || !follows) {
+            out.push(planned_range(held, &run, reason));
+            run.clear();
+        }
+        of = Some(writer);
+        run.push(event);
+    }
+    if let Some(held) = of {
+        out.push(planned_range(held, &run, reason));
+    }
+
+    Ok(out)
 }
 
 /// What `parinn purge` selects apart from an address range (ADM-07).
