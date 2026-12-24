@@ -12,7 +12,7 @@
 //! such an ask of this node's principal, for that run seat and that room
 //! (I8).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use key::certificate::{SeatCertificate, SeatKind};
 use key::random::{Entropy, draw};
@@ -122,13 +122,25 @@ fn takes_asks(node: ThisNode, seat: &StoredSeat) -> bool {
 ///
 /// Fails when the store does.
 pub fn ask_at(store: &Store, node: ThisNode, address: Address) -> Result<Option<Ask>, AdminError> {
-    let Some(seat) = store.seat(address.writer)? else {
-        return Ok(None);
-    };
-    let act = kept::act(store, node.personal_room, address)?;
-    let ask = act.and_then(|content| Ask::read(address, &content));
+    Ok(asks_at(store, node, &[address])?.remove(&address))
+}
 
-    Ok(ask.filter(|ask| ask.room == seat.room && takes_asks(node, &seat)))
+/// The ask at each of `addresses` that holds one, as [`ask_at`] reads it.
+fn asks_at(
+    store: &Store,
+    node: ThisNode,
+    addresses: &[Address],
+) -> Result<BTreeMap<Address, Ask>, AdminError> {
+    let mut found = BTreeMap::new();
+    for (address, content) in kept::acts_at(store, node.personal_room, addresses)? {
+        let seat = store.seat(address.writer)?;
+        let ask = seat
+            .zip(Ask::read(address, &content))
+            .filter(|(seat, ask)| ask.room == seat.room && takes_asks(node, seat));
+        found.extend(ask.map(|(_, ask)| (address, ask)));
+    }
+
+    Ok(found)
 }
 
 /// Whether this node's principal asked for the run whose run seat in the
@@ -201,16 +213,14 @@ pub fn joined_seats(
     }
     let mut found = Vec::new();
     for (seat, content) in store.joined_seats(Some(node.personal_room))? {
-        let Some(joined) = content.and_then(|c| JoinedSeat::read(&seat, &c)) else {
-            continue;
-        };
-        if seats.contains(&joined.personal_room_seat)
-            && node.certified(&seat, SeatKind::Run)
-            && ask_at(store, node, joined.ask)?.is_some_and(|ask| joined.is_on(&ask))
-        {
-            found.push(joined);
-        }
+        let joined = content.and_then(|c| JoinedSeat::read(&seat, &c));
+        found.extend(joined.filter(|j| {
+            seats.contains(&j.personal_room_seat) && node.certified(&seat, SeatKind::Run)
+        }));
     }
+    let named: Vec<Address> = found.iter().map(|j| j.ask).collect();
+    let asks = asks_at(store, node, &named)?;
+    found.retain(|j| asks.get(&j.ask).is_some_and(|ask| j.is_on(ask)));
 
     Ok(found)
 }

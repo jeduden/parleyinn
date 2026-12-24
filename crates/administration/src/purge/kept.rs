@@ -177,26 +177,38 @@ impl KeptActs {
     }
 }
 
-/// The content of the principal act at `address`, a purged one holding
-/// what the tombstones in the device seats of `room`, the node's personal
-/// room, keep of it; none when no principal act is there.
+/// The content of the principal act at each of `addresses`, a purged one
+/// holding what the tombstones in the device seats of `room`, the node's
+/// personal room, keep of it. An address with no principal act has none.
+/// The tombstones are read once, and only for a purged act.
 ///
 /// # Errors
 ///
 /// Fails when the store does.
-pub fn act(store: &Store, room: RoomId, address: Address) -> Result<Option<Value>, AdminError> {
-    let Some(stored) = store.event(address)? else {
-        return Ok(None);
-    };
-    if stored.link.header.kind != EventKind::PrincipalAct {
-        return Ok(None);
+pub fn acts_at(
+    store: &Store,
+    room: RoomId,
+    addresses: &[Address],
+) -> Result<BTreeMap<Address, Value>, AdminError> {
+    let (mut found, mut purged) = (BTreeMap::new(), Vec::new());
+    for address in addresses {
+        let stored = store.event(*address)?;
+        let act = stored.filter(|s| s.link.header.kind == EventKind::PrincipalAct);
+        match act.map(|s| s.content) {
+            Some(Some(content)) => {
+                found.insert(*address, content);
+            }
+            Some(None) => purged.push(address),
+            None => {}
+        }
     }
-    if stored.content.is_some() {
-        return Ok(stored.content);
+    if !purged.is_empty() {
+        let devices = quarantine::device_writers(store, room)?;
+        let mut kept = KeptActs::read(store, &devices)?.0;
+        found.extend(purged.into_iter().filter_map(|a| kept.remove_entry(a)));
     }
-    let devices = quarantine::device_writers(store, room)?;
 
-    Ok(KeptActs::read(store, &devices)?.0.remove(&address))
+    Ok(found)
 }
 
 /// `writer`'s log, each purged principal act holding the structural

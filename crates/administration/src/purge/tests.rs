@@ -899,6 +899,28 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
     assert_eq!(acts[1].1["text"], "keep it small");
 }
 
+#[test]
+fn the_principal_acts_at_some_addresses_are_read_purged_or_held() {
+    let mut f = fixture();
+    let seat = created(&mut f);
+    let purged = take(&mut f, &pin_add("r"));
+    let got = selected(&f, &Scope::Room(f.node.personal_room()));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    let held = take(&mut f, &pin_add("r"));
+    let room_act = Address::new(seat.writer, Seq::FIRST);
+    let unrecorded = Address::new(held.writer, seq(99));
+    let at =
+        |addresses: &[Address]| kept::acts_at(&f.store, f.node.personal_room(), addresses).unwrap();
+
+    let found = at(&[held, purged, room_act, unrecorded]);
+
+    assert_eq!(found.keys().copied().collect::<Vec<_>>(), [purged, held]);
+    assert_eq!(found[&held]["text"], "keep it small");
+    assert_eq!(found[&purged].get("text"), None);
+    assert_eq!(found[&purged]["pin_type"], "constraint");
+    assert!(at(&[]).is_empty());
+}
+
 /// A tombstone keeps a create room act beside principal acts, and what
 /// reads principal acts reads none of it.
 #[test]

@@ -400,6 +400,30 @@ fn an_ask_stands_once_a_purge_erased_it() {
 }
 
 #[test]
+fn a_run_in_two_rooms_has_both_seats_once_a_purge_erased_one_ask() {
+    let mut f = fixture();
+    let other = f
+        .node
+        .create_room(&f.home, &mut f.store, "other", &mut OsEntropy)
+        .unwrap();
+    let elsewhere = f.ask_in(other.writer, other.room, f.run.seat);
+    let elsewhere = ask_at(&f.store, f.node.this(), elsewhere).unwrap().unwrap();
+    let mut joined = Vec::new();
+    for ask in [f.ask(), elsewhere] {
+        let (key, run) = (SeatKey::mint(&mut OsEntropy).unwrap(), f.run.writer);
+        joined.push(record(&mut f.store, &f.node, &key, run, &ask, &mut OsEntropy).unwrap());
+    }
+    joined.sort_by_key(|j| j.writer);
+    let Selected::Ready(got) = select(&f.store, &Scope::Room(other.room)).unwrap() else {
+        panic!("the purge of a created room was refused");
+    };
+
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+
+    assert_eq!(f.joined(), joined);
+}
+
+#[test]
 fn the_asks_for_a_run_seat_are_those_in_the_rooms_device_seat_naming_both() {
     let mut f = fixture();
     let (room, seat) = (f.created.room, f.run.seat);
