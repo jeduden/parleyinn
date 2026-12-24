@@ -50,6 +50,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
+use administration::node::ThisNode;
 use administration::origin::{KeySet, Origin as Derived};
 use administration::quarantine::Quarantine;
 use administration::trust_policy::{self, TrustLevel as Level};
@@ -94,8 +95,7 @@ pub(crate) struct Served {
 pub struct Server {
     store: Store,
     version: String,
-    device_key: PublicKey,
-    personal_room: RoomId,
+    node: ThisNode,
     /// What finds the run of each tool call: the server's live ingest.
     runs: Option<Box<dyn tool_call::Runs>>,
     /// What finding each call's run came to since `take_found`.
@@ -133,8 +133,10 @@ impl Server {
         Self {
             store,
             version: version.to_owned(),
-            device_key,
-            personal_room,
+            node: ThisNode {
+                device_key,
+                personal_room,
+            },
             runs: None,
             found: RefCell::new(Vec::new()),
             deadline: event_search::DEADLINE,
@@ -360,9 +362,10 @@ impl Server {
                 scope: Some(scope.name),
             });
         };
-        let keys = KeySet::load(&self.store, &self.device_key).map_err(|_| NO_INDEX.to_owned())?;
-        let quarantine =
-            Quarantine::load(&self.store, self.personal_room).map_err(|_| NO_INDEX.to_owned())?;
+        let keys =
+            KeySet::load(&self.store, &self.node.device_key).map_err(|_| NO_INDEX.to_owned())?;
+        let quarantine = Quarantine::load(&self.store, self.node.personal_room)
+            .map_err(|_| NO_INDEX.to_owned())?;
         let seats = RefCell::new(BTreeMap::new());
         // The trust filter keeps matches before the ranking cuts them; an
         // event whose trust cannot be derived is left out, never kept as
@@ -410,7 +413,7 @@ impl Server {
     ) -> Result<scope::Scope, String> {
         let call = scope::Call {
             store: &self.store,
-            personal_room: self.personal_room,
+            node: self.node,
             run,
         };
 

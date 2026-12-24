@@ -9,6 +9,8 @@ use testkit::TempDir;
 
 mod candidate_calls;
 mod erasure_calls;
+mod join_calls;
+pub(crate) mod joined;
 mod recall_calls;
 mod recall_scopes;
 mod search_calls;

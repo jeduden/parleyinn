@@ -118,7 +118,7 @@ impl Server {
         }
         let call = Call {
             store: &self.store,
-            personal_room: self.personal_room,
+            node: self.node,
             run: None,
         };
         let scope = scope::resolve(&call, &arguments, None, self.no_run(TOOL))
@@ -226,7 +226,7 @@ impl Server {
         let (scope, seat) = {
             let call = Call {
                 store: &self.store,
-                personal_room: self.personal_room,
+                node: self.node,
                 run,
             };
             let scope = scope::resolve(&call, arguments, asked.named, self.no_run(tool))
@@ -385,11 +385,11 @@ impl<'a> Reading<'a> {
         Ok(Self {
             scope,
             seat,
-            keys: administration::origin::KeySet::load(&server.store, &server.device_key)
+            keys: administration::origin::KeySet::load(&server.store, &server.node.device_key)
                 .map_err(unreadable)?,
-            quarantine: Quarantine::load(&server.store, server.personal_room)
+            quarantine: Quarantine::load(&server.store, server.node.personal_room)
                 .map_err(unreadable)?,
-            purged: administration::purge::recorded(&server.store, server.personal_room)
+            purged: administration::purge::recorded(&server.store, server.node.personal_room)
                 .map_err(unreadable)?,
             budget: Budget::new(),
             items: Vec::new(),

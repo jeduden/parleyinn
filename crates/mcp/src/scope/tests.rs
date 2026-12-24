@@ -1,4 +1,6 @@
 use super::*;
+use crate::tests::joined::{Joining, RUN};
+use key::signing::PublicKey;
 use record::event::{EventKind, Provenance};
 use serde_json::json;
 use store::{IngestedRun, NewEvent, SeatId, StoredSeat};
@@ -13,6 +15,14 @@ fn writer(n: u8) -> WriterId {
 }
 
 const NO_RUN: &str = "no run";
+
+/// A node whose personal room is room `n`.
+fn node(n: u8) -> ThisNode {
+    ThisNode {
+        device_key: PublicKey::from_bytes([9; 32]),
+        personal_room: room(n),
+    }
+}
 
 /// A store whose writer 1 is a seat in room 1 and writer 2 a seat in
 /// room 2, both of the run `s1`, and writer 3 a seat in room 3 of
@@ -59,11 +69,16 @@ fn sorted<T: Ord>(mut ids: Vec<T>) -> Vec<T> {
 }
 
 fn resolved(store: &Store, run: Option<&str>, arguments: &Value) -> Result<Scope, Refused> {
-    let call = Call {
-        store,
-        personal_room: room(1),
-        run,
-    };
+    resolved_at(node(1), store, run, arguments)
+}
+
+fn resolved_at(
+    node: ThisNode,
+    store: &Store,
+    run: Option<&str>,
+    arguments: &Value,
+) -> Result<Scope, Refused> {
+    let call = Call { store, node, run };
 
     resolve(&call, arguments, None, NO_RUN)
 }
@@ -153,6 +168,51 @@ fn a_run_serves_its_writers_its_rooms_and_nothing_else() {
 }
 
 #[test]
+fn a_runs_scopes_reach_the_seat_it_joined_a_room_with() {
+    let mut j = Joining::new();
+    let other = j.add_run("s2");
+    let personal = j.node().personal_room;
+    let created = j.room();
+    let in_created = json!({"scope": "room", "room": created.to_string()});
+    let of = |j: &Joining, run: &str, arguments: &Value| {
+        resolved_at(j.node(), &j.store, Some(run), arguments)
+    };
+    j.ask(j.run.seat);
+    let asked = of(&j, RUN, &in_created).unwrap_err();
+    assert_eq!(asked, Refused::Text(NO_SEAT_IN_ROOM), "an ask is no seat");
+
+    let joined = j.joined();
+
+    let run = of(&j, RUN, &json!({})).unwrap();
+    let rooms = of(&j, RUN, &json!({"scope": "rooms"})).unwrap();
+    let room = of(&j, RUN, &in_created).unwrap();
+    assert_eq!(run.current, BTreeSet::from([j.run.writer, joined.writer]));
+    assert!(run.covers(joined.writer, created) && !run.covers(j.created.writer, created));
+    assert_eq!(rooms.rooms, BTreeSet::from([personal, created]));
+    assert_eq!(room.rooms, BTreeSet::from([created]));
+    let stranger = of(&j, "s2", &json!({"scope": "rooms"})).unwrap();
+    assert_eq!(stranger.current, BTreeSet::from([other.writer]));
+    assert_eq!(stranger.rooms, BTreeSet::from([personal]));
+    assert_eq!(
+        of(&j, "s2", &in_created).unwrap_err(),
+        Refused::Text(NO_SEAT_IN_ROOM)
+    );
+}
+
+#[test]
+fn joins_that_cannot_be_read_refuse_the_call_as_unreadable() {
+    let mut j = Joining::new();
+    let joined = j.joined().writer;
+    j.sql(&format!(
+        "UPDATE seats SET certificate = '{{' WHERE writer = '{joined}'"
+    ));
+
+    let refused = resolved_at(j.node(), &j.store, Some(RUN), &json!({}));
+
+    assert_eq!(refused.unwrap_err(), Refused::Unreadable);
+}
+
+#[test]
 fn a_run_ingest_never_recorded_still_has_its_personal_room() {
     let dir = TempDir::new().unwrap();
     let store = store(&dir);
@@ -171,7 +231,7 @@ fn the_room_argument_is_a_room_id_and_agrees_with_the_room_an_address_names() {
     let store = store(&dir);
     let call = Call {
         store: &store,
-        personal_room: room(1),
+        node: node(1),
         run: None,
     };
     let scope = json!({"scope": "room"});
@@ -193,7 +253,7 @@ fn the_room_argument_is_a_room_id_and_agrees_with_the_room_an_address_names() {
     // A server serving no run serves its personal room alone.
     let at = |personal: u8| Call {
         store: &store,
-        personal_room: room(personal),
+        node: node(personal),
         run: None,
     };
     let named = resolve(&at(3), &scope, Some(room(3)), NO_RUN).unwrap();

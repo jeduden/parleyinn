@@ -1,0 +1,131 @@
+//! A node with one run and a room its principal created, which the run
+//! joins when a test asks it to: for the tests of what a join changes.
+
+use super::*;
+use administration::act::{Act, record_in};
+use administration::join::{Ask, JoinedSeat, ask_at, record};
+use administration::node::ThisNode;
+use key::signing::SeatKey;
+use record::id::SeatId;
+use store::{IngestedRun, StoredSeat};
+
+/// The name of the run.
+pub(crate) const RUN: &str = "s1";
+
+pub(crate) struct Joining {
+    _dir: TempDir,
+    home: Home,
+    pub(crate) store: Store,
+    node: Node,
+    /// The run's run seat in the personal room.
+    pub(crate) run: StoredSeat,
+    /// This node's device seat in the created room.
+    pub(crate) created: StoredSeat,
+}
+
+impl Joining {
+    /// The run and the room, the run's join not asked for.
+    pub(crate) fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+        home.create().unwrap();
+        let mut store = Store::open(&home.store()).unwrap();
+        let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+        let created = node
+            .create_room(&home, &mut store, "release", &mut OsEntropy)
+            .unwrap();
+        let run = add_run(&node, &mut store, RUN);
+
+        Self {
+            _dir: dir,
+            home,
+            store,
+            node,
+            run,
+            created,
+        }
+    }
+
+    /// Records a run named `name`, and its run seat in the personal room.
+    pub(crate) fn add_run(&mut self, name: &str) -> StoredSeat {
+        add_run(&self.node, &mut self.store, name)
+    }
+
+    pub(crate) fn node(&self) -> ThisNode {
+        self.node.this()
+    }
+
+    pub(crate) fn room(&self) -> RoomId {
+        self.created.room
+    }
+
+    /// Records the principal's ask for the run seat `seat` to join the
+    /// created room.
+    pub(crate) fn ask(&mut self, seat: SeatId) -> Ask {
+        let act = Act::JoinAsk {
+            room: self.created.room,
+            personal_room_seat: seat,
+        };
+        let address =
+            record_in(&mut self.store, self.created.writer, &act, &mut OsEntropy).unwrap();
+
+        ask_at(&self.store, self.node.this(), address)
+            .unwrap()
+            .unwrap()
+    }
+
+    /// Records the join `ask` asks for, for the run whose run seat in the
+    /// personal room is `run`, as the server that holds its key does.
+    pub(crate) fn join(&mut self, run: &StoredSeat, ask: &Ask) -> JoinedSeat {
+        let key = SeatKey::mint(&mut OsEntropy).unwrap();
+
+        record(
+            &mut self.store,
+            &self.node,
+            &key,
+            run.writer,
+            ask,
+            &mut OsEntropy,
+        )
+        .unwrap()
+    }
+
+    /// The run's ask and join, both recorded.
+    pub(crate) fn joined(&mut self) -> JoinedSeat {
+        let run = self.run.clone();
+        let ask = self.ask(run.seat);
+
+        self.join(&run, &ask)
+    }
+
+    /// A server of this node under its own connection to the store, every
+    /// call to it one of the run `run`.
+    pub(crate) fn server(&self, run: &str) -> Server {
+        let store = Store::open(&self.home.store()).unwrap();
+        let this = self.node.this();
+
+        Server::new(store, "v9", this.device_key, this.personal_room)
+            .with_runs(Box::new(recall_calls::Fixed(run.to_owned())))
+    }
+
+    /// Runs `statement` on the store.
+    pub(crate) fn sql(&self, statement: &str) {
+        let store = rusqlite::Connection::open(self.home.store()).unwrap();
+        store.execute(statement, []).unwrap();
+    }
+}
+
+fn add_run(node: &Node, store: &mut Store, name: &str) -> StoredSeat {
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let seat = node.certify_run_seat(store, &key, &mut OsEntropy).unwrap();
+    store
+        .add_run(&IngestedRun {
+            writer: seat.writer,
+            path: format!("/t/{name}.jsonl"),
+            harness_session: name.to_owned(),
+            agent_id: None,
+        })
+        .unwrap();
+
+    seat
+}
