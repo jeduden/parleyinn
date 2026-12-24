@@ -164,8 +164,8 @@ from
   pattern (PRV-07); flagged text contributes only counts to landmarks (LMK-04).
 - **Quarantine**: Recorded, reversible exclusion of events, spans, runs, writers
   or derived artifacts from trusted-only exports and every path carrying content
-  to an agent, restore blocks as SEC-12 says, on the node recording it or
-  carrying it over (ADM-06), without deletion (I5).
+  to agents, a cut quarantine removing nothing from restore blocks (SEC-12), on
+  nodes recording or carrying it over (ADM-06), without deletion (I5).
 - **Purge**: Deletion of content, appending a **tombstone** naming the purged
   range, which views show in its place (ADM-07): by a principal act, or by the
   node under a retention policy (REC-15), which ages events by **time marks**,

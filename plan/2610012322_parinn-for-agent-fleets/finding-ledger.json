@@ -877,7 +877,7 @@
       "texts": [
         {
           "file": "docs/domain-model/record.md",
-          "quote": "from trusted-only exports and every path carrying content to an agent, restore blocks as SEC-12 says"
+          "quote": "from trusted-only exports and every path carrying content to agents, a cut quarantine removing nothing from restore blocks (SEC-12)"
         },
         {
           "file": "docs/srs/06-security.md",
