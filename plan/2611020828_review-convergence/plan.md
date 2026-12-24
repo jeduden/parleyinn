@@ -79,7 +79,8 @@ generalists weigh. Nor a human gate between stages.
    stakeholder, `ruling: <handle> accepted|rejected — <reason>`, read
    by code; `findings.md` shows each finding's handle; a later review
    that keeps a ruled finding lists it as settled, a nit, and raises no
-   stall on it. A fixed finding that returns is reopened, as today.
+   stall on it. A fixed finding that returns is reopened, as today,
+   unless a ruling on it still stands (phase-2.md).
 3. An author's checkable contest (phase 3): a comment by the author,
    `contest: <handle> — <path>#<symbol>|<ADR id>|<requirement id>`,
    read by code, which checks the citation exists on the head and
@@ -90,15 +91,15 @@ generalists weigh. Nor a human gate between stages.
    `docs/srs/`, `docs/adr/` or `docs/domain-model/`; it restates the
    changed text in its run log and states as requests what a fresh
    reader could not follow. It lands with its ENG-32 cases.
-5. ENG-28 is reworded for tasks 1 to 4 with its scenario and gate
-   table in the same change as each; an ADR records the decision.
+5. ENG-37 (ENG-28 until it was split) is reworded for tasks 1 to 4 with
+   its scenario in the same change as each; an ADR records the decision.
 
 ## Execution
 
 | Phase | Model | Gate                                                                                                                            |
 | ----- | ----- | ------------------------------------------------------------------------------------------------------------------------------- |
 | 1     | opus  | The trusted lookup's tests skip a same-named artifact from another run; the ENG-28 scenario passes and its drift case fails it  |
-| 2     | opus  | `review-run` tests settle a ruled finding and skip its stall; the ENG-28 scenario's new gate rows pass                          |
+| 2     | opus  | `review-run` tests settle a ruled finding and skip its stall; the ENG-37 scenario's new step passes                             |
 | 3     | opus  | A contest with a missing citation is escalated; one with a present citation reaches the generalist as handle and citation alone |
 | 4     | opus  | The comprehension specialist's ENG-32 cases pass on its model; the bundle dispatches it for an SRS, ADR or model change         |
 
@@ -127,21 +128,24 @@ footer: |
 | --- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | ✅     | [Keep each pull request's tracked findings between reviews](phase-1.md)                                                                                                                                                                                                                                                                                                                                               |
 |     | ↳      | ENG-28 now has the review carry the previous review's findings: each review uploads them as review-findings-pr-NUMBER, the next one fetches the newest that a run of main's review workflow uploaded and passes it as --previous, and an artifact of that name from any other run is refused and counted. The ENG-28 scenario step, seven drift cases and ADR-2611021000 land with it; the live check waits for main. |
+| 2   | ✅     | [A stakeholder ruling settles a finding](phase-2.md)                                                                                                                                                                                                                                                                                                                                                                  |
+|     | ↳      | ENG-37 now has a code owner's comment, `ruling: <handle> accepted                                                                                                                                                                                                                                                                                                                                                     |
 <?/catalog?>
 
 ## Acceptance Criteria
 
-- [ ] A second review of a pull request in CI reports its findings as
+- [x] A second review of a pull request in CI reports its findings as
       still open or resolved, read only from an artifact main's review
-      workflow uploaded
+      workflow uploaded (#327, 24 December 2026: "3 new, 0 still open
+      and 6 resolved")
 - [ ] A finding the stakeholder ruled on is listed as settled in every
       later review of that pull request and raises no stall
-- [ ] A finding fixed and then raised again at the same identity is
-      reopened
+- [x] A finding fixed and then raised again at the same identity is
+      reopened, unless a ruling on it still stands
 - [ ] A ruling or contest from anyone but its stated author is ignored
       and counted (I6)
 - [ ] No author prose from a contest reaches an agent's prompt
 - [ ] A comprehension specialist runs on every SRS, ADR or domain-model
       change, with ENG-32 cases that pass on its model
-- [ ] ENG-28's row, scenario and gate table describe rulings and
-      contests, and an ADR records them
+- [ ] ENG-37's text and scenario describe rulings and contests,
+      and an ADR records them

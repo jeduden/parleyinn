@@ -287,7 +287,7 @@ fn review_carries_findings(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^a review that a stakeholder's pull-request comment brought runs no agent when an earlier review of the same head, from a run behind the spend it trusts, kept its review outcome under the same dispatch and left no dispatched agent without an accepted report: each review keeps its review outcome, the agents it consulted, its run id, its gaps and its dispatch among its reports, the comment's review takes them as its own and states the deterministic findings again, says in the job summary whether it reused one and runs its agents when it did not, and waits for a running review of its pull request, cancelling none, and the review bundle writes an agent the same bundle and review context whatever the stakeholder's comments say, with no finding that turns on consent and with the sentence that says consent is the review gate's check$"
+    regex = r"^a review that a stakeholder's pull-request comment brought runs no agent when an earlier review of the same head, from a run behind the spend it trusts, kept its review outcome under the same dispatch and left no dispatched agent without an accepted report: each review keeps its review outcome as raised, the agents it consulted, its run id, its gaps and its dispatch among its reports, the comment's review takes them as its own, states the deterministic findings again and applies the stakeholder rulings, says in the job summary whether it reused one and runs its agents when it did not, and waits for a running review of its pull request, cancelling none, and the review bundle writes an agent the same bundle and review context whatever the stakeholder's comments say, with no finding that turns on consent and with the sentence that says consent is the review gate's check$"
 )]
 fn review_reuses_a_verdict(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
@@ -298,6 +298,21 @@ fn review_reuses_a_verdict(w: &mut World) -> Result<(), String> {
         eng(w).checkout()?,
         work.path(),
     ));
+    outcome(problems)
+}
+
+#[then(
+    regex = r"^a stakeholder ruling, a code owner's unedited comment that no app posted, settles the finding whose handle it names, in a review and in one that reuses a review outcome with no agent run: the posted review shows each finding's handle, a ruled finding is a nit listed as settled and raises no stall, the review approves once no other finding blocks, no ruling settles an agent that did not run, and the rulings are kept outside the trees the agents read, those of anyone else counted$"
+)]
+fn a_ruling_settles_a_finding(w: &mut World) -> Result<(), String> {
+    let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
+    let checkout = eng(w).checkout()?;
+    let mut problems = engineering::review_rulings::review_settles(checkout, work.path())?;
+    let comments = work.path().join("comments");
+    std::fs::create_dir(&comments).map_err(|e| format!("make {}: {e}", comments.display()))?;
+    problems.extend(engineering::review_collect::ruling_comment_problems(
+        checkout, &comments,
+    )?);
     outcome(problems)
 }
 

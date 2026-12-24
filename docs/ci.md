@@ -135,16 +135,16 @@ is short, because a finding found late costs a whole round.
   for one the cap kept from starting what the reviews cost, the cap and
   this reset.
 - A stakeholder's comment on a head the agents already reviewed costs
-  nothing. Each review keeps its review outcome, with the head and
-  dispatch it was decided on, in its `review-reports` artifact. The
-  review a comment brings takes the newest one of the same head and
-  dispatch that left no gap, runs no agent and states only the
-  deterministic findings again, the consent among them. The bundle shows
-  no agent a finding that turns on consent, so the comment changes
-  nothing an agent read. Its job summary says which run it reused, or
-  why its agents ran. A comment made while a review runs waits for it
-  and cancels no running review, so consent can be given at any time; of
-  several comments made meanwhile, the newest one's review runs.
+  nothing. The review it brings takes the outcome the newest review of the
+  same head and dispatch kept in `review-reports`, if that left no gap. It
+  runs no agent, states the deterministic findings again, the consent among
+  them, and says in its job summary which run it reused or why its agents
+  ran. A comment made while a review runs waits for it; of several, the
+  newest one's review runs. No agent reads what turns on one.
+- `ruling: <handle> accepted|rejected — <reason>`, a comment of its own,
+  settles the finding whose handle the posted review shows in brackets
+  (ENG-37). Later reviews list it as a settled nit while the comment
+  stands. The job summary counts those settled and those ignored, with why.
 - Every review writes a token-usage report (ENG-46), `review/usage/report.html`
   and its data, `usage.json`, from the run logs, and the workflow keeps both
   for 90 days as the `review-usage-<N>` artifact once the token scrub passed.

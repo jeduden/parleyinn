@@ -143,11 +143,19 @@ say in its job summary how many earlier reviews it summed and what they spent,
 or that it found none.
 A review a stakeholder's pull-request comment brought MUST run no agent when an
 earlier review of the same head, from a run whose spend it trusts, kept its
-review outcome under the same dispatch and left no gap: each review MUST keep
-its outcome, consulted agents, run id, gaps and dispatch among its reports, the
-comment's review MUST take them as its own, state the deterministic findings
-again and say in its job summary whether it reused one or ran its agents, and it
-MUST wait for a running review, cancelling none.
+review outcome under the same dispatch and left no gap nor full round due
+(ENG-47): each review MUST keep its outcome before any ruling, consulted agents,
+run id, gaps and dispatch among its reports, the comment's review MUST take them
+as its own, state the deterministic findings again, say in its job summary
+whether it reused one, and wait for a running review, cancelling none.
+A pull-request comment by a code owner, posted through no app and never edited,
+whose whole text is `ruling: <handle> accepted|rejected — <reason>` MUST settle
+the finding with that handle, a short form of its identity the posted review
+shows beside each finding a reviewing agent raised, and nothing else.
+Every review MUST read these stakeholder rulings again by code alone, pass no
+agent a word of one, list a ruled finding as a settled `nit` with no stall
+(ENG-38), approve from a full round (ENG-47) when nothing else blocks, and say
+in its job summary how many comments starting so settled nothing and why (I6).
 A stakeholder's comment MUST change nothing an agent reads, since the comment's
 review takes the agents' outcome as its own: the review bundle MUST write the
 bundle and each review context the same whatever the comments say, MUST leave
@@ -197,7 +205,8 @@ MUST remove a stored answer by its key on request.
 An agent whose gap recurred the same way in the tool's limit of resumes in a
 row, after the run that first had it, MUST NOT run again and MUST be named
 stalled in a blocking finding, as MUST a blocking finding kept in three reviews
-in a row with its cited file unchanged, as needing a stakeholder ruling.
+in a row with its cited file unchanged, as needing a stakeholder ruling, unless
+one settled it (ENG-37).
 
 ## ENG-39
 

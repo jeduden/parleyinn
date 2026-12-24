@@ -105,7 +105,7 @@ fn wiring_cases() -> Vec<Case> {
             "ENG-37",
             Injection::replace(
                 ".github/workflows/review.yml",
-                "--rulings \"$RUNNER_TEMP/rulings.json\" ",
+                " --rulings \"$RUNNER_TEMP/rulings.json\"",
                 "",
             ),
             settling_check(),
