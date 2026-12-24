@@ -12,8 +12,8 @@ use super::resume_and_forks::{observe_prompt, observe_start, typed};
 
 /// Has the store count a purge once `when` happens to `table`. That
 /// count is all an ingest reads of a purge another command makes between
-/// two of its transactions, where no test can make a real one; the tests
-/// of recall results make one before the first of them.
+/// two of its transactions, and a trigger can make no real one there. The
+/// tests of recall results make a real one, before the first of them.
 fn counting_a_purge(home: &Home, table: &str, when: &str) {
     rusqlite::Connection::open(home.store())
         .unwrap()
