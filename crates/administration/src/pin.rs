@@ -17,6 +17,7 @@ use crate::AdminError;
 use crate::act::Recorded;
 use crate::node::Node;
 
+pub(crate) use qualifying::qualifying_in_copy;
 pub use qualifying::{QualifyingPins, qualifying, removed_from_restore_block};
 
 /// The act's name in the record.

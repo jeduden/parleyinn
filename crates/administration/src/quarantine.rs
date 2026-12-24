@@ -37,7 +37,7 @@ use std::collections::BTreeMap;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{Store, Stored};
+use store::{Store, Stored, StoredSeat};
 
 use crate::AdminError;
 use crate::node::Node;
@@ -233,6 +233,18 @@ impl WriterFacts {
             room: node.personal_room(),
             seat: node.device_seat(),
             run: None,
+        }
+    }
+
+    /// What a selector reads of the writer of `seat`, which records
+    /// `run`.
+    #[must_use]
+    pub(crate) fn of_seat(seat: &StoredSeat, run: Option<String>) -> Self {
+        Self {
+            writer: seat.writer,
+            room: seat.room,
+            seat: seat.seat,
+            run,
         }
     }
 }
@@ -604,12 +616,9 @@ impl<'s> Quarantine<'s> {
         if let Some(known) = self.writers.borrow().get(&writer) {
             return Ok(known.clone());
         }
-        let facts = self.store.seat(writer)?.map(|seat| WriterFacts {
-            writer,
-            room: seat.room,
-            seat: seat.seat,
-            run: self.runs.get(&writer).cloned(),
-        });
+        let seat = self.store.seat(writer)?;
+        let run = self.runs.get(&writer).cloned();
+        let facts = seat.map(|seat| WriterFacts::of_seat(&seat, run));
         self.writers.borrow_mut().insert(writer, facts.clone());
 
         Ok(facts)

@@ -9,15 +9,17 @@ use std::collections::BTreeSet;
 
 use record::chain::Link;
 use record::id::WriterId;
-use store::{Reinstated, Store};
+use store::{Reinstated, Store, StoredSeat};
 
 pub use refusal::Refusal;
 
+use crate::act::acts;
 use crate::node::Node;
-use crate::quarantine::device_writers;
+use crate::pin::{self, Pin};
+use crate::quarantine::{device_writers, node_identity_change};
 use crate::refused_segment::RefusedSegment;
 use crate::verify::{Report, VerifyError, verify};
-use crate::{AdminError, origin, pin};
+use crate::{AdminError, origin};
 
 /// What a backup restore does with a copy, before it does any of it: what
 /// the principal confirms.
@@ -35,10 +37,11 @@ pub struct Plan {
     /// The copy's links of the writers refused for a second event at one
     /// seq, for the store to record what differs (PEER-10).
     pub offered: Vec<Link>,
-    /// The pins of the copy that qualify where it was taken and will not
-    /// restore here: a pin restores on the node of the principal's own
-    /// device seat alone (PIN-06).
-    pub pins_not_restoring: Vec<pin::Pin>,
+    /// The pins of the copy that qualify on their own node and will not
+    /// restore here, those in a refused segment included: a node restores
+    /// the pins of its own device seat alone, by a version no quarantine
+    /// excludes (PIN-10, SEC-12).
+    pub pins_not_restoring: Vec<Pin>,
 }
 
 /// The outcome of planning a backup restore.
@@ -64,7 +67,45 @@ pub fn plan(store: &Store, node: &Node, copy: &Store) -> Result<Planned, AdminEr
         return Ok(Planned::Refused(refusals));
     }
 
-    Ok(Planned::Ready(Box::new(sorted.plan)))
+    let pins_not_restoring = pins_not_restoring(store, node, copy)?;
+
+    Ok(Planned::Ready(Box::new(Plan {
+        pins_not_restoring,
+        ..sorted.plan
+    })))
+}
+
+/// The pins in `copy` that qualify on their own node and that do not
+/// restore here.
+fn pins_not_restoring(store: &Store, node: &Node, copy: &Store) -> Result<Vec<Pin>, AdminError> {
+    let here = pin::qualifying(store, node, &acts(store, node)?)?;
+    let restore: BTreeSet<_> = here.iter().map(|p| (p.writer, p.seq)).collect();
+    let mut found = Vec::new();
+    for seat in current_device_seats(copy)? {
+        let mut pins = pin::qualifying_in_copy(copy, &seat)?;
+        pins.retain(|p| !restore.contains(&(p.writer, p.seq)));
+        found.append(&mut pins);
+    }
+
+    Ok(found)
+}
+
+/// The device seats in `copy` that no other one of their room replaced:
+/// each is its node's own when the copy was taken, and a node restores
+/// the pins of that one alone (PIN-10). One said to be replaced from
+/// another room is not (REC-24).
+fn current_device_seats(copy: &Store) -> Result<Vec<StoredSeat>, AdminError> {
+    let mut seats = copy.seats()?;
+    seats.retain(origin::is_device_seat);
+    let mut replaced = BTreeSet::new();
+    for seat in &seats {
+        let first = node_identity_change(copy, seat.writer)?;
+        let change = origin::identity_change(first.as_ref());
+        replaced.extend(change.map(|c| (seat.room, c.chain_head.address.writer)));
+    }
+    seats.retain(|seat| !replaced.contains(&(seat.room, seat.writer)));
+
+    Ok(seats)
 }
 
 /// The writers of each node's device seats in `copy`: those of one room,

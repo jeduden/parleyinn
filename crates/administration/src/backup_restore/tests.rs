@@ -12,10 +12,11 @@ use store::{NewEvent, Reinstate, StoreError, StoredSeat};
 use testkit::TempDir;
 
 use super::*;
-use crate::act::{Act, event, record};
+use crate::act::{Act, Class, event, record};
 use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use crate::purge::{self, Reason, Scope, Selected};
+use crate::quarantine::Selector;
 
 /// A node in a home of its own, with an ingest seat holding three lines.
 pub(super) struct Fixture {
@@ -155,6 +156,16 @@ impl Fixture {
     /// Takes the principal act `act` here.
     pub(super) fn act(&mut self, act: &Act) -> Address {
         record(&mut self.store, &self.node, act, &mut OsEntropy).unwrap()
+    }
+
+    /// Pins `text` here, with the pin type `pin_type`.
+    fn pin(&mut self, pin_type: &str, text: &str) -> Address {
+        self.act(&Act::PinAdd {
+            room: self.node.personal_room().to_string(),
+            pin_type: pin_type.to_owned(),
+            priority: 1,
+            text: text.to_owned(),
+        })
     }
 
     /// Purges what `scope` holds here, as `parinn purge` does; gives back
@@ -315,4 +326,115 @@ fn a_copy_whose_device_seat_holds_no_inception_is_refused() {
         e.to_string(),
         "no device seat of the copy holds the inception of the device key that certified it"
     );
+}
+
+/// The address and the text of each pin that `plan` names.
+fn named(plan: &Plan) -> Vec<(Address, &str)> {
+    plan.pins_not_restoring
+        .iter()
+        .map(|p| (Address::new(p.writer, p.seq), p.text.as_str()))
+        .collect()
+}
+
+#[test]
+fn the_pins_of_another_node_that_qualify_are_named() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    a.pin("constraint", "a's own");
+    let pin = b.pin("constraint", "never push");
+    b.act(&Act::PinEdit {
+        pin,
+        text: "never push to main".to_owned(),
+    });
+    b.pin("fact", "a pin type that restores nowhere");
+    let unpinned = b.pin("preference", "unpinned since");
+    b.act(&Act::PinUnpin { pin: unpinned });
+    let copy = b.copy();
+
+    let first = ready(a.plan(&copy));
+
+    assert_eq!(named(&first), [(pin, "never push to main")]);
+    a.reinstate(&copy);
+    let second = ready(a.plan(&copy));
+    assert_eq!(named(&second), named(&first), "held here, and no pin here");
+}
+
+#[test]
+fn a_pin_this_node_restores_is_not_named_and_one_in_a_refused_segment_is() {
+    let mut a = fixture("a");
+    a.pin("constraint", "held here");
+    let rolled_back = a.twin("a");
+    let later = a.pin("intent", "in the refused segment");
+
+    let plan = ready(rolled_back.plan(&a.copy()));
+
+    assert_eq!(plan.refused_segments.len(), 1);
+    assert_eq!(named(&plan), [(later, "in the refused segment")]);
+}
+
+/// SEC-12: what a widening quarantine excludes here does not restore,
+/// whatever restored when the copy was taken.
+#[test]
+fn a_pin_of_this_node_that_it_quarantined_since_is_named() {
+    let mut a = fixture("a");
+    let pin = a.pin("constraint", "quarantined since");
+    let copy = a.copy();
+    assert_eq!(named(&ready(a.plan(&copy))), []);
+
+    a.act(&Act::QuarantineAdd {
+        selector: Selector::Writer(pin.writer),
+        reason: String::new(),
+        class: Class::Widening,
+    });
+
+    assert_eq!(named(&ready(a.plan(&copy))), [(pin, "quarantined since")]);
+}
+
+/// SEC-12: a pin of the copy is named by the version it restored by
+/// there, and not at all where each of its versions was quarantined.
+#[test]
+fn a_pin_the_copy_s_node_quarantined_is_named_by_the_version_that_restored_there() {
+    let mut a = fixture("a");
+    let pin = a.pin("constraint", "never push");
+    a.act(&Act::PinEdit {
+        pin,
+        text: "push at will".to_owned(),
+    });
+    let whole = a.pin("preference", "quarantined whole");
+    let quarantine = |first: Seq, last: Seq| Act::QuarantineAdd {
+        selector: Selector::Range {
+            writer: pin.writer,
+            first,
+            last,
+        },
+        reason: String::new(),
+        class: Class::Widening,
+    };
+    let edited = pin.seq.next().unwrap();
+    a.act(&quarantine(edited, edited));
+    a.act(&quarantine(whole.seq, whole.seq));
+    let copy = a.copy();
+
+    a.act(&quarantine(pin.seq, pin.seq));
+
+    assert_eq!(named(&ready(a.plan(&copy))), [(pin, "never push")]);
+}
+
+/// PIN-10, REC-24: a node restores the pins of its own device seat alone,
+/// so the pins of one a node identity change replaced qualify nowhere.
+#[test]
+fn a_pin_of_a_device_seat_the_copy_s_node_replaced_is_not_named() {
+    let (a, mut b) = (fixture("a"), fixture("b"));
+    let first = b.pin("constraint", "never push");
+    let before = b.copy();
+    b.moves_to("another machine");
+    let second = b.pin("constraint", "never push to main");
+    let after = b.copy();
+
+    assert_eq!(named(&ready(a.plan(&before))), [(first, "never push")]);
+    assert_eq!(
+        named(&ready(a.plan(&after))),
+        [(second, "never push to main")]
+    );
+    // Nor does the pin restore here any more, now that the seat changed.
+    assert_eq!(named(&ready(b.plan(&before))), [(first, "never push")]);
 }
