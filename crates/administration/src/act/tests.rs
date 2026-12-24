@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use key::KeyError;
 use key::random::{Entropy, OsEntropy};
+use key::signing::SeatKey;
 use record::digest::Digest;
 use record::event::{EventKind, Provenance};
 use record::id::{RoomId, SeatId};
@@ -261,6 +262,33 @@ fn no_run_leaves_no_risk_open_and_any_run_leaves_every_risk_open() {
     let open = open_residual_risks(&s.store).unwrap();
     assert_eq!(open.risks, all());
     assert_eq!(open.runs, [seat.writer]);
+}
+
+#[test]
+fn a_run_that_joined_a_room_leaves_its_risks_open_once() {
+    let mut s = started();
+    let key = || SeatKey::mint(&mut OsEntropy).unwrap();
+    let run = s
+        .node
+        .certify_run_seat(&mut s.store, &key(), &mut OsEntropy)
+        .unwrap();
+    let created = s
+        .node
+        .create_room(&s.home, &mut s.store, "release", &mut OsEntropy)
+        .unwrap();
+    let act = Act::JoinAsk {
+        room: created.room,
+        personal_room_seat: run.seat,
+    };
+    let address = record_in(&mut s.store, created.writer, &act, &mut OsEntropy).unwrap();
+    let ask = join::ask_at(&s.store, &s.node, address).unwrap().unwrap();
+    let writer = run.writer;
+    join::record(&mut s.store, &s.node, &key(), writer, &ask, &mut OsEntropy).unwrap();
+
+    let open = open_residual_risks(&s.store).unwrap();
+
+    assert_eq!(open.runs, [writer]);
+    assert_eq!(open.risks, all());
 }
 
 #[test]

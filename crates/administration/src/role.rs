@@ -1,12 +1,15 @@
-//! A room's roles and capabilities (LANE-16), as far as M1 reaches: the
-//! personal room, where the owner's device seat has every capability but
-//! writing a room summary, and each run's seat, the seat ingest starts
-//! included, has the contributor role. Every other seat is a viewer.
+//! A room's roles and capabilities (LANE-16), as far as M2 reaches: the
+//! personal room and the rooms the node's own principal created, where the
+//! owner's device seat has every capability but writing a room summary.
+//! Each run's seat in the personal room, the seat ingest starts included,
+//! has the contributor role, and so has each seat a run joined another
+//! room with, which its principal's ask assigns that role (LANE-23).
+//! Every other seat is a viewer.
 //!
 //! A seat's capabilities are a deterministic function of its seat
 //! certificate and this node's own device keys: no model decides one.
-//! Role assignments, appointments, mutes and other principals' seats
-//! land with rooms (M7).
+//! Other role assignments, appointments, mutes and other principals'
+//! seats come later (M7).
 
 use std::collections::BTreeSet;
 
@@ -136,11 +139,11 @@ fn owners_device_seat(cert: &SeatCertificate, own: &[PublicKey]) -> bool {
     cert.seat_kind == SeatKind::Device && own.contains(&cert.certifying_key)
 }
 
-/// The role of the seat `cert` certifies, in the personal room, for the
-/// node whose device keys are `own`: none for the owner's device seat,
-/// which holds every capability by being the owner's, the contributor
-/// role for a run's seat a key of `own` certified, the seat ingest
-/// starts included, and the viewer role for any other seat.
+/// The role of the seat `cert` certifies, in its own room, for the node
+/// whose device keys are `own`: none for the owner's device seat, which
+/// holds every capability by being the owner's, the contributor role for
+/// a run's seat a key of `own` certified, the seat ingest starts included,
+/// and the viewer role for any other seat.
 #[must_use]
 pub fn seat_role(cert: &SeatCertificate, own: &[PublicKey]) -> Option<Role> {
     if owners_device_seat(cert, own) {
@@ -153,8 +156,8 @@ pub fn seat_role(cert: &SeatCertificate, own: &[PublicKey]) -> Option<Role> {
     Some(Role::Viewer)
 }
 
-/// The capabilities of the seat `cert` certifies, in the personal room,
-/// for the node whose device keys are `own`. The owner's device seat has
+/// The capabilities of the seat `cert` certifies, in its own room, for
+/// the node whose device keys are `own`. The owner's device seat has
 /// every capability but writing a room summary, which only the
 /// facilitator writes.
 #[must_use]

@@ -278,19 +278,25 @@ impl Node {
     ///
     /// Fails when the store does.
     pub fn device_seats(&self, store: &Store) -> Result<Vec<(RoomId, WriterId)>, AdminError> {
-        let key = self.device.public();
         let mut seats = vec![(self.room, self.device_writer)];
         for seat in store.seats()? {
-            let certified = SeatCertificate::from_value(&seat.certificate)
-                .ok()
-                .filter(|c| c.seat_kind == SeatKind::Device && c.certifying_key == key)
-                .filter(|c| c.check().is_ok() && seat_record(c) == seat);
-            if certified.is_some() && seat.room != self.room {
+            if self.certified(&seat, SeatKind::Device) && seat.room != self.room {
                 seats.push((seat.room, seat.writer));
             }
         }
 
         Ok(seats)
+    }
+
+    /// Whether this node's device key certified `seat` as a seat of
+    /// `kind`, no ingest seat, and its certificate checks and names that
+    /// very seat.
+    pub(crate) fn certified(&self, seat: &StoredSeat, kind: SeatKind) -> bool {
+        SeatCertificate::from_value(&seat.certificate)
+            .ok()
+            .filter(|c| c.seat_kind == kind && !c.ingest_seat)
+            .filter(|c| c.certifying_key == self.device.public())
+            .is_some_and(|c| c.check().is_ok() && seat_record(&c) == *seat)
     }
 
     /// Records the seat `cert` certifies, and its certificate record in
@@ -671,7 +677,7 @@ pub(crate) fn begins_genesis(event: Option<&Stored>, key: &PublicKey) -> bool {
 }
 
 /// The store's record of the seat `cert` certifies.
-fn seat_record(cert: &SeatCertificate) -> StoredSeat {
+pub(crate) fn seat_record(cert: &SeatCertificate) -> StoredSeat {
     StoredSeat {
         writer: cert.writer_id(),
         seat: cert.seat_id(),
@@ -682,7 +688,7 @@ fn seat_record(cert: &SeatCertificate) -> StoredSeat {
 
 /// A certificate record's content: the certificate's digest and the
 /// seat and writer it names.
-fn certificate_record(cert: &SeatCertificate) -> Value {
+pub(crate) fn certificate_record(cert: &SeatCertificate) -> Value {
     json!({
         "certificate": cert.digest().to_hex(),
         "seat": cert.seat_id().to_string(),
@@ -691,7 +697,12 @@ fn certificate_record(cert: &SeatCertificate) -> Value {
 }
 
 /// A new event of `content`, under the commitment key `key`.
-fn new_event(key: [u8; 32], kind: EventKind, provenance: Provenance, content: Value) -> NewEvent {
+pub(crate) fn new_event(
+    key: [u8; 32],
+    kind: EventKind,
+    provenance: Provenance,
+    content: Value,
+) -> NewEvent {
     NewEvent {
         kind,
         provenance,

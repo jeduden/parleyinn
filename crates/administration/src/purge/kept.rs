@@ -16,6 +16,8 @@ use store::{Store, Stored};
 
 use super::Tombstone;
 use crate::AdminError;
+use crate::node::Node;
+use crate::quarantine;
 
 /// The fields of an act that are its structure. Every other field, such
 /// as a reason or a pin's text, is its text and goes with it.
@@ -148,6 +150,28 @@ pub fn acts(
     acts.extend(store.contents(writer, EventKind::PrincipalAct)?);
 
     Ok(acts.into_iter().collect())
+}
+
+/// The content of the principal act at `address`, a purged one holding
+/// what the tombstones of `node`'s personal room keep of it; none when no
+/// principal act is there.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn act(store: &Store, node: &Node, address: Address) -> Result<Option<Value>, AdminError> {
+    let Some(stored) = store.event(address)? else {
+        return Ok(None);
+    };
+    if stored.link.header.kind != EventKind::PrincipalAct {
+        return Ok(None);
+    }
+    if stored.content.is_some() {
+        return Ok(stored.content);
+    }
+    let devices = quarantine::device_writers(store, node.personal_room())?;
+
+    Ok(kept_acts(store, &devices)?.remove(&address))
 }
 
 /// `writer`'s log, each purged principal act holding the structural

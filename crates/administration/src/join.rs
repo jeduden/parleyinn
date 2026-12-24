@@ -1,4 +1,30 @@
 //! A run's join to a room its principal asked for (LANE-23).
+//!
+//! The ask is a principal act in this node's device seat in the room
+//! (OWN-02). It names the run's run seat in the personal room, whose key
+//! the run's MCP server holds. That server then records the run's join
+//! request, the join and the joining seat's certificate record in one
+//! transaction.
+//!
+//! No table maps a run to its seats: a seat outside the personal room is
+//! a run's when its writer begins with a join naming that run's seat in
+//! the personal room (I10). The join adds the room only when it names
+//! such an ask of this node's principal, for that run seat and that room
+//! (I8).
+
+use std::collections::BTreeSet;
+
+use key::certificate::{SeatCertificate, SeatKind};
+use key::random::{Entropy, draw};
+use key::signing::SeatKey;
+use record::event::{EventKind, Provenance};
+use record::id::{Address, RoomId, SeatId, WriterId};
+use serde_json::{Value, json};
+use store::{Store, StoredSeat};
+
+use crate::AdminError;
+use crate::node::{Node, certificate_record, new_event, seat_record};
+use crate::purge::kept;
 
 /// The act that asks for a run to join a room.
 pub const ASK: &str = "join_ask";
@@ -9,3 +35,227 @@ pub const PERSONAL_ROOM_SEAT: &str = "personal_room_seat";
 
 /// What an ask covers besides the join itself, which it MUST say.
 pub const COVERS: &str = "the branches the room names later by branch links";
+
+/// A principal's ask for one of its runs to join a room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ask {
+    /// Where the record holds it.
+    pub address: Address,
+    pub room: RoomId,
+    /// The run's run seat in the personal room.
+    pub personal_room_seat: SeatId,
+}
+
+impl Ask {
+    /// The ask the principal act at `address` makes with `content`; none
+    /// when it is another act or does not read.
+    #[must_use]
+    pub fn read(address: Address, content: &Value) -> Option<Self> {
+        (content.get("act")?.as_str()? == ASK).then_some(())?;
+        let (room, personal_room_seat) = room_and_seat(content)?;
+
+        Some(Self {
+            address,
+            room,
+            personal_room_seat,
+        })
+    }
+}
+
+/// The room and the run seat in the personal room `content` names.
+fn room_and_seat(content: &Value) -> Option<(RoomId, SeatId)> {
+    let room = RoomId::parse(content.get("room")?.as_str()?).ok()?;
+    let seat = SeatId::parse(content.get(PERSONAL_ROOM_SEAT)?.as_str()?).ok()?;
+
+    Some((room, seat))
+}
+
+/// A seat a run joined a room with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JoinedSeat {
+    pub seat: SeatId,
+    pub writer: WriterId,
+    pub room: RoomId,
+    /// The run's run seat in the personal room.
+    pub personal_room_seat: SeatId,
+    /// Where the record holds the ask the run joined on.
+    pub ask: Address,
+}
+
+impl JoinedSeat {
+    /// The seat `seat` as the join of `content`, its writer's first
+    /// event, names it; none when that join does not read or names
+    /// another room.
+    fn read(seat: &StoredSeat, content: &Value) -> Option<Self> {
+        let (room, personal_room_seat) = room_and_seat(content)?;
+        let (ask, _) = Address::parse(content.get(ASK)?.as_str()?).ok()?;
+
+        (room == seat.room).then_some(Self {
+            seat: seat.seat,
+            writer: seat.writer,
+            room,
+            personal_room_seat,
+            ask,
+        })
+    }
+
+    /// Whether `ask` is the one the join names, for its run and room.
+    fn is_on(&self, ask: &Ask) -> bool {
+        (ask.address, ask.room, ask.personal_room_seat)
+            == (self.ask, self.room, self.personal_room_seat)
+    }
+}
+
+/// The ask the record holds at `address`, a purged one included: none
+/// when no ask is there, or when its writer is not the one of a device
+/// seat this node holds in the room it names, so no act of this node's
+/// principal.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn ask_at(store: &Store, node: &Node, address: Address) -> Result<Option<Ask>, AdminError> {
+    let Some(seat) = store.seat(address.writer)? else {
+        return Ok(None);
+    };
+    let ask = kept::act(store, node, address)?.and_then(|content| Ask::read(address, &content));
+
+    Ok(ask.filter(|ask| ask.room == seat.room && node.certified(&seat, SeatKind::Device)))
+}
+
+/// Whether this node's principal asked for the run whose run seat in the
+/// personal room is `seat` to join `room`. An ask a purge erased asks for
+/// no join any more.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn is_asked(
+    store: &Store,
+    node: &Node,
+    room: RoomId,
+    seat: SeatId,
+) -> Result<bool, AdminError> {
+    let held = node.device_seats(store)?;
+    let Some((_, writer)) = held.into_iter().find(|(r, _)| *r == room) else {
+        return Ok(false);
+    };
+    let acts = store.contents(writer, EventKind::PrincipalAct)?;
+
+    Ok(acts
+        .iter()
+        .filter_map(|(seq, content)| Ask::read(Address::new(writer, *seq), content))
+        .any(|ask| (ask.room, ask.personal_room_seat) == (room, seat)))
+}
+
+/// The seats in `node`'s personal room of the writers `writers`: a run's
+/// own there, one for each MCP server that recorded it.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn personal_room_seats(
+    store: &Store,
+    node: &Node,
+    writers: &[WriterId],
+) -> Result<BTreeSet<SeatId>, AdminError> {
+    let mut found = BTreeSet::new();
+    for writer in writers {
+        let seat = store.seat(*writer)?;
+        found.extend(
+            seat.filter(|s| s.room == node.personal_room())
+                .map(|s| s.seat),
+        );
+    }
+
+    Ok(found)
+}
+
+/// The seats the runs whose run seats in the personal room are `seats`
+/// joined a room with, by writer id. A join adds none that names no ask
+/// of this node's principal for that run and room, or whose seat this
+/// node's device key did not certify as a run seat.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn joined_seats(
+    store: &Store,
+    node: &Node,
+    seats: &BTreeSet<SeatId>,
+) -> Result<Vec<JoinedSeat>, AdminError> {
+    if seats.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut found = Vec::new();
+    for (seat, content) in store.joined_seats(Some(node.personal_room()))? {
+        let Some(joined) = content.and_then(|c| JoinedSeat::read(&seat, &c)) else {
+            continue;
+        };
+        if seats.contains(&joined.personal_room_seat)
+            && node.certified(&seat, SeatKind::Run)
+            && ask_at(store, node, joined.ask)?.is_some_and(|ask| joined.is_on(&ask))
+        {
+            found.push(joined);
+        }
+    }
+
+    Ok(found)
+}
+
+/// Records the join `ask` asks for, with the seat key `key`, which its
+/// caller keeps in memory alone (SEC-10): in one transaction the join
+/// request, in `run`, the writer of the run's run seat in the personal
+/// room; the join, the first event of the joining seat's writer; and that
+/// seat's certificate record, in this node's device seat.
+///
+/// # Errors
+///
+/// Fails, recording nothing, when the random source or the store does.
+pub fn record(
+    store: &mut Store,
+    node: &Node,
+    key: &SeatKey,
+    run: WriterId,
+    ask: &Ask,
+    entropy: &mut dyn Entropy,
+) -> Result<JoinedSeat, AdminError> {
+    let cert = SeatCertificate::issue(node.device(), key, ask.room, SeatKind::Run, false)?;
+    let seat = seat_record(&cert);
+    let (room, address) = (ask.room.to_string(), ask.address.to_string());
+    let request = [new_event(
+        draw(entropy)?,
+        EventKind::JoinRequest,
+        Provenance::Assistant,
+        json!({"room": room, ASK: address}),
+    )];
+    let join = [new_event(
+        draw(entropy)?,
+        EventKind::Join,
+        Provenance::Assistant,
+        json!({"room": room, PERSONAL_ROOM_SEAT: ask.personal_room_seat.to_string(), ASK: address}),
+    )];
+    let certificate = [new_event(
+        draw(entropy)?,
+        EventKind::CertificateRecord,
+        Provenance::Structural,
+        certificate_record(&cert),
+    )];
+    let appends = [
+        (run, &request[..]),
+        (seat.writer, &join[..]),
+        (node.device_writer(), &certificate[..]),
+    ];
+    store.add_seat_and_append_each(&seat, &appends)?;
+
+    Ok(JoinedSeat {
+        seat: seat.seat,
+        writer: seat.writer,
+        room: ask.room,
+        personal_room_seat: ask.personal_room_seat,
+        ask: ask.address,
+    })
+}
+
+#[cfg(test)]
+mod tests;
