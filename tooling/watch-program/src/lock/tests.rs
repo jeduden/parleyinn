@@ -114,7 +114,8 @@ fn an_unlisted_file_cannot_be_read_and_the_caller_stays_free() {
     let other_name = other.display();
     assert_eq!(status(&allowed, &format!("test -f {other_name}")), 0);
     assert_eq!(status(&allowed, &format!("echo w > {other_name}")), 0);
-    assert_ne!(status(&allowed, &format!("cat {other_name}")), 0);
+    // `cat` itself ends with 1, a shell that cannot start it does not.
+    assert_eq!(status(&allowed, &format!("cat {other_name}")), 1);
     assert_eq!(fs::read_to_string(&other).unwrap(), "w\n");
 }
 
