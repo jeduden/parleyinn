@@ -41,7 +41,7 @@ impl Fixture {
         self.projects().join(format!("{SESSION}.jsonl"))
     }
 
-    fn subagent(&self, id: &str) -> PathBuf {
+    pub(super) fn subagent(&self, id: &str) -> PathBuf {
         let dir = self.projects().join(SESSION).join("subagents");
         std::fs::create_dir_all(&dir).unwrap();
         dir.join(format!("agent-{id}.jsonl"))

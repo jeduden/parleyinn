@@ -5,12 +5,17 @@
 //! join cannot be recorded is tried again at the next poll. An ask naming
 //! a run seat it does not hold is another server's, or names a seat whose
 //! key went with a server that stopped: only a new ask joins that run.
+//!
+//! Once the asks are taken up, each poll joins every subagent whose run
+//! seat this server holds to the rooms its main run joined under it. So a
+//! subagent that started before the ask joins with its main run, and a
+//! later one at its first poll, with no further principal act.
 
 use administration::AdminError;
 use administration::join::{self, Ask};
 use administration::node::{Node, ThisNode};
 use record::event::EventKind;
-use record::id::Address;
+use record::id::{Address, RoomId};
 use store::{AddressedContent, RecordedTo};
 
 use super::*;
@@ -22,6 +27,9 @@ pub(super) struct Asks {
     waiting: Vec<Waiting>,
     /// Whether the last look failed: audited once, until one succeeds.
     unread: bool,
+    /// The subagents, each with the room, whose join failed: audited once,
+    /// until it is recorded.
+    failed: BTreeSet<(RunKey, RoomId)>,
 }
 
 /// An ask for a run seat held here that has not taken effect.
@@ -50,6 +58,12 @@ const FAILED: Occurrence = Occurrence::Degraded {
     operation: "mcp",
     detail: "a join its principal asked for could not be recorded; the next look tries again",
 };
+const SUBAGENT_FAILED: Occurrence = Occurrence::Degraded {
+    kind: Kind::Failed,
+    counter: Counter::JoinRefused,
+    operation: "mcp",
+    detail: "a subagent's join under its main run's could not be recorded; the next look tries again",
+};
 const REFUSED: Occurrence = Occurrence::Degraded {
     kind: Kind::Rejected,
     counter: Counter::JoinRefused,
@@ -67,8 +81,9 @@ impl Running {
     }
 
     /// Joins each run an ask recorded since the last look names, whose
-    /// run seat this server holds, and each whose join failed before. A
-    /// server that holds none has nothing to look for.
+    /// run seat this server holds, and each whose join failed before, then
+    /// the subagents of the runs that joined. A server that holds no run
+    /// seat has nothing to look for.
     pub(super) fn take_up_asks(&mut self) {
         if self.seats.runs().is_empty() {
             return;
@@ -92,7 +107,8 @@ impl Running {
         let (acts, read) = store
             .recorded_past(self.asks.read, EventKind::PrincipalAct)
             .map_err(|e| e.to_string())?;
-        if !acts.is_empty() || !self.asks.waiting.is_empty() {
+        let to_join = !self.asks.waiting.is_empty() || !self.seats.subagents_to_join().is_empty();
+        if !acts.is_empty() || to_join {
             let node = Node::find(home, &store).map_err(|e| e.to_string())?;
             let asks = asks_among(&store, node.this(), &acts).map_err(|e| e.to_string())?;
             let ours = asks
@@ -107,6 +123,7 @@ impl Running {
                 });
             self.asks.waiting.extend(ours);
             self.join_waiting(&mut store, &node);
+            self.join_subagents(&mut store, &node);
         }
         self.asks.read = read;
         self.audit_unread(&acts);
@@ -136,6 +153,25 @@ impl Running {
             }
             waiting.audited = true;
             self.asks.waiting.push(waiting);
+        }
+    }
+
+    /// Joins each subagent to each room its main run joined; one whose
+    /// join fails is tried again at the next poll, audited once.
+    fn join_subagents(&mut self, store: &mut Store, node: &Node) {
+        for (run, room) in self.seats.subagents_to_join() {
+            let joined = self
+                .seats
+                .join_under(store, node, &run, room, &mut OsEntropy);
+            let place = (run, room);
+            let Err(why) = joined else {
+                self.asks.failed.remove(&place);
+                continue;
+            };
+            tracing::warn!(error = %why, "record a subagent's join");
+            if self.asks.failed.insert(place) {
+                self.audit(&SUBAGENT_FAILED);
+            }
         }
     }
 
