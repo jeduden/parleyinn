@@ -1,5 +1,5 @@
-//! Restricted checks (ENG-48): a check that can open only the files of the
-//! input list of an earlier watched run of it.
+//! Restricted checks (ENG-48): a check that can read and start only the
+//! files of the input list of an earlier watched run of it.
 
 #![allow(
     clippy::unwrap_used,
@@ -21,6 +21,13 @@ fn listed(world: &World, script: &str) -> Value {
     fs::write(world.path("earlier.json"), watched.report.to_string()).unwrap();
     fs::remove_file(world.path("report.json")).unwrap();
     watched.report
+}
+
+/// Leaves the opened file `name` out of the `watched` report to restrict to.
+fn leave_out(world: &World, watched: &Value, name: &str) {
+    let mut short = watched.clone();
+    short["opened"].as_object_mut().unwrap().remove(name);
+    fs::write(world.path("earlier.json"), short.to_string()).unwrap();
 }
 
 fn restricted(world: &World, script: &str) -> Watched {
@@ -64,13 +71,33 @@ fn leaving_out_any_file_of_the_checkout_fails_the_check() {
     assert_eq!(inside.len(), 2, "{inside:?}");
 
     for left_out in inside {
-        let mut short = watched.clone();
-        short["opened"].as_object_mut().unwrap().remove(left_out);
-        fs::write(world.path("earlier.json"), short.to_string()).unwrap();
+        leave_out(&world, &watched, left_out);
 
         let report = restricted(&world, BOTH);
 
         assert_eq!(report.status, Some(1), "{left_out}: {report:?}");
+    }
+}
+
+#[test]
+fn a_file_read_only_through_proc_is_refused() {
+    let world = World::new();
+    let file = world.checkout().join("data/open.txt").display().to_string();
+    // Both lead the check there. The watch program runs in this process,
+    // outside the checkout, so only the second leads it there too.
+    let names = [
+        "/proc/self/cwd/data/open.txt".to_owned(),
+        format!("/proc/self/root{file}"),
+    ];
+    for name in names {
+        let script = format!("cat '{name}' >/dev/null");
+        let watched = listed(&world, &script);
+        leave_out(&world, &watched, &file);
+
+        let report = restricted(&world, &script);
+
+        assert_eq!(report.status, Some(1), "{name}: {report:?}");
+        assert_eq!(report.reasons(), ["failed"], "{name}");
     }
 }
 
@@ -82,6 +109,21 @@ fn a_program_the_input_list_does_not_name_does_not_start() {
 
     let earlier = world.path("earlier.json");
     let report = world.run(&["--restrict-to", &earlier], &[&script], &[]);
+
+    assert_eq!(report.status, Some(126), "{report:?}");
+    assert_eq!(report.reasons(), ["failed"]);
+}
+
+#[test]
+fn a_program_the_watched_run_made_does_not_start() {
+    let world = World::new();
+    world.executable("data/tool.sh", "#!/bin/sh\n");
+    let watched = listed(&world, "cp data/tool.sh data/made.sh && data/made.sh");
+    let made = world.checkout().join("data/made.sh").display().to_string();
+    let made = &watched["programs"][made];
+    assert!(made.is_object() && made["sha256"].is_null(), "{watched}");
+
+    let report = restricted(&world, "data/made.sh");
 
     assert_eq!(report.status, Some(126), "{report:?}");
     assert_eq!(report.reasons(), ["failed"]);

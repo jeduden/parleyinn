@@ -48,22 +48,26 @@
 //! `--restrict-to REPORT` runs a restricted check instead, untraced.
 //! `REPORT` is the file-access report of an earlier passing watched
 //! check. A failed check's report is not refused: the caller must pass a
-//! passing one. The check can open, of the machine's files, only those of
+//! passing one. The check can read, of the machine's files, only those of
 //! that report's input list, and start only its programs, through Linux
-//! Landlock (ADR-2612231036). It may also read `/proc`, `/sys`, the
-//! harmless devices, its build folder and a temporary folder of its own,
-//! given as `TMPDIR`. The build folder is `CARGO_TARGET_DIR`, or
-//! `target` in the checkout, and is made when absent. Every right is
-//! required: where the kernel does not take the whole lock the check does
-//! not run, and no check runs on a report that is missing, unreadable or
-//! not `complete`. The report it writes holds `command`, `environment`,
-//! `complete` and `not_stored`, and no file. No pass of it is stored when
-//! it failed, was killed or timed out, was handed a descriptor above 2,
-//! left a process of its group behind (one that left the group is not
-//! seen), when a file of the input list changed while it ran, or when the
-//! build folder held a build. A program the input list does not name ends
-//! it with 126. The lock refuses no name looked up, folder listed or file
-//! only `stat`-ed: those are compared apart from it.
+//! Landlock (ADR-2612231036). It may also read `/proc`, `/sys` and the
+//! `/dev` devices that hold no file, and read and start what is in its
+//! build folder and in a temporary folder of its own, given as `TMPDIR`.
+//! Any other file the report holds no digest of can be neither read nor
+//! started, because its contents are no fact of the input list. The build
+//! folder is `CARGO_TARGET_DIR`, or `target` in the checkout, and is made
+//! when absent. Every right is required: where the kernel does not take
+//! the whole lock the check does not run, and no check runs on a report
+//! that is missing, unreadable or not `complete`. The report it writes
+//! holds `command`, `environment`, `complete` and `not_stored`, and no
+//! file. No pass of it is stored when it failed, was killed or timed out,
+//! was handed a descriptor above 2, left a process of its group behind
+//! (one that left the group is not seen), when a file of the input list
+//! changed while it ran, or when the build folder held a build. A command
+//! whose own program the input list does not name ends with 126; one the
+//! check starts later only fails to start. The lock refuses no name
+//! looked up, folder listed or file only `stat`-ed, which are compared
+//! apart from it, and no file only written, which is no input.
 //!
 //! `earlier-build`: the run opened or started a file that it did not make
 //! and that lies under `CARGO_TARGET_DIR`, or under a folder of the

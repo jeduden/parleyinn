@@ -11,14 +11,19 @@ fn read_text(text: &str) -> io::Result<ReportedFiles> {
 #[test]
 fn a_complete_report_names_its_files_and_programs() {
     let files = read_text(
-        r#"{"complete":true,"opened":{"/a":"00"},
-            "programs":{"/p":{"sha256":null,"interpreter":"/i","loader":null}}}"#,
+        r#"{"complete":true,"opened":{"/a":"00","/proc/a":null},
+            "programs":{"/p":{"sha256":"01","interpreter":"/i","loader":null},
+                        "/made":{"sha256":null,"interpreter":null,"loader":"/l"}}}"#,
     )
     .unwrap();
 
-    assert!(files.opened.contains_key("/a"));
+    assert_eq!(files.opened["/a"].as_deref(), Some("00"));
+    assert_eq!(files.opened["/proc/a"], None);
+    assert_eq!(files.programs["/p"].sha256.as_deref(), Some("01"));
     assert_eq!(files.programs["/p"].interpreter.as_deref(), Some("/i"));
     assert_eq!(files.programs["/p"].loader, None);
+    assert_eq!(files.programs["/made"].sha256, None);
+    assert_eq!(files.programs["/made"].loader.as_deref(), Some("/l"));
 }
 
 #[test]

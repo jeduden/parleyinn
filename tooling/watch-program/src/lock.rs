@@ -1,5 +1,5 @@
-//! Starts a restricted check, which can open only the files of one
-//! input list, through Linux Landlock (ADR-2612231036).
+//! Starts a restricted check, which can read and start only the files
+//! of one input list, through Linux Landlock (ADR-2612231036).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -24,7 +24,7 @@ const DEVICES: &[&str] = &[
 /// machine's.
 const SYSTEM: &[&str] = &["/proc", "/sys"];
 
-/// What a check may open.
+/// What a check may read and start.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Allowed {
     /// Files it may read.
@@ -35,26 +35,31 @@ pub struct Allowed {
     pub own: BTreeSet<PathBuf>,
 }
 
-/// `path` with its links followed, if it leads to a file. An input list
-/// never opens a folder to the check.
+/// `path`, if it is the name of a file that is there. The report's names
+/// have every link followed, so one that is, or lies behind, a link now
+/// is not the file it recorded. An input list never opens a folder to
+/// the check.
 fn file(path: &str) -> Option<PathBuf> {
-    let path = fs::canonicalize(path).ok()?;
-    path.is_file().then_some(path)
+    let real = fs::canonicalize(path).ok()?;
+    (real == Path::new(path) && real.is_file()).then_some(real)
 }
 
 impl Allowed {
-    /// The files `files` names that are there, and the folders `own`.
+    /// The files `files` holds a digest of that are there, and the
+    /// folders `own`. One it holds no digest of is no fact of the input
+    /// list: nothing compares its contents. An interpreter or loader
+    /// goes by its own digest, whoever made the program that needs it.
     pub fn of(files: &ReportedFiles, own: impl IntoIterator<Item = PathBuf>) -> Self {
-        let run = files.programs.iter().flat_map(|(program, needed)| {
-            [
-                Some(program),
-                needed.interpreter.as_ref(),
-                needed.loader.as_ref(),
-            ]
-        });
+        let digested = |path: &&String| matches!(files.opened.get(*path), Some(Some(_)));
+        let read = files.opened.keys().filter(digested);
+        let programs = files.programs.iter().filter(|(_, p)| p.sha256.is_some());
+        let programs = programs.map(|(path, _)| path);
+        let needed = files.programs.values();
+        let needed = needed.flat_map(|p| [&p.interpreter, &p.loader]).flatten();
+        let run = programs.chain(needed.filter(digested));
         Self {
-            read: files.opened.keys().filter_map(|p| file(p)).collect(),
-            run: run.flatten().filter_map(|p| file(p)).collect(),
+            read: read.filter_map(|p| file(p)).collect(),
+            run: run.filter_map(|p| file(p)).collect(),
             own: own.into_iter().collect(),
         }
     }
@@ -93,9 +98,9 @@ impl std::error::Error for RestrictError {
     }
 }
 
-/// Starts `command` able to open only what `allowed` holds. The lock
-/// is taken by a thread of its own, which the check inherits it from,
-/// so the watch program itself stays free.
+/// Starts `command` able to read and start only what `allowed` holds.
+/// The lock is taken by a thread of its own, which the check inherits
+/// it from, so the watch program itself stays free.
 pub fn spawn(allowed: &Allowed, command: &mut Command) -> Result<Child, RestrictError> {
     std::thread::scope(|scope| {
         let restricted = scope.spawn(|| {

@@ -1,5 +1,6 @@
-//! A restricted check (ENG-48): the check, run able to open only the
-//! files an earlier watched run's report names, and not traced.
+//! A restricted check (ENG-48): the check, run able to read and start
+//! only the files an earlier watched run's report holds a digest of, and
+//! not traced.
 
 use std::ffi::OsString;
 use std::fs;

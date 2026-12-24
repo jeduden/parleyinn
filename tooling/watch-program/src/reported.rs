@@ -8,18 +8,23 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-/// What a restricted check may open: the files and programs a report
-/// names.
+/// The files and programs a report names. Only those it holds a digest
+/// of are on the input list: `null` in place of a digest says that
+/// nothing compares the contents.
 #[derive(Debug, Deserialize)]
 pub struct ReportedFiles {
+    /// Each file opened, with its digest: `null` for a name of the
+    /// running system, whatever file it leads to.
     pub opened: BTreeMap<String, Option<String>>,
     pub programs: BTreeMap<String, Needed>,
     complete: bool,
 }
 
-/// What the kernel opens to start a program.
+/// A program the check started, with what the kernel opened for it.
 #[derive(Debug, Deserialize)]
 pub struct Needed {
+    /// The program's digest: `null` when the check made it itself.
+    pub sha256: Option<String>,
     pub interpreter: Option<String>,
     pub loader: Option<String>,
 }

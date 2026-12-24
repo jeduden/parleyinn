@@ -115,24 +115,29 @@ fn a_listed_file_changed_or_gone_after_the_start_is_refused() {
     assert_eq!(details, names);
 }
 
-/// A file-access report that names the shell, its loader and the libraries this
-/// test itself has mapped.
+/// A file-access report with a digest of the shell, its loader, each file it
+/// maps and `more`.
 fn shell_report(folder: &Path, more: &[&Path]) -> PathBuf {
     let shell = fs::canonicalize("/bin/sh").unwrap().display().to_string();
     let crate::program::Needs::Loader(loader) = crate::program::needs(&shell).unwrap() else {
         panic!("the shell names no loader")
     };
-    let maps = fs::read_to_string("/proc/self/maps").unwrap();
-    let libraries = maps.lines().filter_map(|l| l.find('/').map(|at| &l[at..]));
-    let opened: BTreeSet<String> = libraries
-        .filter(|path| path.contains(".so"))
+    let loader = fs::canonicalize(loader).unwrap().display().to_string();
+    // Builtins only, so that the maps printed are the shell's own.
+    let script = "while read -r line; do echo \"$line\"; done < /proc/self/maps";
+    let mut printer = Command::new("/bin/sh");
+    let printed = printer.args(["-c", script]).env_clear().output().unwrap();
+    let maps = String::from_utf8(printed.stdout).unwrap();
+    let mapped = maps.lines().filter_map(|l| l.find('/').map(|at| &l[at..]));
+    let opened: BTreeSet<String> = mapped
         .map(str::to_owned)
         .chain(more.iter().map(|p| p.display().to_string()))
+        .chain([loader.clone()])
         .collect();
-    let opened: Vec<String> = opened.iter().map(|p| format!("{p:?}:null")).collect();
+    let opened: Vec<String> = opened.iter().map(|p| format!("{p:?}:\"00\"")).collect();
     let text = format!(
         r#"{{"complete":true,"opened":{{{}}},
-            "programs":{{{shell:?}:{{"interpreter":null,"loader":{loader:?}}}}}}}"#,
+            "programs":{{{shell:?}:{{"sha256":"00","interpreter":null,"loader":{loader:?}}}}}}}"#,
         opened.join(",")
     );
     let report = folder.join("earlier.json");
@@ -222,7 +227,7 @@ fn a_check_that_cannot_start_for_another_reason_is_an_error() {
     let earlier = root.join("earlier.json");
     let text = format!(
         r#"{{"complete":true,"opened":{{}},
-            "programs":{{{script:?}:{{"interpreter":null,"loader":null}}}}}}"#
+            "programs":{{{script:?}:{{"sha256":"00","interpreter":null,"loader":null}}}}}}"#
     );
     fs::write(&earlier, text).unwrap();
     fs::create_dir_all(root.join("proc/fd")).unwrap();
