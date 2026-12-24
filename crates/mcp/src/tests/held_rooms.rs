@@ -4,7 +4,7 @@
 //! the room a call names, its events enveloped, untrusted and held back
 //! as any other's, and every other server refuses it (OQ-45).
 
-use super::recall_calls::{contents, tool};
+use super::recall_calls::{contents, device, tool};
 use super::*;
 use administration::act::{self, Act, Class};
 use administration::quarantine::Selector;
@@ -13,6 +13,7 @@ use key::key_event::KeyEvent;
 use key::recovery_key::RecoveryKey;
 use key::signing::{DeviceKey, SeatKey};
 use record::commitment::CommitmentKey;
+use record::id::Seq;
 use store::{NewEvent, StoredSeat};
 
 /// Another node's room as this node holds it: a run seat's three lines,
@@ -271,4 +272,76 @@ fn a_server_of_any_held_room_refuses_every_other_scope_and_a_room_not_held() {
         server.take_notes(),
         [const { Note::ScopeRefused("event_expand") }; 6]
     );
+}
+
+#[test]
+fn an_address_alone_names_an_event_of_a_held_room_there_and_on_no_other_server() {
+    let f = fixture();
+    let held = held(&f);
+    let labelled = || f.server().with_labeller(device(&f));
+    let (mut own, mut any) = (labelled(), labelled().with_any_held_room());
+    // The first label a call names gives every writer one.
+    let first = json!({"address": "A1:1", "scope": "room"});
+    assert_eq!(tool(&mut own, "event_get", first)["isError"], false);
+    let store = Store::open(&f.home.store()).unwrap();
+    let label = store.writer_labels(device(&f)).unwrap()[&held.run];
+    let [seq, to] = [2, 3].map(|n| Seq::new(n).unwrap());
+    let cursor = cursor::Cursor {
+        writer: held.run,
+        seq,
+        offset: 0,
+        to,
+    };
+
+    for (name, mut arguments) in [
+        ("event_expand", json!({"range": format!("{label}·2–3")})),
+        ("event_expand", json!({"range": format!("{label}:2-3")})),
+        (
+            "event_expand",
+            json!({"range": format!("{}:2-3", held.run)}),
+        ),
+        ("event_expand", json!({"cursor": cursor.encode()})),
+        ("event_get", json!({"cursor": cursor.encode()})),
+    ] {
+        arguments["scope"] = json!("room");
+        let refused = tool(&mut own, name, arguments.clone());
+        let read = tool(&mut any, name, arguments.clone());
+
+        assert_eq!(
+            refusal(&refused),
+            "the event lies in another room",
+            "{arguments}"
+        );
+        assert_eq!(
+            contents(&envelope_of(&read)),
+            ["two needle", "three quiet"],
+            "{arguments}"
+        );
+    }
+}
+
+#[test]
+fn a_server_of_any_held_room_says_what_is_wrong_with_a_writer_only_once_the_scope_is_served() {
+    let f = fixture();
+    let mut servers = [f.server(), f.server().with_any_held_room()];
+    let range = format!("{}:1", WriterId::derive(&[9; 32]));
+    let mut said = || {
+        servers.each_mut().map(|server| {
+            [
+                json!({"range": range}),
+                json!({"range": range, "scope": "room"}),
+            ]
+            .map(|arguments| refusal(&tool(server, "event_expand", arguments)))
+        })
+    };
+
+    let unknown = said();
+    f.sql("ALTER TABLE seats RENAME TO moved");
+    let unread = said();
+
+    assert_eq!(
+        unknown,
+        [[OUTSIDE_RUN, "the event's writer has no seat"]; 2]
+    );
+    assert_eq!(unread, [[OUTSIDE_RUN, UNREADABLE]; 2]);
 }

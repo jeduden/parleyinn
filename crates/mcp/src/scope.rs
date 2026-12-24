@@ -12,7 +12,8 @@
 //! to say which other rooms the caller has. The principal reading at a
 //! terminal is no agent, and picks the scope of its own search
 //! (VIEW-09): there `room` is any room this node holds that the call
-//! names.
+//! names, by the argument or by an address, which in every form names
+//! its event alone (RCL-08).
 
 use std::collections::BTreeSet;
 

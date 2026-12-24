@@ -218,14 +218,23 @@ impl Server {
         asked: Asked,
     ) -> Result<Served, String> {
         let writer = self.resolve_writer(asked.writer, tool)?;
-        let no_run = self.no_run(tool);
-        let scope = scope::resolve(&self.calling(run), arguments, asked.named, no_run)
-            .map_err(|r| self.refusal(tool, r))?;
         let seat = self
             .store
             .seat(writer)
-            .map_err(|_| UNREADABLE)?
-            .ok_or(NO_SEAT)?;
+            .map_err(|_| UNREADABLE)
+            .and_then(|seat| seat.ok_or(NO_SEAT));
+        // An address names its event alone (RCL-08): where any held room
+        // may be read, a call that names none reads its writer's.
+        let named = match &seat {
+            Ok(seat) if self.any_held_room && arguments["room"].is_null() => {
+                asked.named.or(Some(seat.room))
+            }
+            _ => asked.named,
+        };
+        let no_run = self.no_run(tool);
+        let scope = scope::resolve(&self.calling(run), arguments, named, no_run)
+            .map_err(|r| self.refusal(tool, r))?;
+        let seat = seat?;
         if !scope.covers(writer, seat.room) {
             self.notes.borrow_mut().push(Note::ScopeRefused(tool));
             return Err(match scope.name {

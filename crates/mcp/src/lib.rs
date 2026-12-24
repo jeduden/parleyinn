@@ -180,10 +180,13 @@ impl Server {
 
     /// This server for the principal reading at a terminal, who picks
     /// the scope of its own search (VIEW-09): with no run, the scope
-    /// `room` serves any room this node holds that the call names. An
-    /// event it serves there is in the envelope, with its trust level
-    /// derived and this node's quarantines applied, as any other is. No
-    /// server an agent calls is built so (RCL-05, OQ-45).
+    /// `room` serves any room this node holds that the call names, and
+    /// the personal room where it names none. An address needs no room
+    /// beside it: in every form, and as a cursor, it names its event
+    /// alone, in the room its writer's seat lies in (RCL-08). An event it
+    /// serves there is in the envelope, with its trust level derived and
+    /// this node's quarantines applied, as any other is. No server an
+    /// agent calls is built so (RCL-05, OQ-45).
     #[must_use]
     pub fn with_any_held_room(mut self) -> Self {
         self.any_held_room = true;
