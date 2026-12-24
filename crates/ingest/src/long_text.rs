@@ -47,8 +47,8 @@ impl LongText {
             source,
         };
         let range = read::range(path, long.offset, long.text_length()).map_err(failed)?;
-        // What is redacted and copied is one reading of the line, and
-        // that reading is the line surveyed.
+        // However often redaction reads the line, it reads the same bytes,
+        // and they are the line surveyed.
         let mut source = Stable::new(range, long.text_length());
         let mut file = spool(dir).map_err(IngestError::Spool)?;
         let changed = || IngestError::Changed {

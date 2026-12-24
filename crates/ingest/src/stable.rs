@@ -1,9 +1,9 @@
-//! A transcript line's bytes read more than once (SEC-05, SEC-08): the
-//! redaction of a long line goes back over what it scanned, to copy a
-//! string no rule matched, and a transcript rewritten between the two
-//! reads would put bytes no rule saw into the record. So every read
-//! gives the bytes the first one gave, a block at a time, or fails; and
-//! the first reads, all of them, are the line the survey read.
+//! A transcript line's bytes read more than once (SEC-05, SEC-08): a
+//! long string is read to find what to redact in it and again to write
+//! the rest, and a transcript rewritten between the two readings would
+//! put bytes no rule saw into the record. So every read gives the bytes
+//! the first one gave, a block at a time, or fails; and the first reads,
+//! all of them, are the line the survey read.
 
 use std::io::{self, Read, Seek, SeekFrom};
 
