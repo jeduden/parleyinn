@@ -480,7 +480,7 @@ pub enum Occurrence<'a> {
     /// counter, as nothing degraded. The path is the person's own; the
     /// caller refuses one redaction changes or [`holds_path`] does not
     /// take.
-    BackedUp { destination: &'a str },
+    BackupStarted { destination: &'a str },
     /// A backup that failed was removed from `destination` again, so a
     /// purge no longer lists it; its failure has an entry of its own,
     /// which feeds the counter.
@@ -650,7 +650,7 @@ impl Entry {
             Occurrence::Injected { operation, detail } => {
                 (INJECTION, None, operation, detail.to_owned())
             }
-            Occurrence::BackedUp { destination } => backup_fields(BACKUP_STARTED, destination),
+            Occurrence::BackupStarted { destination } => backup_fields(BACKUP_STARTED, destination),
             Occurrence::BackupRemoved { destination } => backup_fields(BACKUP_REMOVED, destination),
             Occurrence::Purged {
                 scope,

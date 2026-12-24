@@ -466,7 +466,7 @@ fn a_purge_entry_never_holds_text_no_range_or_policy_could_spell() {
 
 #[test]
 fn a_backup_entry_names_its_destination_and_feeds_no_counter() {
-    let made = Occurrence::BackedUp {
+    let made = Occurrence::BackupStarted {
         destination: "/mnt/backups/home one",
     };
 
@@ -501,8 +501,9 @@ fn a_backup_path_no_line_should_hold_is_replaced_by_a_fixed_phrase() {
     assert!(holds_path(&"a".repeat(4096)));
     for destination in ["", "/a\nb", "/\u{1b}[2J", &"a".repeat(4097)] {
         assert!(!holds_path(destination));
+        let made = Occurrence::BackupStarted { destination };
 
-        let e = Entry::next(&Occurrence::BackedUp { destination }, 1, 5, Digest::ZERO).unwrap();
+        let e = Entry::next(&made, 1, 5, Digest::ZERO).unwrap();
 
         assert_eq!(e.detail, "backup started at a path an entry does not hold");
     }

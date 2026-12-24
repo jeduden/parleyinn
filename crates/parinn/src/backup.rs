@@ -242,7 +242,7 @@ fn noted<'a>(ctx: &Context, home: &Home, dest: &'a Path) -> Result<&'a str, Fail
         .to_str()
         .filter(|path| holds_path(path) && redactor.redact_text(path).text == **path)
         .ok_or(Failure::Unnameable)?;
-    ctx.audit(&Occurrence::BackedUp { destination })
+    ctx.audit(&Occurrence::BackupStarted { destination })
         .map_err(Failure::Unrecorded)?;
 
     Ok(destination)

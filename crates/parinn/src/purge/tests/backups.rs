@@ -80,7 +80,7 @@ fn a_purge_says_when_the_audit_log_cannot_be_read_for_backups() {
 #[test]
 fn a_failed_backup_that_was_removed_is_not_listed_but_any_other_there_is() {
     let entry = |occurrence| Entry::next(&occurrence, 1, 0, Digest::ZERO).unwrap();
-    let started = |destination| entry(Occurrence::BackedUp { destination });
+    let started = |destination| entry(Occurrence::BackupStarted { destination });
     let removed = |destination| entry(Occurrence::BackupRemoved { destination });
 
     let failed = [started("/a"), started("/b"), removed("/b"), started("/c")];
