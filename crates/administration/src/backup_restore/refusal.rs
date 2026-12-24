@@ -110,21 +110,16 @@ impl fmt::Display for Refusal {
                 last,
                 author,
             } => {
+                let range = format!("{writer}:{first}-{last}");
+                let (holding, scope) = match author {
+                    None => ("", format!("--range {range}")),
+                    Some(seat) => (", a principal act in it", format!("--author {seat}")),
+                };
                 write!(
                     f,
-                    "a tombstone of the copy names {writer}:{first}-{last}, whose content this \
-                     node still holds"
-                )?;
-                match author {
-                    None => write!(
-                        f,
-                        ": run parinn purge --range {writer}:{first}-{last} first"
-                    ),
-                    Some(seat) => write!(
-                        f,
-                        ", a principal act in it: run parinn purge --author {seat} first"
-                    ),
-                }
+                    "a tombstone of the copy names {range}, whose content this node still \
+                     holds{holding}: run parinn purge {scope} first"
+                )
             }
             Self::OtherSeat { writer } => write!(
                 f,
