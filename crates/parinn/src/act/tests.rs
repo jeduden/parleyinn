@@ -4,6 +4,8 @@ use serde_json::Value;
 use crate::tests::{DEV, Process, audited, recorded};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
+mod noted;
+
 fn json(out: &str) -> Value {
     serde_json::from_str(out).unwrap()
 }

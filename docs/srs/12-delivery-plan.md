@@ -85,7 +85,7 @@ back ASM-23 to ASM-25, the `SessionEnd` hook's empty answer among them
   M3), SEC-05 whole (its transcript rows, with windowed ingest, included),
   SEC-12 in part (quarantine by selector; its flag row
   waits for PRV-07 in M5), SEC-15..18 (SEC-17 in part: the recorded review and
-  the release gate wait for M5), OPS-01..03, ADM-04, ADM-05 in part (versioned
+  the release gate wait for M5), OPS-01..03, OPS-07, ADM-04, ADM-05 in part (versioned
   segments and store, an older or newer version refused; the migrations that
   start at 1.0.0 come with ADM-05 changed in M3), ADM-09 in part (its landmark
   row waits for LMK-01 in M3), ADM-11, ENG P0 gates but ENG-23 in part
