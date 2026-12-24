@@ -171,7 +171,8 @@ pub fn files(tree: &Path, name: &str) -> Result<Vec<(String, Vec<u8>)>, String> 
 
 /// Puts skill `name` of the tree at `tree` into the one at `into`, in
 /// place of what that one holds of it, so an agent run there reads this
-/// one. It reads the skill first: one that does not read replaces none.
+/// one. It reads the skill first, which refuses a name that is no
+/// skill's: one that does not read replaces none.
 ///
 /// # Errors
 ///
@@ -179,7 +180,6 @@ pub fn files(tree: &Path, name: &str) -> Result<Vec<(String, Vec<u8>)>, String> 
 /// when what is there cannot be removed, or a file of the skill cannot be
 /// read or copied.
 pub fn place(tree: &Path, name: &str, into: &Path) -> Result<(), String> {
-    plain(name)?;
     let found = files(tree, name)?;
     let dir = into.join(dir_of(name));
     match std::fs::remove_dir_all(&dir) {

@@ -222,8 +222,8 @@ fn a_skill_s_name_leaves_no_tree() -> Case {
         "ENG-32",
         Injection::replace(
             "tooling/review-eval/src/skill.rs",
-            "into: &Path) -> Result<(), String> {\n    plain(name)?;\n",
-            "into: &Path) -> Result<(), String> {\n",
+            "Result<Vec<(String, Vec<u8>)>, String> {\n    plain(name)?;\n",
+            "Result<Vec<(String, Vec<u8>)>, String> {\n",
         ),
         cargo_lib_test(
             "review-eval",
