@@ -120,13 +120,12 @@ impl Server {
         let mut found = BTreeSet::new();
         let mut names = BTreeMap::new();
         for run in self.store.ingested_runs()? {
-            let Some(seat) = self.store.seat(run.writer)? else {
-                continue;
-            };
-            if scope.covers(run.writer, seat.room) {
-                found.insert(run.run_name());
+            if let Some(seat) = self.store.seat(run.writer)? {
+                if scope.covers(run.writer, seat.room) {
+                    found.insert(run.run_name());
+                }
+                names.insert(seat.seat, run.run_name());
             }
-            names.insert(seat.seat, run.run_name());
         }
         let seats = names.keys().copied().collect();
         for joined in join::joined_seats(&self.store, self.node, &seats)? {

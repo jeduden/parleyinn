@@ -501,3 +501,18 @@ fn an_ask_reports_a_home_it_cannot_open_and_a_store_that_takes_none() {
     assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
     assert!(err.contains("refused by the test"), "{err}");
 }
+
+#[test]
+fn an_ask_fails_and_is_not_recorded_when_the_records_runs_cannot_be_read() {
+    let s = served_run(None);
+    let conn = rusqlite::Connection::open(home(&s.p).store()).unwrap();
+    conn.execute("UPDATE ingested_runs SET writer = 'x'", [])
+        .unwrap();
+
+    let (code, out, err) = s.join(&[SESSION, &s.room], true);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.starts_with("parinn run join: "), "{err}");
+    assert!(err.contains("the store is corrupt"), "{err}");
+    assert_eq!(s.asks(), []);
+}
