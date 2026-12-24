@@ -51,7 +51,7 @@ fn a_random_source_that_fails_for_either_seed_mints_no_key() {
 
 #[test]
 fn the_digest_is_sha_384_over_the_label_the_set_and_both_public_keys_in_order() {
-    let mut covered = b"parinn recovery key commitment v1\0ed25519,ml-dsa-87\0".to_vec();
+    let mut covered = b"parinn recovery key digest v1\0ed25519,ml-dsa-87\0".to_vec();
     covered.extend(SigningKey::from_bytes(&[1; 32]).verifying_key().to_bytes());
     covered.extend(PostQuantumKey::from_seed([2; 32]).public());
 
@@ -67,7 +67,7 @@ fn the_digest_is_sha_384_over_the_label_the_set_and_both_public_keys_in_order() 
     // The same bytes hashed by another implementation, Python's hashlib.
     assert_eq!(
         value["digest"],
-        "sha384:7f53d9f8320fb8dd31af93938059ef3150bf0318865d0ffb9607d8345b3c29a90b3497d2defa3f9d52e9eec5471f4b0a"
+        "sha384:f940abd5d2ea2c2896fa495affc0117b72d27eeb337b101ab4c062bfbe2f7878e4629946d5bd0745d8bba648d7096786"
     );
 }
 

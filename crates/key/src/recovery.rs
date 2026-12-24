@@ -23,7 +23,7 @@ use crate::random::{Entropy, draw};
 use crate::signing::PublicKey;
 
 /// The label a recovery key's digest is derived under.
-const LABEL: &[u8] = b"parinn recovery key commitment v1\0";
+const LABEL: &[u8] = b"parinn recovery key digest v1\0";
 
 /// A recovery key's algorithm set, in its order.
 const SET: [SignatureAlgorithm; 2] = [SignatureAlgorithm::Ed25519, SignatureAlgorithm::MlDsa87];
