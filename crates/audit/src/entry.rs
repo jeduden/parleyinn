@@ -11,6 +11,11 @@ use serde_json::{Map, Value, json};
 use crate::AuditError;
 use crate::log;
 
+mod purged;
+
+use purged::behind_it;
+pub use purged::{Chosen, Erased};
+
 /// The fields of an entry, the hash included; `counter` only on an
 /// entry that feeds one, `act` only on one that notes a principal act or
 /// a purge.
@@ -599,43 +604,6 @@ pub enum Occurrence<'a> {
     UnfinishedEntries { entries: &'a [UnfinishedEntry] },
 }
 
-/// What a purge erased, as one entry names it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Erased<'a> {
-    /// The content of the events of this range.
-    Range(&'a str),
-    /// `count` of `what` that lies in no range, such as prompt
-    /// commitments.
-    Count { count: u64, what: &'a str },
-}
-
-impl std::fmt::Display for Erased<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Range(range) => f.write_str(shown(range)),
-            Self::Count { count, what } => write!(f, "{count} {}", fixed(what)),
-        }
-    }
-}
-
-/// How a purge came to a range no one named.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Chosen<'a> {
-    /// This scope selected it.
-    Scope(&'a str),
-    /// Its events hold a copy of an event the purge erased.
-    Copy,
-}
-
-impl std::fmt::Display for Chosen<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Scope(scope) => write!(f, ", selected by {}", selector(scope)),
-            Self::Copy => f.write_str(", as a copy of a purged event"),
-        }
-    }
-}
-
 impl Occurrence<'_> {
     /// The principal act it notes; none for any other occurrence.
     fn act(&self) -> Option<Address> {
@@ -669,30 +637,6 @@ const BACKUP_RESTORE: (&str, &str) = ("backup restore", "backup restore started 
 
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
-
-/// The scope that selected a purge's ranges, as an entry may hold it:
-/// never text a selector cannot spell.
-fn selector(scope: &str) -> &str {
-    let plain = !scope.is_empty()
-        && scope.len() <= 220
-        && scope
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || " _.:*-/+".contains(c));
-    if plain {
-        scope
-    } else {
-        "a scope no selector spells"
-    }
-}
-
-/// The acts or policies `behind` a purge, then how the purge came to what
-/// it erased.
-fn behind_it(behind: &[&str], chosen: Option<Chosen<'_>>) -> String {
-    let behind: Vec<&str> = behind.iter().map(|key| shown(key)).collect();
-    let chosen = chosen.map(|c| c.to_string()).unwrap_or_default();
-
-    format!("{}{chosen}", behind.join(", "))
-}
 
 /// Whether a backup entry holds `path` as it is: a line of at most 4096
 /// bytes. An entry shows a fixed phrase in place of any other, which
