@@ -13,6 +13,11 @@ use rusqlite::{Connection, Row};
 use super::{PAYLOAD, journal, scan};
 use crate::{Store, StoreError, payload};
 
+/// What [`referenced_by`] reads of each event past a row id that
+/// references a payload.
+const REFERENCES: &str = "SELECT payload, commitment_key FROM events
+    WHERE rowid > ?1 AND payload IS NOT NULL";
+
 /// The payloads no event referenced when a purge was planned.
 pub(super) struct Unreferenced {
     names: BTreeSet<String>,
@@ -60,9 +65,7 @@ fn remove_referenced(
     if names.is_empty() {
         return Ok(());
     }
-    let mut statement = conn.prepare(
-        "SELECT payload, commitment_key FROM events WHERE rowid > ?1 AND payload IS NOT NULL",
-    )?;
+    let mut statement = conn.prepare(REFERENCES)?;
     let mut rows = statement.query([after])?;
     while let Some(row) = rows.next()? {
         for name in referenced_by(row) {

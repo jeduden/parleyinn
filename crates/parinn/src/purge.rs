@@ -242,7 +242,7 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
     audit_undated(ctx, selection.undated);
     audit_unconfirmed(ctx, store);
     if !done.finished.vacuumed {
-        return Err(Failure::Residue(done.unfinished));
+        return Err(Failure::Residue(done.finish_failure));
     }
     let ranges: Vec<String> = done.plans.iter().map(range_of).collect();
     let tombstones: Vec<String> = done.tombstones.iter().map(ToString::to_string).collect();

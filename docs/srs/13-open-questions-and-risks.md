@@ -535,7 +535,8 @@ summary: >-
   without `uuid`, or whose `uuid` redaction changes (SEC-08), waits for
   `parinn ingest`, recorded unchecked (REC-07).
   Open: another directory's copy, neither refused nor counted; a source
-  repeating the line keeps its hash over its bytes.
+  repeating the line, or a later transcript generation that skipped it, keeps
+  its hash over its bytes.
   Options: SEC-08's keyed hash, node-wide refusal, zeroing such sources.
   - Resolution path: M3 (SEC-31). By `uuid` for M1 (stakeholder, 15 November
     2026).

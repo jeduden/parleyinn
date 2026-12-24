@@ -87,7 +87,7 @@ pub struct Purged {
     pub finished: Finished,
     /// Why a step of finishing it failed, if one did: the erasure stands,
     /// and the step stays journalled.
-    pub unfinished: Option<String>,
+    pub finish_failure: Option<String>,
 }
 
 /// What finishing a purge did.
@@ -117,7 +117,7 @@ impl Store {
     /// Fails, erasing and recording nothing, when SQLite does or an
     /// event of `record` has no canonical encoding. Once the erasure
     /// stands nothing fails it: a finishing step that does stays
-    /// journalled, and [`Purged::unfinished`] says why. The count of
+    /// journalled, and [`Purged::finish_failure`] says why. The count of
     /// transcript sources the purge could not confirm stays journalled
     /// either way, until a command has audited it
     /// ([`unconfirmed`](Self::unconfirmed)).
@@ -179,7 +179,7 @@ impl Store {
         let prompt_commitments = prompts::forget(&tx, &carried, prompts)?;
         tx.execute(COUNT_PURGE, [])?;
         tx.commit()?;
-        let (finished, unfinished) = match self.finish_purge() {
+        let (finished, finish_failure) = match self.finish_purge() {
             Ok(finished) => (finished, None),
             Err(e) => (Finished::default(), Some(e.to_string())),
         };
@@ -191,7 +191,7 @@ impl Store {
             unreferenced,
             unread,
             finished,
-            unfinished,
+            finish_failure,
         })
     }
 
@@ -379,6 +379,8 @@ impl Store {
 const CLEAR_KIND: &str = "DELETE FROM purge_journal WHERE kind = ?1";
 const HAS_JOURNAL: &str = "SELECT count(*) FROM sqlite_master WHERE name = 'purge_journal'";
 const JOURNAL_ROW: &str = "INSERT OR IGNORE INTO purge_journal (kind, target) VALUES (?1, ?2)";
+const REFERENCES: &str = "SELECT payload, commitment_key FROM events
+    WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3";
 const ERASE: &str = "UPDATE events SET content = NULL, commitment_key = NULL, preview = NULL,
         payload = NULL, payload_size = NULL, transcript_timestamp = NULL
     WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3";
@@ -508,9 +510,7 @@ fn journalled(conn: &Connection, kind: &str) -> Result<Vec<(i64, String)>, Store
 fn erase(conn: &Connection, range: &Erase) -> Result<u64, StoreError> {
     let writer = range.writer.to_string();
     let (first, last) = (sql(range.first), sql(range.last));
-    let mut statement = conn.prepare(
-        "SELECT payload, commitment_key FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3",
-    )?;
+    let mut statement = conn.prepare(REFERENCES)?;
     let rows = statement.query_map(params![writer, first, last], |r| {
         Ok(unreferenced::referenced_by(r))
     })?;

@@ -153,23 +153,24 @@ its sources, its control and how far that holds.
   them (SEC-31). A purge that cannot read the transcript leaves a hash that
   confirms nothing and counts the source (I6). What stays is each such
   line's position, its length and the harness's own `uuid`, as REC-04 keeps
-  it. Another source that holds the line as a repeated line keeps its hash
-  over the line's bytes, open as OQ-57. The audit's purge entry names the
+  it. Another source that holds the line as a repeated line, or a later
+  transcript generation that skipped it, keeps its hash over the line's
+  bytes, open as OQ-57. The audit's purge entry names the
   range and the act, never the content. The store's tests pin what is left
   (`crates/store/src/source/purged/tests.rs`).
 - **A copy a purge does not find** (S3). A purge takes the recall results
   that name what it erases, by address. A line classed `user`, `assistant` or
   `tool_call` that quotes one is its own event and stays. No address reaches
   the same line recorded twice under one harness `uuid`, nor the harness's
-  own lines that repeat a prompt's text (`last-prompt`, `queue-operation`,
+  own lines that copy a prompt's text (`last-prompt`, `queue-operation`,
   `api-request-blob`): purge those by their own ranges. Open, M3 phase 3.
 - **A refusal used against the record** (S1). Ingest refuses a line whose
   recall result names a purged event. Hostile content that knows a purged
-  address can name it and keep its own line out of the record. So can a line
-  a person typed, where ParleyInn cannot tell it from a tool's result and
-  classes it `harness_text`: a purge then takes it as a copy too. The refusal
+  address can name it and keep its own line out of the record. The refusal
   is audited and counted (I6), and the harness's transcript still holds the
-  line.
+  line. A line a person typed that quotes a recall result goes the same way,
+  or as a copy with a purge, where ParleyInn cannot tell it from a tool's
+  result and classes it `harness_text`. Whether to keep such a line is open.
 - **A secret stored before redaction** (S1). Ingest redacts each line before
   anything is written (SEC-08). Enforced in M1 in part (test:
   `ingest_redacts_before_anything_is_written`); the SEC-08 scenario is still

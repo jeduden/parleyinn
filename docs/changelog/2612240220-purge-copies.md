@@ -11,8 +11,8 @@ summary: >-
 - A purge erases the prompt commitments whose `prompt_id` its lines carry
   and those recorded in its scope or time window, also when no event is
   left to purge. `--json` counts them in `prompt_commitments`. Where no
-  ingested run is the harness session's, only `--before`,
-  `--provenance user` or a policy for every room reaches them.
+  ingest has recorded the harness session's main run, only `--before`,
+  `--provenance user` or a retention policy for every room reaches them.
 - A purge removes each payload file no event references, which a crash can
   leave. `--json` counts them in `unreferenced_payloads`.
 - `--json` counts the events a purge could not read in `unread`, and the

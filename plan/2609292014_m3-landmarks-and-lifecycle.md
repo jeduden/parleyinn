@@ -183,8 +183,10 @@ Still open:
 - The copies recorded whole under one harness `uuid`: the lines a live
   harness fork repeats, a held fork's once released, and a rewritten
   transcript's. A purge of one leaves the others.
-- The harness's own lines that repeat a prompt's text under another type,
+- The harness's own lines that copy a prompt's text under another type,
   which no address reaches.
+- Whether a typed line that quotes a recall result stays when it is
+  classed `harness_text`, as one that may be a tool's result.
 - OQ-57's source hash, and that of a rewritten transcript's later
   generation, which covers the lines it skipped.
 

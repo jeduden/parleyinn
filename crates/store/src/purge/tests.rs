@@ -122,7 +122,7 @@ fn a_purge_erases_what_confirms_a_guess_and_keeps_the_chain() {
     assert_eq!(purged.events, 1);
     assert_eq!(purged.appended, [Address::new(writer(2), seq(1))]);
     assert!(purged.finished.vacuumed && !purged.finished.nothing);
-    assert_eq!(purged.unfinished, None);
+    assert_eq!(purged.finish_failure, None);
     assert_eq!(after[1].content, None);
     assert_eq!(after[1].commitment_key, None);
     assert_eq!(after[1].payload, None);
@@ -341,7 +341,7 @@ fn a_purge_cut_short_is_finished_by_the_next_attempt() {
         .purge(writer(2), &[recorded(1)], &[range(2, 2)])
         .unwrap();
 
-    let why = cut.unfinished.unwrap();
+    let why = cut.finish_failure.unwrap();
     assert!(why.contains("the disk is gone"), "{why}");
     assert_eq!(cut.finished, Finished::default());
     assert_eq!(cut.events, 1);

@@ -51,7 +51,7 @@ pub(crate) fn done(plans: Vec<Plan>) -> Done {
             vacuumed: true,
             ..store::Finished::default()
         },
-        unfinished: None,
+        finish_failure: None,
     }
 }
 

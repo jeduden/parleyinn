@@ -666,7 +666,7 @@ pub struct Done {
     pub finished: store::Finished,
     /// Why a step of finishing it failed, if one did: the erasure stands
     /// all the same, and is the caller's to audit (I6).
-    pub unfinished: Option<String>,
+    pub finish_failure: Option<String>,
 }
 
 /// How many times [`carry_out`] plans a purge again that another command
@@ -685,7 +685,7 @@ pub const TRIES: usize = 8;
 ///
 /// Fails, changing nothing, when no key can be drawn or the store
 /// fails. A step after the transaction that fails stays journalled
-/// (`store::Store::finish_purge`), and [`Done::unfinished`] says why.
+/// (`store::Store::finish_purge`), and [`Done::finish_failure`] says why.
 pub fn carry_out(
     store: &mut Store,
     node: &Node,
@@ -726,7 +726,7 @@ pub fn carry_out(
             unreferenced: purged.unreferenced,
             unread: results.unread.len() as u64,
             finished: purged.finished,
-            unfinished: purged.unfinished,
+            finish_failure: purged.finish_failure,
         });
     }
 }

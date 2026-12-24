@@ -138,7 +138,7 @@ fn audit_purged(ctx: &Context, done: &Done, policies: &[String]) {
         counter: Some(Counter::RetentionPurged),
     };
     crate::logged("audit a retention purge", erased::audit(ctx, done, &behind));
-    if let Some(cause) = &done.unfinished {
+    if let Some(cause) = &done.finish_failure {
         crate::logged("finish a retention purge", Err::<(), _>(cause));
     }
     if !done.finished.vacuumed {

@@ -129,7 +129,11 @@ fn a_payload_goes_with_its_event_and_only_then_though_its_name_or_key_is_damaged
 
             let done = store.purge(writer(2), &[], &[range]).unwrap();
 
-            assert_eq!((done.unreferenced, done.unfinished), (1, None), "{damage}");
+            assert_eq!(
+                (done.unreferenced, done.finish_failure),
+                (1, None),
+                "{damage}"
+            );
             assert!(!stray.exists());
             let whole = dir.path().join("payloads").join(payload(2));
             assert_eq!(whole.exists(), purged == 1, "{damage}");

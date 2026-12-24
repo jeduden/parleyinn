@@ -864,8 +864,37 @@ fn a_purge_reports_the_payload_files_no_event_references_and_the_step_that_faile
 
         assert_eq!((done.erased, done.tombstones.len()), (1, 1));
         assert_eq!(done.unreferenced, 1);
-        assert_eq!(done.unfinished.is_none(), removable);
+        assert_eq!(done.finish_failure.is_none(), removable);
         assert_eq!(done.finished.vacuumed, removable);
         assert_eq!(stray.exists(), !removable);
     }
+}
+
+/// ADM-07, I6: a person reads why a purge took nothing, and the audit log
+/// names the same cause in words of its own, never content.
+#[test]
+fn each_refusal_says_why_and_audits_its_cause() {
+    let writer = WriterId::derive(&[1; 32]);
+    let kept = Refusal::Kept {
+        address: Address::new(writer, seq(3)),
+        kind: EventKind::KeyEvent,
+    };
+    let causes = [
+        (Refusal::NothingHeld, "holds no event in the range"),
+        (Refusal::NothingSelected, "no prompt commitment left"),
+        (kept, "a purge keeps"),
+        (Refusal::PendingIngest { writer }, "parinn ingest"),
+    ];
+
+    let mut details = Vec::new();
+    for (refusal, said) in causes {
+        let shown = refusal.to_string();
+        assert!(shown.contains(said), "{shown}");
+        assert!(refusal.detail().starts_with("refused: "));
+        details.push(refusal.detail());
+    }
+
+    details.sort_unstable();
+    details.dedup();
+    assert_eq!(details.len(), 4, "each cause has a detail of its own");
 }
