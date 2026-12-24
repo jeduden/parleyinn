@@ -2,17 +2,28 @@
 //! search index and payloads included, and the audit log with its chain
 //! into a new directory, with none of the home's keys (SEC-10, PRV-08),
 //! then checks the copy as `parinn verify` checks the home. It records
-//! no principal act (§9.5), only an audit entry naming the copy, written
-//! before the copy is, so that a purge lists every backup (SEC-31): none
-//! is written when the log cannot take the entry with the whole path as
-//! it is, which it cannot when redaction would change it (SEC-08). The
-//! structural backup event PRV-01 names is not recorded yet. A backup
-//! that could not be written is removed, and the log then says so. A copy
-//! that was written but fails its check is kept on purpose: the command
-//! names it and exits 3, and a purge lists it as any other. Every failure
-//! is audited and counted (I6), except where there is no home, as none is
-//! made to count it in, or where the home is refused, as nothing is
-//! written in it.
+//! no principal act (§9.5), only an audit entry naming the copy and a
+//! backup event.
+//!
+//! The entry is written before the copy is, so that a purge lists every
+//! backup (SEC-31): none is written when the log cannot take the entry
+//! with the whole path as it is, which it cannot when redaction would
+//! change it (SEC-08). A backup that could not be written is removed, and
+//! the log then says so.
+//!
+//! The backup event is a structural event in this node's device seat, in
+//! its personal room (PRV-01). It is recorded once the copy is written
+//! and before the copy is checked: so the copy does not hold its own
+//! backup event, and a copy that is kept has one whatever its check finds.
+//! It says how many writers and events the copy holds, and leaves its path
+//! to the audit log. A backup whose event cannot be recorded stays, and
+//! the command says so and exits 1.
+//!
+//! A copy that was written but fails its check is kept on purpose: the
+//! command names it and exits 3, and a purge lists it as any other. Every
+//! failure is audited and counted (I6), except where there is no home, as
+//! none is made to count it in, or where the home is refused, as nothing
+//! is written in it.
 //!
 //! The command line of `parinn backup restore` is read here too;
 //! [`backup_restore`](mod@crate::backup_restore) does what it asks for.
@@ -23,6 +34,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use administration::AdminError;
 use administration::backup;
 use administration::home::Home;
 use administration::node::verifying_key;
@@ -30,14 +42,18 @@ use administration::verify::{Report, Shape, VerifyError, verify};
 use audit::AuditError;
 use audit::entry::{Counter, Kind, Occurrence, holds_path};
 use audit::log::Log;
+use key::random::OsEntropy;
 use key::signing::PublicKey;
+use record::id::Address;
 use serde_json::json;
 use store::{Store, StoreError};
 
 use crate::backup_restore::backup_restore;
+use crate::event::inline;
 use crate::verify_command::checked_shape;
 use crate::{
-    Context, EXIT_INTEGRITY, EXIT_USAGE, LogSettings, failed, log_redactor, store_failed, written,
+    Context, EXIT_FAILURE, EXIT_INTEGRITY, EXIT_USAGE, LogSettings, appending_store, failed,
+    log_redactor, open_node, store_failed, written,
 };
 
 const OP: &str = "backup create";
@@ -164,7 +180,7 @@ pub(crate) fn backup(
 
 /// Writes the backup `asked` for, checks it and says where it is.
 fn create(ctx: &Context, asked: &Asked, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
-    let (home, store, key) = match opened(ctx, stderr) {
+    let (home, mut store, key) = match opened(ctx, stderr) {
         Ok(opened) => opened,
         Err(code) => return code,
     };
@@ -187,10 +203,12 @@ fn create(ctx: &Context, asked: &Asked, stdout: &mut dyn Write, stderr: &mut dyn
     if let Err(why) = copy(&home, &store, &dest) {
         return undone(ctx, &dest, Some(named), &why, stderr);
     }
+    let event = recorded(ctx, &home, &mut store, &dest, stderr);
     match checked(ctx, &dest, &key) {
         Ok((report, shape)) => {
-            let line = said(asked, &dest, &report, shape);
-            written(writeln!(stdout, "{line}"), stderr)
+            let line = said(asked, &dest, event, &report, shape);
+            let told = written(writeln!(stdout, "{line}"), stderr);
+            if event.is_none() { EXIT_FAILURE } else { told }
         }
         Err(why) => {
             count(ctx, Kind::Failed, "the backup does not pass verify", stderr);
@@ -212,7 +230,7 @@ fn opened(ctx: &Context, stderr: &mut dyn Write) -> Result<(Home, Store, PublicK
         let missing = format!("no store at {}", home.store().display());
         return Err(nothing(ctx, &home, &missing, stderr));
     }
-    let store = Store::open(&home.store()).map_err(|e| {
+    let store = appending_store(ctx, &home).map_err(|e| {
         count(ctx, Kind::Failed, "the store could not be opened", stderr);
         store_failed(ctx, OP, &e, stderr)
     })?;
@@ -286,6 +304,38 @@ fn noted<'a>(ctx: &Context, home: &Home, dest: &'a Path) -> Result<&'a str, Fail
     Ok(destination)
 }
 
+/// Records the backup event of the copy at `dest`, in the device seat a
+/// node start gives, a new one where its node identity changed
+/// (REC-24); its address. None when it cannot, which is audited, counted
+/// and said: the backup stands.
+fn recorded(
+    ctx: &Context,
+    home: &Home,
+    store: &mut Store,
+    dest: &Path,
+    stderr: &mut dyn Write,
+) -> Option<Address> {
+    let node = open_node(ctx, home, store, stderr);
+    let event = node.and_then(|node| {
+        Store::open_read_only(&dest.join("store.db"))
+            .map_err(AdminError::from)
+            .and_then(|copy| backup::record(store, &node, &copy, &mut OsEntropy))
+            .map_err(|e| e.to_string())
+    });
+
+    event
+        .map_err(|why| {
+            let detail = "the backup event could not be recorded";
+            count(ctx, Kind::Failed, detail, stderr);
+            let said = format!(
+                "the copy at {} was written, but its backup event could not be recorded: {why}",
+                dest.display()
+            );
+            failed(OP, &inline(&said), stderr)
+        })
+        .ok()
+}
+
 /// Checks the copy at `dest` as `parinn verify` checks the home: its
 /// record, its shape within the same deadline (ENG-03), and its audit
 /// log's chain.
@@ -349,14 +399,22 @@ fn audit(ctx: &Context, occurrence: &Occurrence, stderr: &mut dyn Write) {
 }
 
 /// What the backup holds and how much of it was checked, for a person or
-/// as JSON.
-fn said(asked: &Asked, dest: &Path, report: &Report, shape: Shape) -> String {
+/// as JSON, which gives the address of its backup `event` too, null where
+/// none could be recorded.
+fn said(
+    asked: &Asked,
+    dest: &Path,
+    event: Option<Address>,
+    report: &Report,
+    shape: Shape,
+) -> String {
     let path = dest.display().to_string();
     let (events, writers) = (report.events, report.writers);
     let index_checked = shape == Shape::Checked;
     if asked.as_json {
         return json!({"backup": path, "events": events, "writers": writers,
-            "index_checked": index_checked})
+            "index_checked": index_checked,
+            "backup_event": event.map(|at| at.to_string())})
         .to_string();
     }
     let but = if index_checked {

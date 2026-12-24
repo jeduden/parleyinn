@@ -1,11 +1,13 @@
 use std::fs;
 
+use administration::node::Node;
 use audit::entry::{BACKUP, Entry};
 use audit::log::Log;
+use record::event::{EventKind, Provenance};
+use record::id::WriterId;
 use serde_json::Value;
 
 use super::*;
-use crate::EXIT_FAILURE;
 use crate::tests::{DEV, Process, audit_text, audited, break_audit_chain, junk_store};
 
 /// A process whose home holds a record: a node with one pin.
@@ -119,6 +121,87 @@ fn a_backup_says_what_it_holds_as_json() {
     assert!(said["backup"].as_str().unwrap().ends_with("copy"));
     assert_eq!(said["index_checked"], true);
 }
+
+/// The store of `p`'s home and the writer of its device seat.
+fn device(p: &Process) -> (Store, WriterId) {
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = Store::open(&home.store()).unwrap();
+    let writer = Node::find(&home, &store).unwrap().device_writer();
+
+    (store, writer)
+}
+
+/// The events of `kind` in `p`'s device seat, each address with its
+/// provenance and content.
+fn held(p: &Process, kind: EventKind) -> Vec<(String, Provenance, Value)> {
+    let (store, writer) = device(p);
+    let log = store.log(writer).unwrap().into_iter();
+
+    log.filter(|e| e.link.header.kind == kind)
+        .map(|e| {
+            let header = e.link.header;
+            let content = e.content.unwrap();
+            (header.address.to_string(), header.provenance, content)
+        })
+        .collect()
+}
+
+/// PRV-01, ADM-06: the event is recorded once the copy is written, so the
+/// copy holds none, and it never says where the copy is. It is no principal
+/// act, so an open residual risk does not stop it (OWN-22).
+#[test]
+fn a_backup_is_recorded_as_a_structural_event_and_no_principal_act() {
+    let p = recorded();
+    let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript("one\ntwo\n")], &DEV);
+    assert_eq!(code, 0, "{err}");
+    let acts = held(&p, EventKind::PrincipalAct);
+
+    let (code, out, err) = create_in(&p, &target(&p), &["--json"]);
+
+    assert_eq!((code, err.as_str()), (0, ""));
+    let said: Value = serde_json::from_str(&out).unwrap();
+    let recorded = held(&p, EventKind::Backup);
+    let content = json!({"writers": said["writers"], "events": said["events"]});
+    let at = said["backup_event"].as_str().unwrap().to_owned();
+    assert_eq!(recorded, [(at, Provenance::Structural, content)]);
+    assert_eq!(said["writers"], 2);
+    assert_eq!(held(&p, EventKind::PrincipalAct), acts);
+    let (store, writer) = device(&p);
+    let copy = Store::open_read_only(&target(&p).join("store.db")).unwrap();
+    let (there, here) = (copy.log(writer).unwrap(), store.log(writer).unwrap());
+    assert_eq!(there, here[..here.len() - 1]);
+    assert_eq!(p.invoke(&["verify"], &DEV).0, 0);
+}
+
+/// I6: the backup stands, and what is not recorded is said and counted.
+#[test]
+fn a_backup_whose_event_cannot_be_recorded_is_kept_said_and_counted() {
+    let p = recorded();
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    fs::write(home.staged(), "no staged start").unwrap();
+    #[cfg(unix)]
+    crate::tests::set_mode(&home.staged(), 0o600);
+
+    let (code, out, err) = create_in(&p, &target(&p), &["--json"]);
+
+    assert_eq!(code, EXIT_FAILURE, "{err}");
+    let said: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(said["backup_event"], Value::Null);
+    let dest = fs::canonicalize(target(&p)).unwrap();
+    let why = format!(
+        "parinn backup create: the copy at {} was written, but its backup event could not be \
+         recorded: ",
+        dest.display()
+    );
+    assert!(err.starts_with(&why), "{err}");
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert_eq!(failures(&p), [NO_EVENT]);
+    assert!(held(&p, EventKind::Backup).is_empty());
+    assert!(audited(&p).iter().all(|e| e.removed_backup().is_none()));
+}
+
+/// The detail of a backup whose event could not be recorded.
+const NO_EVENT: &str = "the backup event could not be recorded";
 
 /// ENG-03: a copy's search index is derived again for no longer than
 /// `parinn verify` derives the home's.
@@ -295,17 +378,33 @@ fn a_copy_that_cannot_be_written_is_counted_and_removed() {
 fn a_copy_that_does_not_pass_verify_is_kept_counted_and_exits_3() {
     let p = recorded();
     let db = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    let changed = "UPDATE events SET content = '{}' WHERE content LIKE '%kept%'";
+    db.execute(changed, []).unwrap();
+
+    let (code, out, err) = create_in(&p, &target(&p), &[]);
+
+    assert_eq!((code, out.as_str()), (EXIT_INTEGRITY, ""), "{err}");
+    assert!(
+        err.contains("was written, but does not pass verify"),
+        "{err}"
+    );
+    assert_eq!(failures(&p), ["the backup does not pass verify"]);
+    assert!(target(&p).join("store.db").exists());
+    assert_eq!(held(&p, EventKind::Backup).len(), 1);
+}
+
+/// The check of the copy decides the exit code.
+#[test]
+fn a_copy_that_does_not_pass_verify_exits_3_though_its_event_is_not_recorded() {
+    let p = recorded();
+    let db = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
     db.execute("UPDATE events SET content = '{}' WHERE seq = 1", [])
         .unwrap();
 
     let (code, _, err) = create_in(&p, &target(&p), &[]);
 
     assert_eq!(code, EXIT_INTEGRITY, "{err}");
-    assert!(
-        err.contains("was written, but does not pass verify"),
-        "{err}"
-    );
-    assert_eq!(failures(&p), ["the backup does not pass verify"]);
+    assert_eq!(failures(&p), [NO_EVENT, "the backup does not pass verify"]);
     assert!(target(&p).join("store.db").exists());
 }
 
