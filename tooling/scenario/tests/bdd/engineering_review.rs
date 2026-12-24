@@ -302,7 +302,16 @@ fn review_reuses_a_verdict(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^a stakeholder ruling, a code owner's unedited comment that no app posted, settles the finding it names by its finding handle, in a review and in one that reuses a review outcome with no agent run: the posted review shows the finding handle of each finding an agent raised, a settled finding is a nit and never stalled, the review approves once no other finding blocks, no ruling settles the finding on an agent that did not run, the rulings are kept outside the trees the agents read, and anyone else's comment that starts as one is counted$"
+    regex = r"^review-run sums what each earlier review of a pull request spent from every artifact under the pull request's own name, of any run attempt, that a run of main's review workflow uploaded, an earlier attempt of its own run's included, refuses and counts an artifact of that name from any other run, names a spend file past 1 KiB or one that does not read, and the review job fetches them before the Claude Code OAuth token is staged, fails on a run behind one it cannot look up, passes the sum as --spent-before, scrubs what this review spent and keeps it for 90 days for the next review, under its run's attempt and replacing none, however the review ended, and says in the job summary how many earlier reviews it summed and what they spent or that it found none$"
+)]
+fn review_carries_spend(w: &mut World) -> Result<(), String> {
+    outcome(engineering::review_spend::carry_problems(
+        eng(w).checkout()?,
+    )?)
+}
+
+#[then(
+    regex = r"^a stakeholder ruling, a code owner's unedited comment that no app posted, settles the findings it names by their finding handle, in a review and in one that reuses a review outcome with no agent run: the posted review shows the finding handle of each finding an agent raised, a settled finding is a nit and never stalled, a full round approves once no other finding blocks, no ruling settles the finding on an agent that did not run, the rulings are kept outside the trees the agents read, and each comment that starts as one and settles nothing, anyone else's included, is counted in the job summary with why$"
 )]
 fn a_ruling_settles_a_finding(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
@@ -314,15 +323,6 @@ fn a_ruling_settles_a_finding(w: &mut World) -> Result<(), String> {
         checkout, &comments,
     )?);
     outcome(problems)
-}
-
-#[then(
-    regex = r"^review-run sums what each earlier review of a pull request spent from every artifact under the pull request's own name, of any run attempt, that a run of main's review workflow uploaded, an earlier attempt of its own run's included, refuses and counts an artifact of that name from any other run, names a spend file past 1 KiB or one that does not read, and the review job fetches them before the Claude Code OAuth token is staged, fails on a run behind one it cannot look up, passes the sum as --spent-before, scrubs what this review spent and keeps it for 90 days for the next review, under its run's attempt and replacing none, however the review ended, and says in the job summary how many earlier reviews it summed and what they spent or that it found none$"
-)]
-fn review_carries_spend(w: &mut World) -> Result<(), String> {
-    outcome(engineering::review_spend::carry_problems(
-        eng(w).checkout()?,
-    )?)
 }
 
 #[when(regex = r"^the review workflow runs, whatever the review's end$")]

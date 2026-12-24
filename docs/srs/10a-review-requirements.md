@@ -148,19 +148,18 @@ full round (ENG-47): each review MUST keep its review outcome as raised,
 consulted agents, run id, gaps and dispatch among its reports, the comment's
 review MUST reuse them and say in its job summary whether it did, state the
 deterministic findings again, and wait for a running review, cancelling none.
-A code owner's pull-request comment, unedited and posted through no app, that
-says only `ruling: <handle> accepted|rejected — <reason>` MUST be a stakeholder
-ruling: it settles the finding with that finding handle and nothing else; the
-posted review MUST show the handle of each finding an agent raised.
+A code owner's comment, unedited and posted through no app, that says only
+`ruling: <handle> accepted|rejected — <reason>` (any dash) MUST be a stakeholder
+ruling, which settles only the findings with that finding handle; the posted
+review MUST show the handle of each finding an agent raised on the change.
 Every review MUST read the stakeholder rulings again by code alone, pass no
 agent a word of one, list a settled finding as a `nit`, never stalled (ENG-38),
 approve from a full round (ENG-47) when nothing else blocks, and say in its job
 summary how many comments that start as a ruling settled nothing and why (I6).
 A stakeholder's comment MUST change nothing an agent reads, its round aside
-(ENG-47), since the comment's review takes the review outcome as its own: the
-review bundle MUST write the bundle and each review context the same whatever
-the comments say, leave out of both every finding that turns on the
-stakeholder's consent (ENG-21, ENG-29, ENG-34), which the review gate alone
+(ENG-47): the review bundle MUST write the bundle and each review context the
+same whatever the comments say, leave out of both every finding that turns on
+the stakeholder's consent (ENG-21, ENG-29, ENG-34), which the review gate alone
 weighs, name the change's ENG-29 record whether or not a comment consents, and
 tell each agent that consent is the review gate's check, not its finding.
 
