@@ -332,7 +332,7 @@ fn full(dir: &testkit::TempDir) -> Plan {
         refused_to: Some((1, 2)),
         unchecked: 5,
         chosen: BTreeSet::from([(writer, writer)]),
-        redactions: vec!["rule".to_owned()],
+        redactions: ["rule"].iter().collect(),
         scan_limited: 6,
         unparsed: 7,
         drifts: vec!["drift".to_owned()],

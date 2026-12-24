@@ -15,6 +15,7 @@
 //! migrate` and its backup are M3's. Those steps are unbound.
 
 use std::fs;
+use std::mem::MaybeUninit;
 use std::path::{Path, PathBuf};
 
 use ::record::commitment::{CommitmentKey, commit};
@@ -493,15 +494,16 @@ fn no_timestamp(w: &mut World, line: u64) -> Result<(), String> {
 struct Seeded(u64);
 
 impl Entropy for Seeded {
-    fn fill(&mut self, buf: &mut [u8]) -> Result<(), KeyError> {
-        for byte in buf {
+    fn fill<'b>(&mut self, buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
+        let next = |_| {
             self.0 = self
                 .0
                 .wrapping_mul(6_364_136_223_846_793_005)
                 .wrapping_add(1);
-            *byte = (self.0 >> 33) as u8;
-        }
-        Ok(())
+            (self.0 >> 33) as u8
+        };
+        let bytes: Vec<u8> = (0..buf.len()).map(next).collect();
+        Ok(buf.write_copy_of_slice(&bytes))
     }
 }
 

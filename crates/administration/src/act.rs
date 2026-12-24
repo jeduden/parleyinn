@@ -1,6 +1,7 @@
 //! Principal acts at the CLI (OWN-02, OWN-11, OWN-12, OWN-22): each an
-//! `operator` event in this node's device seat's writer, in its
-//! personal room, naming its class and its principal surface.
+//! `operator` event naming its class and its principal surface, in the
+//! writer of this node's device seat in its personal room or, for a
+//! pin's acts, in the pin's room.
 //!
 //! - Every verb that writes one refuses unless its standard input and
 //!   output are a terminal, before any other check (OWN-12).
@@ -267,7 +268,7 @@ impl Act {
     }
 
     /// Its event's content: its name, class and principal surface, and
-    /// what it acts with. None of these acts acts on a room.
+    /// what it acts with.
     #[must_use]
     pub fn content(&self) -> Value {
         let mut content = Map::new();
@@ -610,8 +611,8 @@ pub fn event(act: &Act, entropy: &mut dyn Entropy) -> Result<NewEvent, AdminErro
     })
 }
 
-/// Records `act` in `node`'s device seat's writer, with each audit entry of
-/// `owed` it owes the audit log, in one transaction (OPS-07).
+/// Records `act` in the writer of `node`'s device seat in its personal
+/// room, as [`record_in`] does.
 ///
 /// # Errors
 ///
@@ -623,10 +624,27 @@ pub fn record(
     owed: &[Owing],
     entropy: &mut dyn Entropy,
 ) -> Result<Address, AdminError> {
+    record_in(store, node.device_writer(), act, owed, entropy)
+}
+
+/// Records `act` in `writer`, the writer of this node's device seat in
+/// the room the act acts on (OWN-02), with each audit entry of `owed` it
+/// owes the audit log, in one transaction (OPS-07).
+///
+/// # Errors
+///
+/// As [`record`].
+pub fn record_in(
+    store: &mut Store,
+    writer: WriterId,
+    act: &Act,
+    owed: &[Owing],
+    entropy: &mut dyn Entropy,
+) -> Result<Address, AdminError> {
     let event = event(act, entropy)?;
 
     store
-        .append_owing(node.device_writer(), &event, owed)?
+        .append_owing(writer, &event, owed)?
         .ok_or(AdminError::Node("the store recorded no principal act"))
 }
 

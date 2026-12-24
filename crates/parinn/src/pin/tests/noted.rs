@@ -5,7 +5,7 @@ use super::*;
 use crate::tests::{audited, break_the_audit_log};
 
 /// The operation and detail of each pin act `p`'s audit log notes.
-fn noted(p: &Process) -> Vec<(String, String)> {
+pub(super) fn noted(p: &Process) -> Vec<(String, String)> {
     audited(p)
         .into_iter()
         .filter(|e| e.kind == audit::entry::PRINCIPAL_ACT && e.detail.starts_with("pin "))
@@ -16,7 +16,7 @@ fn noted(p: &Process) -> Vec<(String, String)> {
         .collect()
 }
 
-fn note(operation: &str, detail: &str) -> (String, String) {
+pub(super) fn note(operation: &str, detail: &str) -> (String, String) {
     (operation.to_owned(), detail.to_owned())
 }
 

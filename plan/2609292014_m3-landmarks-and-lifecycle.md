@@ -38,7 +38,7 @@ phases:
     status: "✅"
   - n: 10
     title: "Backup create, verify and reinstate"
-    status: "🔳"
+    status: "✅"
   - n: 11
     title: "Backup restore keeps every later removal"
     status: "🔲"
@@ -154,7 +154,10 @@ structural fields and provenance; an accepted configuration keeps its
 settings but each configuration pin's text. The record keeps no
 recorder of an event, so no tombstone holds one. The other scopes and
 retention still keep principal acts; phase 11 settles that with the
-rest of ADM-07. A create room act holds no text and stays in place.
+rest of ADM-07. The personal room's create room act holds no text and
+stays in place, which phase 11 adds to what ADM-07 says no scope
+covers; a created room's loses its title and keeps its room id and
+nonce.
 `--author` takes a seat's own writer, not the ingest seat beside it,
 as quarantine's does.
 
@@ -262,9 +265,8 @@ widening principal act that verifies the copy, then reinstates it as
 received events. ADM-06 in part, PRV-09's and PEER-10's restore refusals,
 the backup clauses of SEC-10 and PRV-08, VIEW-09 in part.
 
-Both commands have landed. Still open: the structural backup event PRV-01
-names. ADM-06's scenario stays `@pending` until phase 11. The gate's tests
-are:
+Done: both commands, and each backup's backup event (PRV-01 in part).
+ADM-06's scenario stays `@pending` until phase 11. The gate's tests are:
 
 - `a_backup_restore_recalls_every_event_identically`
 - `a_backup_holds_no_key_of_the_node`
@@ -284,6 +286,7 @@ Limits the changelog does not name:
 
 - Reinstated events do not age, as no time mark here follows them (REC-15).
 - A line that ingest streams (SEC-05) is held whole in memory to reinstate.
+- If a home set back makes a backup, its first `--yes` can find a second event.
 
 ## Phase 11: Backup restore keeps every later removal
 

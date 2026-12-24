@@ -1,6 +1,7 @@
 //! Run ends as the [`Tracker`] records them, in a store.
 
 use std::collections::BTreeSet;
+use std::mem::MaybeUninit;
 use std::path::PathBuf;
 
 use administration::home::Home;
@@ -711,7 +712,7 @@ fn a_device_seat_whose_first_event_does_not_read_fails_the_record_until_it_does(
 fn a_run_end_whose_key_cannot_be_drawn_is_not_recorded() {
     struct Dry;
     impl Entropy for Dry {
-        fn fill(&mut self, _: &mut [u8]) -> Result<(), KeyError> {
+        fn fill<'b>(&mut self, _: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
             Err(KeyError::Entropy("dry".to_owned()))
         }
     }

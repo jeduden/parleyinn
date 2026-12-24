@@ -1,4 +1,5 @@
 use std::fs;
+use std::mem::MaybeUninit;
 
 use super::*;
 use key::key_store::FileKeyStore;
@@ -302,7 +303,7 @@ fn a_failure_on_the_way_is_returned() {
 struct Failing;
 
 impl key::random::Entropy for Failing {
-    fn fill(&mut self, _: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(&mut self, _: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
         Err(key::KeyError::Entropy("none".into()))
     }
 }
@@ -919,3 +920,5 @@ fn a_device_seat_that_begins_with_no_key_event_is_no_algorithm_refusal() {
 
     assert!(matches!(err, AdminError::Node(_)), "{err}");
 }
+
+mod rooms;

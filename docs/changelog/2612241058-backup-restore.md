@@ -12,7 +12,8 @@ summary: >-
   `--json` prints the same as JSON (ADM-06 in part).
 - With `--yes`, a widening principal act, it reinstates every other event this
   node lacks, or none if the home would not pass `parinn verify` with them.
-  They count as received, and no principal act among them takes effect here.
+  They count as received and stay untrusted for agents here (I8), and no
+  principal act among them takes effect here.
   To recall them at a terminal, name the room the command prints, as in
   `parinn event search WORDS --room ID`.
 - A run it reinstates leaves the residual risks open here, as a run of this node
@@ -42,3 +43,5 @@ summary: >-
   second event at one seq, and `parinn verify` reports `refused` from then on.
 - Reinstated events do not age under a retention policy. A new home that
   ingests the same transcripts records their lines again.
+- An audit entry the copy still owes its own audit log is lost: it is in neither
+  that log nor this node's, so its act has no entry (OPS-07).

@@ -1,3 +1,5 @@
+use std::mem::MaybeUninit;
+
 use administration::home::Home;
 use administration::node::Node;
 use key::random::{Entropy, OsEntropy};
@@ -187,7 +189,7 @@ fn before_the_window_ends_and_with_no_policy_nothing_is_purged() {
 struct Dry;
 
 impl Entropy for Dry {
-    fn fill(&mut self, _: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(&mut self, _: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
         Err(key::KeyError::Malformed("entropy".into()))
     }
 }
@@ -196,7 +198,7 @@ impl Entropy for Dry {
 struct Draws(u32);
 
 impl Entropy for Draws {
-    fn fill(&mut self, out: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(&mut self, out: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
         if self.0 == 0 {
             return Dry.fill(out);
         }

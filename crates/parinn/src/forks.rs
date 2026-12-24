@@ -83,16 +83,22 @@ pub(crate) fn audit_each(
 }
 
 /// The forks [`refuse`] would refuse of `offered` against what `store`
-/// holds. It records none.
+/// holds. It records none, and keeps no link of a held event at an address
+/// not offered, as a writer's log may be long.
 ///
 /// # Errors
 ///
 /// Fails when the store cannot be read.
 pub(crate) fn find(store: &Store, offered: &[Link]) -> Result<Vec<Fork>, StoreError> {
-    let writers: BTreeSet<_> = offered.iter().map(|l| l.header.address.writer).collect();
+    let addresses: BTreeSet<_> = offered.iter().map(|l| l.header.address).collect();
+    let writers: BTreeSet<_> = addresses.iter().map(|a| a.writer).collect();
     let mut held = Vec::new();
     for writer in writers {
-        store.visit_log(writer, &|_, _| true, &mut |s| held.push(s.link))?;
+        store.visit_log(writer, &|_, _| true, &mut |s| {
+            if addresses.contains(&s.link.header.address) {
+                held.push(s.link);
+            }
+        })?;
     }
 
     Ok(record::fork::find(&held, offered))

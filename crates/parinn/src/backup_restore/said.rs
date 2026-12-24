@@ -125,9 +125,9 @@ impl Said<'_> {
 
     /// What was recorded once it was confirmed: its principal act and
     /// arrival events, or none of them where it only refused segments. Then
-    /// the rooms to name to recall what it reinstated, as a search reads
-    /// this node's personal room unless told another (VIEW-09), none of
-    /// them cut.
+    /// the rooms to name to recall what it reinstated, none of them cut, as
+    /// `parinn event search` reads this node's personal room unless told
+    /// another.
     pub(super) fn made(&self, done: Option<&Done>) -> String {
         let Some(done) = done else {
             return "recorded the refusals; there is nothing to reinstate, so no principal act is \
@@ -201,7 +201,8 @@ fn arrivals(done: &Done) -> Vec<String> {
     done.arrivals.iter().map(ToString::to_string).collect()
 }
 
-/// The events and seats `plan` reinstates, and what they count as.
+/// The events and seats `plan` reinstates, and what they count as: no
+/// agent here trusts them on their own (I8).
 fn reinstated(plan: &Plan) -> String {
     let ranges = plan.ranges();
     let taken = &plan.reinstated;
@@ -232,8 +233,14 @@ fn reinstated(plan: &Plan) -> String {
     }
     let counted = match plan.events {
         0 => "",
-        1 => ": it counts as received, and takes no effect here if it is a principal act",
-        _ => ": they count as received, and no principal act among them takes effect here",
+        1 => {
+            ": it counts as received, stays untrusted for agents here, and takes no effect here if \
+             it is a principal act"
+        }
+        _ => {
+            ": they count as received, stay untrusted for agents here, and no principal act among \
+             them takes effect here"
+        }
     };
 
     format!("{}{counted}", parts.join(", and "))

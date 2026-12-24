@@ -17,6 +17,7 @@ use super::{Refusal, nodes};
 use crate::AdminError;
 use crate::act::{Recorded, acts_in};
 use crate::node::Node;
+use crate::purge::kept::ACTS;
 use crate::purge::{self, Scope, Tombstone};
 use crate::quarantine::{QuarantineSet, Selector, device_writers};
 
@@ -86,7 +87,7 @@ fn purged_in_the_copy(
     let mut found: Vec<Refusal> = Vec::new();
     for (at, kind) in named {
         let author = match kind {
-            EventKind::PrincipalAct => store.seat(at.writer)?.map(|s| s.seat),
+            kind if ACTS.contains(&kind) => store.seat(at.writer)?.map(|s| s.seat),
             _ => None,
         };
         if let Some(Refusal::PurgedInTheCopy {

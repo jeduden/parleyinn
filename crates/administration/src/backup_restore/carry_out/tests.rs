@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::mem::MaybeUninit;
 
 use key::KeyError;
 use key::random::OsEntropy;
@@ -100,6 +101,19 @@ fn every_event_of_another_node_is_held_as_it_was_and_the_record_verifies() {
     assert!(seats.contains(&empty));
     let report = verify(&a.store, &a.node.device().public()).unwrap();
     assert_eq!(report.writers, 5);
+}
+
+#[test]
+fn a_room_another_node_created_is_held_as_it_was_and_the_record_verifies() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    let seat = b.room("release");
+    let log = b.store.log(seat.writer).unwrap();
+
+    restored(&mut a, &b.copy());
+
+    assert_eq!(a.store.seat(seat.writer).unwrap(), Some(seat.clone()));
+    assert_eq!(a.store.log(seat.writer).unwrap(), log);
+    verify(&a.store, &a.node.device().public()).unwrap();
 }
 
 #[test]
@@ -483,7 +497,7 @@ const OTHER_HASH: &str = "UPDATE events AS e SET hash = (SELECT min(hash) FROM e
 struct Changing<'c>(&'c Copy);
 
 impl Entropy for Changing<'_> {
-    fn fill(&mut self, out: &mut [u8]) -> Result<(), KeyError> {
+    fn fill<'b>(&mut self, out: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
         self.0.sql(OTHER_HASH);
         OsEntropy.fill(out)
     }
@@ -554,7 +568,7 @@ fn a_store_that_fails_is_told_from_a_home_that_does_not_verify() {
 fn a_backup_restore_that_fails_changes_nothing() {
     struct Dry;
     impl Entropy for Dry {
-        fn fill(&mut self, _: &mut [u8]) -> Result<(), KeyError> {
+        fn fill<'b>(&mut self, _: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
             Err(KeyError::Entropy("dry".to_owned()))
         }
     }

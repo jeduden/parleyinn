@@ -112,6 +112,11 @@ fn a_tombstone_that_does_not_read_is_passed_over_and_refused_before_the_commit()
         "UPDATE events SET content = '{\"tombstone\":\"other\"}' WHERE kind = 'tombstone'",
     );
     let plan = ready(a.plan(&copy));
+    let logs = |store: &Store| -> Vec<_> {
+        let writers = store.writers().unwrap().into_iter();
+        writers.map(|w| (w, store.log(w).unwrap())).collect()
+    };
+    let before = logs(&a.store);
 
     let stopped = carry_out(
         &mut a.store,
@@ -129,6 +134,7 @@ fn a_tombstone_that_does_not_read_is_passed_over_and_refused_before_the_commit()
             .ends_with(" does not check: it holds no range, count and digest"),
         "{why}"
     );
+    assert_eq!(logs(&a.store), before, "no act and no event more");
 }
 
 #[test]
@@ -172,6 +178,30 @@ fn a_principal_act_the_copy_purged_names_its_author_to_purge_here() {
         }]
     );
     a.purge(&Scope::Author(seat));
+    ready(a.plan(&copy));
+}
+
+/// LANE-35: only a purge of its room or author erases a create room act.
+#[test]
+fn a_create_room_act_the_copy_purged_names_its_author_to_purge_here() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    let created = b.room("release");
+    a.reinstate(&b.copy());
+    b.purge(&Scope::Room(created.room));
+    let copy = b.copy();
+
+    let named = refused(a.plan(&copy));
+
+    assert_eq!(
+        named,
+        [Refusal::PurgedInTheCopy {
+            writer: created.writer,
+            first: Seq::FIRST,
+            last: Seq::FIRST,
+            author: Some(created.seat),
+        }]
+    );
+    a.purge(&Scope::Author(created.seat));
     ready(a.plan(&copy));
 }
 

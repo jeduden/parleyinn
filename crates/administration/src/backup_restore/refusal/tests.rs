@@ -72,7 +72,7 @@ fn a_tombstone_over_a_principal_act_names_the_author_to_purge() {
         &format!(
             "a tombstone of the copy claims a purge of {range}, whose content this node still \
              holds: that is the copy's word and no proof that you took that purge, so only if \
-             you did, run parinn purge --author {author} first, as a principal act is in it, \
+             you did, run parinn purge --author {author} first, as an act is in it, \
              which cannot be undone and erases everything that seat wrote here, pin texts \
              included, not {range} alone"
         ),

@@ -26,8 +26,8 @@ pub enum Refusal {
         writer: WriterId,
         first: Seq,
         last: Seq,
-        /// The writer's seat, when the events hold a principal act: only a
-        /// purge of its room or author erases one.
+        /// The writer's seat, when the events hold a principal act or a
+        /// create room act: only a purge of its room or author erases one.
         author: Option<SeatId>,
     },
     /// The copy holds another seat, room or seat certificate for `writer`
@@ -48,9 +48,8 @@ pub enum Refusal {
     /// The event at `citing`, which would be reinstated, cites the one at
     /// `cited` of the copy, which this node neither holds nor would
     /// reinstate, as its segment is refused. The home would not pass
-    /// [`verify`](crate::verify::verify) with it, as a backup restore has
-    /// to leave it (ADM-06): each head an event cites has to name an event
-    /// held, by its hash.
+    /// [`verify`](crate::verify::verify) with it, which checks that each
+    /// head an event cites names an event held, by its hash.
     CitesLackingEvent { citing: Address, cited: Address },
     /// `writer` shares its search index slot with `with`, and the index
     /// holds the events of one of the two alone. No requirement names this
@@ -132,7 +131,7 @@ impl fmt::Display for Refusal {
                 let asked = match author {
                     None => format!("--range {range} first, which cannot be undone"),
                     Some(seat) => format!(
-                        "--author {seat} first, as a principal act is in it, which cannot be \
+                        "--author {seat} first, as an act is in it, which cannot be \
                          undone and erases everything that seat wrote here, pin texts included, \
                          not {range} alone"
                     ),
