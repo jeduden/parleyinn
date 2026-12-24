@@ -3,13 +3,14 @@
 //! identity ([`identity`]) with its severity, the agent that kept it,
 //! the run it was first seen in, how many reviews have seen it and how
 //! many in a row kept it blocking with its cited file unchanged. Given
-//! the previous review's file, a run marks each finding `new` or `still
-//! open (seen N times)`, lists those no longer found as `resolved`, in
-//! the outcome's summary and in `review/findings.md` (I6), and names a
-//! blocking finding kept in [`RULING_REVIEWS`] reviews in a row, its
-//! file unchanged, in a blocking finding of its own: it has stalled and
-//! needs a stakeholder ruling, which no further run gives. A ruling names
-//! a finding by its handle, a short form of its identity, and settles it
+//! the previous review's file, a run counts in the outcome's summary how
+//! many findings are new, kept and resolved, no longer found, and lists
+//! each in `review/findings.md` as `new`, `still open (seen N times)`,
+//! settled by a ruling or `resolved` (I6). It names a blocking finding
+//! kept in [`RULING_REVIEWS`] reviews in a row, its file unchanged, in a
+//! blocking finding of its own: it has stalled and needs a stakeholder
+//! ruling, which no further run gives. A ruling names a finding by its
+//! handle, a short form of its identity, and settles it
 //! ([`crate::rulings`]); the kept findings stay as they were found.
 
 pub mod identity;
@@ -20,7 +21,7 @@ use std::fs;
 use std::path::{Component, Path};
 
 use review_eval::world::PR_HEAD;
-use review_gate::{BLOCKING, Finding, REVIEW_PATH};
+use review_gate::{BLOCKING, Finding, NIT, REVIEW_PATH};
 use serde::{Deserialize, Serialize};
 
 use crate::outcome;
@@ -240,7 +241,8 @@ pub fn stalled(tracking: &Tracking) -> Vec<(Option<String>, Finding)> {
 }
 
 /// The summary's sentence on `tracking` beside the previous review; empty
-/// when there was none.
+/// when there was none. A finding the previous review held too is kept,
+/// never called open here: a ruling may have settled it.
 #[must_use]
 pub fn summary(tracking: &Tracking) -> String {
     if !tracking.previous {
@@ -248,7 +250,7 @@ pub fn summary(tracking: &Tracking) -> String {
     }
     let new = tracking.kept.iter().filter(|t| t.seen_count <= 1).count();
     let mut s = format!(
-        " Since the previous review: {new} new, {} still open and {} resolved",
+        " Since the previous review: {new} new, {} kept and {} resolved",
         tracking.kept.len() - new,
         tracking.resolved.len()
     );
@@ -270,7 +272,7 @@ fn place(t: &Tracked) -> String {
 }
 
 /// The kept and resolved findings, for a person, each by the handle a
-/// ruling names it by, those `rulings` settled apart.
+/// ruling names it by, those `rulings` settled apart, each a nit.
 #[must_use]
 pub fn markdown(tracking: &Tracking, rulings: &Rulings) -> String {
     let mut s = "# Findings across reviews\n\n".to_owned();
@@ -284,17 +286,22 @@ pub fn markdown(tracking: &Tracking, rulings: &Rulings) -> String {
         ("Resolved", Vec::new()),
     ];
     for t in &tracking.kept {
-        let (at, status) = match rulings.on(t.handle().as_deref()) {
+        let (at, severity, status) = match rulings.on(t.handle().as_deref()) {
             Some(kind) => (
                 2,
+                NIT,
                 format!("settled, {} by a stakeholder ruling", kind.word()),
             ),
-            None => (usize::from(t.seen_count > 1), t.status()),
+            None => (
+                usize::from(t.seen_count > 1),
+                t.severity.as_str(),
+                t.status(),
+            ),
         };
-        lists[at].1.push(noted(t, &status));
+        lists[at].1.push(noted(t, severity, &status));
     }
     for t in &tracking.resolved {
-        lists[3].1.push(noted(t, "resolved"));
+        lists[3].1.push(noted(t, &t.severity, "resolved"));
     }
     for (heading, lines) in lists {
         let _ = writeln!(s, "## {heading}\n");
@@ -308,13 +315,13 @@ pub fn markdown(tracking: &Tracking, rulings: &Rulings) -> String {
     s
 }
 
-/// The line `t` has in the notes, what became of it `status`.
-fn noted(t: &Tracked, status: &str) -> String {
+/// The line `t` has in the notes, its severity `severity` and what became
+/// of it `status`.
+fn noted(t: &Tracked, severity: &str, status: &str) -> String {
     let handle = t.handle().map_or_else(String::new, |h| format!("[{h}] "));
     format!(
-        "- {handle}`{}` ({}, {}): {} — {status}\n",
+        "- {handle}`{}` ({severity}, {}): {} — {status}\n",
         place(t),
-        t.severity,
         t.agent,
         t.body,
     )

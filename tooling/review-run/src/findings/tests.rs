@@ -78,7 +78,7 @@ fn a_later_review_marks_each_finding_new_still_open_or_resolved() {
     assert_eq!(t.resolved.len(), 1);
     assert_eq!(
         summary(&t),
-        " Since the previous review: 1 new, 1 still open and 1 resolved (c.rs:3 (I9))."
+        " Since the previous review: 1 new, 1 kept and 1 resolved (c.rs:3 (I9))."
     );
     let notes = markdown(&t, &Rulings::default());
     let handle = |at: usize| t.kept[at].fid.handle();
@@ -104,7 +104,7 @@ fn a_later_review_marks_each_finding_new_still_open_or_resolved() {
     let none = track(&[], Some(&[]), "h3", &same("f"));
     assert_eq!(
         summary(&none),
-        " Since the previous review: 0 new, 0 still open and 0 resolved."
+        " Since the previous review: 0 new, 0 kept and 0 resolved."
     );
     assert!(markdown(&none, &Rulings::default()).contains("## New\n\nNone.\n"));
 }
@@ -267,7 +267,7 @@ fn only_a_finding_a_reviewing_agent_raised_has_a_handle() {
 }
 
 #[test]
-fn a_finding_a_ruling_names_is_noted_settled_and_one_of_the_review_s_own_has_no_handle() {
+fn a_settled_finding_is_noted_a_nit_and_one_of_the_review_s_own_has_no_handle() {
     let own = (
         finding("review/", BLOCKING, "lang-rust did not run").0,
         REVIEW_RUN.to_owned(),
@@ -290,7 +290,7 @@ fn a_finding_a_ruling_names_is_noted_settled_and_one_of_the_review_s_own_has_no_
     for want in [
         "## New\n\n- `review/:3` (blocking, review-run): lang-rust did not run — new\n".to_owned(),
         format!(
-            "## Settled\n\n- [{handle}] `a.rs:3 (I2)` (blocking, review-code): x breaks I2 — lang-rust — \
+            "## Settled\n\n- [{handle}] `a.rs:3 (I2)` (nit, review-code): x breaks I2 — lang-rust — \
              settled, rejected by a stakeholder ruling\n"
         ),
     ] {

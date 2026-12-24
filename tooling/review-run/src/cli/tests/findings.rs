@@ -48,9 +48,7 @@ fn a_review_keeps_its_findings_and_the_next_marks_them() {
     let outcome = read(dir.path(), OUTCOME);
     let summary = outcome["summary"].as_str().unwrap();
     assert!(
-        summary.contains(
-            " Since the previous review: 1 new, 0 still open and 1 resolved (src/a.rs:3)."
-        ),
+        summary.contains(" Since the previous review: 1 new, 0 kept and 1 resolved (src/a.rs:3)."),
         "{summary}"
     );
     let notes = fs::read_to_string(dir.path().join(crate::findings::FINDINGS_NOTES)).unwrap();
