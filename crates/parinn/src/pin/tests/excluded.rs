@@ -1,0 +1,107 @@
+//! What each verb that records a pin version says when a quarantine in
+//! force already excludes that version from a restore block (SEC-12).
+
+use super::*;
+
+/// A process whose person quarantined every principal act, later ones
+/// included, and the address of the one pin it held then.
+fn quarantined() -> (Process, String) {
+    let p = Process::new();
+    let pin = added(&p, "Never push to main");
+    let every_act = ["quarantine", "add", "--provenance", "operator"];
+    let (code, _, err) = p.invoke(&every_act, &DEV);
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+
+    (p, pin)
+}
+
+/// What `operation` says of version `version` of `pin`.
+fn notice(operation: &str, pin: &str, version: usize) -> String {
+    format!(
+        "parinn {operation}: pin {pin} does not restore by version {version}: \
+         a quarantine covers it; see parinn quarantine list\n"
+    )
+}
+
+#[test]
+fn an_added_pin_that_a_quarantine_covers_is_said_not_to_restore() {
+    let (p, _) = quarantined();
+
+    let (code, out, err) = p.invoke(&["pin", "add", "Run the tests"], &DEV);
+
+    let pin = out.trim().strip_prefix("pinned at ").unwrap();
+    assert_eq!((code, err), (EXIT_OK, notice("pin add", pin, 1)));
+}
+
+#[test]
+fn an_edit_that_a_quarantine_covers_is_said_not_to_restore() {
+    let (p, pin) = quarantined();
+
+    let (code, out, err) = p.invoke(&["pin", "edit", &pin, "Ask first"], &DEV);
+
+    assert_eq!((code, out), (EXIT_OK, format!("edited {pin}\n")));
+    assert_eq!(err, notice("pin edit", &pin, 2));
+}
+
+#[test]
+fn an_intent_that_a_quarantine_covers_is_said_not_to_restore() {
+    let (p, _) = quarantined();
+    let room = listed(&p)[0]["room"].as_str().unwrap().to_owned();
+
+    let (code, out, err) = p.invoke(&["intent", "set", &room, "Ship it"], &DEV);
+
+    let pin = out.trim().strip_prefix("intent set, pinned at ").unwrap();
+    assert_eq!((code, err), (EXIT_OK, notice("intent set", pin, 1)));
+}
+
+#[test]
+fn a_configuration_pin_that_a_quarantine_covers_is_said_not_to_restore() {
+    let (p, _) = quarantined();
+    p.configure("[configuration_pin.a]\ntext = \"Run the tests\"\n");
+
+    let (code, out, err) = p.invoke(&["configuration", "accept", "--json"], &DEV);
+
+    let shown: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((code, &shown["pinned"]), (EXIT_OK, &1.into()));
+    let pin = &listed(&p)[1]["address"];
+    let said = notice("configuration accept", pin.as_str().unwrap(), 1);
+    assert_eq!(err, said);
+}
+
+/// A cut quarantine leaves the versions recorded after it in the restore
+/// block, and a fact is never in one.
+#[test]
+fn nothing_is_said_of_a_version_that_restores_or_a_type_that_does_not() {
+    let (covered, _) = quarantined();
+    let fact = covered.invoke(&["pin", "add", "--type", "fact", "CI runs on push"], &DEV);
+    let p = Process::new();
+    let every_act = ["quarantine", "add", "--provenance", "operator"];
+    assert_eq!(p.invoke(&every_act, &DEV).0, EXIT_OK);
+    let restores = p.invoke(&["pin", "add", "Run the tests"], &DEV);
+
+    assert_eq!((fact.0, fact.2.as_str()), (EXIT_OK, ""));
+    assert_eq!((restores.0, restores.2.as_str()), (EXIT_OK, ""));
+}
+
+/// I6: the act stands, so the verb succeeds and says what it could not
+/// read.
+#[test]
+fn a_pin_added_before_the_pins_failed_to_read_is_said_to_be_recorded() {
+    let (p, _) = quarantined();
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER damage AFTER INSERT ON events \
+         WHEN NEW.content LIKE '%Run the tests%' BEGIN \
+         UPDATE events SET content = CAST(x'FF' AS TEXT) \
+         WHERE kind = 'principal_act' AND seq < NEW.seq; END;",
+    )
+    .unwrap();
+
+    let (code, out, err) = p.invoke(&["pin", "add", "Run the tests"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(out.starts_with("pinned at "), "{out}");
+    let said = "parinn pin add: the act is recorded, but the pins cannot be read: ";
+    assert!(err.starts_with(said), "{err}");
+    assert_eq!(err.lines().count(), 1, "{err}");
+}

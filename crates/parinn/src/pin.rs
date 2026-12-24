@@ -320,7 +320,11 @@ fn edit(
                 return Err(rejected(ctx, OP, why, EXIT_FAILURE, stderr));
             }
             check_pin_text(&taking, ctx, OP, &text, stderr)?;
-            taking.take(ctx, OP, &Act::PinEdit { pin: address, text }, stderr)
+            let act = Act::PinEdit { pin: address, text };
+            let recorded = taking.take(ctx, OP, &act, stderr)?;
+            say_if_excluded(&taking, OP, recorded, stderr);
+
+            Ok(recorded)
         });
 
     match taken {
@@ -369,8 +373,44 @@ pub(crate) fn place(
     stderr: &mut dyn Write,
 ) -> Result<Address, u8> {
     let act = checked(taking, ctx, operation, parsed, stderr)?;
+    let address = taking.take(ctx, operation, &act, stderr)?;
+    say_if_excluded(taking, operation, address, stderr);
 
-    taking.take(ctx, operation, &act, stderr)
+    Ok(address)
+}
+
+/// Says when a quarantine in force excludes the pin version just recorded
+/// at `address` from a restore block (SEC-12). The act stands whatever is
+/// said, so no exit code changes. A second intent is on no pin list, and
+/// `place_intent` says so.
+fn say_if_excluded(
+    taking: &Taking,
+    operation: &'static str,
+    address: Address,
+    stderr: &mut dyn Write,
+) {
+    let pins = match Pins::of(taking) {
+        Ok(pins) => pins,
+        Err(e) => {
+            let why = format!("the act is recorded, but the pins cannot be read: {e}");
+            let _ = writeln!(stderr, "parinn {operation}: {why}");
+            return;
+        }
+    };
+    let stands_there = |p: &Pin| Address::new(p.writer, p.current) == address;
+    let recorded = pins.listed.iter().find(|p| stands_there(p));
+    let Some(pin) = recorded.filter(|p| pin::restores(&p.pin_type)) else {
+        return;
+    };
+    if !pins.restoring(pin).is_some_and(stands_there) {
+        let _ = writeln!(
+            stderr,
+            "parinn {operation}: pin {} does not restore by version {}: \
+             a quarantine covers it; see parinn quarantine list",
+            Address::new(pin.writer, pin.seq),
+            pin.version()
+        );
+    }
 }
 
 /// The pins the recorded `settings` declare, as adds.

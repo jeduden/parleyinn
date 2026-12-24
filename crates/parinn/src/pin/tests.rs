@@ -7,6 +7,7 @@ use crate::tests::{DEV, Process};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 use administration::home::Home;
 
+mod excluded;
 mod listing;
 
 fn args(list: &[&str]) -> impl Iterator<Item = String> {
