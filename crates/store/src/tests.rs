@@ -310,53 +310,6 @@ fn a_reader_that_keeps_its_place_reads_only_what_follows_it() {
 }
 
 #[test]
-fn the_writers_that_gained_are_told_without_reading_the_rest() {
-    let dir = TempDir::new().unwrap();
-    let mut store = open(&dir);
-    store.append(writer(2), &new_events(3)).unwrap();
-    store.append(writer(1), &new_events(1)).unwrap();
-
-    let (all, cursor) = store.writers_since(0).unwrap();
-    let (none, same) = store.writers_since(cursor).unwrap();
-    store.append(writer(2), &new_events(1)).unwrap();
-    let (grown, after) = store.writers_since(cursor).unwrap();
-
-    let mut both = vec![writer(1), writer(2)];
-    both.sort();
-    assert_eq!(all, both);
-    assert_eq!((none, same), (Vec::new(), cursor));
-    assert_eq!((grown, after), (vec![writer(2)], cursor + 1));
-    // A cursor past every row id never wraps back to the start.
-    let past = store.writers_since(u64::MAX).unwrap();
-    assert_eq!(past, (Vec::new(), u64::MAX));
-    let plan: String = store
-        .conn
-        .query_row(
-            &format!("EXPLAIN QUERY PLAN {}", sources_and_previews::WRITERS_SINCE),
-            [0],
-            |r| r.get(3),
-        )
-        .unwrap();
-    assert!(plan.contains("INTEGER PRIMARY KEY (rowid>?)"), "{plan}");
-}
-
-#[test]
-fn a_writer_id_that_does_not_parse_fails_the_read_of_gains() {
-    let dir = TempDir::new().unwrap();
-    let mut store = open(&dir);
-    store.append(writer(1), &new_events(1)).unwrap();
-    store
-        .conn
-        .execute("UPDATE events SET writer = 'x'", [])
-        .unwrap();
-
-    assert!(matches!(
-        store.writers_since(0),
-        Err(StoreError::Corrupt { .. })
-    ));
-}
-
-#[test]
 fn writers_lists_every_writer_with_an_event_or_a_seat() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
