@@ -147,7 +147,8 @@ fn add(
         Ok(t) => t,
         Err(e) => return failed(OP, &e, stderr),
     };
-    let address = match place(&mut taking, ctx, OP, parsed, stderr) {
+    let placed = place(&mut taking, ctx, OP, parsed, stderr);
+    let address = match placed.and_then(|a| taking.all_noted().map(|()| a)) {
         Ok(a) => a,
         Err(code) => return code,
     };
@@ -321,8 +322,9 @@ fn edit(
             }
             check_pin_text(&taking, ctx, OP, &text, stderr)?;
             let act = Act::PinEdit { pin: address, text };
-            let recorded = take_noted(&mut taking, ctx, OP, &act, "pin edited", stderr)?;
+            let recorded = taking.take(ctx, OP, &act, stderr)?;
             say_if_excluded(&taking, ctx, OP, recorded, stderr);
+            taking.all_noted()?;
 
             Ok(recorded)
         });
@@ -355,7 +357,9 @@ fn unpin(
             } else {
                 Act::PinUnpin { pin: address }
             };
-            take_noted(&mut taking, ctx, OP, &act, "pin unpinned", stderr)
+            taking.take(ctx, OP, &act, stderr)?;
+
+            taking.all_noted()
         });
 
     match taken {
@@ -364,7 +368,8 @@ fn unpin(
     }
 }
 
-/// Adds the pin `parsed` as the person's pin act, after every check.
+/// Adds the pin `parsed` as the person's pin act, after every check. The
+/// verb asks `Taking::all_noted` once its last pin is placed (OPS-07).
 pub(crate) fn place(
     taking: &mut Taking,
     ctx: &Context,
@@ -373,33 +378,10 @@ pub(crate) fn place(
     stderr: &mut dyn Write,
 ) -> Result<Address, u8> {
     let act = checked(taking, ctx, operation, parsed, stderr)?;
-    let address = take_noted(taking, ctx, operation, &act, "pin added", stderr)?;
+    let address = taking.take(ctx, operation, &act, stderr)?;
     say_if_excluded(taking, ctx, operation, address, stderr);
 
     Ok(address)
-}
-
-/// Takes the pin act `act` and has the audit log note it as `detail`.
-/// Only once the act is recorded does the log note it, so the log never
-/// notes a pin act the record lacks; an act it takes no note of fails the
-/// verb, which names the act, as it stands (I6). An intent the record
-/// makes void is noted too, and `place_intent` audits its refusal after.
-fn take_noted(
-    taking: &mut Taking,
-    ctx: &Context,
-    operation: &'static str,
-    act: &Act,
-    detail: &'static str,
-    stderr: &mut dyn Write,
-) -> Result<Address, u8> {
-    let address = taking.take(ctx, operation, act, stderr)?;
-    let noted = ctx.audit(&Occurrence::PrincipalAct { operation, detail });
-
-    noted.map(|_| address).map_err(|e| {
-        let why =
-            format!("the act is recorded at {address}, but the audit log took no note of it: {e}");
-        failed(operation, &why, stderr)
-    })
 }
 
 /// Says when a quarantine in force excludes the pin version just recorded

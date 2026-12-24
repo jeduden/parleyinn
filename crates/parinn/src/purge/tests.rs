@@ -335,6 +335,7 @@ fn a_purge_the_audit_log_took_no_note_of_leaves_its_unconfirmed_source_for_the_n
     let (code, _, err) = p.invoke(&["purge", "--range", &format!("{writer}:2-3")], &DEV);
 
     assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("the act is recorded at "), "{err}");
     assert!(err.contains("the audit log took no note of it"), "{err}");
     let (_, source) = only_source(&p);
     assert_eq!(source.position.prefix, store::source::unconfirmable());
@@ -920,12 +921,12 @@ fn finishing_left_residue_when_a_step_failed_or_the_logs_were_held_open() {
 
 #[test]
 fn failures_say_what_failed_and_a_failure_to_audit_is_only_logged() {
-    let Failure::Plain(why) = unnoted("the disk is full") else {
+    let Failure::Plain(why) = unnoted("A1:2", "the disk is full") else {
         panic!("a plain failure");
     };
     assert_eq!(
         why,
-        "the purge is recorded, but the audit log took no note of it: the disk is full"
+        "the act is recorded at A1:2, but the audit log took no note of it: the disk is full"
     );
     crate::logged("a step", Ok::<(), String>(()));
     crate::logged("a step", Err::<(), _>("it failed"));
