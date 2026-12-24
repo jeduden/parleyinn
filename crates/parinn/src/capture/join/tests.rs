@@ -267,7 +267,7 @@ fn a_start_marker_that_could_not_be_written_is_counted_once_and_written_at_a_lat
     running.poll();
     running.poll();
     assert_eq!(held_run_seats(&f.home), []);
-    assert_eq!(f.counted(), ["live_ingest_failed"], "counted once");
+    assert_eq!(f.counted(), ["start_marker_unwritten"], "counted once");
 
     std::fs::remove_file(&markers).unwrap();
     running.poll();

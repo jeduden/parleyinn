@@ -764,7 +764,7 @@ fn now_instant() -> Instant {
 
 const UNMARKED: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
-    counter: Counter::LiveIngestFailed,
+    counter: Counter::StartMarkerUnwritten,
     operation: "mcp",
     detail: "the MCP server's start marker could not be written; the next read tries again",
 };

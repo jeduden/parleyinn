@@ -95,6 +95,7 @@ fn each_pin_left_out_is_noted_and_the_answer_is_kept() {
         refused: 2,
         omitted: 0,
         ambiguous: 0,
+        unread_joins: 0,
         over_limit: false,
     };
     let (answer, seen) = noted(Ok(built));
@@ -111,6 +112,7 @@ fn a_block_with_nothing_refused_notes_nothing_and_a_failure_is_noted_once() {
         refused: 0,
         omitted: 0,
         ambiguous: 0,
+        unread_joins: 0,
         over_limit: false,
     };
 
@@ -183,6 +185,7 @@ fn pins_omitted_over_the_budget_are_noted_once_with_their_count() {
         refused: 0,
         omitted: 3,
         ambiguous: 0,
+        unread_joins: 0,
         over_limit: false,
     };
 
@@ -196,6 +199,7 @@ fn pins_only_some_candidate_runs_qualify_for_are_noted_once_with_their_count() {
         refused: 0,
         omitted: 0,
         ambiguous: 2,
+        unread_joins: 0,
         over_limit: false,
     };
 
@@ -543,6 +547,7 @@ fn a_block_over_its_limit_is_noted_once_as_failed_and_the_answer_is_kept() {
         refused: 0,
         omitted: 0,
         ambiguous: 0,
+        unread_joins: 0,
         over_limit: true,
     };
 
@@ -629,22 +634,51 @@ fn a_hook_s_block_is_that_of_the_harness_session_its_input_names() {
     runs.pin(&room, "Use the staging database.");
     runs.join(&main, &room);
     runs.run("s2", None);
-    let of = |session_id: Option<&str>| {
-        let input = HookInput {
-            session_id: session_id.map(str::to_owned),
-            source: Some("compact".to_owned()),
-            ..HookInput::default()
-        };
-        returned(&runs.home, &runs.sources(), Hook::SessionStart, &input, 7)
-    };
 
-    assert!(of(Some(runs::SESSION)).contains("staging"));
-    assert!(!of(Some("s2")).contains("staging"));
+    assert!(compacted(&runs, Some(runs::SESSION)).contains("staging"));
+    assert!(!compacted(&runs, Some("s2")).contains("staging"));
     // Of no harness session it names, the block may be of either run.
-    let block = of(None);
+    let block = compacted(&runs, None);
     assert!(!block.contains("staging"), "{block}");
     assert!(block.contains(&room.room.to_string()), "{block}");
+    assert_eq!(counters(&runs), ["restore_run_ambiguous"]);
+}
+
+/// The answer of the hook after a compaction of `harness_session`.
+fn compacted(runs: &runs::Runs, harness_session: Option<&str>) -> String {
+    let input = HookInput {
+        session_id: harness_session.map(str::to_owned),
+        source: Some("compact".to_owned()),
+        ..HookInput::default()
+    };
+
+    returned(&runs.home, &runs.sources(), Hook::SessionStart, &input, 7)
+}
+
+/// The counters the audit log of `runs`' node feeds, in its order.
+fn counters(runs: &runs::Runs) -> Vec<String> {
     let entries = Log::new(runs.home.audit()).entries().unwrap();
-    let counters: Vec<_> = entries.iter().map(|e| e.counter.as_deref()).collect();
-    assert_eq!(counters, [Some("restore_run_ambiguous")]);
+
+    entries.into_iter().filter_map(|e| e.counter).collect()
+}
+
+/// I3, I6: one damaged join costs no other run its pins, and is counted.
+#[test]
+fn a_join_that_cannot_be_read_back_costs_no_other_run_its_pins_and_is_counted() {
+    let mut runs = runs::Runs::new();
+    let (main, room) = (runs.run(runs::SESSION, None), runs.room());
+    let other = runs.run("s2", None);
+    runs.pin(&room, "Use the staging database.");
+    runs.join(&other, &room);
+    runs.damage_joins();
+    runs.join(&main, &room);
+
+    let block = compacted(&runs, Some(runs::SESSION));
+
+    assert!(block.contains("staging"), "{block}");
+    assert_eq!(counters(&runs), ["restore_failed"]);
+    // Its own run's block lacks the room, which is what is counted.
+    let block = compacted(&runs, Some("s2"));
+    assert!(!block.contains(&room.room.to_string()), "{block}");
+    assert_eq!(counters(&runs), ["restore_failed"; 2]);
 }

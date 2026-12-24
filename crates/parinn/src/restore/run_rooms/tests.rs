@@ -19,8 +19,9 @@ fn rooms_of(
     at: At,
     harness_session: Option<&str>,
 ) -> (BTreeSet<RoomId>, BTreeSet<RoomId>) {
-    let found = run_rooms(&runs.store, runs.node.this(), at, harness_session).unwrap();
+    let (found, unread) = run_rooms(&runs.store, runs.node.this(), at, harness_session).unwrap();
 
+    assert_eq!(unread, 0);
     assert_eq!(found.personal, runs.node.personal_room());
     assert_eq!(found.earlier, BTreeSet::new());
     (found.seated, found.of_some_runs)
@@ -167,4 +168,19 @@ fn a_directory_of_subagents_that_cannot_be_listed_may_hide_one() {
     write(subagents.parent().unwrap());
 
     assert_eq!(rooms(&runs, At::Compaction), (NONE, [joined].into()));
+}
+
+#[test]
+fn a_join_that_cannot_be_read_back_is_counted_and_hides_no_other() {
+    let mut runs = Runs::new();
+    let (main, other) = (runs.run(SESSION, None), runs.run("s2", None));
+    let (one, two) = (runs.room(), runs.room());
+    runs.join(&other, &one);
+    runs.damage_joins();
+    let joined = runs.join(&main, &two);
+
+    let (found, unread) =
+        run_rooms(&runs.store, runs.node.this(), At::Compaction, Some(SESSION)).unwrap();
+
+    assert_eq!((found.seated, unread), ([joined].into(), 1));
 }

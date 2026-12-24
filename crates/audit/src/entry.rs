@@ -163,9 +163,10 @@ pub enum Counter {
     HookBudgetExceeded,
     /// A hook handler failed to record its hook observation (I6).
     HookFailed,
-    /// A hook answered no restore block it should have: the record
-    /// could not be read, the injection could not be audited, or the
-    /// answer could not be written (I6, INJ-01, INJ-02, INJ-04).
+    /// A hook answered no restore block it should have, or one that may
+    /// lack a room's pins: the record or a run's join could not be read,
+    /// the injection could not be audited, or the answer could not be
+    /// written (I6, INJ-01, INJ-02, INJ-04).
     RestoreFailed,
     /// A pin that restores was left out of a restore block because its
     /// text no longer passes the pin bounds (I3, I6).
@@ -213,9 +214,11 @@ pub enum Counter {
     /// and the call was refused (PRV-14).
     ToolCallRunAmbiguous,
     /// The MCP server failed to ingest a transcript of its harness
-    /// session, or to write its start marker; the next read tries again
-    /// (REC-13, I6).
+    /// session; the next read tries again (REC-13, I6).
     LiveIngestFailed,
+    /// The MCP server could not write its start marker, so no ask names a
+    /// run seat it holds; its next poll tries again (LANE-23, I6).
+    StartMarkerUnwritten,
     /// A search ran past its deadline and was cancelled (SEC-04).
     QueryCancelled,
     /// The search index leaves out the events of a writer whose slot a
@@ -404,6 +407,7 @@ impl Counter {
             Self::ToolCallRunNotFound => "tool_call_run_not_found",
             Self::ToolCallRunAmbiguous => "tool_call_run_ambiguous",
             Self::LiveIngestFailed => "live_ingest_failed",
+            Self::StartMarkerUnwritten => "start_marker_unwritten",
             Self::QueryCancelled => "query_cancelled",
             Self::SearchIndexWriterUnindexed => "search_index_writer_unindexed",
             Self::SearchIndexSeqBeyondLimit => "search_index_seq_beyond_limit",

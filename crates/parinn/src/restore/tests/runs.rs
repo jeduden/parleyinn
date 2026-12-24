@@ -99,6 +99,13 @@ impl Runs {
         self.record(device, &act)
     }
 
+    /// Damages the content of each join recorded so far.
+    pub(crate) fn damage_joins(&self) {
+        let conn = rusqlite::Connection::open(self.home.store()).unwrap();
+        let damage = "UPDATE events SET content = '{' WHERE kind = 'join'";
+        assert!(conn.execute(damage, []).unwrap() > 0);
+    }
+
     /// Records `act` in the device seat `device`.
     fn record(&mut self, device: &StoredSeat, act: &Act) -> Address {
         let (store, node) = (&mut self.store, &self.node);

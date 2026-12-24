@@ -2,7 +2,6 @@ use key::KeyError;
 use key::random::OsEntropy;
 use key::signing::DeviceKey;
 use record::id::Seq;
-use store::StoreError;
 use testkit::TempDir;
 
 use super::*;
@@ -71,6 +70,17 @@ impl Fixture {
         ask_at(&self.store, self.node.this(), address)
             .unwrap()
             .unwrap()
+    }
+
+    /// The run's join to the room of the device seat `device`, asked for
+    /// and recorded.
+    fn join(&mut self, device: StoredSeat) -> JoinedSeat {
+        let address = self.ask_in(device.writer, device.room, self.run.seat);
+        let ask = ask_at(&self.store, self.node.this(), address).unwrap();
+        let key = SeatKey::mint(&mut OsEntropy).unwrap();
+        let (store, node, run) = (&mut self.store, &self.node, self.run.writer);
+
+        record(store, node, &key, run, &ask.unwrap(), &mut OsEntropy).unwrap()
     }
 
     /// The seats the run joined with.
@@ -326,33 +336,39 @@ fn a_join_that_does_not_read_or_names_another_room_adds_none() {
     assert_eq!(f.joined().len(), 1, "the whole join does");
 }
 
-/// I3, I6: its run would lose the room's pins without a word.
+/// I3, I6: a join that cannot be read back is named, as its run would
+/// lose the room's pins without a word, and hides no other join.
 #[test]
-fn a_join_whose_content_cannot_be_read_back_fails_the_read_and_is_named() {
+fn a_join_that_cannot_be_read_back_is_named_and_hides_no_other() {
     let mut f = fixture();
-    let ask = f.ask();
-    let key = SeatKey::mint(&mut OsEntropy).unwrap();
-    let joined = record(
-        &mut f.store,
-        &f.node,
-        &key,
-        f.run.writer,
-        &ask,
-        &mut OsEntropy,
-    )
-    .unwrap();
+    let this = f.node.this();
+    let other = f
+        .node
+        .create_room(&f.home, &mut f.store, "other", &mut OsEntropy)
+        .unwrap();
+    let damaged = f.join(f.created.clone());
+    let kept = f.join(other);
     let damage = "UPDATE events SET content = '{' WHERE writer = ?1";
     rusqlite::Connection::open(f.home.store())
         .unwrap()
-        .execute(damage, [joined.writer.to_string()])
+        .execute(damage, [damaged.writer.to_string()])
         .unwrap();
 
-    let read = joined_seats(&f.store, f.node.this(), &[f.run.seat].into());
+    let (found, unread) = readable_joined_seats(&f.store, this, &[f.run.seat].into()).unwrap();
+    let whole = joined_seats(&f.store, this, &[f.run.seat].into());
 
-    let Err(AdminError::Store(StoreError::Corrupt { address, .. })) = read else {
-        panic!("the join was read: {read:?}");
+    assert_eq!(found, [kept]);
+    let at = Address::new(damaged.writer, Seq::FIRST);
+    let named =
+        |e: &StoreError| matches!(e, StoreError::Corrupt { address: Some(a), .. } if *a == at);
+    assert!(unread.len() == 1 && named(&unread[0]), "{unread:?}");
+    let Err(AdminError::Store(why)) = whole else {
+        panic!("the join was read: {whole:?}");
     };
-    assert_eq!(address, Some(Address::new(joined.writer, Seq::FIRST)));
+    assert!(named(&why), "{why}");
+    let seat_in = |room| joined_seat(&f.store, this, room, f.run.seat).unwrap();
+    assert_eq!(seat_in(kept.room), Some(kept));
+    assert_eq!(seat_in(damaged.room), None, "it may be asked for again");
 }
 
 #[test]

@@ -119,21 +119,23 @@ impl std::error::Error for RestoreError {
 /// What a restore block's build gives: the hook answer carrying the
 /// block, how many pins it left out for the pin bounds, how many the
 /// pin budget omitted and how many qualify for only some candidate runs,
-/// both named in it, and whether the block is over the restore block
-/// limit.
+/// both named in it, how many joins could not be read back, whose rooms
+/// it may lack, and whether the block is over the restore block limit.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Built {
     pub answer: String,
     pub refused: usize,
     pub omitted: usize,
     pub ambiguous: usize,
+    pub unread_joins: usize,
     pub over_limit: bool,
 }
 
 /// What a restore notes in the audit log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Note {
-    /// The block was not built, for this reason.
+    /// The block was not built, or may lack a room's pins, for this
+    /// reason.
     Failed(&'static str),
     /// A pin's text no longer passes the pin bounds.
     Refused,
@@ -220,7 +222,8 @@ pub(crate) fn build(
 ) -> Result<Built, RestoreError> {
     let acts = act::acts(store, node).map_err(RestoreError::Acts)?;
     let in_force = settings::in_force_from(sources, &acts);
-    let rooms = run_rooms(store, node.this(), at, harness_session).map_err(RestoreError::Rooms)?;
+    let (rooms, unread_joins) =
+        run_rooms(store, node.this(), at, harness_session).map_err(RestoreError::Rooms)?;
     let joined = pin::acts_of(store, node, &rooms.others()).map_err(RestoreError::Acts)?;
     let pins = [pin::pins(&acts), pin::pins(&joined)].concat();
     let budget = limit(&in_force, "pin_budget.max_model_tokens");
@@ -236,6 +239,7 @@ pub(crate) fn build(
         refused: pins.refused,
         omitted: pins.omitted_count,
         ambiguous: pins.ambiguous_count,
+        unread_joins,
     })
 }
 
@@ -374,6 +378,9 @@ pub(crate) fn of(
     report(built, &note)
 }
 
+/// What the audit log holds for a block built without a join.
+const JOIN_UNREAD: &str = "a run's join not read, so the block may lack its room's pins";
+
 /// The answer `built` gives, each failure, each pin left out, the pins
 /// it omits and a block over its limit noted.
 fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
@@ -387,6 +394,9 @@ fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
             }
             if built.ambiguous > 0 {
                 note(Note::Ambiguous(built.ambiguous));
+            }
+            if built.unread_joins > 0 {
+                note(Note::Failed(JOIN_UNREAD));
             }
             if built.over_limit {
                 note(Note::OverLimit);

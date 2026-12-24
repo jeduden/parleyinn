@@ -28,13 +28,14 @@ use super::At;
 
 /// The rooms a block at `at` is about, for a hook of `harness_session`:
 /// those every candidate run has had a seat in, whose pins restore, and
-/// those only some of them has.
+/// those only some of them has. Then how many joins could not be read
+/// back, each of which may be a candidate run's.
 pub(super) fn run_rooms(
     store: &Store,
     node: ThisNode,
     at: At,
     harness_session: Option<&str>,
-) -> Result<RunRooms, AdminError> {
+) -> Result<(RunRooms, usize), AdminError> {
     let runs = match harness_session {
         Some(name) => store.runs_of(name)?,
         None => store.ingested_runs()?,
@@ -44,7 +45,10 @@ pub(super) fn run_rooms(
         seats.push(join::personal_room_seats(store, node, &writers)?);
     }
     let every = seats.iter().flatten().copied().collect();
-    let joined = join::joined_seats(store, node, &every)?;
+    let (joined, unread) = join::readable_joined_seats(store, node, &every)?;
+    for why in &unread {
+        tracing::warn!(error = %why, "read a run's join");
+    }
     let rooms: Vec<BTreeSet<RoomId>> = seats
         .iter()
         .map(|run| {
@@ -63,13 +67,15 @@ pub(super) fn run_rooms(
         of_some_runs.append(&mut seated);
     }
 
-    Ok(RunRooms {
+    let rooms = RunRooms {
         personal: node.personal_room,
         seated,
         // REC-02 restores the rooms of an agent's earlier runs.
         earlier: BTreeSet::new(),
         of_some_runs,
-    })
+    };
+
+    Ok((rooms, unread.len()))
 }
 
 /// The writers of each run of `runs`, those of `harness_session` in the

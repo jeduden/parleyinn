@@ -143,6 +143,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::ToolCallRunNotFound, "tool_call_run_not_found"),
         (Counter::ToolCallRunAmbiguous, "tool_call_run_ambiguous"),
         (Counter::LiveIngestFailed, "live_ingest_failed"),
+        (Counter::StartMarkerUnwritten, "start_marker_unwritten"),
         (Counter::QueryCancelled, "query_cancelled"),
         (Counter::RecallTruncated, "recall_truncated"),
         (Counter::RecallNotRecorded, "recall_not_recorded"),

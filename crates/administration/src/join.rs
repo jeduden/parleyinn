@@ -20,7 +20,7 @@ use key::signing::SeatKey;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, WriterId};
 use serde_json::{Value, json};
-use store::{Store, StoredSeat};
+use store::{Store, StoreError, StoredSeat};
 
 use crate::node::{Node, ThisNode, certificate_record, new_event, seat_record};
 use crate::purge::kept::{self, KeptActs};
@@ -208,32 +208,58 @@ pub fn personal_room_seats(
 ///
 /// # Errors
 ///
-/// Fails when the store does, or when any join cannot be read back: its
-/// run would lose the room's pins without a word (I3, I6).
+/// Fails when the store does, or when any join cannot be read back, as
+/// it may be one of these runs' (I6).
 pub fn joined_seats(
     store: &Store,
     node: ThisNode,
     seats: &BTreeSet<SeatId>,
 ) -> Result<Vec<JoinedSeat>, AdminError> {
+    let (found, unread) = readable_joined_seats(store, node, seats)?;
+
+    unread
+        .into_iter()
+        .next()
+        .map_or(Ok(found), |why| Err(why.into()))
+}
+
+/// The seats of [`joined_seats`] whose joins can be read back, and why
+/// each other join of the record cannot be. No one can tell whose run
+/// joined with it, so a caller that goes on without it counts it (I6).
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn readable_joined_seats(
+    store: &Store,
+    node: ThisNode,
+    seats: &BTreeSet<SeatId>,
+) -> Result<(Vec<JoinedSeat>, Vec<StoreError>), AdminError> {
+    let (mut found, mut unread) = (Vec::new(), Vec::new());
     if seats.is_empty() {
-        return Ok(Vec::new());
+        return Ok((found, unread));
     }
-    let mut found = Vec::new();
     for (seat, content) in store.joined_seats(Some(node.personal_room))? {
-        let joined = content?.and_then(|c| JoinedSeat::read(&seat, &c));
-        found.extend(joined.filter(|j| {
-            seats.contains(&j.personal_room_seat) && node.certified(&seat, SeatKind::Run)
-        }));
+        match content {
+            Ok(content) => {
+                let joined = content.and_then(|c| JoinedSeat::read(&seat, &c));
+                found.extend(joined.filter(|j| {
+                    seats.contains(&j.personal_room_seat) && node.certified(&seat, SeatKind::Run)
+                }));
+            }
+            Err(why) => unread.push(why),
+        }
     }
     let named: Vec<Address> = found.iter().map(|j| j.ask).collect();
     let asks = asks_at(store, node, &named)?;
     found.retain(|j| asks.get(&j.ask).is_some_and(|ask| j.is_on(ask)));
 
-    Ok(found)
+    Ok((found, unread))
 }
 
 /// The seat the run whose run seat in the personal room is `seat` joined
-/// `room` with, if it did.
+/// `room` with, if it did. A join that cannot be read back is passed
+/// over, so its principal can ask for it again.
 ///
 /// # Errors
 ///
@@ -244,7 +270,7 @@ pub fn joined_seat(
     room: RoomId,
     seat: SeatId,
 ) -> Result<Option<JoinedSeat>, AdminError> {
-    let found = joined_seats(store, node, &[seat].into())?;
+    let (found, _) = readable_joined_seats(store, node, &[seat].into())?;
 
     Ok(found.into_iter().find(|j| j.room == room))
 }
