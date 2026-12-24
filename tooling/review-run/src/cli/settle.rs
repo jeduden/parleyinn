@@ -4,7 +4,6 @@
 //! the rulings applied.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::sync::atomic::Ordering;
 
 use review_gate::ReviewOutcome;
@@ -20,11 +19,7 @@ use crate::{OUTCOME, interdiff, leak};
 ///
 /// Fails naming the file when it does not read.
 pub(super) fn read(path: Option<&str>) -> Result<Rulings, String> {
-    let Some(path) = path else {
-        return Ok(Rulings::default());
-    };
-    let text = fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"))?;
-    Rulings::parse(&text).map_err(|e| format!("{path}: {e}"))
+    path.map_or_else(|| Ok(Rulings::default()), Rulings::read)
 }
 
 /// Tracks `outcome`'s findings, `weighings` holding each generalist's,

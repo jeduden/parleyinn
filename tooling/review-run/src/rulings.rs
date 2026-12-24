@@ -16,6 +16,7 @@
 //! (I6).
 
 use std::collections::BTreeSet;
+use std::fs;
 
 use review_gate::{
     APPROVE_VERDICT, BLOCKING, Finding, NIT, REQUEST_CHANGES_VERDICT, ReviewOutcome,
@@ -84,6 +85,16 @@ pub struct Rulings {
 }
 
 impl Rulings {
+    /// The rulings in the file `path`, which the collecting script wrote.
+    ///
+    /// # Errors
+    ///
+    /// Fails naming the file when it does not read.
+    pub fn read(path: &str) -> Result<Self, String> {
+        let text = fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"))?;
+        Self::parse(&text).map_err(|e| format!("{path}: {e}"))
+    }
+
     /// Reads the comments the collecting script kept.
     ///
     /// # Errors

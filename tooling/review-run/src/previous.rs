@@ -418,7 +418,7 @@ fn verdict_of(args: &[String]) -> Result<String, Usage> {
         return Err(Usage::Wrong(format!("--head {head:?} is no commit id")));
     }
     let dispatch = read(&dispatch)?;
-    let rulings = rulings_in(&rulings)?;
+    let rulings = Rulings::read(&rulings)?;
 
     Ok(crate::verdict::weigh(std::path::Path::new(&dir), &head, &dispatch, &rulings).lines())
 }
@@ -450,7 +450,7 @@ fn settle_of(args: &[String]) -> Result<String, Usage> {
     let raised = format!("{dir}/raised.json");
     let settled = Raised::parse(&read(&raised)?)
         .map_err(|e| format!("{raised}: {e}"))?
-        .settle(&rulings_in(&rulings)?);
+        .settle(&Rulings::read(&rulings)?);
     let text = serde_json::to_string_pretty(&settled.outcome)
         .map_err(|e| format!("encode the outcome: {e}"))?;
     let out = format!("{dir}/outcome.json");
@@ -461,11 +461,6 @@ fn settle_of(args: &[String]) -> Result<String, Usage> {
         settled.outcome.verdict,
         settled.lines()
     ))
-}
-
-/// The rulings in the file at `path`.
-fn rulings_in(path: &str) -> Result<Rulings, String> {
-    Rulings::parse(&read(path)?).map_err(|e| format!("{path}: {e}"))
 }
 
 /// The text of the file at `path`.

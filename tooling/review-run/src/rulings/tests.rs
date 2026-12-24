@@ -115,6 +115,27 @@ fn a_file_of_another_shape_is_refused() {
 }
 
 #[test]
+fn a_file_of_rulings_that_does_not_read_is_named_with_why() {
+    let dir = testkit::TempDir::new().unwrap();
+    let path = dir.path().join("rulings.json");
+    let at = path.display().to_string();
+
+    assert_eq!(
+        Rulings::read(&at),
+        Err(format!("read {at}: No such file or directory (os error 2)"))
+    );
+    std::fs::write(&path, "{").unwrap();
+    assert_eq!(
+        Rulings::read(&at),
+        Err(format!(
+            "{at}: malformed rulings: EOF while parsing an object at line 1 column 1"
+        ))
+    );
+    std::fs::write(&path, r#"{"comments":[],"refused":2}"#).unwrap();
+    assert_eq!(Rulings::read(&at).unwrap().refused, 2);
+}
+
+#[test]
 fn an_outcome_as_raised_reads_back() {
     let mut r = rulable(A, BLOCKING);
     r.stalled = Some(finding("a.rs", BLOCKING, "stalled: x"));
