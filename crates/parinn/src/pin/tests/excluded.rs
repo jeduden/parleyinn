@@ -107,11 +107,9 @@ fn nothing_is_said_of_a_version_that_restores_or_a_type_that_does_not() {
     assert_eq!((restores.0, restores.2.as_str()), (EXIT_OK, ""));
 }
 
-/// I6: the act stands, so the verb succeeds and says what it could not
-/// read.
-#[test]
-fn a_pin_added_before_the_pins_failed_to_read_is_said_to_be_recorded() {
-    let (p, _) = quarantined();
+/// Damages the acts recorded before the one that pins "Run the tests" as
+/// that one is recorded, so the pins cannot be read once it is.
+fn damage_with_the_next_pin(p: &Process) {
     let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
     conn.execute_batch(
         "CREATE TRIGGER damage AFTER INSERT ON events \
@@ -120,6 +118,14 @@ fn a_pin_added_before_the_pins_failed_to_read_is_said_to_be_recorded() {
          WHERE kind = 'principal_act' AND seq < NEW.seq; END;",
     )
     .unwrap();
+}
+
+/// I6: the act stands, so the verb succeeds, says what it could not read
+/// and counts it.
+#[test]
+fn a_pin_added_before_the_pins_failed_to_read_is_said_to_be_recorded_and_counted() {
+    let (p, _) = quarantined();
+    damage_with_the_next_pin(&p);
 
     let (code, out, err) = p.invoke(&["pin", "add", "Run the tests"], &DEV);
 
@@ -128,4 +134,12 @@ fn a_pin_added_before_the_pins_failed_to_read_is_said_to_be_recorded() {
     let said = "parinn pin add: the act is recorded, but the pins cannot be read: ";
     assert!(err.starts_with(said), "{err}");
     assert_eq!(err.lines().count(), 1, "{err}");
+    let last = crate::tests::audited(&p).pop().unwrap();
+    let found = (last.kind.as_str(), last.operation.as_str());
+    assert_eq!(found, ("failed", "pin add"));
+    assert_eq!(last.counter.as_deref(), Some("pins_unread"));
+    assert_eq!(
+        last.detail,
+        "the pins cannot be read after the act was recorded"
+    );
 }
