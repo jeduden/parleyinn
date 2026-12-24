@@ -1,6 +1,8 @@
+use key::random::OsEntropy;
 use record::event::Provenance;
 use store::Reinstate;
 
+use super::super::carry_out::{Stopped, carry_out};
 use super::super::tests::{ONE_SLOT, fixture, range, ready, refused};
 use super::*;
 use crate::act::{Act, Class};
@@ -97,6 +99,36 @@ fn content_the_copy_purged_refuses_the_whole_until_it_is_purged_here() {
     assert_eq!(named, [purged(writer, 1, 2)]);
     a.purge_range(range(writer, 1, 2));
     ready(a.plan(&copy));
+}
+
+/// Such a tombstone advises no purge. It stops the backup restore all the
+/// same: the home would not pass `verify` with it.
+#[test]
+fn a_tombstone_that_does_not_read_is_passed_over_and_refused_before_the_commit() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    a.reinstate(&b.copy());
+    b.purge_range(range(b.ingest.writer, 1, 2));
+    let copy = b.copy().changed(
+        "UPDATE events SET content = '{\"tombstone\":\"other\"}' WHERE kind = 'tombstone'",
+    );
+    let plan = ready(a.plan(&copy));
+
+    let stopped = carry_out(
+        &mut a.store,
+        &a.node,
+        &copy.store,
+        &plan,
+        &[],
+        &mut OsEntropy,
+    );
+
+    let why = stopped.unwrap_err().why;
+    assert!(matches!(&why, Stopped::Unverified(_)), "{why:?}");
+    assert!(
+        why.to_string()
+            .ends_with(" does not check: it holds no range, count and digest"),
+        "{why}"
+    );
 }
 
 #[test]

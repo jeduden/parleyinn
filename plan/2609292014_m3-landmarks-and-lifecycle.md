@@ -221,52 +221,31 @@ adjacent closed segments into one, so a writer holds far fewer than 48.
 
 `parinn backup create` without keys, and `parinn backup restore` as a
 widening principal act that verifies the copy, then reinstates it as
-received events. It refuses a claimed writer of this node, until phase 11,
-and a second event at one seq, each recorded as a segment refusal event
-(REC-21). ADM-06 in part, PRV-09's and PEER-10's restore refusals, SEC-10's
-backup clause, VIEW-09 in part.
+received events. ADM-06 in part, PRV-09's and PEER-10's restore refusals,
+the backup clauses of SEC-10 and PRV-08, VIEW-09 in part.
 
-So far `parinn backup create DIR` has landed. It writes the store, its
-search index and payloads included, and the audit log into a new
-directory. None of the home's keys goes with them. It checks the copy
-as `parinn verify` does. Named end-to-end tests compare every event and
-look for keys (SEC-10's and PRV-08's backup clauses). A purge lists each
-backup the audit log records, as it erases nothing from one (SEC-31's
-list clause). At a terminal, the principal's search and expand read any
-room this node holds, as a room the backup restore reinstates will be
-one (VIEW-09 in part, RCL-08). Another node's log replaces no key of
-this node's from a room of its own (REC-24 in part). A second event at
-one seq refused again is audited and counted again (REC-21).
+Both commands have landed. Still open: the structural backup event PRV-01
+names. ADM-06's scenario stays `@pending` until phase 11. The gate's tests
+are:
 
-The store and administration parts of `parinn backup restore` have landed
-too. Nothing calls them until the command does, so no scenario comes off
-`@pending` with them. One transaction reinstates the events, records the
-principal act and an arrival event for each range, and commits only when
-the home passes `verify`. The arrival event, PRV-13 in part, moves here
-from phase 11.
+- `a_backup_restore_recalls_every_event_identically`
+- `a_backup_holds_no_key_of_the_node`
 
-These causes refuse the whole backup restore:
+With them landed the arrival event (PRV-13 in part, moved here from phase
+11), reading any room held here at a terminal (RCL-08), a purge's list of
+backups (SEC-31's list clause) and segment refusal events, each refusal
+counted again (REC-21). Another node's log replaces no key of this node's
+from a room of its own (REC-24 in part).
 
-- a quarantine in force in the copy that this node does not hold, or a
-  run quarantined here by name alone;
-- a tombstone of the copy over content still held here, or a purge act
-  here that covers events of the copy;
-- another seat certificate for a writer held here, or more of this node's
-  personal room;
-- an event that cites one this node would not hold;
-- two writers that share a search index slot.
+What refuses a whole backup restore is `Refusal` in the `administration`
+crate. A second event at one seq refuses one segment, as does, until phase
+11, a claimed writer of this node: PRV-09 exempts a writer a backup restore
+reinstates.
 
-Two refusals take one segment each: a second event at one seq, and a
-claimed writer of this node. The second is interim. PRV-09 exempts a
-writer a backup restore reinstates.
+Limits the changelog does not name:
 
-Still open:
-
-- the command, which records each refused segment and audits and counts
-  every refusal;
-- the copy's audit chain;
-- the structural backup event PRV-01 names;
-- the round trip.
+- Reinstated events do not age, as no time mark here follows them (REC-15).
+- A line that ingest streams (SEC-05) is held whole in memory to reinstate.
 
 ## Phase 11: Backup restore keeps every later removal
 
@@ -278,11 +257,17 @@ It also takes up what phase 10 leaves:
 
 - new seats and writers replace the interim refusals of claimed writers
   and of this node's personal room, and never reuse a `seq`;
-- cut acts and neutral acts of the copy are kept;
+- cut acts and neutral acts of the copy are kept, so a quarantine in force
+  there stays in force here in place of refusing the whole (SEC-12);
 - the rooms of another node's copy count as foreign (OQ-48, OQ-45);
 - origin is read from arrival events (PRV-13);
 - the run names and the purged transcript line positions of reinstated
-  writers are kept.
+  writers are kept;
+- payloads a failed backup restore could not remove are swept: so far the
+  command names, audits and counts them, and nothing removes them later;
+- an audit entry a copy still owes its own log is neither in that log nor
+  brought over, so its act has no entry anywhere after a backup restore
+  (OPS-07).
 
 Open for the stakeholder: is PRV-09's refusal of a backup restore's events
 (§12.2) meant to last?

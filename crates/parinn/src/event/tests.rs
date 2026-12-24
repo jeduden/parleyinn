@@ -85,6 +85,22 @@ fn tag_characters_and_variation_selectors_show_as_placeholders() {
     );
 }
 
+/// SEC-06: a program that reads the JSON gets the text as it is, and the
+/// terminal gets no character it would act on.
+#[test]
+fn json_shows_what_a_terminal_would_act_on_as_an_escape_of_the_same_text() {
+    let hostile = "a\u{1b}[2J\tb\u{7f}c\u{9b}d\u{202e}e\u{e0041}f\nis é東🚀 \"q\" \\";
+    let value = json!({"text": hostile});
+
+    let shown = safe_json(&value);
+
+    assert_eq!(
+        shown,
+        r#"{"text":"a\u001b[2J\tb\u007fc\u009bd\u202ee\udb40\udc41f\nis é東🚀 \"q\" \\"}"#
+    );
+    assert_eq!(serde_json::from_str::<Value>(&shown).unwrap(), value);
+}
+
 #[test]
 fn content_cannot_start_a_header_line_whatever_its_line_breaks() {
     let forged = "A1:9 kind prov trust=trusted origin=witnessed run=current\n\

@@ -9,6 +9,11 @@
 //! `fork_conflict` (I6), and marks no writer `equivocated`: until seals
 //! ship (REC-18, M7) nothing authenticates a copy. `parinn verify` reads
 //! the refusals back and reports them as integrity `refused` (VIEW-10).
+//!
+//! What is refused whole takes nothing of the later history in, so its
+//! caller finds the forks with [`find`] and audits them, recording none.
+
+use std::collections::BTreeSet;
 
 use administration::home::Home;
 use audit::entry::{Counter, Kind, Occurrence};
@@ -57,15 +62,40 @@ pub fn refuse(
     audit: &mut dyn FnMut(&Occurrence<'_>) -> bool,
 ) -> Result<Refused, StoreError> {
     let forks = Store::open(&home.store())?.refuse_forks(offered)?;
-    let unaudited = forks
-        .iter()
-        .filter(|f| {
-            let key = format!("{}:{}-{}", f.writer, f.first, f.last);
-            !audit(&occurrence(&key, operation))
-        })
-        .count();
+    let unaudited = audit_each(&forks, operation, audit);
 
     Ok(Refused { forks, unaudited })
+}
+
+/// Has `audit`, which says whether the audit log took the entry, take one
+/// for each of `forks`, which `operation` refused; how many it did not.
+pub(crate) fn audit_each(
+    forks: &[Fork],
+    operation: &'static str,
+    audit: &mut dyn FnMut(&Occurrence<'_>) -> bool,
+) -> usize {
+    let refused = |f: &&Fork| {
+        let key = format!("{}:{}-{}", f.writer, f.first, f.last);
+        !audit(&occurrence(&key, operation))
+    };
+
+    forks.iter().filter(refused).count()
+}
+
+/// The forks [`refuse`] would refuse of `offered` against what `store`
+/// holds. It records none.
+///
+/// # Errors
+///
+/// Fails when the store cannot be read.
+pub(crate) fn find(store: &Store, offered: &[Link]) -> Result<Vec<Fork>, StoreError> {
+    let writers: BTreeSet<_> = offered.iter().map(|l| l.header.address.writer).collect();
+    let mut held = Vec::new();
+    for writer in writers {
+        store.visit_log(writer, &|_, _| true, &mut |s| held.push(s.link))?;
+    }
+
+    Ok(record::fork::find(&held, offered))
 }
 
 /// The refusals as `parinn verify --json` shows them: writer, seq range

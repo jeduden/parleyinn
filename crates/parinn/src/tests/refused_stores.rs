@@ -44,7 +44,7 @@ fn every_command_that_opens_an_older_store_refuses_it_audited_once_and_leaves_it
     let range = format!("{address}-1");
     let room = store::RoomId::derive(&[7; 32], &[7; 16]).to_string();
     let copy = p.dir.path().join("copy").display().to_string();
-    let commands: [(&[&str], u8, &str); 27] = [
+    let commands: [(&[&str], u8, &str); 28] = [
         (&["status"], EXIT_INTEGRITY, "status"),
         (&["verify"], EXIT_INTEGRITY, "verify"),
         (&["rebuild"], EXIT_INTEGRITY, "rebuild"),
@@ -54,6 +54,7 @@ fn every_command_that_opens_an_older_store_refuses_it_audited_once_and_leaves_it
             EXIT_INTEGRITY,
             "backup create",
         ),
+        (&["backup", "restore", &copy], EXIT_FAILURE, "start"),
         (&["ingest", "--path", &transcript], EXIT_FAILURE, "start"),
         (&["mcp"], EXIT_FAILURE, "start"),
         (&["event", "search", "words"], EXIT_FAILURE, "start"),

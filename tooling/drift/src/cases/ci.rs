@@ -560,17 +560,39 @@ pub(super) fn release_budget_cases() -> Vec<Case> {
     ]
 }
 
+/// The benchmark job passing a run with no samples, unless it saw the
+/// two sides' programs match.
+fn unsampled_cases() -> Vec<Case> {
+    vec![case(
+        "the benchmark gate passing unsampled without comparing the two sides' programs",
+        "ci_gates_on_the_benchmark_job",
+        Injection::replace(
+            "scripts/benchmark-gate.sh",
+            "if [ -d \"$base\" ] && diff -rq \"$head\" \"$base\"; then",
+            "if true; then",
+        ),
+        cargo_test(
+            "engineering",
+            "benchmark_gate",
+            "ci_gates_on_the_benchmark_job",
+        ),
+        "scripts/benchmark-gate.sh does not run",
+    )]
+}
+
 /// The drifts ENG-15's gate tests exist to catch while its scenario is
 /// pending: an NFR id ENG-15 names dropped from the benchmark suite's
 /// registry, and the benchmark job no longer gating CI.
 pub(super) fn benchmark_cases() -> Vec<Case> {
     const SUITE: &str = "tooling/benchmark/src/suite.rs";
     const CI: &str = ".github/workflows/ci.yml";
+    const SCRIPT: &str = "scripts/benchmark-gate.sh";
     const REGISTERED: &str = "the_benchmark_suite_registers_every_nfr_id_eng_15_names";
     const GATED: &str = "ci_gates_on_the_benchmark_job";
     [
         release_budget_cases(),
         calibration_cases(),
+        unsampled_cases(),
         vec![
             case(
                 "an NFR id ENG-15 names dropped from the benchmark suite",
@@ -586,9 +608,9 @@ pub(super) fn benchmark_cases() -> Vec<Case> {
             case(
                 "the benchmark job no longer running the gate",
                 GATED,
-                Injection::replace(CI, "\"$head/benchmark\" gate --base", "true --base"),
+                Injection::replace(SCRIPT, "\"$head/benchmark\" gate --base", "true --base"),
                 cargo_test("engineering", "benchmark_gate", GATED),
-                "job benchmark does not run",
+                "scripts/benchmark-gate.sh does not run",
             ),
             case(
                 "the suite's run dropped from the shards the gate job needs",

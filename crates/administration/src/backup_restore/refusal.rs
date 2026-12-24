@@ -19,7 +19,9 @@ pub enum Refusal {
     /// `writer`, whose content this node still holds: a purge is
     /// widening, so it takes effect here only once the principal takes it
     /// here (ADM-07). The tombstone is the copy's claim: nothing proves
-    /// that the principal took that purge.
+    /// that the principal took that purge. No requirement names this
+    /// cause: it is the backup restore's own choice to fail closed, so
+    /// that the record never says of content held here that it is purged.
     PurgedInTheCopy {
         writer: WriterId,
         first: Seq,
@@ -45,11 +47,15 @@ pub enum Refusal {
     QuarantinedRun { run: String, writer: WriterId },
     /// The event at `citing`, which would be reinstated, cites the one at
     /// `cited` of the copy, which this node neither holds nor would
-    /// reinstate, as its segment is refused: the record holds each event
-    /// that one of its own cites (REC-10).
+    /// reinstate, as its segment is refused. The home would not pass
+    /// [`verify`](crate::verify::verify) with it, as a backup restore has
+    /// to leave it (ADM-06): each head an event cites has to name an event
+    /// held, by its hash.
     CitesLackingEvent { citing: Address, cited: Address },
     /// `writer` shares its search index slot with `with`, and the index
-    /// holds the events of one of the two alone (REC-11).
+    /// holds the events of one of the two alone. No requirement names this
+    /// limit of the index: it is the backup restore's own choice to fail
+    /// closed, as the other writer's text would go unindexed (REC-11).
     SharedIndexSlot { writer: WriterId, with: WriterId },
 }
 

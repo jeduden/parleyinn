@@ -830,8 +830,6 @@ fn a_segment_digest_covers_its_range_version_and_hashes() {
     assert_ne!(store.segment_digest(&segments[0]).unwrap(), digest);
 }
 
-/// REC-09: once, whether its content is held inline or in the payload
-/// store.
 #[test]
 fn a_headers_digest_names_its_writer_and_range_and_covers_each_event_s_hash() {
     let dir = TempDir::new().unwrap();
@@ -872,6 +870,8 @@ fn a_headers_digest_names_its_writer_and_range_and_covers_each_event_s_hash() {
     assert!(matches!(digest(&store, 1, 2), Err(StoreError::Sqlite(_))));
 }
 
+/// REC-09: once, whether its content is held inline or in the payload
+/// store.
 #[test]
 fn an_event_is_appended_once() {
     for threshold in [DEFAULT_PAYLOAD_THRESHOLD, 1] {

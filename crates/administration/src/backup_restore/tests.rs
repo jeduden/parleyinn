@@ -315,24 +315,32 @@ pub(super) fn refused(planned: Planned) -> Vec<Refusal> {
 
 #[test]
 fn a_copy_checks_against_the_key_of_the_node_it_was_taken_of() {
-    let b = fixture("b");
+    let (a, b) = (fixture("a"), fixture("b"));
+    let copy = b.copy().store;
 
-    let report = verify_copy(&b.copy().store).unwrap();
+    let report = verify_copy(&copy).unwrap();
+    let under_another = verify(&copy, &a.node.device().public()).unwrap_err();
 
     assert_eq!((report.writers, report.events), (2, 7));
+    assert_eq!(
+        under_another.to_string(),
+        "no device seat of this node's device key holds its inception"
+    );
 }
 
 #[test]
 fn a_broken_copy_is_refused_at_its_first_failure() {
     let b = fixture("b");
     let copy = b.copy().changed(&format!(
-        "UPDATE events SET content = '{{\"text\":\"other\"}}' WHERE seq = 2 AND writer = '{}'",
+        "UPDATE events SET content = '{{\"text\":\"other\"}}' WHERE seq > 1 AND writer = '{}'",
         b.ingest.writer
     ));
 
     let e = verify_copy(&copy.store).unwrap_err();
 
     assert_eq!(e.class(), "content", "{e}");
+    let first = format!("/w/{}/2 does not open its commitment", b.ingest.writer);
+    assert!(e.to_string().ends_with(&first), "{e}");
 }
 
 #[test]
@@ -367,10 +375,33 @@ fn a_copy_whose_device_seat_holds_no_inception_is_refused() {
 
 /// The address and the text of each pin that `plan` names.
 fn named(plan: &Plan) -> Vec<(Address, &str)> {
-    plan.pins_not_restoring
-        .iter()
-        .map(|p| (Address::new(p.writer, p.seq), p.text.as_str()))
-        .collect()
+    let pins = plan.pins_not_restoring.iter();
+
+    pins.map(|p| (p.address(), p.0.text.as_str())).collect()
+}
+
+/// I2, SEC-06: whoever shows a pin of the copy says how to make its words
+/// safe.
+#[test]
+fn a_pin_of_the_copy_gives_its_words_only_as_they_were_made_safe() {
+    let (a, mut b) = (fixture("a"), fixture("b"));
+    let pin = b.pin("constraint", "never push");
+    b.act(&Act::PinEdit {
+        pin,
+        text: "never push\u{1b}[2J".to_owned(),
+    });
+
+    let plan = ready(a.plan(&b.copy()));
+
+    let [of_copy] = &plan.pins_not_restoring[..] else {
+        panic!("{:?}", plan.pins_not_restoring);
+    };
+    assert_eq!(
+        (of_copy.address(), of_copy.version(), of_copy.priority()),
+        (pin, 2, 1)
+    );
+    let words = of_copy.words(|raw| raw.escape_default().to_string());
+    assert_eq!(words, ["constraint", "never push\\u{1b}[2J"]);
 }
 
 #[test]

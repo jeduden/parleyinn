@@ -116,6 +116,25 @@ fn a_fork_refused_again_is_audited_and_counted_again_and_recorded_once() {
     assert_eq!(store.refused_forks().unwrap(), first.forks);
 }
 
+/// REC-21: what is refused whole records nothing, a second event at one
+/// seq neither.
+#[test]
+fn forks_found_are_not_recorded() {
+    let dir = TempDir::new().unwrap();
+    let (home, copy) = home_and_a_disagreeing_copy(&dir, 3, 2);
+    let store = Store::open(&home.store()).unwrap();
+
+    let forks = find(&store, &copy).unwrap();
+
+    let at: Vec<_> = forks
+        .iter()
+        .map(|f| (f.writer, f.first.get(), f.last.get()))
+        .collect();
+    assert_eq!(at, [(writer(1), 2, 3)]);
+    assert!(store.refused_forks().unwrap().is_empty());
+    assert!(find(&store, &[]).unwrap().is_empty());
+}
+
 #[test]
 fn a_fork_whose_entry_the_audit_log_refused_is_counted_for_the_caller_to_say() {
     let dir = TempDir::new().unwrap();
