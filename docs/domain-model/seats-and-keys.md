@@ -137,10 +137,11 @@ summary: >-
   a seat key's countersignature of its seat certificate, so every key that
   makes one is a composite: device keys, principal keys, token keys, recovery
   keys, confirmation keys, sandbox signers and CI keys among them, and a seat
-  key as **Seat key** says. Any other object of such a format signed with
+  key as its own entry says. Any other object of such a format signed with
   Ed25519 alone, or by a key whose declared algorithm set holds no post-quantum
-  algorithm, is **Ed25519-only**, and a node rejects it, counted and audited
-  (PRV-19).
+  algorithm, is **Ed25519-only**, and a node rejects it, counted and audited. A
+  line of the device key list without its key's ML-DSA-87 public key is
+  Ed25519-only too (PRV-19).
 - **Recovery key**: The composite key, an Ed25519 key and an ML-DSA-87 key,
   each inception and rotation commits to by one digest naming its hash, SHA-384,
   and the algorithm set, covering every public key, which signs only the
