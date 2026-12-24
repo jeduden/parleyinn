@@ -74,9 +74,20 @@ approves each path CODEOWNERS names.
 
 Phase 2, so far. The persona and test-engineer agents name their
 skills, and `docs/agents/persona-review.md` moved into the
-`persona-procedure` skill. The linter's agent schemas must declare the
-`skills:` key, which needs the stakeholder's consent. Task 4 stays open
-until their cases pass in the pull request's review.
+`persona-procedure` skill. The linter's agent schemas declare the
+`skills:` key. Task 4 stays open until their cases pass in the pull
+request's review.
+
+For phase 3:
+
+- ENG-32's scenario proves one planned run per model by a shared section
+  that one set of agents holds on two models, today
+  `docs/agents/generalist-weighing.md`. Moving the generalists' sections
+  into skills must leave one such section, or change that step first.
+- `reviewer-engineer` neither lists the `skills` key nor reads
+  `.claude/skills`. Teach it that a changed skill needs its cases, with
+  the case that fails first: a check added to a skill main's agents name,
+  and no case for it.
 
 ## Execution
 
