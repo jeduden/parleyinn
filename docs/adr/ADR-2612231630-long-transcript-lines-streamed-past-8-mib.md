@@ -25,7 +25,11 @@ payload threshold. The stakeholder chose to state 8 MiB.
 - A transcript line longer than 8 MiB is streamed to the payload store and
   never held whole.
 - While it streams one, ParleyInn may hold up to 16 MiB of the line's
-  structure and up to 32 MiB for one redaction match.
+  structure, a string of up to 6 MiB whole, and up to 32 MiB to redact a
+  longer one.
+- Every match in a longer string is found before any of the string is written.
+  So it is redacted as one held whole is, but for the extra cases of the
+  redaction scan limit below.
 - A line has no length ceiling. A ceiling would refuse the line and lose
   it, against I1.
 
@@ -34,22 +38,25 @@ payload threshold. The stakeholder chose to state 8 MiB.
 - Stream from the payload threshold: not chosen, since ordinary large
   lines would take the newer and slower path.
 - Refuse a line above a ceiling: it drops content, against I1.
+- Write a string while its matches are still searched: a match found later can
+  let a redaction rule match text before it that is written by then. In eight
+  million lines drawn to provoke it, such text stayed in seven, uncounted.
 
 ## Consequences
 
-- A line of 8 MiB or less is held whole, several times over, while it is
-  ingested.
-- In a streamed line a match is redacted however far apart it starts and
-  ends. Each pattern that can match more than 1 MiB is walked over the whole
-  string before any of it is written
-  ([ADR-2612232245](ADR-2612232245-redaction-regex-automata.md)).
-- A cut may let a pattern match what was written by then, so the string is
-  written anew. One that takes more than a few such rounds reaches the
-  redaction scan limit: only the marker stands for it, counted.
-- One difference from a shorter line is left, and only with a pattern of the
-  principal's that looks around, such as one with `\b` or `$`. A match that
-  starts only because another was cut before it, and one that ends only
-  because another was cut after it, may overlap. When one of them, or of
-  those they uncover, is longer than 1 MiB, a part of the shorter may stay,
-  more may be redacted, or a marker may name another rule. Nothing counts
-  this. In eight million lines drawn to provoke it, text stayed in seven.
+- A line of 8 MiB or less, and a string of 6 MiB or less in a longer one, is
+  held whole, several times over, while it is ingested.
+- In a longer string a match is redacted however far apart it starts and ends.
+  Each redaction rule that can match more than 1 MiB is walked over the whole
+  string ([ADR-2612232245](ADR-2612232245-redaction-regex-automata.md)); the
+  others are searched in a buffer that holds each of their matches whole.
+- Such a string is read several times: for its length, for its matches and to
+  write it. Each reading must give the same bytes, so a transcript that
+  changes meanwhile is read again (REC-07).
+- Such a string reaches the redaction scan limit where one held whole does,
+  and in three cases more: with more than 262,144 matches, the most held at a
+  time; when one redaction rule's walk reads the same text again more than
+  eight times over; and when a redaction rule cannot be walked. Only the
+  limit's marker then stands for it, counted. That drops text that is no
+  secret, as the limit already does: SEC-08 lets nothing be written before it
+  is redacted.

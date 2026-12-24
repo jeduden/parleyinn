@@ -78,8 +78,10 @@ s).
 ParleyInn MUST enforce input limits: hook stdin ≤ 1 MiB, JSON nesting depth ≤
 64, and a transcript line longer than 8 MiB MUST be streamed to the payload
 store rather than kept whole in memory. While it streams one, ParleyInn MAY hold
-up to 16 MiB of the line's structure and up to 32 MiB for one redaction match. A
-transcript line has no length ceiling, because refusing it would lose it (I1).
+up to 16 MiB of the line's structure, a string of up to 6 MiB whole, and up to
+32 MiB to redact a longer one; one that would need more reaches the redaction
+scan limit (SEC-08). A transcript line has no length ceiling, because refusing
+it would lose it (I1).
 [ADR-2612231630](../adr/ADR-2612231630-long-transcript-lines-streamed-past-8-mib.md)
 records this decision.
 
