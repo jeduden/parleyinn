@@ -153,6 +153,19 @@ fn a_check_has_a_temporary_folder_of_its_own() {
 }
 
 #[test]
+fn a_check_in_a_checkout_with_an_earlier_build_is_not_stored() {
+    let world = World::new();
+    listed(&world, BOTH);
+    fs::create_dir(world.checkout().join("target")).unwrap();
+    world.write("target/built", "b");
+
+    let report = restricted(&world, BOTH);
+
+    assert_eq!(report.status, Some(0), "{report:?}");
+    assert_eq!(report.reasons(), ["earlier-build"]);
+}
+
+#[test]
 fn a_process_left_behind_is_stopped_and_not_stored() {
     let world = World::new();
     // An input list that can start `sleep`.
