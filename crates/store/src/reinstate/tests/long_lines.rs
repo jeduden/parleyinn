@@ -108,6 +108,7 @@ fn a_streamed_line_is_purged_once_reinstated_and_stays_purged_in_a_copy() {
         let event = event.unwrap();
         assert_eq!(event.link, copy.log(writer(1)).unwrap()[0].link);
         assert_eq!((event.content, event.payload), (None, None));
+        assert!(event.commitment_key.is_none(), "its hash is keyed by it");
         assert_eq!(payload_files(store), []);
         assert!(store.search_index_is_derived(&|| true).unwrap());
     }

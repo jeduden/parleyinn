@@ -3,10 +3,11 @@
 //!
 //! It runs `version`, `ingest`, `mcp`, `verify`, `hook`,
 //! `status`, `doctor`, `purge`, `quarantine`, `landmark list`, the first cut
-//! of `result-receipt`, `backup create` and the principal acts
-//! `counter ack`, `configuration accept` and `risk-acceptance`. Every other
-//! command in the SRS's §9.5 is a pending scenario under features/, and
-//! lands with the plan that makes its scenario pass.
+//! of `result-receipt`, `backup create`, the first cut of `backup restore`
+//! and the principal acts `counter ack`, `configuration accept` and
+//! `risk-acceptance`. Every other command in the SRS's §9.5 is a pending
+//! scenario under features/, and lands with the plan that makes its
+//! scenario pass.
 
 // A lint the core's code would quiet says so with an expectation and a
 // reason, which fails once nothing trips it; a bare allow does not
@@ -86,6 +87,7 @@ const USAGE: &str = "usage: parinn <command> [flags]
 
 commands:
   backup create DIR [--json]             copy the home's store and audit log, with none of its keys, into the new directory DIR
+  backup restore DIR [--yes] [--json]    show what a backup restore from DIR would reinstate, and make it on --yes (widening)
   configuration accept [--json]          accept the configuration (widening)
   counter ack [--json]                   acknowledge the counters (neutral)
   install [--scope user] [--yes]         register the hooks and the MCP server, showing the diff first
@@ -892,6 +894,7 @@ pub(crate) fn invalid_layers(command: &str, loaded: &Loaded, stderr: &mut dyn Wr
 mod act;
 mod audit_outbox;
 mod backup;
+mod backup_restore;
 mod capture;
 mod event;
 pub mod forks;

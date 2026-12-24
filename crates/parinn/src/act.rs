@@ -90,7 +90,7 @@ impl Taking {
     }
 
     /// Checks that the gate permits `act`: audits and reports the refusal
-    /// when it does not.
+    /// when it does not, and when what it decides from cannot be read.
     pub(crate) fn permit(
         &self,
         ctx: &Context,
@@ -98,10 +98,29 @@ impl Taking {
         act: &Act,
         stderr: &mut dyn Write,
     ) -> Result<(), u8> {
+        const UNREAD: &str = "refused: the open residual risks could not be read";
         let gate = self
             .gate(ctx, act)
-            .map_err(|e| failed(operation, &e, stderr))?;
+            .map_err(|e| refused(ctx, operation, UNREAD, &e, stderr))?;
         permit(act, &gate).map_err(|refusal| refuse(ctx, operation, &refusal, stderr))
+    }
+
+    /// [`Self::permit`] by the acts and settings of now, for an act that took
+    /// long to get ready: meanwhile another process may have withdrawn the
+    /// risk acceptance, or changed the settings (OWN-22).
+    pub(crate) fn permit_again(
+        &mut self,
+        ctx: &Context,
+        operation: &'static str,
+        act: &Act,
+        stderr: &mut dyn Write,
+    ) -> Result<(), u8> {
+        const UNREAD: &str = "refused: the recorded principal acts could not be read";
+        self.acts = act::acts(&self.store, &self.node)
+            .map_err(|e| refused(ctx, operation, UNREAD, &e.to_string(), stderr))?;
+        self.settings = in_force(ctx, &self.home, &self.acts);
+
+        self.permit(ctx, operation, act, stderr)
     }
 
     /// Takes `act` if the gate permits it, as [`Self::record`] does, or
@@ -132,12 +151,25 @@ impl Taking {
         let owed = [audit_outbox::owing(operation, act)];
         let address = act::record(&mut self.store, &self.node, act, &owed, &mut OsEntropy)
             .map_err(|e| failed(operation, &e, stderr))?;
+        self.settle(ctx, operation, address, stderr);
+
+        Ok(address)
+    }
+
+    /// Writes what is owed to the audit log once the act at `address` is
+    /// recorded with its entry: what [`Self::record`] does for each act but
+    /// one recorded in a transaction of its own (OPS-07).
+    pub(crate) fn settle(
+        &mut self,
+        ctx: &Context,
+        operation: &'static str,
+        address: Address,
+        stderr: &mut dyn Write,
+    ) {
         if let Err(e) = audit_outbox::settle(ctx, &mut self.store) {
             failed(operation, &unnoted(address, e), stderr);
             self.unnoted = true;
         }
-
-        Ok(address)
     }
 
     /// Fails when the audit log took no note of an act taken here. Every

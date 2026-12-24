@@ -45,6 +45,36 @@ fn a_record_that_does_not_read_gives_no_block_and_is_audited_and_counted() {
     assert_eq!(entries[0].detail, "node not found");
 }
 
+/// I6: a run seat whose certificate hides its seat kind is not skipped.
+/// Each hook that restores gives no block and counts the failure.
+#[test]
+fn a_run_seat_whose_certificate_does_not_read_gives_no_block_and_is_audited() {
+    let dir = testkit::TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    home.create().unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    let mut entropy = key::random::OsEntropy;
+    let node = Node::open(&home, &mut store, &mut entropy).unwrap();
+    let run = node
+        .certify_ingest_seat(&home, &mut store, &mut entropy)
+        .unwrap();
+    drop(store);
+    let conn = rusqlite::Connection::open(home.store()).unwrap();
+    let sql = "UPDATE seats SET certificate = '{' WHERE writer = ?1";
+    assert_eq!(conn.execute(sql, [run.writer.to_string()]).unwrap(), 1);
+    drop(conn);
+    let store = Store::open(&home.store()).unwrap();
+    assert!(has_history(&store, &node).is_err());
+
+    for at in [At::Compaction, At::Start, At::Prompt] {
+        assert_eq!(of(&home, &sources(dir.path()), at, 7), "", "{at:?}");
+    }
+
+    let entries = Log::new(home.audit()).entries().unwrap();
+    let counters: Vec<_> = entries.iter().map(|e| e.counter.as_deref()).collect();
+    assert_eq!(counters, [Some("restore_failed"); 3]);
+}
+
 /// SEC-12, I6: a quarantine of a replaced device seat may exclude a pin
 /// version, so no block is built without reading it.
 #[test]
@@ -422,6 +452,9 @@ fn only_a_run_seat_of_the_personal_room_is_history_and_only_once_it_holds_an_eve
     };
 
     // The device seat holds events, and the run seat none yet.
+    let first = |writer| store.event(Address::new(writer, Seq::FIRST)).unwrap();
+    assert!(first(node.device_writer()).is_some());
+    assert!(first(run.writer).is_none());
     assert!(!has_history(&store, &node).unwrap());
     store.append(elsewhere.writer, &[event(1)]).unwrap();
     assert!(!has_history(&store, &node).unwrap());

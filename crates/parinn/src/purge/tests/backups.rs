@@ -38,6 +38,59 @@ fn a_purge_lists_every_backup_it_could_not_erase() {
     );
 }
 
+/// SEC-31: the copy of another node's home is a backup as well, which
+/// only the entry of the backup restore names here.
+#[test]
+fn a_purge_lists_the_copy_a_backup_restore_started_from() {
+    let (p, _) = with_a_run();
+    let one = backed_up(&p, "one");
+    let copy = "/mnt/the laptop's";
+    p.with_context(&DEV, |ctx| {
+        let started = Occurrence::BackupRestoreStarted { copy };
+        ctx.audit(&started).unwrap();
+    });
+
+    let (code, out, err) = p.invoke(&PURGE, &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(
+        out.ends_with(&format!(
+            "\nbackups this purge did not erase, which may still hold the purged content:\n  {one}\n  {copy}\n"
+        )),
+        "{out}"
+    );
+}
+
+/// SEC-06: a copy another node made may lie at any path, so what would
+/// reorder or hide text is shown by its code point, in JSON as an escape.
+#[test]
+fn a_purge_lists_a_path_with_nothing_a_terminal_would_act_on() {
+    let copy = "/mnt/\u{202e}yxal\u{e0041}";
+    let with_copy = || {
+        let (p, _) = with_a_run();
+        p.with_context(&DEV, |ctx| {
+            let started = Occurrence::BackupRestoreStarted { copy };
+            ctx.audit(&started).unwrap();
+        });
+        p
+    };
+
+    let (p, mut warned) = (with_copy(), Vec::new());
+    p.with_context(&DEV, |ctx| crate::purge::backups::warn(ctx, &mut warned));
+    let (_, text, _) = p.invoke(&PURGE, &DEV);
+    let (_, as_json, _) = with_copy().invoke(&[&PURGE[..], &["--json"]].concat(), &DEV);
+
+    for text in [text, String::from_utf8(warned).unwrap()] {
+        assert!(
+            text.ends_with(":\n  /mnt/<U+202E>yxal<U+E0041>\n"),
+            "{text}"
+        );
+    }
+    assert!(as_json.is_ascii(), "{as_json}");
+    let got: Value = serde_json::from_str(&as_json).unwrap();
+    assert_eq!(got["backups"], json!([copy]));
+}
+
 #[test]
 fn a_purge_gives_the_backups_in_json_and_an_empty_list_when_there_are_none() {
     let (p, _) = with_a_run();
@@ -85,6 +138,10 @@ fn started(destination: &str) -> Entry {
     entry(Occurrence::BackupStarted { destination })
 }
 
+fn restore_started(copy: &str) -> Entry {
+    entry(Occurrence::BackupRestoreStarted { copy })
+}
+
 fn removed(destination: &str) -> Entry {
     entry(Occurrence::BackupRemoved { destination })
 }
@@ -101,6 +158,24 @@ fn a_failed_backup_that_was_removed_is_not_listed_but_any_other_there_is() {
     let again = [started("/a"), removed("/a"), started("/b"), started("/a")];
     assert_eq!(left(&again), ["/b", "/a"]);
     assert_eq!(left(&[started("/a"), started("/a")]), ["/a"]);
+}
+
+/// A backup is written only into a directory it made, so the one that
+/// failed and was removed was never the copy a backup restore read.
+#[test]
+fn a_removal_leaves_the_copy_a_backup_restore_started_from_listed() {
+    let none_to_undo = [restore_started("/a"), removed("/a")];
+    assert_eq!(left(&none_to_undo), ["/a"]);
+
+    // The copy was moved away before a backup there failed.
+    let moved = [restore_started("/a"), started("/a"), removed("/a")];
+    assert_eq!(left(&moved), ["/a"]);
+
+    // The latest start at /a is the backup restore's.
+    let latest = [started("/a"), started("/b"), restore_started("/a")];
+    let undone = [&latest[..], &[removed("/a")]].concat();
+    assert_eq!(left(&latest), ["/a", "/b"]);
+    assert_eq!(left(&undone), ["/b", "/a"]);
 }
 
 #[test]
