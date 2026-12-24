@@ -63,6 +63,9 @@ pub enum Note {
     /// or assigned: the store failed, which is no missing label (RCL-08,
     /// I6). The cause is kept for the log.
     LabelsFailed { tool: &'static str, cause: String },
+    /// The call was refused because the record could not be read (I6).
+    /// The cause is kept for the log.
+    RecordUnread { tool: &'static str, cause: String },
     /// A pin candidate was refused for the reason given (PIN-02, I6).
     PinCandidateRefused(&'static str),
     /// A pin candidate's event could not be appended (PIN-02, I6).

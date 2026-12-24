@@ -202,6 +202,48 @@ fn an_unreadable_record_refuses_in_fixed_text() {
     assert_eq!(refusal(&result), NO_INDEX);
 }
 
+/// I6: a count left out would read as none, so what could not be read is
+/// answered, and noted with its cause. Each break below fails a read that
+/// comes before the one the last failed.
+#[test]
+fn counts_of_a_record_that_cannot_be_read_are_a_noted_failure() {
+    let f = fixture_of(&lines(2, 5));
+    let line = Address::new(f.ingested.writer, Seq::FIRST);
+    let unparsed = "UPDATE events SET provenance = 'harness_text', \
+                    content = 'not json compact_boundary' WHERE kind = 'unparsed_line'";
+    let no_runs = "ALTER TABLE ingested_runs RENAME TO moved";
+    let no_seat = "UPDATE seats SET certificate = '{' WHERE writer IN \
+                   (SELECT writer FROM events WHERE kind = 'unparsed_line')";
+    let mut server = f.server();
+    for (broken, why) in [
+        (no_seat, "the store is corrupt: seat certificate".to_owned()),
+        (
+            no_runs,
+            "the store: no such table: ingested_runs".to_owned(),
+        ),
+        (
+            unparsed,
+            format!("the stored event {line} is corrupt: content: "),
+        ),
+    ] {
+        f.sql(broken);
+
+        let result = tool(&mut server, "stat_list", json!({}));
+
+        assert_eq!(
+            refusal(&result),
+            "the record cannot be read: run parinn verify"
+        );
+        match server.take_notes().as_slice() {
+            [Note::RecordUnread { tool, cause }] => {
+                assert_eq!(*tool, "stat_list");
+                assert!(cause.starts_with(&why), "{cause}");
+            }
+            notes => panic!("{notes:?}"),
+        }
+    }
+}
+
 /// Expands a range the label `A1` names, on a `server` whose labels fail,
 /// and returns why, as noted for the log.
 fn labels_failed(server: &mut Server) -> String {

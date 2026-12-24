@@ -3,7 +3,8 @@
 //! RCL-04, RCL-05, RCL-07, SEC-08, I6): the writer that appends each
 //! recall event with its arguments redacted, and the audit entries for a
 //! call cut at its cap, one whose scope extends past its run, one
-//! refused for its scope or a gap, and one that went unrecorded.
+//! refused for its scope, a gap, or what could not be read, and one
+//! that went unrecorded.
 
 use std::io::Write;
 
@@ -127,6 +128,15 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
                     counter: Counter::RecallRefused,
                     operation: tool,
                     detail: "a recall call was refused: the writer labels could not be read or assigned",
+                }
+            }
+            mcp::Note::RecordUnread { tool, cause } => {
+                tracing::warn!(tool = *tool, cause = cause.as_str(), "record not read");
+                Occurrence::Degraded {
+                    kind: Kind::Failed,
+                    counter: Counter::RecallRefused,
+                    operation: tool,
+                    detail: "a recall call was refused: the record could not be read",
                 }
             }
             mcp::Note::PinCandidateRefused(detail) => Occurrence::Degraded {
