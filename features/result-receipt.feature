@@ -11,7 +11,6 @@ Feature: Engineering quality: result receipts (ENG)
   Scenario: the editing node signs a result receipt of the own checks it recorded for a commit
     Given an isolated ParleyInn home on an ephemeral node with a token key and its token certificate
     And a repository whose default branch lists the checks "fmt" and "unit" and the device key that certified the token key
-    And each line of that device key list is one device key and carries its public keys, each naming its algorithm
     And the entry of "fmt" declares what ENG-42 asks for reuse
     And an earlier passing own check of "fmt" whose tool result holds the digest of its input list
     When the agent runs "parinn result-receipt plan" on a commit
@@ -28,6 +27,7 @@ Feature: Engineering quality: result receipts (ENG)
     And the agent runs "parinn result-receipt make" on that commit again
     Then every result of the new result receipt is unbound and signed as "claim", named on stderr by its check's name with why, never its command, for the check to be run again, and counted and audited under "result_receipt_unbound"
     And neither command opened a socket or started a program
+    And the default branch's device key list, under ".github/", holds one device key to a line, never one key per node, with its public keys, each naming its algorithm
 
   @ENG-43 @P1 @pending
   Scenario: the GitHub action is a stable interface that runs nothing the pull request supplies
@@ -42,7 +42,7 @@ Feature: Engineering quality: result receipts (ENG)
   @ENG-44 @P1 @pending
   Scenario Outline: a result receipt is checked with no network, and each failing line is a refusal or a gap
     Given a result receipt signed for a pull request's head by a key the default branch lists
-    When the receipt is changed so that <change>
+    When the receipt, or what it is checked against, is changed so that <change>
     And "parinn result-receipt check" runs on it with no network, no agent and no model credential
     Then it reports <outcome>, counted and named with its reason
     And the check opened no socket and started no program
@@ -53,8 +53,11 @@ Feature: Engineering quality: result receipts (ENG)
       | one signed byte differs                                      | a refusal                               |
       | its domain tag is a principal act's                          | a refusal                               |
       | its signing key is not on the default branch's list          | a refusal                               |
+      | it is signed with Ed25519 alone                              | a refusal                               |
+      | its key's line of the device key list has no ML-DSA-87 key   | a refusal                               |
       | a token key signs, certified by a listed device key          | an accepted receipt                     |
       | a token key signs, its certificate signed by an unlisted key | a refusal                               |
+      | a token key signs, its certificate signed with Ed25519 alone | a refusal                               |
       | its executable digest is not one the default branch locks    | a refusal                               |
       | its list of checks is not the default branch's               | a refusal                               |
       | its commit is not the head under check                       | a refusal                               |

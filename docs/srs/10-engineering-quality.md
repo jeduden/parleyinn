@@ -393,8 +393,8 @@ pin or other receipt carries, and MUST be signed by the node's device key or, on
 an ephemeral node, by the token key its access token carries, with its token
 certificate in the receipt (SEC-10).
 The default branch MUST list the device keys that may sign result receipts, never
-one per node, one line each with its public keys (PRV-19), in the **device key
-list** under `.github/`, whose changes its code owner approves (ENG-21).
+one key per node, in the device key list under `.github/`, a path whose changes
+its code owner approves (ENG-21), one key to a line with its public keys (PRV-19).
 Neither command MAY open a socket or start a program (I4, ENG-16).
 
 ### ENG-43
@@ -426,9 +426,10 @@ Its release MUST be signed, with provenance, like the `parinn` executable's
 `parinn result-receipt check` MUST check a result receipt with no network, no
 agent and no model credential, and no model MAY read the receipt.
 It MUST accept a result receipt only when it parses under a strict schema within
-its size caps, opens with the result receipt's domain tag, and verifies under a
+its size caps, opens with the result receipt's domain tag, verifies under a
 device key the default branch lists, directly or through a token certificate
-that key signed (ENG-42).
+that key signed (ENG-42), and none of the receipt, that certificate and that
+key's line of the device key list is Ed25519-only (PRV-19).
 It MUST also hold that the executable digest the receipt names is one the
 default branch locks, that its list of checks and reviewer definitions are the
 default branch's, that its commit is the head under check and its tree that
