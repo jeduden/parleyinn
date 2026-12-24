@@ -112,7 +112,8 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// As [`purge`](Self::purge); nothing is owed when nothing is erased.
+    /// As [`purge`](Self::purge); nothing is owed when no act is
+    /// appended.
     pub fn purge_owing(
         &mut self,
         device: WriterId,
