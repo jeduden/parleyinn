@@ -126,6 +126,16 @@ fn mixed(dir: &TempDir) -> Store {
     copy_of(dir, &source, "copy")
 }
 
+/// A copy, in `dir`, of a store whose writer 1 holds `texts`, each under
+/// the commitment key of its seq.
+fn copy_with(dir: &TempDir, name: &str, texts: &[&str]) -> Store {
+    let mut source = open(dir, &format!("{name} source"));
+    let lines: Vec<NewEvent> = texts.iter().zip(1..).map(|(t, n)| line(t, n)).collect();
+    source.append(writer(1), &lines).unwrap();
+
+    copy_of(dir, &source, name)
+}
+
 /// The range of `writer` from `first` to `last`.
 fn range(writer: WriterId, first: u64, last: u64) -> Reinstate {
     Reinstate {
@@ -344,7 +354,7 @@ fn closed_segments(store: &Store, writer: WriterId) -> Vec<(u64, u64)> {
 #[test]
 fn a_writer_held_in_part_is_extended_and_its_open_segment_closed() {
     let dir = TempDir::new().unwrap();
-    let copy = refused::copy_with(&dir, "copy", &["one", "two", &long("three")]);
+    let copy = copy_with(&dir, "copy", &["one", "two", &long("three")]);
     let mut home = home(&dir);
     home.append_open(writer(1), &[line("one", 1)]).unwrap();
     let taken = Reinstated {
@@ -375,7 +385,7 @@ fn a_range_of_several_chunks_is_reinstated_whole() {
     let dir = TempDir::new().unwrap();
     let texts: Vec<String> = (1..=250).map(|n| format!("text {n}")).collect();
     let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-    let copy = refused::copy_with(&dir, "copy", &texts);
+    let copy = copy_with(&dir, "copy", &texts);
     let mut home = home(&dir);
     assert!(texts.len() > 2 * CHUNK as usize);
 
@@ -478,7 +488,7 @@ fn this_store_s_own_threshold_decides_where_content_lives() {
     let what = |s: Stored| (s.link, s.content, s.commitment_key, s.transcript_timestamp);
     for (threshold, payloads) in [(1 << 20, 0), (0, 2)] {
         let dir = TempDir::new().unwrap();
-        let copy = refused::copy_with(&dir, "copy", &["one", &long("two")]);
+        let copy = copy_with(&dir, "copy", &["one", &long("two")]);
         assert_eq!(payload_files(&copy).len(), 1);
         let mut home = home(&dir).with_payload_threshold(threshold);
 

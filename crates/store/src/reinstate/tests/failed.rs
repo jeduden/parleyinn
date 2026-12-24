@@ -1,7 +1,6 @@
 //! A backup restore that fails part way leaves the store as it was, its
 //! payload files included.
 
-use super::refused::copy_with;
 use super::*;
 
 /// What a check says it found, in an error of its caller's own.
@@ -121,6 +120,24 @@ fn a_payload_that_cannot_be_written_leaves_nothing_of_any() {
             assert_eq!(whole(&home), before, "{op} {nth}");
         }
     }
+}
+
+#[test]
+fn a_payload_the_copy_lacks_leaves_nothing() {
+    let dir = TempDir::new().unwrap();
+    let (copy, taken) = two_payloads(&dir);
+    let lacking = name(&CommitmentKey::from_bytes([3; 32]));
+    fs::remove_file(dir.path().join("copy/payloads").join(lacking)).unwrap();
+    let mut home = home(&dir);
+    let before = whole(&home);
+
+    let err = home
+        .reinstate(&copy, &taken, device(), &[], fine)
+        .unwrap_err();
+
+    let third = Address::new(writer(1), seq(3));
+    assert!(matches!(err, StoreError::Payload { address, .. } if address == third));
+    assert_eq!(whole(&home), before);
 }
 
 #[test]

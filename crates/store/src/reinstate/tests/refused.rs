@@ -20,16 +20,6 @@ fn refused(home: &mut Store, copy: &Store, ranges: Vec<Reinstate>) -> StoreError
     err
 }
 
-/// A copy, in `dir`, of a store whose writer 1 holds `texts`, each under
-/// the commitment key of its seq.
-pub(super) fn copy_with(dir: &TempDir, name: &str, texts: &[&str]) -> Store {
-    let mut source = open(dir, &format!("{name} source"));
-    let lines: Vec<NewEvent> = texts.iter().zip(1..).map(|(t, n)| line(t, n)).collect();
-    source.append(writer(1), &lines).unwrap();
-
-    copy_of(dir, &source, name)
-}
-
 /// A home that holds `texts` of writer 1, reinstated from a copy.
 fn home_with(dir: &TempDir, texts: &[&str]) -> Store {
     let held = copy_with(dir, "held", texts);

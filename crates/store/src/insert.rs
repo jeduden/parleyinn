@@ -8,7 +8,7 @@ use rusqlite::{Connection, Statement, params};
 
 use crate::{NewEvent, PayloadReference, StoreError, sql};
 
-/// Where a new event's content goes.
+/// Where an event's content goes.
 pub(crate) enum Body {
     /// Inline in its row: its canonical encoding.
     Inline(String),
@@ -26,8 +26,8 @@ const EVENT: &str =
 const HEAD: &str = "INSERT INTO event_heads (writer, seq, other_writer, other_seq, other_hash)
      VALUES (?1, ?2, ?3, ?4, ?5)";
 
-/// The statements an append transaction inserts its events with,
-/// prepared once for all of them.
+/// The statements a transaction inserts its events with, prepared once
+/// for all of them.
 pub(crate) struct Inserts<'t> {
     event: Statement<'t>,
     head: Statement<'t>,

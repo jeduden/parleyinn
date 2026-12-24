@@ -280,12 +280,10 @@ impl fmt::Display for StoreError {
                 f,
                 "the copy's event {address} does not follow the newest event this store holds of its writer"
             ),
-            Self::NotInCopy { address } => {
-                write!(
-                    f,
-                    "the copy holds no event {address} in a supported segment"
-                )
-            }
+            Self::NotInCopy { address } => write!(
+                f,
+                "the copy holds no event {address} in a supported segment"
+            ),
             Self::PayloadHeld { address } => write!(
                 f,
                 "the payload of the copy's event {address} has the name of one this store already holds"
