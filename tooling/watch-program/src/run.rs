@@ -149,10 +149,11 @@ pub fn members(proc: &Path, group: u32) -> io::Result<Vec<u32>> {
             continue;
         };
         // A process that ended since the folder was listed has no file.
-        let Ok(stat) = fs::read_to_string(proc.join(&name).join("stat")) else {
+        let Ok(stat) = fs::read(proc.join(&name).join("stat")) else {
             continue;
         };
-        if running_in(&stat, group) {
+        // It holds the program's name, which need not be text.
+        if running_in(&String::from_utf8_lossy(&stat), group) {
             found.push(pid);
         }
     }
@@ -222,9 +223,12 @@ fn wait_on_group(
             break status;
         }
         if now > timeout {
-            (group.kill)(group.id)?;
+            // The leader is stopped even when its group could not be.
+            let killed = (group.kill)(group.id);
+            let status = child.stop();
+            killed?;
             return Ok(Ended {
-                status: child.stop()?,
+                status: status?,
                 stopped: Some(Reason::TimedOut),
             });
         }

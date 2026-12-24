@@ -121,11 +121,12 @@ fn a_real_process_is_waited_for_to_its_end() {
 #[test]
 fn a_process_counts_for_its_group_until_it_ends() {
     let dir = testkit::TempDir::new().unwrap();
-    let stats = [
-        ("1", "1 (a) b) S 0 7 7"),
-        ("2", "2 (z) Z 0 7 7"),
-        ("3", "3 (o) R 0 8 8"),
-        ("4", "torn"),
+    let stats: [(&str, &[u8]); 5] = [
+        ("1", b"1 (a) b) S 0 7 7"),
+        ("2", b"2 (z) Z 0 7 7"),
+        ("3", b"3 (o) R 0 8 8"),
+        ("4", b"torn"),
+        ("6", b"6 (\xff) S 0 7 7"),
     ];
     for (pid, stat) in stats {
         std::fs::create_dir(dir.path().join(pid)).unwrap();
@@ -135,7 +136,9 @@ fn a_process_counts_for_its_group_until_it_ends() {
     std::fs::create_dir(dir.path().join("5")).unwrap();
     std::fs::create_dir(dir.path().join("self")).unwrap();
 
-    assert_eq!(members(dir.path(), 7).unwrap(), [1]);
+    let mut found = members(dir.path(), 7).unwrap();
+    found.sort_unstable();
+    assert_eq!(found, [1, 6], "a name need not be text");
     assert!(members(&dir.path().join("none"), 7).is_err());
 }
 
@@ -193,7 +196,7 @@ fn a_group_that_cannot_be_killed_or_read_is_an_error() {
 
     let (slow, stopped) = waited(100, dir.path(), cannot);
     assert_eq!(slow.err().unwrap().to_string(), "no kill");
-    assert!(!stopped);
+    assert!(stopped, "the leader is stopped all the same");
     assert!(waited(1, &dir.path().join("none"), cannot).0.is_err());
     a_lingering_group(dir.path());
     let left = waited(1, dir.path(), cannot).0;

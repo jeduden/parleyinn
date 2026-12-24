@@ -108,24 +108,43 @@ fn a_check_has_a_temporary_folder_of_its_own() {
 #[test]
 fn a_process_left_behind_is_stopped_and_not_stored() {
     let world = World::new();
-    let script = "sleep 60 >/dev/null 2>&1 & echo $! > data/pid; exit 0";
     // An input list that can start `sleep`.
     listed(&world, "sleep 0");
 
-    let report = restricted(&world, script);
+    leaves_behind(&world, "sleep 60");
+}
+
+#[test]
+fn a_process_left_behind_whose_name_is_not_text_is_stopped_too() {
+    let world = World::new();
+    // The kernel names a process after its program's file.
+    let copy = |name| {
+        format!("s=\"$TMPDIR/$(printf '{name}')\"; cp \"$(command -v sleep)\" \"$s\"; \"$s\"")
+    };
+    listed(&world, &format!("{} 0", copy("s")));
+
+    leaves_behind(&world, &format!("{} 60", copy("\\377")));
+}
+
+/// Runs `start` restricted, in the background of a check that ends
+/// before it, and asserts that it is stopped and no pass is stored.
+fn leaves_behind(world: &World, start: &str) {
+    let script = format!("{start} >/dev/null 2>&1 & echo $! > data/pid; exit 0");
+
+    let report = restricted(world, &script);
 
     assert_eq!(report.status, Some(0), "{report:?}");
     assert_eq!(report.reasons(), ["process-left-behind"]);
     let pid = fs::read_to_string(world.checkout().join("data/pid")).unwrap();
-    assert!(ended(pid.trim()), "sleep {pid} still runs");
+    assert!(ended(pid.trim()), "{pid} still runs");
 }
 
 /// Whether the process `pid` ends within a few seconds: the kill that
 /// stopped it is not waited for.
 fn ended(pid: &str) -> bool {
     (0..300).any(|_| {
-        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-        let gone = stat.is_empty() || stat.contains(") Z ");
+        let stat = fs::read(format!("/proc/{pid}/stat")).unwrap_or_default();
+        let gone = stat.is_empty() || String::from_utf8_lossy(&stat).contains(") Z ");
         if !gone {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
