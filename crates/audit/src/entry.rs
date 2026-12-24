@@ -11,7 +11,8 @@ use serde_json::{Map, Value, json};
 use crate::AuditError;
 
 /// The fields of an entry, the hash included; `counter` only on an
-/// entry that feeds one, `act` only on one that notes a principal act.
+/// entry that feeds one, `act` only on one that notes a principal act or
+/// a purge.
 const FIELDS: [&str; 9] = [
     "act",
     "counter",
@@ -837,11 +838,13 @@ impl Entry {
             Some(a) => Some(act_of(a.as_str()?)?),
         };
         let number = object.get("entry")?.as_u64().filter(|n| *n > 0)?;
+        let kind = text("kind")?;
+        let names_an_act = act.is_none() || [PRINCIPAL_ACT, PURGE].contains(&kind.as_str());
 
-        fields.then_some(Self {
+        (fields && names_an_act).then_some(Self {
             number,
             time: object.get("time")?.as_u64()?,
-            kind: text("kind")?,
+            kind,
             counter,
             act,
             operation: text("operation")?,
