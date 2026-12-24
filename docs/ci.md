@@ -134,13 +134,13 @@ is short, because a finding found late costs a whole round.
   gate's error in its summary: each agent that did not run and why, and
   for one the cap kept from starting what the reviews cost, the cap and
   this reset.
-- A stakeholder's comment on a head the agents already reviewed costs nothing:
-  its review reuses the newest review outcome of that head and dispatch in
-  `review-reports`, as raised, if it left no gap and no full round is due
-  (ENG-47). It runs no agent, states the deterministic findings again, the
-  consent among them, and applies the rulings. Its job summary says which run it
-  reused, or why its agents ran. No agent is told what a comment says. A comment
-  made while a review runs waits for it; the newest one's review runs.
+- A stakeholder's comment on a head the agents already reviewed runs none of
+  them again: its review reuses the newest review outcome of that head and
+  dispatch in `review-reports`, as raised, if it left no gap and no full round
+  is due (ENG-47). It states the deterministic findings again, the consent among
+  them, and applies the rulings. Its job summary says which run it reused, or
+  why its agents ran. No agent is told what a comment says. A comment made while
+  a review runs waits for it; of several, the newest one's review runs.
 - `ruling: <handle> accepted|rejected — <reason>`, a code owner's unedited
   comment, settles the finding whose handle the posted review shows in brackets
   (ENG-37): `accepted` lets it stand, `rejected` says it is wrong. The finding
