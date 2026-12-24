@@ -365,3 +365,34 @@ fn pins_over_the_budget_are_omitted_whole_named_by_id_counted_and_audited() {
     );
     assert!(audited.contains("UserPromptSubmit injection"), "{audited}");
 }
+
+#[test]
+fn a_block_its_pins_keep_over_the_restore_block_limit_is_kept_whole_audited_and_counted() {
+    let home = TempDir::new().unwrap();
+    let text = format!("Long: {}", "keep the module small. ".repeat(20));
+    pinned(home.path(), "constraint", &text);
+    let restored = |limit: u64| {
+        configure(
+            home.path(),
+            &format!("[restore_block]\nmax_model_tokens = {limit}\n"),
+        );
+        context(&session_start(home.path(), "compact"))
+    };
+
+    let within = restored(2_000);
+    let audited = audit_log(home.path());
+    assert!(!audited.contains("restore_over_limit"), "{audited}");
+
+    // A block of exactly the limit is not over it.
+    assert_eq!(restored(estimate(&within)), within);
+    let audited = audit_log(home.path());
+    assert!(!audited.contains("restore_over_limit"), "{audited}");
+
+    let over = restored(estimate(&within) - 1);
+    assert_eq!(over, within);
+    let audited = audit_log(home.path());
+    assert!(
+        audited.contains("restore block over its total limit restore_over_limit"),
+        "{audited}"
+    );
+}
