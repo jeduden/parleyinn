@@ -103,20 +103,7 @@ pub(super) fn summary(counts: &Counts, named: &Named, closings: &[String]) -> St
         );
     }
     s.push_str(&counts.ignored);
-    if counts.dropped_off_form > 0 {
-        let _ = write!(
-            s,
-            " Read off its form, as the dropped line it states: {} of the generalists' answers.",
-            counted(counts.dropped_off_form, "line")
-        );
-    }
-    if counts.restated > 0 {
-        let _ = write!(
-            s,
-            " Written again in form when asked once more: {} of the generalists' answers.",
-            counted(counts.restated, "line")
-        );
-    }
+    s.push_str(&mended(counts));
     for (label, names) in [
         ("Did not run", named.silent),
         ("Read part of their diff", named.partial),
@@ -141,6 +128,30 @@ pub(super) fn summary(counts: &Counts, named: &Named, closings: &[String]) -> St
     }
 
     s
+}
+
+/// What the summary says of the generalists' lines read as the dropped
+/// line they state and of those written again in form; empty for none.
+fn mended(counts: &Counts) -> String {
+    [
+        (
+            "Read off its form, as the dropped line it states",
+            counts.dropped_off_form,
+        ),
+        (
+            "Written again in form when asked once more",
+            counts.restated,
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, n)| *n > 0)
+    .map(|(what, n)| {
+        format!(
+            " {what}: {} of the generalists' answers.",
+            counted(n, "line")
+        )
+    })
+    .collect()
 }
 
 /// `n` `word`s, said: `1 line`, `2 lines`.

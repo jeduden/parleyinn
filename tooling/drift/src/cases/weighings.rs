@@ -203,8 +203,8 @@ fn restated_cases() -> Vec<Case> {
             "ENG-41",
             Injection::replace(
                 "tooling/review-run/src/restate.rs",
-                "    held.charge(cost, &|spent| keep_spend(r, spent));",
-                "    held.charge(0.0, &|spent| keep_spend(r, spent));",
+                "    let cost = billed(&log, held.held());",
+                "    let cost = 0.0 * billed(&log, held.held());",
             ),
             restated(),
             "the question is not counted in it",

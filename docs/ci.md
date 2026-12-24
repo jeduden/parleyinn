@@ -128,14 +128,13 @@ is short, because a finding found late costs a whole round.
   it read its whole diff, each unread range a `partial:` gap. A run
   that ended on an error, a usage limit or a call the model's API
   refused, holds no answer: the harness's text is kept apart from what
-  the agent stated, and the finding on a generalist so ended quotes it. A
-  generalist that answered a finding line the review cannot read is asked
-  once, for 0.30 USD at most, to write it again in form (ENG-41). Deleting the
-  pull request's `review-spend-pr-<N>` artifacts resets its budget, and
-  `--max-cost-usd` overrides the cap. The gate decides no review that left an
-  agent out. The `review-gate` check it fails then says in its summary each
-  agent that did not run and why, and for one the cap kept from starting what
-  the reviews cost, the cap and this reset.
+  the agent stated, and the finding on a generalist so ended quotes it. One
+  that answered a finding line the review cannot read is asked once, for 0.30
+  USD at most, to write it again in form (ENG-41). Deleting the pull request's
+  `review-spend-pr-<N>` artifacts resets its budget, and `--max-cost-usd`
+  overrides the cap. The gate decides no review that left an agent out. The
+  `review-gate` check it fails then says in its summary each agent that did not
+  run, why, and for a cost cap what the reviews cost, the cap and this reset.
 - A stakeholder's comment on a head the agents already reviewed runs none of
   them again: its review reuses the newest review outcome of that head and
   dispatch in `review-reports`, as raised, if it left no gap and no full round
