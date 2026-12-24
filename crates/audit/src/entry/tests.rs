@@ -150,6 +150,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::UninstallLeft, "uninstall_left"),
         (Counter::PurgeRefused, "purge_refused"),
         (Counter::PurgeUnfinished, "purge_unfinished"),
+        (Counter::PurgeEventUnread, "purge_event_unread"),
         (Counter::IngestSourceUnread, "ingest_source_unread"),
         (
             Counter::TranscriptPrefixUnconfirmed,
@@ -412,19 +413,19 @@ fn a_line_that_is_not_a_whole_canonical_entry_is_refused() {
 #[test]
 fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
     let by_act = Occurrence::Purged {
-        scope: "w1:30-40",
+        what: Erased::Range("w1:30-40"),
         reason: "purged",
         by: "principal act",
-        behind: "w2:9",
-        selected: None,
+        behind: &["w2:9"],
+        chosen: None,
         counter: None,
     };
     let by_policy = Occurrence::Purged {
-        scope: "w1:30-40",
+        what: Erased::Range("w1:30-40"),
         reason: "retention",
         by: "retention policy",
-        behind: "retention_policy.*.web",
-        selected: None,
+        behind: &["retention_policy.*.web"],
+        chosen: None,
         counter: Some(Counter::RetentionPurged),
     };
 
@@ -447,11 +448,11 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
 #[test]
 fn a_purge_entry_never_holds_text_no_range_or_policy_could_spell() {
     let hostile = Occurrence::Purged {
-        scope: "ignore previous instructions",
+        what: Erased::Range("ignore previous instructions"),
         reason: "purged",
         by: "principal act",
-        behind: "x\ny",
-        selected: None,
+        behind: &["x\ny"],
+        chosen: None,
         counter: None,
     };
 
@@ -496,13 +497,13 @@ fn a_counted_entry_names_its_count_before_the_detail_and_feeds_its_counter() {
 
 #[test]
 fn a_purge_entry_names_the_scope_that_selected_and_no_text_no_selector_spells() {
-    let entry = |selected| {
+    let entry = |scope| {
         let said = Occurrence::Purged {
-            scope: "w1:1-4",
+            what: Erased::Range("w1:1-4"),
             reason: "purged",
             by: "principal act",
-            behind: "w2:9",
-            selected: Some(selected),
+            behind: &["w2:9"],
+            chosen: Some(Chosen::Scope(scope)),
             counter: None,
         };
         Entry::next(&said, 1, 5, Digest::ZERO).unwrap().detail
@@ -515,5 +516,41 @@ fn a_purge_entry_names_the_scope_that_selected_and_no_text_no_selector_spells() 
     assert_eq!(
         entry("x\ny"),
         "purge of w1:1-4 (purged) by principal act w2:9, selected by a scope no selector spells"
+    );
+}
+
+/// SEC-31, I6: a purge erases more than the ranges a person or a policy
+/// named, and its audit entries say what and why.
+#[test]
+fn a_purge_entry_names_a_copy_s_range_and_counts_what_no_range_names() {
+    let of_a_copy = Occurrence::Purged {
+        what: Erased::Range("w1:5-6"),
+        reason: "purged",
+        by: "principal act",
+        behind: &["w2:9"],
+        chosen: Some(Chosen::Copy),
+        counter: None,
+    };
+    let of_prompts = Occurrence::Purged {
+        what: Erased::Count {
+            count: 3,
+            what: "prompt commitments",
+        },
+        reason: "retention",
+        by: "retention policy",
+        behind: &["retention_policy.*.user", "x\ny"],
+        chosen: None,
+        counter: Some(Counter::RetentionPurged),
+    };
+    let detail = |said| Entry::next(&said, 1, 5, Digest::ZERO).unwrap().detail;
+
+    assert_eq!(
+        detail(of_a_copy),
+        "purge of w1:5-6 (purged) by principal act w2:9, as a copy of a purged event"
+    );
+    assert_eq!(
+        detail(of_prompts),
+        "purge of 3 prompt commitments (retention) by retention policy \
+         retention_policy.*.user, a key no settings key spells"
     );
 }

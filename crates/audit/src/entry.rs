@@ -260,6 +260,9 @@ pub enum Counter {
     /// transaction could not finish: the residue stays journalled for the
     /// next attempt (ADM-07, SEC-14, I6).
     PurgeUnfinished,
+    /// A purge could not read an event to look for a recall result, which
+    /// may hold a copy of what it purged, or for a prompt id (SEC-31, I6).
+    PurgeEventUnread,
     /// A purge could not read a transcript to recompute its source's
     /// consumed-prefix hash, which then confirms nothing (SEC-31, I6).
     TranscriptPrefixUnconfirmed,
@@ -400,6 +403,7 @@ impl Counter {
             Self::UninstallLeft => "uninstall_left",
             Self::PurgeRefused => "purge_refused",
             Self::PurgeUnfinished => "purge_unfinished",
+            Self::PurgeEventUnread => "purge_event_unread",
             Self::TranscriptPrefixUnconfirmed => "transcript_prefix_unconfirmed",
             Self::IngestSourceUnread => "ingest_source_unread",
             Self::RetentionPurged => "retention_purged",
@@ -471,19 +475,56 @@ pub enum Occurrence<'a> {
         operation: &'static str,
         detail: &'static str,
     },
-    /// A purge erased the content of the range `scope`, for `reason`,
-    /// `by` the principal act or retention policy `behind` it; a
-    /// retention policy's purge feeds `counter` (ADM-07, SEC-22). The
-    /// entry names no content.
+    /// A purge erased `what`, for `reason`, `by` the principal act or the
+    /// retention policies `behind` it; a retention policy's purge feeds
+    /// `counter` (ADM-07, SEC-22, SEC-31). The entry names no content.
     Purged {
-        scope: &'a str,
+        what: Erased<'a>,
         reason: &'static str,
         by: &'static str,
-        behind: &'a str,
-        /// What chose the range, when it was not named itself.
-        selected: Option<&'a str>,
+        /// The act's address, or the settings key of each policy.
+        behind: &'a [&'a str],
+        /// How the purge came to it, when it was not named itself.
+        chosen: Option<Chosen<'a>>,
         counter: Option<Counter>,
     },
+}
+
+/// What a purge erased, as one entry names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Erased<'a> {
+    /// The content of the events of this range.
+    Range(&'a str),
+    /// `count` of `what` that lies in no range, such as prompt
+    /// commitments.
+    Count { count: u64, what: &'static str },
+}
+
+impl std::fmt::Display for Erased<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Range(range) => f.write_str(shown(range)),
+            Self::Count { count, what } => write!(f, "{count} {what}"),
+        }
+    }
+}
+
+/// How a purge came to a range no one named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chosen<'a> {
+    /// This scope selected it.
+    Scope(&'a str),
+    /// Its events hold a copy of an event the purge erased.
+    Copy,
+}
+
+impl std::fmt::Display for Chosen<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Scope(scope) => write!(f, ", selected by {}", selector(scope)),
+            Self::Copy => f.write_str(", as a copy of a purged event"),
+        }
+    }
 }
 
 /// The kind of an entry noting a principal act.
@@ -499,21 +540,19 @@ pub const INJECTION: &str = "injection";
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
 
-/// What chose a purge's ranges, as an entry says it: never text a
-/// selector cannot spell.
-fn selecting(scope: &str) -> String {
+/// The scope that selected a purge's ranges, as an entry may hold it:
+/// never text a selector cannot spell.
+fn selector(scope: &str) -> &str {
     let plain = !scope.is_empty()
         && scope.len() <= 220
         && scope
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || " _.:*-/+".contains(c));
-    let scope = if plain {
+    if plain {
         scope
     } else {
         "a scope no selector spells"
-    };
-
-    format!(", selected by {scope}")
+    }
 }
 
 /// `key` as an entry may hold it: as it is when it holds only the
@@ -606,23 +645,26 @@ impl Entry {
                 (INJECTION, None, operation, detail.to_owned())
             }
             Occurrence::Purged {
-                scope,
+                what,
                 reason,
                 by,
                 behind,
-                selected,
+                chosen,
                 counter,
-            } => (
-                PURGE,
-                counter.map(Counter::as_str),
-                "purge",
-                format!(
-                    "purge of {} ({reason}) by {by} {}{}",
-                    shown(scope),
-                    shown(behind),
-                    selected.map(selecting).unwrap_or_default()
-                ),
-            ),
+            } => {
+                let behind: Vec<&str> = behind.iter().map(|key| shown(key)).collect();
+                let chosen = chosen.map(|c| c.to_string()).unwrap_or_default();
+
+                (
+                    PURGE,
+                    counter.map(Counter::as_str),
+                    "purge",
+                    format!(
+                        "purge of {what} ({reason}) by {by} {}{chosen}",
+                        behind.join(", ")
+                    ),
+                )
+            }
         };
         let mut entry = Self {
             number,

@@ -14,6 +14,8 @@
 //! whole; another scope leaves such events in place, and says, audits
 //! and counts that it did.
 
+pub(crate) mod erased;
+
 use std::io::Write;
 
 use administration::act::Act;
@@ -28,6 +30,7 @@ use record::range::{Range, Writer};
 use serde_json::json;
 use store::Store;
 
+use self::erased::Behind;
 use crate::act::{Taking, at_terminal};
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, failed, written};
 
@@ -219,35 +222,32 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
         reason: asked.reason.clone(),
     };
     let event = administration::act::event(&act, &mut OsEntropy).map_err(plain)?;
-    let (plans, prompts) = (&selection.plans, &selection.prompts);
+    let (plans, prompts) = (&selection.plans, &selection.prompt_commitments);
     let done = purge::carry_out(store, node, plans, Some(event), prompts, &mut OsEntropy);
     let done = done.map_err(|e| stands(store, &e))?;
-    let ranges: Vec<String> = done.plans.iter().map(range_of).collect();
     let act_at = done.act.map(|a| a.to_string()).unwrap_or_default();
-    for range in &ranges {
-        let said = Occurrence::Purged {
-            scope: range,
-            reason: "purged",
-            by: "principal act",
-            behind: &act_at,
-            selected: scope.as_deref(),
-            counter: None,
-        };
-        ctx.audit(&said).map_err(unnoted)?;
-    }
+    let behind = Behind {
+        reason: "purged",
+        by: "principal act",
+        names: &[&act_at],
+        scope: scope.as_deref(),
+        counter: None,
+    };
+    erased::audit(ctx, &done, &behind).map_err(unnoted)?;
     audit_refusals(ctx, &selection.kept);
     audit_undated(ctx, selection.undated);
-    audit_unread(ctx, done.unread);
     audit_unconfirmed(ctx, store);
     if !done.finished.vacuumed {
         return Err(Failure::Residue);
     }
+    let ranges: Vec<String> = done.plans.iter().map(range_of).collect();
     let tombstones: Vec<String> = done.tombstones.iter().map(ToString::to_string).collect();
 
     Ok(if asked.as_json {
         json!({"purged": done.erased, "ranges": ranges, "act": act_at,
                "tombstones": tombstones, "kept": selection.kept.len(),
-               "copies": done.copies, "prompts": done.prompts,
+               "copies": done.copies, "prompt_commitments": done.prompt_commitments,
+               "unnamed_payloads": done.unnamed, "unread": done.unread,
                "undated": selection.undated})
         .to_string()
     } else {
@@ -258,18 +258,7 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
 /// What the purge did, for a person: what it purged, and what the scope
 /// held that it left.
 fn said(done: &Done, ranges: &[String], tombstones: &[String], selection: &Selection) -> String {
-    let (ranges, tombstones) = (listed(ranges), listed(tombstones));
-    let erased = done.erased;
-    let mut out = format!("purged {erased} events of {ranges}; tombstones {tombstones}");
-    if done.copies > 0 {
-        out.push_str(&format!(
-            "\n{} of them recall results that held a copy of a purged event",
-            done.copies
-        ));
-    }
-    if done.prompts > 0 {
-        out.push_str(&format!("\nerased {} prompt commitments", done.prompts));
-    }
+    let mut out = erased::said(done, &listed(ranges), &listed(tombstones));
     if !selection.kept.is_empty() {
         out.push_str(&format!(
             "\nkept {} events of kinds a purge keeps:\n{}",
@@ -416,21 +405,6 @@ fn audit_undated(ctx: &Context, undated: u64) {
         "audit the undated events a purge kept",
         ctx.audit(&occurrence),
     );
-}
-
-/// Audits and counts that a purge could not read some events to look
-/// for copies of what it purged, or for their prompt ids (SEC-31, I6).
-pub(crate) fn audit_unread(ctx: &Context, unread: u64) {
-    if unread == 0 {
-        return;
-    }
-    let occurrence = Occurrence::Degraded {
-        kind: Kind::Failed,
-        counter: Counter::PurgeUnfinished,
-        operation: OP,
-        detail: "a purge could not read a damaged event to look for copies or prompt ids",
-    };
-    crate::logged("audit a purge's unread events", ctx.audit(&occurrence));
 }
 
 /// How many causes a refusal names on the terminal; every one is audited.

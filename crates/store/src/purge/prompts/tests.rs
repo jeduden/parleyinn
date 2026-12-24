@@ -82,13 +82,13 @@ fn prompted(store: &mut Store, session: &str, id: &str, at: u64, used: bool) {
     }
 }
 
-fn name(session: &str, id: &str) -> PromptName {
+fn name(session: &str, id: &str) -> PromptCommitmentName {
     (session.to_owned(), id.to_owned())
 }
 
 /// The prompt commitments the store still holds the key of.
-fn held(store: &Store) -> Vec<PromptName> {
-    let held = store.held_prompts().unwrap();
+fn held(store: &Store) -> Vec<PromptCommitmentName> {
+    let held = store.held_prompt_commitments().unwrap();
 
     held.into_iter().map(|p| p.name).collect()
 }
@@ -108,9 +108,9 @@ fn a_held_prompt_commitment_is_listed_with_when_its_hook_ran() {
         .execute("DELETE FROM hook_observations WHERE at = 20", [])
         .unwrap();
 
-    let held = store.held_prompts().unwrap();
+    let held = store.held_prompt_commitments().unwrap();
 
-    let listed = |id: &str, at| HeldPrompt {
+    let listed = |id: &str, at| HeldPromptCommitment {
         name: name("s", id),
         at,
     };
@@ -147,7 +147,7 @@ fn a_purge_erases_the_commitment_of_each_prompt_id_a_purged_event_carries_matche
 
     let done = store.purge(writer(2), &[], &[range(1, 3)]).unwrap();
 
-    assert_eq!((done.prompts, done.unread), (3, 0));
+    assert_eq!((done.prompt_commitments, done.unread), (3, 0));
     assert_eq!(held(&store), [name("s", "p4")]);
     assert_eq!(store.prompt_commitment("s", "p1").unwrap(), erased(false));
     let used = store.prompt_commitment("another", "p2").unwrap();
@@ -163,10 +163,10 @@ fn a_purge_erases_each_commitment_named_to_it_and_no_other_of_that_session_or_id
     }
 
     let done = store
-        .purge_selecting(writer(2), &[], &[range(1, 1)], &[name("a", "p1")], None)
+        .purge_unless_overtaken(writer(2), &[], &[range(1, 1)], &[name("a", "p1")], None)
         .unwrap();
 
-    assert_eq!(done.prompts, 1);
+    assert_eq!(done.prompt_commitments, 1);
     assert_eq!(held(&store), [name("a", "p2"), name("b", "p1")]);
 }
 
@@ -192,7 +192,10 @@ fn an_event_that_cannot_be_read_is_counted_and_its_matched_prompt_still_erased()
 
     let done = store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
 
-    assert_eq!((done.events, done.prompts, done.unread), (2, 1, 2));
+    assert_eq!(
+        (done.events, done.prompt_commitments, done.unread),
+        (2, 1, 2)
+    );
     assert_eq!(held(&store), [name("s", "p2")]);
 }
 

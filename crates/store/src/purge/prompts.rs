@@ -16,12 +16,12 @@ use crate::{Store, StoreError, sql};
 
 /// A prompt commitment by what names it: its harness session and
 /// `prompt_id`.
-pub type PromptName = (String, String);
+pub type PromptCommitmentName = (String, String);
 
 /// A prompt commitment whose key the store still holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HeldPrompt {
-    pub name: PromptName,
+pub struct HeldPromptCommitment {
+    pub name: PromptCommitmentName,
     /// When its hook ran, in seconds since the Unix epoch.
     pub at: Option<u64>,
 }
@@ -52,10 +52,10 @@ impl Store {
     /// # Errors
     ///
     /// Fails when SQLite does.
-    pub fn held_prompts(&self) -> Result<Vec<HeldPrompt>, StoreError> {
+    pub fn held_prompt_commitments(&self) -> Result<Vec<HeldPromptCommitment>, StoreError> {
         let mut statement = self.conn.prepare(HELD)?;
         let rows = statement.query_map([], |r| {
-            Ok(HeldPrompt {
+            Ok(HeldPromptCommitment {
                 name: (r.get(0)?, r.get(1)?),
                 at: r
                     .get::<_, Option<i64>>(2)?
@@ -69,7 +69,7 @@ impl Store {
     /// The `prompt_id`s the events of `ranges` carry, and how many of
     /// them could not be read: a damaged event gives none, and is purged
     /// all the same (I6).
-    pub(super) fn carried_prompts(
+    pub(super) fn carried_prompt_ids(
         &self,
         ranges: &[Erase],
     ) -> Result<(BTreeSet<String>, u64), StoreError> {
@@ -130,7 +130,7 @@ pub(super) fn forget(
     conn: &Connection,
     carried: &BTreeSet<String>,
     ranges: &[Erase],
-    named: &[PromptName],
+    named: &[PromptCommitmentName],
 ) -> Result<u64, StoreError> {
     let mut of_id = conn.prepare(FORGET)?;
     let mut count = 0;

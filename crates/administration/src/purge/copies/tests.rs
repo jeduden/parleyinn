@@ -1,6 +1,6 @@
 use super::super::tests::{Fixture, fixture, line, ready, seq};
 use super::*;
-use crate::purge::{ATTEMPTS, Tombstone, carry_out};
+use crate::purge::{TRIES, Tombstone, carry_out};
 use key::random::OsEntropy;
 use record::event::Provenance;
 use record::id::{RoomId, WriterId};
@@ -260,7 +260,7 @@ fn a_purge_overtaken_every_time_gives_up_having_changed_nothing() {
     let refused = carry_out(&mut f.store, &f.node, &[plan], None, &[], &mut racing).unwrap_err();
 
     assert!(refused.to_string().contains("another command"), "{refused}");
-    assert_eq!(usize::MAX - racing.times, ATTEMPTS);
+    assert_eq!(usize::MAX - racing.times, TRIES);
     assert_eq!(f.store.head(f.node.device_writer()).unwrap(), before);
     assert!(f.store.log(f.ingest.writer).unwrap()[0].content.is_some());
 }

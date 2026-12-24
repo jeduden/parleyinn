@@ -40,7 +40,7 @@ fn writer_of(p: &Process) -> WriterId {
     store.ingested_runs().unwrap()[0].writer
 }
 
-fn counted(p: &Process, counter: &str) -> Vec<String> {
+pub(crate) fn counted(p: &Process, counter: &str) -> Vec<String> {
     audited(p)
         .into_iter()
         .filter(|e| e.counter.as_deref() == Some(counter))
@@ -380,7 +380,16 @@ fn a_range_written_by_label_is_purged_and_json_names_what_it_did() {
     assert_eq!(got["ranges"], serde_json::json!([format!("{writer}:4-4")]));
     assert!(got["act"].as_str().unwrap().contains(':'));
     assert!(got["tombstones"][0].as_str().unwrap().contains(':'));
-    assert_eq!((&got["kept"], &got["undated"]), (&0.into(), &0.into()));
+    for none in [
+        "kept",
+        "undated",
+        "copies",
+        "prompt_commitments",
+        "unnamed_payloads",
+        "unread",
+    ] {
+        assert_eq!(got[none], 0, "{none}");
+    }
 }
 
 #[test]
@@ -980,4 +989,5 @@ fn a_full_address_of_the_writer_s_own_room_is_purged_and_each_kind_kept_is_audit
     assert_eq!(counted(&p, "purge_refused").len(), 1);
 }
 
+mod prompt_commitments;
 mod scopes;

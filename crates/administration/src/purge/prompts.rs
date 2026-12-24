@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use record::event::Provenance;
 use record::id::WriterId;
-use store::{PromptName, Store};
+use store::{PromptCommitmentName, Store};
 
 use super::Scope;
 use crate::AdminError;
@@ -44,18 +44,21 @@ pub(super) fn inside(
     store: &Store,
     scope: &Scope,
     writers: &[WriterId],
-) -> Result<Vec<PromptName>, AdminError> {
+) -> Result<Vec<PromptCommitmentName>, AdminError> {
     let sessions = main_writers(store)?;
-    let held = store.held_prompts()?.into_iter().filter(|p| match scope {
-        Scope::Run(_) | Scope::Writer(_) | Scope::Room(_) | Scope::Author(_) => sessions
-            .get(&p.name.0)
-            .is_some_and(|main| main.iter().any(|w| writers.contains(w))),
-        Scope::Before(time) => utc_seconds(time)
-            .and_then(|end| u64::try_from(end).ok())
-            .zip(p.at)
-            .is_some_and(|(end, at)| at < end),
-        Scope::Provenance(class) => *class == Provenance::User,
-    });
+    let held = store
+        .held_prompt_commitments()?
+        .into_iter()
+        .filter(|p| match scope {
+            Scope::Run(_) | Scope::Writer(_) | Scope::Room(_) | Scope::Author(_) => sessions
+                .get(&p.name.0)
+                .is_some_and(|main| main.iter().any(|w| writers.contains(w))),
+            Scope::Before(time) => utc_seconds(time)
+                .and_then(|end| u64::try_from(end).ok())
+                .zip(p.at)
+                .is_some_and(|(end, at)| at < end),
+            Scope::Provenance(class) => *class == Provenance::User,
+        });
 
     Ok(held.map(|p| p.name).collect())
 }

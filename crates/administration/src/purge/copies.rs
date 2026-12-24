@@ -99,7 +99,10 @@ impl RecallResults {
             .map(|(first, last, reason)| {
                 let events = store.range_events(first.writer, first.seq, last)?;
 
-                Ok(planned(first.writer, &events, Vec::new(), &reason))
+                Ok(Plan {
+                    copy: true,
+                    ..planned(first.writer, &events, Vec::new(), &reason)
+                })
             })
             .collect()
     }

@@ -1,11 +1,12 @@
 use administration::home::Home;
 use administration::node::Node;
-use administration::purge::{Plan, Tombstone, commitments_digest};
 use key::random::{Entropy, OsEntropy};
 use record::event::Provenance;
 use store::Store;
 
 use super::*;
+use crate::purge::erased::tests::{done, plan, writer};
+use crate::purge::tests::counted;
 use crate::tests::{DEV, NOW, Process, audited, transcript_in};
 use crate::{EXIT_OK, settings};
 
@@ -13,14 +14,6 @@ const DAY: u64 = 86_400;
 
 /// A policy file for every room's `unparsed` lines.
 const EVERY_ROOM: &str = "[retention_policy.\"*\"]\nunparsed = 30\n";
-
-fn counted(p: &Process, counter: &str) -> Vec<String> {
-    audited(p)
-        .into_iter()
-        .filter(|e| e.counter.as_deref() == Some(counter))
-        .map(|e| e.detail)
-        .collect()
-}
 
 fn open(p: &Process) -> (Home, Store, Node) {
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
@@ -320,57 +313,31 @@ fn a_purge_whose_logs_were_held_open_is_audited_as_residue_too() {
 #[test]
 fn a_retention_purge_says_which_events_it_could_not_read_and_names_each_range_by_its_policy() {
     let p = Process::new();
-    let writer = record::id::WriterId::derive(&[1; 32]);
-    let plan = |n: u64, policy: &str| {
-        let seq = record::id::Seq::new(n).unwrap();
-        Plan {
-            erase: store::Erase {
-                writer,
-                first: seq,
-                last: seq,
-            },
-            tombstone: Tombstone {
-                writer,
-                first: seq,
-                last: seq,
-                count: 1,
-                reason: "retention".to_owned(),
-                policy: Some(policy.to_owned()),
-                commitments: commitments_digest(&[]),
-                acts: Vec::new(),
-            },
-            held: 1,
-        }
-    };
+    let policies = ["web", "user"].map(|class| format!("retention_policy.*.{class}"));
     let done = Done {
-        act: None,
-        plans: vec![
-            plan(1, "retention_policy.*.web"),
-            plan(5, "retention_policy.*.user"),
-        ],
-        tombstones: Vec::new(),
-        erased: 2,
-        copies: 1,
-        prompts: 0,
         unread: 1,
-        finished: store::Finished {
-            vacuumed: true,
-            ..store::Finished::default()
-        },
+        prompt_commitments: 2,
+        ..done(vec![
+            plan(1, Some(&policies[0]), false),
+            plan(5, Some(&policies[1]), false),
+        ])
     };
 
-    p.with_context(&DEV, |ctx| audit_purged(ctx, &done));
+    p.with_context(&DEV, |ctx| audit_purged(ctx, &done, &policies));
 
     let named = counted(&p, "retention_purged");
-    assert_eq!(named.len(), 2);
-    for (entry, (range, policy)) in named.iter().zip([("1-1", "web"), ("5-5", "user")]) {
-        assert!(entry.contains(&format!("{writer}:{range}")), "{entry}");
-        assert!(
-            entry.ends_with(&format!("retention_policy.*.{policy}")),
-            "{entry}"
-        );
-    }
-    assert_eq!(counted(&p, "purge_unfinished").len(), 1, "the unread event");
+    let [web, user] = &policies;
+    let writer = writer();
+    assert_eq!(
+        named,
+        [
+            format!("purge of {writer}:1-1 (retention) by retention policy {web}"),
+            format!("purge of {writer}:5-5 (retention) by retention policy {user}"),
+            format!("purge of 2 prompt commitments (retention) by retention policy {web}, {user}"),
+        ]
+    );
+    assert_eq!(counted(&p, "purge_event_unread").len(), 1);
+    assert!(counted(&p, "purge_unfinished").is_empty(), "it finished");
 }
 
 #[test]

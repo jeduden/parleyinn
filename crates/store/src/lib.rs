@@ -58,7 +58,7 @@ pub use hook::{
     WorktreeMatchState,
 };
 pub use payload::{Disk, OsDisk, Payloads};
-pub use purge::{Erase, Finished, HeldPrompt, PromptName, Purged, Scan};
+pub use purge::{Erase, Finished, HeldPromptCommitment, PromptCommitmentName, Purged, Scan};
 pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};
 pub use search::rank::Hit;
 pub use search_index::{GapClass, IndexGap, Search};

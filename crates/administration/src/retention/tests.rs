@@ -447,8 +447,8 @@ fn a_user_policy_takes_the_prompt_commitments_older_than_its_window_in_its_room(
         prompted(&mut f.store, session, id, at);
     }
     let ids = |policies: &[Policy]| -> Vec<String> {
-        let aged = aged_prompts(&f.store, policies, T0 + 3 * DAY).unwrap();
-        aged.into_iter().map(|(_, id)| id).collect()
+        let aged = aged_prompt_commitments(&f.store, policies, T0 + 3 * DAY).unwrap();
+        aged.into_iter().map(|((_, id), _)| id).collect()
     };
     let of = |room, class, days| Policy {
         room: Some(room),
@@ -462,4 +462,25 @@ fn a_user_policy_takes_the_prompt_commitments_older_than_its_window_in_its_room(
     assert_eq!(ids(&[policy(Provenance::Web, 1)]), none);
     let both = [policy(Provenance::User, 1), of(here, Provenance::User, 9)];
     assert_eq!(ids(&both), ["unknown"], "the room's own policy covers it");
+}
+
+/// SEC-31: a prompt commitment ages like the prompt it commits to, also
+/// when no line was ever matched to it and nothing else has aged out.
+#[test]
+fn applying_erases_an_aged_prompt_commitment_though_no_event_has_aged_out() {
+    let mut f = fixture();
+    prompted(&mut f.store, "nowhere", "unmatched", T0);
+    let policies = [policy(Provenance::User, 1), policy(Provenance::Web, 1)];
+    let mut at = |now| apply(&mut f.store, &f.node, &policies, now, &mut OsEntropy).unwrap();
+
+    assert_eq!(at(T0 + DAY).purged, None, "not older than its window");
+    let applied = at(T0 + 3 * DAY);
+
+    let done = applied.purged.unwrap();
+    assert_eq!(
+        (done.plans.len(), done.erased, done.prompt_commitments),
+        (0, 0, 1)
+    );
+    assert_eq!(applied.behind, [policies[0].key.clone()]);
+    assert_eq!(at(T0 + 4 * DAY).purged, None, "nothing is left to erase");
 }

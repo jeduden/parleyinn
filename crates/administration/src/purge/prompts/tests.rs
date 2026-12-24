@@ -1,6 +1,7 @@
 use super::super::tests::{fixture, line};
 use super::*;
-use crate::purge::{Selected, select};
+use crate::purge::{Refusal, Selected, carry_out, select};
+use key::random::OsEntropy;
 use record::commitment::{CommitmentKey, commit};
 use record::event::EventKind;
 use record::id::RoomId;
@@ -96,5 +97,36 @@ fn a_selection_names_the_prompt_commitments_its_scope_takes() {
     let Selected::Ready(selection) = selected else {
         panic!("refused: {selected:?}");
     };
-    assert_eq!(selection.prompts, [("s".to_owned(), "p1".to_owned())]);
+    assert_eq!(
+        selection.prompt_commitments,
+        [("s".to_owned(), "p1".to_owned())]
+    );
+}
+
+/// SEC-31: a prompt commitment confirms a guess at the prompt whether or
+/// not a line was ever matched to it, so a scope that holds nothing else
+/// is purged all the same.
+#[test]
+fn a_scope_that_holds_only_a_prompt_commitment_is_purged() {
+    let mut f = fixture();
+    prompted(&mut f.store, "s", "p1", 1);
+    let scope = Scope::before("1970-01-02").unwrap();
+
+    let Selected::Ready(selection) = select(&f.store, &scope).unwrap() else {
+        panic!("refused though a prompt commitment is left");
+    };
+
+    assert_eq!(selection.plans, []);
+    let done = carry_out(
+        &mut f.store,
+        &f.node,
+        &selection.plans,
+        None,
+        &selection.prompt_commitments,
+        &mut OsEntropy,
+    )
+    .unwrap();
+    assert_eq!((done.erased, done.prompt_commitments), (0, 1));
+    let nothing = Selected::Refused(vec![Refusal::NothingSelected]);
+    assert_eq!(select(&f.store, &scope).unwrap(), nothing);
 }

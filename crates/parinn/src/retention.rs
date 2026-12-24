@@ -17,7 +17,8 @@ use record::id::RoomId;
 use store::Store;
 
 use crate::Context;
-use crate::purge::{audit_refusals, audit_residue, audit_unread, range_of};
+use crate::purge::erased::{self, Behind};
+use crate::purge::{audit_refusals, audit_residue};
 
 /// The retention policies `settings` holds, by key. A key that does not
 /// read as a room and a provenance class holds none.
@@ -104,29 +105,25 @@ pub(crate) fn apply_opened(
 /// Audits each range purged and each refused (SEC-22, ADM-07, I6).
 fn audit(ctx: &Context, applied: &Applied) {
     if let Some(done) = &applied.purged {
-        audit_purged(ctx, done);
+        audit_purged(ctx, done, &applied.behind);
     }
     for (_, refusals) in &applied.refused {
         audit_refusals(ctx, refusals);
     }
 }
 
-/// Audits each range the policies purged, those of the copies too, by
-/// the policy its tombstone names, and what the purge could not read or
-/// clear.
-fn audit_purged(ctx: &Context, done: &Done) {
-    for plan in &done.plans {
-        let occurrence = Occurrence::Purged {
-            scope: &range_of(plan),
-            reason: "retention",
-            by: "retention policy",
-            behind: plan.tombstone.policy.as_deref().unwrap_or_default(),
-            selected: None,
-            counter: Some(Counter::RetentionPurged),
-        };
-        crate::logged("audit a retention purge", ctx.audit(&occurrence));
-    }
-    audit_unread(ctx, done.unread);
+/// Audits what the purge under `policies`, their settings keys, erased,
+/// and what it could not read or clear.
+fn audit_purged(ctx: &Context, done: &Done, policies: &[String]) {
+    let names: Vec<&str> = policies.iter().map(String::as_str).collect();
+    let behind = Behind {
+        reason: "retention",
+        by: "retention policy",
+        names: &names,
+        scope: None,
+        counter: Some(Counter::RetentionPurged),
+    };
+    crate::logged("audit a retention purge", erased::audit(ctx, done, &behind));
     if !done.finished.vacuumed {
         audit_residue(ctx);
     }

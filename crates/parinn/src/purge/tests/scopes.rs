@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use super::*;
+use crate::purge::erased::tests::{done, plan};
 
 /// Whether each event of `writer` still holds content.
 fn held(p: &Process, writer: WriterId) -> Vec<bool> {
@@ -52,7 +53,7 @@ fn a_writer_scope_takes_a_label_and_a_second_run_of_it_finds_nothing_left() {
     let (code, _, err) = p.invoke(&["purge", "--writer", &writer.to_string()], &DEV);
     assert_eq!(code, EXIT_FAILURE);
     assert!(
-        err.contains("the scope holds no event left to purge"),
+        err.contains("the scope holds no event and no prompt commitment left to purge"),
         "{err}"
     );
     assert_eq!(counted(&p, "purge_refused").len(), 1);
@@ -160,24 +161,10 @@ fn what_a_purge_kept_is_said_and_a_long_list_is_cut_and_counted() {
     };
     let ranges: Vec<String> = (0..SHOWN + 2).map(|n| format!("r{n}")).collect();
 
-    let done = Done {
-        act: None,
-        plans: Vec::new(),
-        tombstones: Vec::new(),
-        erased: 3,
-        copies: 1,
-        prompts: 2,
-        unread: 0,
-        finished: store::Finished::default(),
-    };
+    let done = done(vec![plan(1, None, false)]);
 
     let out = said(&done, &ranges, &["t".to_owned()], &selection);
 
-    assert!(
-        out.contains("\n1 of them recall results that held a copy of a purged event"),
-        "{out}"
-    );
-    assert!(out.contains("\nerased 2 prompt commitments"), "{out}");
     assert!(out.contains("r19 and 2 more; tombstones t"), "{out}");
     assert!(
         out.contains("\nkept 1 events of kinds a purge keeps:\n  "),

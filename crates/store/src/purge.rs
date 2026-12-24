@@ -28,7 +28,7 @@ use record::id::{Address, Seq, WriterId};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 
-pub use prompts::{HeldPrompt, PromptName};
+pub use prompts::{HeldPromptCommitment, PromptCommitmentName};
 pub use scan::Scan;
 
 use crate::payload::Payloads;
@@ -70,7 +70,7 @@ pub struct Purged {
     /// How many events the ranges held.
     pub events: u64,
     /// How many prompt commitments lost their key.
-    pub prompts: u64,
+    pub prompt_commitments: u64,
     /// How many payloads no event names it erased besides.
     pub unnamed: u64,
     /// How many events of the ranges could not be read, so their
@@ -116,7 +116,7 @@ impl Store {
         record: &[NewEvent],
         ranges: &[Erase],
     ) -> Result<Purged, StoreError> {
-        self.purge_selecting(device, record, ranges, &[], None)
+        self.purge_unless_overtaken(device, record, ranges, &[], None)
     }
 
     /// [`purge`](Self::purge), erasing the prompt commitments `prompts`
@@ -128,15 +128,15 @@ impl Store {
     /// As [`purge`](Self::purge), and [`StoreError::Overtaken`], erasing
     /// and recording nothing, when the store gained an event since that
     /// `scan` has not read.
-    pub fn purge_selecting(
+    pub fn purge_unless_overtaken(
         &mut self,
         device: WriterId,
         record: &[NewEvent],
         ranges: &[Erase],
-        prompts: &[PromptName],
+        prompts: &[PromptCommitmentName],
         scan: Option<&Scan>,
     ) -> Result<Purged, StoreError> {
-        let (carried, unread) = self.carried_prompts(ranges)?;
+        let (carried, unread) = self.carried_prompt_ids(ranges)?;
         let unnamed = self.unnamed_payloads()?;
         let to = Out {
             payloads: &self.payloads,
@@ -165,7 +165,7 @@ impl Store {
         let unnamed = unnamed.journal(&tx)?;
         journal(&tx, VACUUM, "")?;
         journal_unconfirmed(&tx, unconfirmed)?;
-        let prompts = prompts::forget(&tx, &carried, ranges, prompts)?;
+        let prompt_commitments = prompts::forget(&tx, &carried, ranges, prompts)?;
         tx.execute(COUNT_PURGE, [])?;
         tx.commit()?;
         let finished = self.finish_purge()?;
@@ -173,7 +173,7 @@ impl Store {
         Ok(Purged {
             appended,
             events,
-            prompts,
+            prompt_commitments,
             unnamed,
             unread,
             finished,

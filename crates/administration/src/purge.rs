@@ -35,7 +35,7 @@ use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{Erase, NewEvent, PromptName, RangeEvent, Store, StoredSeat};
+use store::{Erase, NewEvent, PromptCommitmentName, RangeEvent, Store, StoredSeat};
 
 use crate::AdminError;
 use crate::node::Node;
@@ -194,7 +194,8 @@ pub enum Refusal {
     /// The event at `address` is of a kind the key set or room state
     /// derives from, or one that holds no content (ADM-07).
     Kept { address: Address, kind: EventKind },
-    /// The scope holds no event that still has content to erase.
+    /// The scope holds no event that still has content to erase, and no
+    /// prompt commitment that still has its key.
     NothingSelected,
     /// The writer's run still has lines past its ingest marker or hook
     /// observations held at it (ADM-07, REC-19).
@@ -207,7 +208,7 @@ impl Refusal {
     pub fn detail(&self) -> &'static str {
         match self {
             Self::NothingHeld => "refused: the range holds no event",
-            Self::NothingSelected => "refused: the scope holds no event to purge",
+            Self::NothingSelected => "refused: the scope holds nothing to purge",
             Self::Kept { .. } => "refused: the range holds an event of a kind a purge keeps",
             Self::PendingIngest { .. } => {
                 "refused: the range lies in a run with a pending ingest marker"
@@ -220,7 +221,9 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NothingHeld => f.write_str("the writer holds no event in the range"),
-            Self::NothingSelected => f.write_str("the scope holds no event left to purge"),
+            Self::NothingSelected => {
+                f.write_str("the scope holds no event and no prompt commitment left to purge")
+            }
             Self::Kept { address, kind } => write!(
                 f,
                 "{address} is a {} event, which a purge keeps: the key set or room state derives from it",
@@ -241,6 +244,9 @@ pub struct Plan {
     pub tombstone: Tombstone,
     /// How many of its events still hold content.
     pub held: u64,
+    /// Whether nothing selected it: its events are copies, recall results
+    /// naming one that another plan erases (SEC-31).
+    pub copy: bool,
 }
 
 impl Plan {
@@ -332,6 +338,7 @@ fn planned(writer: WriterId, events: &[RangeEvent], acts: Vec<KeptAct>, reason: 
             acts,
         },
         held: events.iter().filter(|e| !e.erased).count() as u64,
+        copy: false,
     }
 }
 
@@ -421,7 +428,7 @@ pub struct Selection {
     /// kind a purge may erase, and no transcript timestamp.
     pub undated: u64,
     /// The prompt commitments recorded inside the scope (SEC-31).
-    pub prompts: Vec<PromptName>,
+    pub prompt_commitments: Vec<PromptCommitmentName>,
 }
 
 /// The outcome of selecting a scope.
@@ -440,10 +447,11 @@ enum Match {
 }
 
 /// Plans the purge of what `scope` holds that still has content: one
-/// range for each contiguous run of events a purge may erase. It is
-/// refused when a writer it may hold has a pending ingest marker, a time
-/// window or a provenance class holding every writer's, or when it holds
-/// nothing to erase (ADM-07).
+/// range for each contiguous run of events a purge may erase, and the
+/// prompt commitments recorded inside it, which may be all it holds
+/// (SEC-31). It is refused when a writer it may hold has a pending ingest
+/// marker, a time window or a provenance class holding every writer's, or
+/// when it holds nothing to erase (ADM-07).
 ///
 /// # Errors
 ///
@@ -473,13 +481,13 @@ pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
         return Ok(Selected::Refused(refusals));
     }
     let mut selection = Selection {
-        prompts: prompts::inside(store, scope, &writers)?,
+        prompt_commitments: prompts::inside(store, scope, &writers)?,
         ..Selection::default()
     };
     for writer in writers {
         select_writer(store, writer, scope, &mut selection)?;
     }
-    if selection.plans.is_empty() {
+    if selection.plans.is_empty() && selection.prompt_commitments.is_empty() {
         let mut why = selection.kept;
         why.push(Refusal::NothingSelected);
         return Ok(Selected::Refused(why));
@@ -646,7 +654,10 @@ pub struct Done {
     /// How many of them were copies: recall results naming another.
     pub copies: u64,
     /// How many prompt commitments lost their key (SEC-31).
-    pub prompts: u64,
+    pub prompt_commitments: u64,
+    /// How many payload files no event names it removed: what a command
+    /// cut short left (SEC-31).
+    pub unnamed: u64,
     /// How many events could not be read to look for a recall result or
     /// a `prompt_id`.
     pub unread: u64,
@@ -657,7 +668,7 @@ pub struct Done {
 
 /// How many times [`carry_out`] plans a purge again that another command
 /// overtakes.
-pub const ATTEMPTS: usize = 8;
+pub const TRIES: usize = 8;
 
 /// Purges the planned ranges and every copy of them the record holds
 /// (SEC-31): records `act` if there is one, then a tombstone for each
@@ -665,7 +676,7 @@ pub const ATTEMPTS: usize = 8;
 /// their content and the prompt commitments they carry and `prompts`
 /// names (ADM-07). A purge another command overtakes, by recording a
 /// line that may be a copy or moving an ingest position, is planned
-/// again, up to [`ATTEMPTS`] times.
+/// again, up to [`TRIES`] times.
 ///
 /// # Errors
 ///
@@ -677,11 +688,11 @@ pub fn carry_out(
     node: &Node,
     plans: &[Plan],
     act: Option<NewEvent>,
-    prompts: &[PromptName],
+    prompts: &[PromptCommitmentName],
     entropy: &mut dyn Entropy,
 ) -> Result<Done, AdminError> {
     let mut results = RecallResults::new();
-    let mut attempt = 1;
+    let mut tries = 1;
     loop {
         results.read_on(store)?;
         let copies = results.naming(store, plans)?;
@@ -690,10 +701,11 @@ pub fn carry_out(
         let record = recorded_events(&all, act.as_ref(), entropy)?;
         let erase: Vec<Erase> = all.iter().map(|p| p.erase).collect();
         let device = node.device_writer();
-        let purged = store.purge_selecting(device, &record, &erase, prompts, Some(&results.scan));
+        let purged =
+            store.purge_unless_overtaken(device, &record, &erase, prompts, Some(&results.scan));
         let purged = match purged {
-            Err(e) if e.moved() && attempt < ATTEMPTS => {
-                attempt += 1;
+            Err(e) if e.moved() && tries < TRIES => {
+                tries += 1;
                 continue;
             }
             purged => purged?,
@@ -706,7 +718,8 @@ pub fn carry_out(
             tombstones: appended.collect(),
             erased: purged.events,
             copies: copies.iter().map(|p| p.held).sum(),
-            prompts: purged.prompts,
+            prompt_commitments: purged.prompt_commitments,
+            unnamed: purged.unnamed,
             unread: results.unread + purged.unread,
             finished: purged.finished,
         });

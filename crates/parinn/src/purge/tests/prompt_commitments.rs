@@ -1,0 +1,77 @@
+//! The tests of what `parinn purge` does to prompt commitments, and to
+//! the lines that carry their prompt ids later (SEC-31, PRV-08).
+
+use std::fs;
+
+use serde_json::Value;
+
+use super::*;
+use crate::hook_handlers::tests::{hook, prompt_matched_twice, user_prompt_submit};
+
+/// PRV-08: the row of an erased prompt commitment is not damage. A line
+/// that repeats its prompt id later is recorded as the conflict it is.
+#[test]
+fn a_line_repeating_a_purged_prompt_s_id_is_ingested_as_a_conflict_and_the_record_verifies() {
+    let mut p = Process::new();
+    let path = prompt_matched_twice(&mut p);
+    let both = fs::read_to_string(&path).unwrap();
+    let (first, _) = both.split_once('\n').unwrap();
+    fs::write(&path, format!("{first}\n")).unwrap();
+    let shown = path.display().to_string();
+    let ingest = |p: &Process| p.invoke(&["ingest", "--path", &shown], &DEV);
+    assert_eq!(ingest(&p).0, EXIT_OK);
+    assert!(
+        counted(&p, "prompt_match_conflicts").is_empty(),
+        "it matched"
+    );
+    p.invoke(&["risk-acceptance", "record"], &DEV);
+    let writer = writer_of(&p);
+    let (code, out, err) = p.invoke(
+        &["purge", "--range", &format!("{writer}:1-1"), "--json"],
+        &DEV,
+    );
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    let got: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(got["prompt_commitments"], 1);
+    fs::write(&path, both).unwrap();
+
+    let (code, _, err) = ingest(&p);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert_eq!(counted(&p, "prompt_match_conflicts").len(), 1);
+    let (code, out, _) = p.invoke(&["verify"], &DEV);
+    assert_eq!(code, EXIT_OK, "{out}");
+}
+
+/// SEC-31: a prompt commitment recorded inside the time window goes with
+/// its key, whether or not a line was ever matched to it.
+#[test]
+fn a_time_window_holding_only_a_prompt_commitment_erases_it_and_the_audit_log_counts_it() {
+    let mut p = Process::new();
+    hook(&mut p, "UserPromptSubmit", |p| {
+        user_prompt_submit(p, "s1", "p1", "hello")
+    });
+    p.invoke(&["risk-acceptance", "record"], &DEV);
+    let window = ["purge", "--before", "2100-01-01"];
+
+    let (code, out, err) = p.invoke(&window, &DEV);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert_eq!(
+        out,
+        "purged no event: the scope holds none left\n1 prompt commitments erased\n"
+    );
+    assert!(open(&p).1.held_prompt_commitments().unwrap().is_empty());
+    let entry = audited(&p).into_iter().find(|e| e.kind == "purge").unwrap();
+    assert!(
+        entry
+            .detail
+            .starts_with("purge of 1 prompt commitments (purged) by principal act "),
+        "{}",
+        entry.detail
+    );
+    assert!(entry.detail.ends_with(", selected by before 2100-01-01"));
+    let (code, _, err) = p.invoke(&window, &DEV);
+    assert_eq!(code, EXIT_FAILURE, "nothing is left");
+    assert!(err.contains("no prompt commitment left to purge"), "{err}");
+}

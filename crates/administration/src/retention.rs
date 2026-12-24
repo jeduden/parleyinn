@@ -16,14 +16,14 @@
 //! M1 records marks only while a retention policy is set, and applies
 //! the policies when `parinn ingest` runs; the rest of REC-15 is M5's.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use key::random::{Entropy, draw};
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::json;
-use store::{NewEvent, PromptName, Store};
+use store::{NewEvent, PromptCommitmentName, Store};
 
 use crate::AdminError;
 use crate::node::Node;
@@ -222,15 +222,16 @@ pub fn aged(
     Ok(found)
 }
 
-/// The prompt commitments `policies` have aged out at `now`: each older
-/// than the window of the policy covering the `user` class, which is
-/// what they commit to, in the room its harness session's main run is in,
-/// or in every room when no ingested run is its session's (SEC-31).
-fn aged_prompts(
+/// The prompt commitments `policies` have aged out at `now`, each with
+/// the policy that did: those older than the window of the policy
+/// covering the `user` class, which is what they commit to, in the room
+/// the main run of its harness session is in, or in every room when no
+/// ingested run is that session's (SEC-31).
+fn aged_prompt_commitments<'a>(
     store: &Store,
-    policies: &[Policy],
+    policies: &'a [Policy],
     now: u64,
-) -> Result<Vec<PromptName>, AdminError> {
+) -> Result<Vec<(PromptCommitmentName, &'a Policy)>, AdminError> {
     let rooms: BTreeMap<WriterId, RoomId> = store
         .seats()?
         .into_iter()
@@ -247,30 +248,37 @@ fn aged_prompts(
             .find_map(|room| covering(policies, *room, &Provenance::User)),
         None => everywhere,
     };
-    let aged = store.held_prompts()?.into_iter().filter(|p| {
-        covering_session(&p.name.0)
-            .zip(p.at)
-            .is_some_and(|(policy, at)| now > at.saturating_add(policy.days.saturating_mul(DAY)))
-    });
+    let aged = store
+        .held_prompt_commitments()?
+        .into_iter()
+        .filter_map(|p| {
+            let (policy, at) = covering_session(&p.name.0).zip(p.at)?;
+            let ends = at.saturating_add(policy.days.saturating_mul(DAY));
 
-    Ok(aged.map(|p| p.name).collect())
+            (now > ends).then_some((p.name, policy))
+        });
+
+    Ok(aged.collect())
 }
 
 /// What applying the policies did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Applied {
-    /// The purge of the ranges they aged out and of every copy of those,
-    /// each range's tombstone naming the policy behind it; none when
-    /// nothing had aged out.
+    /// The purge of the ranges and prompt commitments they aged out and
+    /// of every copy of those ranges, each range's tombstone naming the
+    /// policy behind it; none when nothing had aged out.
     pub purged: Option<Done>,
+    /// The settings keys of the policies behind that purge, in order.
+    pub behind: Vec<String>,
     /// The ranges a purge refused, with the causes (ADM-07).
     pub refused: Vec<(Aged, Vec<Refusal>)>,
 }
 
 /// Applies `policies` at `now`: records a time mark if one is due, then
-/// purges every range the policies have aged out, in one purge of the
-/// node's own whose tombstones name each range's policy (SEC-22). With no
-/// policy it does nothing: the default policy keeps everything (REC-15).
+/// purges every range and prompt commitment the policies have aged out,
+/// in one purge of the node's own whose tombstones name each range's
+/// policy (SEC-22, SEC-31). With no policy it does nothing: the default
+/// policy keeps everything (REC-15).
 ///
 /// # Errors
 ///
@@ -298,11 +306,16 @@ pub fn apply(
             Planned::Refused(why) => applied.refused.push((range, why)),
         }
     }
-    if !plans.is_empty() {
-        let prompts = aged_prompts(store, policies, now)?;
-        let done = purge::carry_out(store, node, &plans, None, &prompts, entropy)?;
-        applied.purged = Some(done);
+    let aged = aged_prompt_commitments(store, policies, now)?;
+    if plans.is_empty() && aged.is_empty() {
+        return Ok(applied);
     }
+    let mut behind: BTreeSet<String> = aged.iter().map(|(_, p)| p.key.clone()).collect();
+    behind.extend(plans.iter().filter_map(|p| p.tombstone.policy.clone()));
+    let prompts: Vec<PromptCommitmentName> = aged.into_iter().map(|(name, _)| name).collect();
+    let done = purge::carry_out(store, node, &plans, None, &prompts, entropy)?;
+    applied.purged = Some(done);
+    applied.behind = behind.into_iter().collect();
 
     Ok(applied)
 }
