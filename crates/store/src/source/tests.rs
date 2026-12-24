@@ -373,6 +373,28 @@ fn an_advance_that_refuses_no_copy_moves_the_source_and_keeps_no_residue() {
     assert!(store.purged_places(source.id).unwrap().is_empty());
 }
 
+/// SEC-31: a purge recomputed the hash of the prefix a position stands
+/// at, with the purged bytes zeroed, so an ingest that computed it
+/// before never puts its own back.
+#[test]
+fn a_position_that_stays_where_it_is_keeps_its_hash() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let source = store.start_generation("/t/a.jsonl", "/t").unwrap();
+    store.advance(source.id, &position(10, 1)).unwrap();
+    let before = Position {
+        prefix: Digest::of(&[b"over the purged bytes"]),
+        seen: 30,
+        ..position(10, 1)
+    };
+
+    store.advance(source.id, &before).unwrap();
+
+    let now = store.source("/t/a.jsonl").unwrap().unwrap();
+    assert_eq!(now.position.prefix, position(10, 1).prefix);
+    assert_eq!(now.position.seen, 30, "what the source held is kept");
+}
+
 /// REC-04, SEC-31: one transaction records the lines, keeps the place
 /// of the refused copy between them and moves the position, whose hash
 /// the caller computed with the copy's bytes zeroed.

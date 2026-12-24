@@ -236,32 +236,60 @@ fn a_marker_the_encoding_escapes_is_found_as_it_was_written() {
 }
 
 #[test]
-fn a_scan_reads_on_from_where_it_stopped_and_knows_when_it_was_outrun() {
+fn a_scan_reads_on_from_where_it_stopped_and_knows_when_it_was_overtaken() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     let line = |n, text| event(n, EventKind::TranscriptLine, text);
     let long = "y".repeat(300);
     store.append(writer(2), &[line(1, MARKER)]).unwrap();
     let mut scan = scan();
-    assert!(scan.outrun(&store.conn).unwrap(), "it has read nothing");
+    assert!(scan.overtaken(&store.conn).unwrap(), "it has read nothing");
     assert_eq!(addresses(&read_on(&store, &mut scan).0), [at(2, 1)]);
-    assert!(!scan.outrun(&store.conn).unwrap());
+    assert!(!scan.overtaken(&store.conn).unwrap());
 
-    // Neither another kind nor a line without the marker outruns it.
+    // Neither another kind nor a line without the marker overtakens it.
     let recall = event(2, EventKind::Recall, MARKER);
     store.append(writer(2), &[recall, line(3, "no")]).unwrap();
-    assert!(!scan.outrun(&store.conn).unwrap());
+    assert!(!scan.overtaken(&store.conn).unwrap());
 
     // A payload is not read to tell, so it does until it is read.
     store.append(writer(1), &[line(4, &long)]).unwrap();
-    assert!(scan.outrun(&store.conn).unwrap());
+    assert!(scan.overtaken(&store.conn).unwrap());
     assert_eq!(read_on(&store, &mut scan), (Vec::new(), 0));
-    assert!(!scan.outrun(&store.conn).unwrap());
+    assert!(!scan.overtaken(&store.conn).unwrap());
 
     store.append(writer(1), &[line(5, MARKER)]).unwrap();
-    assert!(scan.outrun(&store.conn).unwrap());
+    assert!(scan.overtaken(&store.conn).unwrap());
     assert_eq!(addresses(&read_on(&store, &mut scan).0), [at(1, 2)]);
-    assert!(!scan.outrun(&store.conn).unwrap());
+    assert!(!scan.overtaken(&store.conn).unwrap());
+}
+
+#[test]
+fn a_purge_planned_on_an_overtaken_scan_changes_nothing_until_it_has_read_on() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    let line = |n, text| event(n, EventKind::TranscriptLine, text);
+    store.append(writer(1), &[line(1, "to purge")]).unwrap();
+    let mut scan = scan();
+    read_on(&store, &mut scan);
+    store.append(writer(3), &[line(2, MARKER)]).unwrap();
+    let erase = [Erase {
+        writer: writer(1),
+        first: Seq::FIRST,
+        last: Seq::FIRST,
+    }];
+
+    let refused = store.purge_selecting(writer(2), &[], &erase, &[], Some(&scan));
+
+    assert!(matches!(refused, Err(StoreError::Overtaken)));
+    assert!(store.log(writer(1)).unwrap()[0].content.is_some());
+    assert!(!store.purge_pending().unwrap());
+
+    read_on(&store, &mut scan);
+    let done = store
+        .purge_selecting(writer(2), &[], &erase, &[], Some(&scan))
+        .unwrap();
+    assert_eq!(done.events, 1);
 }
 
 #[test]
@@ -274,7 +302,7 @@ fn a_failing_store_is_returned() {
 
     assert!(matches!(failed, Err(StoreError::Sqlite(_))));
     assert!(matches!(
-        scan().outrun(&store.conn),
+        scan().overtaken(&store.conn),
         Err(StoreError::Sqlite(_))
     ));
 }

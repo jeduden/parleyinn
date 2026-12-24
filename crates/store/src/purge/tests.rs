@@ -1,8 +1,7 @@
 use super::*;
-use crate::{Observation, PromptCommitment, Search, SeatId, StoredSeat};
+use crate::{Place, Position, Search, SeatId, StoredSeat};
 use record::chain;
 use record::commitment::CommitmentKey;
-use record::commitment::commit;
 use record::event::{EventKind, Provenance};
 use record::id::RoomId;
 use search::Request;
@@ -841,109 +840,74 @@ fn a_hook_order_a_purge_erased_is_never_reused() {
     assert_eq!(held.observation.hook_order, Some(2));
 }
 
-/// Records a prompt commitment of `id` in `session`, its hook observed
-/// at `at`, used up when `used`.
-fn prompted(store: &mut Store, session: &str, id: &str, at: u64, used: bool) {
-    let observation = Observation {
-        hook: "UserPromptSubmit".to_owned(),
-        harness_session: session.to_owned(),
-        transcript_path: String::new(),
-        cwd: String::new(),
-        offset: None,
-        source: None,
-        prompt_id: Some(id.to_owned()),
-        attended: true,
-        ancestry: None,
-        harness: None,
-        at,
-        worktree_match: None,
-        hook_order: None,
-        worktree_digest: None,
-    };
-    let key = CommitmentKey::from_bytes([9; 32]);
-    let commitment = PromptCommitment {
-        harness_session: session.to_owned(),
-        prompt_id: id.to_owned(),
-        commitment: commit(&key, &json!(id)).unwrap(),
-        key,
-        used,
-    };
-    store
-        .hold_observation(&observation, Some(&commitment))
-        .unwrap();
-}
-
-/// The prompt ids whose commitment is still held.
-fn held_prompts(store: &Store) -> Vec<String> {
-    let mut statement = store
-        .conn
-        .prepare("SELECT prompt_id FROM prompt_commitments WHERE commitment_key <> '' ORDER BY prompt_id")
-        .unwrap();
-    let rows = statement.query_map([], |r| r.get(0)).unwrap();
-
-    rows.collect::<Result<_, _>>().unwrap()
-}
-
+/// SEC-31: an ingest that planned its lines before a purge would record
+/// a copy of what the purge erased, so its append is refused whole.
 #[test]
-fn a_purge_erases_the_commitment_of_each_prompt_id_a_purged_line_carries_matched_or_not() {
+fn a_store_that_refuses_after_a_purge_records_no_line_planned_before_one() {
     let dir = TempDir::new().unwrap();
-    let line = |id: &str| json!({"promptId": id}).to_string();
-    let mut store = filled(&dir, &[&line("p1"), &line("p2"), &line("p3")]);
-    prompted(&mut store, "s", "p1", 1, false);
-    prompted(&mut store, "other", "p2", 1, true);
-    prompted(&mut store, "s", "p3", 1, false);
+    let mut other = filled(&dir, &["erased", "kept"]);
+    let ingest = || {
+        let store = Store::open(&dir.path().join("store.db")).unwrap();
+        store.refusing_after_a_purge().unwrap()
+    };
+    let mut early = ingest();
+    let source = early.start_generation("/t/a.jsonl", "/t").unwrap();
+    let place = |n: u64| Place {
+        line: n,
+        offset: (n - 1) * 10,
+        length: 10,
+        uuid: None,
+    };
+    let to = |n: u64| Position {
+        offset: n * 10,
+        prefix: record::digest::Digest::of(&[&n.to_be_bytes()]),
+        lines: n,
+        seen: n * 10,
+    };
+    let append = |store: &mut Store, n: u64| {
+        let (events, places) = ([line(n, "a copy")], [place(n)]);
+        store.append_lines_refusing(
+            writer(3),
+            &events,
+            &places,
+            &[true],
+            source.id,
+            &to(n),
+            &[],
+        )
+    };
+    append(&mut early, 1).unwrap();
+    other.purge(writer(2), &[], &[range(1, 1)]).unwrap();
 
-    let done = store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
+    let refused = append(&mut early, 2).unwrap_err();
+    let unmoved = early.advance_refusing(source.id, &to(2), &[place(2)]);
 
-    assert_eq!(done.prompts, 2);
-    assert_eq!(held_prompts(&store), ["p3"]);
-    assert_eq!(store.prompt_commitment("s", "p1").unwrap(), None);
-    assert!(store.prompt_erased("s", "p1").unwrap());
-    assert!(!store.prompt_erased("s", "p3").unwrap());
-    assert!(!store.prompt_erased("s", "none").unwrap());
+    assert!(refused.moved(), "{refused}");
+    assert!(matches!(unmoved, Err(StoreError::Overtaken)));
+    assert_eq!(early.log(writer(3)).unwrap().len(), 1);
+    let now = early.source("/t/a.jsonl").unwrap().unwrap();
+    assert_eq!(now.position, to(1));
+    append(&mut ingest(), 2).unwrap();
 }
 
 #[test]
-fn a_purge_erases_every_commitment_of_a_purged_session_time_window_or_all() {
-    for (selected, left) in [
-        (
-            Commitments {
-                sessions: vec!["a".to_owned()],
-                ..Commitments::default()
-            },
-            vec!["b1", "b2"],
-        ),
-        (
-            Commitments {
-                before: Some(10),
-                ..Commitments::default()
-            },
-            vec!["a2", "b2"],
-        ),
-        (
-            Commitments {
-                all: true,
-                ..Commitments::default()
-            },
-            vec![],
-        ),
-    ] {
-        let dir = TempDir::new().unwrap();
-        let mut store = filled(&dir, &["no prompt here"]);
-        for (session, id, at) in [
-            ("a", "a1", 1),
-            ("a", "a2", 20),
-            ("b", "b1", 1),
-            ("b", "b2", 20),
-        ] {
-            prompted(&mut store, session, id, at, false);
-        }
+fn a_store_counts_its_purges_and_refuses_a_count_it_cannot_read() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a", "b"]);
+    assert_eq!(purges(&store.conn).unwrap(), 0);
+    store.purge(writer(2), &[], &[range(1, 1)]).unwrap();
+    store.purge(writer(2), &[], &[range(2, 2)]).unwrap();
+    assert_eq!(purges(&store.conn).unwrap(), 2);
+    store
+        .conn
+        .execute("UPDATE meta SET value = 'x' WHERE key = 'purges'", [])
+        .unwrap();
 
-        let done = store
-            .purge_selecting(writer(2), &[], &[range(1, 1)], &selected)
-            .unwrap();
+    let refused = store.refusing_after_a_purge().unwrap_err();
 
-        assert_eq!(held_prompts(&store), left, "{selected:?}");
-        assert_eq!(done.prompts, 4 - left.len() as u64, "{selected:?}");
-    }
+    assert!(
+        matches!(&refused, StoreError::Corrupt { what, .. } if what.contains("count of purges")),
+        "{refused}"
+    );
+    assert!(!refused.moved());
 }

@@ -20,15 +20,14 @@
 //! vacuum of both database files with SQLite's secure delete on, so no
 //! free page, log frame or index segment keeps the content (SEC-14).
 
+mod prompts;
 mod scan;
 
-use std::collections::BTreeSet;
-
-use record::event::EventKind;
 use record::id::{Address, Seq, WriterId};
-use rusqlite::{Connection, ToSql, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 
+pub use prompts::{HeldPrompt, PromptName};
 pub use scan::Scan;
 
 use crate::{NewEvent, Out, Store, StoreError, search_index, seq_of, source, sql};
@@ -59,20 +58,6 @@ pub struct Erase {
     pub writer: WriterId,
     pub first: Seq,
     pub last: Seq,
-}
-
-/// Which prompt commitments a purge erases besides those whose
-/// `prompt_id` a purged line carries: every one recorded inside its scope
-/// or time window (SEC-31).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Commitments {
-    /// The harness sessions the scope takes whole.
-    pub sessions: Vec<String>,
-    /// Those whose prompt's hook ran before this, in seconds since the
-    /// Unix epoch.
-    pub before: Option<u64>,
-    /// Every one the store holds.
-    pub all: bool,
 }
 
 /// What a purge did.
@@ -127,21 +112,25 @@ impl Store {
         record: &[NewEvent],
         ranges: &[Erase],
     ) -> Result<Purged, StoreError> {
-        self.purge_selecting(device, record, ranges, &Commitments::default())
+        self.purge_selecting(device, record, ranges, &[], None)
     }
 
-    /// [`purge`](Self::purge), erasing the prompt commitments `selected`
-    /// names too, in the same transaction.
+    /// [`purge`](Self::purge), erasing the prompt commitments `prompts`
+    /// names too, in the same transaction. `scan` is the scan the copies
+    /// among `ranges` were found by.
     ///
     /// # Errors
     ///
-    /// As [`purge`](Self::purge).
+    /// As [`purge`](Self::purge), and [`StoreError::Overtaken`], erasing
+    /// and recording nothing, when the store gained an event since that
+    /// `scan` has not read.
     pub fn purge_selecting(
         &mut self,
         device: WriterId,
         record: &[NewEvent],
         ranges: &[Erase],
-        selected: &Commitments,
+        prompts: &[PromptName],
+        scan: Option<&Scan>,
     ) -> Result<Purged, StoreError> {
         let (carried, unread) = self.carried_prompts(ranges)?;
         let to = Out {
@@ -153,11 +142,12 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if scan.map_or(Ok(false), |s| s.overtaken(&tx))? {
+            return Err(StoreError::Overtaken);
+        }
         tx.execute_batch(SCHEMA)?;
         let mut events = 0;
-        let mut prompts = 0;
         for range in ranges {
-            prompts += used_prompts(&tx, range)?;
             events += erase(&tx, range)?;
             source::purged::mark(&tx, range)?;
         }
@@ -169,7 +159,8 @@ impl Store {
         };
         journal(&tx, VACUUM, "")?;
         journal_unconfirmed(&tx, unconfirmed)?;
-        prompts += forget_prompts(&tx, &carried, selected)?;
+        let prompts = prompts::forget(&tx, &carried, ranges, prompts)?;
+        tx.execute(COUNT_PURGE, [])?;
         tx.commit()?;
         let finished = self.finish_purge()?;
 
@@ -182,52 +173,33 @@ impl Store {
         })
     }
 
-    /// Whether a purge erased the key of the prompt commitment of
-    /// `prompt_id` in `harness_session`: a later line carrying it is a
-    /// conflict, and nothing matches it (PRV-08, SEC-31).
+    /// This store, refusing with [`StoreError::Overtaken`] to append a
+    /// transcript line or move an ingest position once another command
+    /// has purged: an ingest that planned its lines before that purge
+    /// would record a copy of what it erased, or a consumed-prefix hash
+    /// over its bytes (SEC-31).
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does.
-    pub fn prompt_erased(
-        &self,
-        harness_session: &str,
-        prompt_id: &str,
-    ) -> Result<bool, StoreError> {
-        Ok(self
-            .conn
-            .query_row(IS_ERASED, [harness_session, prompt_id], |r| r.get(0))?)
+    /// Fails when SQLite does or the count of purges does not parse.
+    pub fn refusing_after_a_purge(mut self) -> Result<Self, StoreError> {
+        self.purges = Some(purges(&self.conn)?);
+
+        Ok(self)
     }
 
-    /// The `prompt_id`s the events of `ranges` carry, in their own field
-    /// or in the transcript line they record, and how many could not be
-    /// read: a damaged event gives none, and is purged all the same.
-    fn carried_prompts(&self, ranges: &[Erase]) -> Result<(BTreeSet<String>, u64), StoreError> {
-        let mut out = BTreeSet::new();
-        let mut unread = 0;
-        for range in ranges {
-            let mut seq = Some(range.first);
-            while let Some(at) = seq.filter(|s| *s <= range.last) {
-                let event = match self.event(Address::new(range.writer, at)) {
-                    Err(e) if e.damaged_event() => {
-                        unread += 1;
-                        None
-                    }
-                    read => read?,
-                };
-                if let Some(content) = event.and_then(|e| e.content) {
-                    let line: Value = content["text"]
-                        .as_str()
-                        .and_then(|t| serde_json::from_str(t).ok())
-                        .unwrap_or_default();
-                    let ids = [&content["prompt_id"], &line["promptId"]];
-                    out.extend(ids.iter().filter_map(|id| id.as_str()).map(str::to_owned));
-                }
-                seq = at.next();
-            }
+    /// The content of a row whose columns read `content` and `payload`,
+    /// as its encoding, its payload read from disk; none when it is
+    /// damaged.
+    fn text_of(
+        &self,
+        content: rusqlite::Result<Option<String>>,
+        payload: rusqlite::Result<Option<String>>,
+    ) -> Option<String> {
+        match payload.ok()? {
+            Some(name) => String::from_utf8(self.payloads.read(&name).ok()?).ok(),
+            None => Some(content.ok()?.unwrap_or_default()),
         }
-
-        Ok((out, unread))
     }
 
     /// Finishes what a purge journalled and a crash may have cut short:
@@ -413,20 +385,40 @@ const FORGET_FIELDS: &str = "DELETE FROM hook_observation_fields WHERE observati
     (SELECT observation FROM worktree_match_addresses WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3)";
 const FORGET_ADDRESSES: &str =
     "DELETE FROM worktree_match_addresses WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3";
-/// Erases the key and commitment of the held rows of
-/// `prompt_commitments` a condition picks: the row stays, used up, so no
-/// later hook or line takes its `prompt_id` again.
-const FORGET_PROMPTS: &str = "UPDATE prompt_commitments
-    SET commitment_key = '', commitment = '', used = 1
-    WHERE commitment_key <> '' AND ";
-const OF_ID: &str = "prompt_id = ?1";
-const OF_ID_USED: &str = "prompt_id = ?1 AND used = 1";
-const OF_SESSION: &str = "harness_session = ?1";
-const OF_BEFORE: &str = "(harness_session, prompt_id) IN
-    (SELECT harness_session, prompt_id FROM hook_observations
-     WHERE prompt_id IS NOT NULL AND at < ?1)";
-const IS_ERASED: &str = "SELECT count(*) > 0 FROM prompt_commitments
-    WHERE harness_session = ?1 AND prompt_id = ?2 AND commitment_key = ''";
+/// How many purges the store recorded.
+const PURGES: &str = "SELECT value FROM meta WHERE key = 'purges'";
+const COUNT_PURGE: &str = "INSERT INTO meta (key, value) VALUES ('purges', '1')
+    ON CONFLICT (key) DO UPDATE SET value = CAST(value AS INTEGER) + 1";
+
+/// How many purges the store recorded, as `conn` reads it.
+fn purges(conn: &Connection) -> Result<u64, StoreError> {
+    let count: Option<String> = conn.query_row(PURGES, [], |r| r.get(0)).optional()?;
+
+    count.map_or(Ok(0), |n| {
+        n.parse().map_err(|_| StoreError::Corrupt {
+            address: None,
+            what: format!("count of purges {n:?}"),
+        })
+    })
+}
+
+/// Fails with [`StoreError::Overtaken`] when the store recorded a purge
+/// since it had recorded `planned` of them; with none, never.
+pub(crate) fn since(conn: &Connection, planned: Option<u64>) -> Result<(), StoreError> {
+    match planned {
+        Some(planned) if purges(conn)? != planned => Err(StoreError::Overtaken),
+        _ => Ok(()),
+    }
+}
+
+impl StoreError {
+    /// Whether another command changed what this one was planned on
+    /// first, so nothing was done and its caller may plan it again.
+    #[must_use]
+    pub fn moved(&self) -> bool {
+        matches!(self, Self::PositionMoved { .. } | Self::Overtaken)
+    }
+}
 
 /// The ranges whose search index postings a purge has still to take
 /// out, as `conn` reads them: each writer, first and last seq.
@@ -512,54 +504,6 @@ fn erase(conn: &Connection, range: &Erase) -> Result<u64, StoreError> {
     }
 
     Ok(held.len() as u64)
-}
-
-/// Erases the key and commitment of each prompt commitment a prompt
-/// match of an event in `range` used up: with its key, the commitment
-/// would confirm a guess at the prompt the purged `user` line held.
-fn used_prompts(conn: &Connection, range: &Erase) -> Result<u64, StoreError> {
-    let mut count = 0;
-    let mut statement =
-        conn.prepare("SELECT content FROM events WHERE kind = ?1 AND content IS NOT NULL")?;
-    let rows = statement.query_map([EventKind::PromptMatch.as_str()], |r| r.get::<_, String>(0))?;
-    for row in rows {
-        let content: Value = serde_json::from_str(&row?).unwrap_or_default();
-        if !names(&content["event"], range) {
-            continue;
-        }
-        if let Some(id) = content["prompt_id"].as_str() {
-            count += conn.execute(&format!("{FORGET_PROMPTS}{OF_ID_USED}"), [id])?;
-        }
-    }
-
-    Ok(count as u64)
-}
-
-/// Erases the key and commitment of each prompt commitment of `carried`,
-/// matched or not, and of each `selected` names; returns how many.
-fn forget_prompts(
-    conn: &Connection,
-    carried: &BTreeSet<String>,
-    selected: &Commitments,
-) -> Result<u64, StoreError> {
-    let forget = |of: &str, value: &dyn ToSql| -> Result<usize, StoreError> {
-        Ok(conn.execute(&format!("{FORGET_PROMPTS}{of}"), [value])?)
-    };
-    let mut count = 0;
-    for id in carried {
-        count += forget(OF_ID, id)?;
-    }
-    for session in &selected.sessions {
-        count += forget(OF_SESSION, session)?;
-    }
-    if let Some(before) = selected.before {
-        count += forget(OF_BEFORE, &i64::try_from(before).unwrap_or(i64::MAX))?;
-    }
-    if selected.all {
-        count += conn.execute(&format!("{FORGET_PROMPTS}1"), [])?;
-    }
-
-    Ok(count as u64)
 }
 
 /// Erases the worktree match of each tool call whose hook observation

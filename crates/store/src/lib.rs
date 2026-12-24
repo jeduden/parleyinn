@@ -54,10 +54,11 @@ use rusqlite::{
 use serde_json::Value;
 
 pub use hook::{
-    Held, Observation, PromptCommitment, Side, WorktreeDigest, WorktreeMatch, WorktreeMatchState,
+    Held, Observation, PromptCommitment, PromptState, Side, WorktreeDigest, WorktreeMatch,
+    WorktreeMatchState,
 };
 pub use payload::{Disk, OsDisk, Payloads};
-pub use purge::{Commitments, Erase, Finished, Purged, Scan};
+pub use purge::{Erase, Finished, HeldPrompt, PromptName, Purged, Scan};
 pub use recall::{EventFacts, RangeEvent, RecallReach, Stats};
 pub use search::rank::Hit;
 pub use search_index::{GapClass, IndexGap, Search};
@@ -179,21 +180,15 @@ pub enum StoreError {
     /// are recorded already: the append is refused whole, for the caller
     /// to read the source again (REC-06, REC-13).
     PositionMoved { source: i64 },
+    /// Another command changed first what this one was planned on: it
+    /// purged, or recorded a line that may copy what a purge erases
+    /// (SEC-31). Nothing was done.
+    Overtaken,
     /// The store has no search index: one a parinn that never wrote to
     /// it made.
     NoIndex,
     /// A search ran past its deadline and was cancelled (SEC-04).
     Cancelled,
-}
-
-impl StoreError {
-    /// Whether it is one event that cannot be read, its row or its
-    /// payload damaged, and not the store: what a purge passes over and
-    /// counts (I6).
-    #[must_use]
-    pub fn damaged_event(&self) -> bool {
-        matches!(self, Self::Corrupt { .. } | Self::Payload { .. })
-    }
 }
 
 impl StoreError {
@@ -251,6 +246,9 @@ impl fmt::Display for StoreError {
                 f,
                 "another ingest moved the ingest position of transcript source {source} first"
             ),
+            Self::Overtaken => {
+                f.write_str("another command changed what this one was planned on first")
+            }
             Self::NoIndex => f.write_str("the store has no search index: open it for writing once"),
             Self::Cancelled => f.write_str("the search ran past its deadline and was cancelled"),
         }
@@ -333,6 +331,9 @@ pub struct Store {
     /// store leaves is left (ADM-09).
     marker_time: u64,
     transcripts: Option<source::Transcripts>,
+    /// How many purges the store had recorded when its caller began to
+    /// plan ([`refusing_after_a_purge`](Self::refusing_after_a_purge)).
+    purges: Option<u64>,
 }
 
 impl fmt::Debug for Store {
@@ -448,6 +449,7 @@ impl Store {
             threshold: DEFAULT_PAYLOAD_THRESHOLD,
             marker_time: 0,
             transcripts: None,
+            purges: None,
         })
     }
 

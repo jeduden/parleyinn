@@ -479,7 +479,7 @@ fn a_prompt_commitment_is_kept_once_and_used_up_with_the_events_it_names() {
         .unwrap();
     assert_eq!(
         store.prompt_commitment("s1", "p1").unwrap(),
-        Some(committed("s1", "p1", "first"))
+        Some(PromptState::Held(committed("s1", "p1", "first")))
     );
     assert_eq!(store.prompt_commitment("s1", "p2").unwrap(), None);
 
@@ -502,7 +502,13 @@ fn a_prompt_commitment_is_kept_once_and_used_up_with_the_events_it_names() {
         held.iter().map(|h| h.appended).collect::<Vec<_>>(),
         [true, false]
     );
-    assert!(store.prompt_commitment("s1", "p1").unwrap().unwrap().used);
+    assert_eq!(
+        store.prompt_commitment("s1", "p1").unwrap(),
+        Some(PromptState::Held(PromptCommitment {
+            used: true,
+            ..committed("s1", "p1", "first")
+        }))
+    );
     let addressed: bool = store
         .conn
         .query_row(

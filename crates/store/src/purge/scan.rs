@@ -61,7 +61,7 @@ impl Scan {
     /// Whether the store gained an event it would have to read since it
     /// last read: one that holds the marker, or whose content went to
     /// the payload store and so is not searched here.
-    pub(super) fn outrun(&self, conn: &Connection) -> Result<bool, StoreError> {
+    pub(super) fn overtaken(&self, conn: &Connection) -> Result<bool, StoreError> {
         let (sql, bound) = self.query("SELECT count(*) > 0");
 
         Ok(conn.query_row(&sql, rusqlite::params_from_iter(bound), |r| r.get(0))?)
@@ -124,14 +124,11 @@ impl Store {
     ) -> Result<Found, StoreError> {
         // A column that does not convert is a damaged row, never a
         // failure of SQLite: that one ends the walk over the rows.
-        let columns: rusqlite::Result<(String, i64, Option<String>, Option<String>)> =
-            row.try_into();
-        let Ok((writer, seq, content, payload)) = columns else {
-            return Ok(Found::Unread);
-        };
-        let Some(address) = WriterId::parse(&writer)
+        let (writer, seq) = (row.get::<_, String>(0), row.get::<_, i64>(1));
+        let Some(address) = writer
             .ok()
-            .zip(seq_of(seq))
+            .and_then(|w| WriterId::parse(&w).ok())
+            .zip(seq.ok().and_then(seq_of))
             .map(|(writer, seq)| Address::new(writer, seq))
         else {
             return Ok(Found::Unread);
@@ -148,24 +145,16 @@ impl Store {
                 end
             }
         };
-        if seq >= end {
+        if crate::sql(address.seq) >= end {
             return Ok(Found::Unread);
         }
-        let text = match payload {
-            Some(name) => match self.payloads.read(&name).map(String::from_utf8) {
-                Ok(Ok(text)) => text,
-                _ => return Ok(Found::Unread),
-            },
-            None => content.unwrap_or_default(),
-        };
-        if !text.contains(marker) {
+        let text = self.text_of(row.get(2), row.get(3));
+        if text.as_ref().is_some_and(|text| !text.contains(marker)) {
             return Ok(Found::Lacks);
         }
+        let content = text.and_then(|text| serde_json::from_str(&text).ok());
 
-        Ok(match serde_json::from_str(&text) {
-            Ok(content) => Found::Holds(address, content),
-            Err(_) => Found::Unread,
-        })
+        Ok(content.map_or(Found::Unread, |c| Found::Holds(address, c)))
     }
 }
 

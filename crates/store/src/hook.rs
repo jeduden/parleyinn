@@ -310,6 +310,17 @@ pub struct PromptCommitment {
     pub used: bool,
 }
 
+/// What the store keeps of a prompt commitment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PromptState {
+    Held(PromptCommitment),
+    /// A purge erased it with its key, so nothing matches it any more;
+    /// whether a line had used it up (SEC-31).
+    Erased {
+        used: bool,
+    },
+}
+
 /// A count, offset or time SQLite holds, which is never negative.
 fn count(n: i64) -> u64 {
     u64::try_from(n).unwrap_or(0)
@@ -669,8 +680,7 @@ impl Store {
         Ok(bound.pop())
     }
 
-    /// The prompt commitment of `prompt_id` in `harness_session`; none
-    /// once a purge erased its key ([`Store::prompt_erased`]).
+    /// The prompt commitment of `prompt_id` in `harness_session`.
     ///
     /// # Errors
     ///
@@ -679,12 +689,12 @@ impl Store {
         &self,
         harness_session: &str,
         prompt_id: &str,
-    ) -> Result<Option<PromptCommitment>, StoreError> {
+    ) -> Result<Option<PromptState>, StoreError> {
         let row: Option<(String, String, bool)> = self
             .conn
             .query_row(
                 "SELECT commitment_key, commitment, used FROM prompt_commitments
-                 WHERE harness_session = ?1 AND prompt_id = ?2 AND commitment_key <> ''",
+                 WHERE harness_session = ?1 AND prompt_id = ?2",
                 params![harness_session, prompt_id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
@@ -694,14 +704,18 @@ impl Store {
             what: format!("prompt commitment of {prompt_id:?}: {what}"),
         };
         row.map(|(key, commitment, used)| {
-            Ok(PromptCommitment {
+            if key.is_empty() {
+                return Ok(PromptState::Erased { used });
+            }
+
+            Ok(PromptState::Held(PromptCommitment {
                 harness_session: harness_session.to_owned(),
                 prompt_id: prompt_id.to_owned(),
                 key: CommitmentKey::from_hex(&key).map_err(|e| corrupt(e.to_string()))?,
                 commitment: Commitment::from_text(&commitment)
                     .map_err(|e| corrupt(e.to_string()))?,
                 used,
-            })
+            }))
         })
         .transpose()
     }
