@@ -23,12 +23,18 @@ impl Running {
         let Some(from) = self.transcripts.get(path).copied() else {
             return false;
         };
-        let read = Store::open(&self.capture.home.store())
-            .and_then(|s| s.source(&path.to_string_lossy()))
-            .ok()
-            .flatten()
-            .map_or(0, |s| s.position.offset);
+        let source =
+            Store::open(&self.capture.home.store()).and_then(|s| s.source(&path.to_string_lossy()));
+        let read = match source {
+            // One not in the store yet has no line to scan.
+            Ok(source) => source.map_or(0, |s| s.position.offset),
+            Err(e) => {
+                self.audit_unscanned(path, &io::Error::other(e));
+                return false;
+            }
+        };
         if read <= from {
+            self.unscanned.remove(path);
             return false;
         }
         let cut = match self.scan(path, (from, read), passed) {

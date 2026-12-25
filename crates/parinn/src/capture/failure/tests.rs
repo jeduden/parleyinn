@@ -54,6 +54,41 @@ fn a_transcript_that_cannot_be_scanned_is_audited_once_and_read_again() {
 }
 
 #[test]
+fn a_store_that_does_not_open_leaves_a_transcript_unscanned_audited_once_until_it_does() {
+    let f = Fixture::new();
+    std::fs::write(f.main(), line(1, Some("toolu_m"))).unwrap();
+    let mut running = f.running(Some(HARNESS), None);
+    running.transcripts.insert(f.main(), 0);
+    f.home.create().unwrap();
+    drop(Store::open(&f.home.store()).unwrap());
+    running.read_line_fields(&f.main(), &|| false);
+    assert_eq!(f.counted(), Vec::<String>::new(), "not in the store yet");
+    let redactor = Redactor::new(&[]).unwrap().0;
+    ingest::ingest_path(&f.home, &f.main(), &redactor, &mut OsEntropy).unwrap();
+    let away = f.home.store().with_file_name("away");
+    let fail = |running: &mut Running| {
+        std::fs::rename(f.home.store(), &away).unwrap();
+        std::fs::create_dir(f.home.store()).unwrap();
+        for _ in 0..2 {
+            assert!(!running.read_line_fields(&f.main(), &|| false));
+        }
+        std::fs::remove_dir(f.home.store()).unwrap();
+        std::fs::rename(&away, f.home.store()).unwrap();
+    };
+
+    fail(&mut running);
+    assert_eq!(f.counted(), ["live_ingest_failed"]);
+    running.read_line_fields(&f.main(), &|| false);
+    assert_eq!(f.shared.runs_of("toolu_m").len(), 1);
+
+    // With no line left to scan, a store that reads again ends it too.
+    fail(&mut running);
+    running.read_line_fields(&f.main(), &|| false);
+    fail(&mut running);
+    assert_eq!(f.counted(), ["live_ingest_failed"; 3]);
+}
+
+#[test]
 fn a_transcript_that_cannot_be_read_to_its_end_is_left_short() {
     let f = Fixture::new();
     std::fs::create_dir(f.main()).unwrap();
