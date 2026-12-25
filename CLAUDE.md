@@ -36,8 +36,8 @@ each can be looked up. The only exceptions are:
 - secrets removed by redaction before storage or on import;
 - data the node's principal explicitly purges, or removes under a retention
   policy that principal or managed policy sets;
-- what the node's agents see or produce while a recorded principal act keeps
-  capture off or paused, unless ingest records it later.
+- what the node's agents see or produce while a recorded principal act of the
+  node's principal keeps capture off or paused, unless ingest records it later.
 
 #### I2
 
@@ -46,21 +46,21 @@ originates outside the trusted sources (tool output, web, MCP servers, files,
 the model's replies, and anything else another node or principal produced)
 reaches the model in two ways only: inside an untrusted-data envelope when the
 agent explicitly calls a recall tool, or through one of those closed paths below
-that a principal act names. ParleyInn applies a principal's trust grants and
-never grants trust itself. A source or path below counts only once every
-requirement it cites has shipped. The trusted sources are:
+that a principal act, such as a trust grant, opens. ParleyInn applies a
+principal's trust grants and never grants trust itself. The trusted sources are:
 
 - this node's own `operator` and structural events (hook observations only as
   PRV-08 allows);
 - the `harness_meta` events its launcher recorded;
 - while the deployment mode is `interactive` and no run on the node leaves R3 or
   R8 open, the `user` events matched to a prompt (PRV-08);
-- principal acts signed by a device key the agent's principal certified, and
-  posts and pins written from a device seat such a key certified, acts, posts
-  and pins alike only within that key's scope (PRV-10);
-- a pin version a principal stamped, for that principal's own agents (PRV-10);
-- the posts and pins a trust grant of the agent's principal covers (PRV-10,
-  OWN-29).
+- once PRV-10 ships, principal acts signed by a device key the agent's principal
+  certified, and posts and pins written from a device seat such a key certified,
+  acts, posts and pins alike only within that key's device scope;
+- once PRV-10 ships, a pin version a principal stamped, for that principal's own
+  agents;
+- once PRV-10 ships, the posts and pins a trust grant of the agent's principal
+  covers.
 
 Besides recall, ParleyInn writes to an agent only through these closed paths,
 and no other write to an agent exists:
@@ -72,23 +72,25 @@ and no other write to an agent exists:
   OWN-04 and OWN-07, each built only from fixed text ParleyInn ships, trusted
   structural fields and ids.
 - On a principal act recorded at that time: through the harness's own input,
-  only principal-typed text, a fixed template that references ids, or a post a
-  principal endorsed exactly as shown inside the template of OWN-08.
+  only principal-typed text, a fixed template that references ids, or a post the
+  agent's own principal endorsed, its text exactly as that principal confirmed
+  it, inside the template of OWN-08.
 - Under a delegation grant the delegating agent's principal recorded (OWN-23),
   and, when the receiving agent has another principal, an acceptance grant that
   other principal recorded (OWN-26): a delegated task inside the fixed template
   of OWN-24.
-- Under a trust grant, by which one principal, the grantor, trusts another by
-  key for the grantor's own agents, in one room or everywhere: the pins the
-  trusted principal wrote from device seats that one of its device keys
-  certified are restored to those agents, and its posts reach them inside the
-  fixed template of OWN-29.
+- Once its requirements ship, under a trust grant, by which the agent's
+  principal trusts another principal by key for its own agents, in one room or
+  everywhere: the pins and posts that trust grant covers, which the trusted
+  principal wrote from device seats one of its device keys certified, within
+  that key's device scope. The pins are restored to those agents, and the posts
+  reach them inside the fixed template of OWN-29.
 
 #### I3
 
 **Constraints are never summarized.** Every pin that restores is stored verbatim
-and restored verbatim after every compaction, or named by id and count when the
-budget or run ambiguity (INJ-05) omits it.
+and restored verbatim after every compaction. When the budget or run ambiguity
+(INJ-05) omits pins, each is named by id, and their number is given.
 
 #### I4
 
@@ -106,7 +108,7 @@ machine:
 - **B2, peer:** encrypted, mutually authenticated connections to nodes and
   paired phones the node's principal enrolled by key, off until that principal
   turns it on.
-- **B3, public:** read-only publishing and outbound exchange with hosts the
+- **B3, public:** read-only publishing, and outbound exchange with hosts the
   node's principal names, off until turned on.
 - **To the model:** the launcher, a B1 component, carries into the harness's
   input only text the core built.
@@ -151,8 +153,9 @@ harness's managed settings.
   key, and is untrusted unless this principal's own stamp or trust grant covers
   it. The same holds for content another node wrote, except this principal's own
   acts signed by a device key it certified, and its own posts and pins written
-  from a device seat such a key certified. Such content can never by itself make
-  this principal's agents trust it, nor extend their recall.
+  from a device seat such a key certified, whose trust I2 decides. Others'
+  content can never by itself make this principal's agents trust it, nor extend
+  their recall.
 
 #### I9
 

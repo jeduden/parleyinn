@@ -3,14 +3,13 @@ id: ADR-2612251200
 title: "Each invariant is a rule, then its lists"
 status: proposed
 summary: >-
-  ENG-29's record of a change to the form of I1, I2, I4 and I8. Each becomes a
-  short rule followed by its exceptions, sources, paths or boundaries as a
-  list. No invariant's meaning changes; the places where the words do more
-  than move are named here.
+  ENG-29's record of a change to the invariants' form. I1, I2, I4 and I8 become
+  a short rule with lists. Words that readers given only the text could read two
+  ways are settled as the requirements already settle them.
 ---
 # ADR-2612251200: each invariant is a rule, then its lists
 
-Proposed on 25 December 2026. It changes the words of four invariants, so
+Proposed on 25 December 2026. It changes the words of five invariants, so
 ENG-29 asks for a named human security reviewer's approval.
 
 ## Context
@@ -30,23 +29,26 @@ In [docs/srs/invariants.md](../srs/invariants.md):
   leaves the machine.
 - **I8** separates the home rule from the rule on others' content, which
   drops "kept as theirs" and keeps the two effects it stood for.
-- I3, I5, I7, I9 and I10 keep their words. ADR-2612251038 records I6's change.
+- **I3** stays one paragraph and changes as named below.
+- I5, I7, I9 and I10 keep their words. ADR-2612251038 records I6's change.
 
-Two agents answered 24 questions from the text alone. Sentences both could read
-two ways are reworded to say outright whose principal, whose agents
-and which key is meant.
+Four agents and two outside models answered questions from the text alone. Some
+sentences could be read in two ways that lead to different behaviour. There the
+words now say what the requirements already say:
 
-The words do more than move in three places, and none lets more reach a model
-or leave the machine:
-
-1. I2 gave its device-key exception once without the key's scope and once with
-   it. The one list left keeps the key's scope, the narrower reading.
-   PRV-10 narrows it further, by rule level and revocation, as before.
-2. I2 said "once PRV-10 ships" and "once its requirements ship" inside single
-   clauses. One sentence now covers every source and path: each counts only
-   once every requirement it cites has shipped.
-3. The rule on what the launcher carries moves out of B1's entry and names the
-   launcher as a B1 component.
+1. I2's device-key source holds only within the key's device scope. The old text
+   said it once with the scope and once without (PRV-10).
+2. An endorsement is the agent's own principal's, and sends the text exactly as
+   that principal confirmed it (OWN-08).
+3. A trust grant covers pins and posts alike only from certified device seats,
+   within the key's device scope and the trust grant's room or rooms (OWN-29,
+   PRV-10).
+4. I2 names the delegating agent's principal and the receiving agent's (OWN-23,
+   OWN-26), and calls a trust grant a principal act.
+5. I3 names each omitted pin by id and gives their number (PIN-08, INJ-05).
+6. I4 names the launcher as a B1 component (SEC-01, SEC-29).
+7. I8 leaves to I2 whether this principal's own acts, posts and pins from
+   another node are trusted.
 
 The [page on what each invariant enables](../invariants-in-practice.md) says
 what each one gives its audiences and binds code to. It is not normative.
@@ -64,7 +66,7 @@ what each one gives its audiences and binds code to. It is not normative.
 ## Consequences
 
 - The `invariants` kind in `.mdsmith.yml` declares the lists. `CLAUDE.md` and
-  `AGENTS.md` may run to 360 lines, and the `lang-rust` agent to 105 lines and
+  `AGENTS.md` may run to 370 lines, and the `lang-rust` agent to 105 lines and
   1200 tokens, to hold them.
 - An agent includes a listed invariant through two leaves, such as `i4.text`
   and `i4.items`. One include of `i4` fails the check.
