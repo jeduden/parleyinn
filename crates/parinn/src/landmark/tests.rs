@@ -121,6 +121,34 @@ fn a_wrong_command_line_is_a_usage_error_and_no_store_a_failure() {
 }
 
 #[test]
+fn a_home_with_no_store_fails_the_list_audited_once_and_no_home_is_made_for_it() {
+    let process = Process::new();
+    let home = process.parinn_home();
+    let missing = format!(
+        "parinn landmark list: no store at {}\n",
+        home.join("store.db").display()
+    );
+    let _ = std::fs::remove_dir_all(&home);
+
+    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
+
+    assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
+    assert_eq!(err, missing);
+    assert!(!home.exists(), "no home is made to count it in");
+
+    process.with_context(&DEV, |ctx| ctx.home().unwrap().create().unwrap());
+    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
+
+    assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
+    assert_eq!(err, missing);
+    let entries = crate::tests::audited(&process);
+    let entries: Vec<_> = entries.iter().map(|e| (&*e.kind, &*e.detail)).collect();
+    assert_eq!(entries, [("rejected", "there is no record to list")]);
+    let (_, counter) = not_listed();
+    assert_eq!(audited_kinds(&process), [("rejected".to_owned(), counter)]);
+}
+
+#[test]
 fn why_a_record_was_not_listed_reads_as_its_cause_and_keeps_it() {
     let ingest = ReadError::from(IngestError::DeadlinePassed);
     let admin = ReadError::from(AdminError::NoHome);

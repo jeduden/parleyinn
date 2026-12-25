@@ -64,6 +64,12 @@ fn list(
         Err(e) => return failed("landmark list", &e, stderr),
     };
     if !home.store().exists() {
+        // Counted where there is a home: none is made to count it in.
+        if home.root().exists() {
+            let none = "there is no record to list";
+            let counter = Counter::LandmarkListFailed;
+            audit_not_listed(ctx, (Kind::Rejected, counter, none), "failed", stderr);
+        }
         let none = format!("no store at {}", home.store().display());
         return failed("landmark list", &none, stderr);
     }
@@ -111,20 +117,37 @@ fn not_listed(ctx: &Context, e: &ReadError, stderr: &mut dyn Write) -> u8 {
     if code == EXIT_INTEGRITY {
         return code;
     }
-    let (kind, counter, detail, list) = match e {
+    let (entry, list) = match e {
         ReadError::Ingest(IngestError::DeadlinePassed) => (
-            Kind::TimedOut,
-            Counter::LandmarkListTimedOut,
-            "the record was not read in time and no span is listed",
+            (
+                Kind::TimedOut,
+                Counter::LandmarkListTimedOut,
+                "the record was not read in time and no span is listed",
+            ),
             "timed-out",
         ),
         _ => (
-            Kind::Failed,
-            Counter::LandmarkListFailed,
-            "the record could not be read and no span is listed",
+            (
+                Kind::Failed,
+                Counter::LandmarkListFailed,
+                "the record could not be read and no span is listed",
+            ),
             "failed",
         ),
     };
+    audit_not_listed(ctx, entry, list, stderr);
+
+    code
+}
+
+/// Audits and counts a list that printed no span, saying so on `stderr`
+/// when the audit log cannot take it (I6).
+fn audit_not_listed(
+    ctx: &Context,
+    (kind, counter, detail): (Kind, Counter, &'static str),
+    list: &str,
+    stderr: &mut dyn Write,
+) {
     let audited = ctx.audit(&Occurrence::Degraded {
         kind,
         counter,
@@ -134,8 +157,6 @@ fn not_listed(ctx: &Context, e: &ReadError, stderr: &mut dyn Write) -> u8 {
     if let Err(e) = audited {
         let _ = writeln!(stderr, "parinn landmark list: audit the {list} list: {e}");
     }
-
-    code
 }
 
 /// What the list shows, and what it cannot read.
