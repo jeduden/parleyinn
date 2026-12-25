@@ -62,6 +62,12 @@ pub const GENERALIST_BUDGET_USD: f64 = 1.50;
 /// dearest with a margin, and half the tier's cap.
 pub const GENERALIST_RESERVE_USD: f64 = GENERALIST_BUDGET_USD / 2.0;
 
+/// The most, in US dollars, the one question may spend that asks a
+/// generalist to write again the finding lines the review cannot read
+/// (ENG-41): it is handed those lines and no pack, so a specialist's cap
+/// is ample.
+pub const RESTATE_BUDGET_USD: f64 = SPECIALIST_BUDGET_USD;
+
 /// The result subtype of a run its `--max-budget-usd` cap stopped.
 pub const OVER_BUDGET: &str = "error_max_budget_usd";
 
@@ -104,6 +110,14 @@ pub fn cap(command: &mut Command, cap: f64) {
     let mut after = (command.args.iter_mut()).skip_while(|a| *a != BUDGET_FLAG);
     if let Some(value) = after.nth(1) {
         *value = usd(cap);
+    }
+}
+
+/// Asks `prompt` of `command`'s agent in place of its own prompt.
+pub fn ask(command: &mut Command, prompt: String) {
+    let mut after = (command.args.iter_mut()).skip_while(|a| *a != "-p");
+    if let Some(value) = after.nth(1) {
+        *value = prompt;
     }
 }
 

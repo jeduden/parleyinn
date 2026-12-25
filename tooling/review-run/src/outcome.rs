@@ -125,6 +125,7 @@ pub fn decide(
             .count(),
         ignored: crate::reading::summary(&ignored),
         dropped_off_form: dropped_off_form(&weighings),
+        restated: runs.iter().map(|run| run.restated).sum(),
     };
 
     Decision {
@@ -637,7 +638,7 @@ fn weighed_at(line: &Line) -> Option<(&String, usize)> {
 }
 
 /// Whether `a` is `b`, or `b` with directories before it.
-fn tail_of(a: &str, b: &str) -> bool {
+pub(crate) fn tail_of(a: &str, b: &str) -> bool {
     a == b || a.strip_suffix(b).is_some_and(|d| d.ends_with('/'))
 }
 
@@ -877,7 +878,7 @@ pub fn kept(answer: &str) -> Vec<Finding> {
 
 /// `path` as the repository names it: a place spelled in the pull
 /// request's tree, under [`PR_HEAD`], is the file at the rest of it.
-fn in_repository(path: &str) -> &str {
+pub(crate) fn in_repository(path: &str) -> &str {
     path.strip_prefix(PR_HEAD)
         .and_then(|p| p.strip_prefix('/'))
         .unwrap_or(path)

@@ -2,8 +2,8 @@
 //! from the review's files and its run logs, and written as JSON lines
 //! (the schema is in the crate's documentation).
 //!
-//! An entry is one run log, `review/logs/<name>[.<part>][.first].jsonl`:
-//! a `.first` log is an attempt that was not accepted and ran once
+//! An entry is one run log, `review/logs/<name>[.<part>][.first|.asked].jsonl`:
+//! an `.asked` log is the question a generalist was asked once more; a `.first` log is an attempt that was not accepted and ran once
 //! more, its retry the log without it. Its timing is the log file's: it
 //! ended when the file was last written and started its result's
 //! duration before, or when the file was made when no result came. Its
@@ -78,7 +78,9 @@ pub struct AgentRun {
     /// The part of a specialist's split diff, from one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub part: Option<usize>,
-    /// The attempt, from one; none ran when it is zero.
+    /// Which of its agent's runs this is, from one: a first attempt, its
+    /// retry, or the question it was asked once more (ENG-41); none ran
+    /// when it is zero.
     pub attempt: u32,
     pub model: String,
     pub effort: String,
@@ -134,22 +136,34 @@ pub struct LogFile {
     pub created_ms: Option<u64>,
 }
 
-/// The agent, the part and whether it is a first attempt that a log
+/// Which run of its agent, or part, a log holds, in the order they run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Which {
+    /// A first attempt that was not accepted and ran once more.
+    First,
+    /// The last attempt, the one the review read.
+    Last,
+    /// The question a generalist was asked once more, to write in form the
+    /// finding lines the review could not read (ENG-41).
+    Asked,
+}
+
+/// The agent, the part and which of its runs a log
 /// file named `file` holds; none for a file that is no run log.
 #[must_use]
-pub fn stem(file: &str) -> Option<(String, Option<usize>, bool)> {
+pub fn stem(file: &str) -> Option<(String, Option<usize>, Which)> {
     let stem = file.strip_suffix(".jsonl")?;
-    let (stem, first) = match stem.strip_suffix(".first") {
-        Some(stem) => (stem, true),
-        None => (stem, false),
-    };
+    let (stem, which) = [(".first", Which::First), (".asked", Which::Asked)]
+        .into_iter()
+        .find_map(|(end, which)| Some((stem.strip_suffix(end)?, which)))
+        .unwrap_or((stem, Which::Last));
     let (name, part) = match stem.rsplit_once('.') {
         Some((name, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {
             (name, n.parse().ok())
         }
         _ => (stem, None),
     };
-    (!name.is_empty()).then(|| (name.to_owned(), part, first))
+    (!name.is_empty()).then(|| (name.to_owned(), part, which))
 }
 
 /// The run list of the review in `workdir`, `failure` saying why it could
@@ -224,14 +238,22 @@ pub fn agent_runs(
         .collect();
     let mut out: Vec<AgentRun> = stems
         .iter()
-        .map(|((name, part, first), file)| {
-            let retried = !first
-                && stems
-                    .iter()
-                    .any(|((n, p, f), _)| *f && n == name && p == part);
-            let attempt = if retried { 2 } else { 1 };
+        .map(|((name, part, which), file)| {
+            let before = stems
+                .iter()
+                .filter(|((n, p, w), _)| n == name && p == part && w < which)
+                .count();
+            let attempt = u32::try_from(before).unwrap_or(u32::MAX).saturating_add(1);
             let gap = gaps.iter().find(|g| covers(g, name, *part));
-            let agent_run = of_log(name, *part, *first, attempt, file, gap, definition);
+            let agent_run = of_log(
+                name,
+                *part,
+                *which == Which::First,
+                attempt,
+                file,
+                gap,
+                definition,
+            );
             if reused(name) {
                 AgentRun {
                     reused: true,

@@ -220,6 +220,9 @@ fn a_run_is_labelled_by_its_agent_part_and_attempt() {
     r.part = Some(2);
     r.attempt = "first".to_owned();
     assert_eq!(label(&r), "srs-pin part 2 (first attempt)");
+    r.part = None;
+    r.attempt = "asked".to_owned();
+    assert_eq!(label(&r), "srs-pin (asked once more)");
 }
 
 #[test]

@@ -396,12 +396,19 @@ fn listed<T>(entries: impl Iterator<Item = io::Result<T>>, dir: &Path) -> Result
 }
 
 /// Whether the log file named `file` is one of agent `name`'s that
-/// `reuse` keeps: its own, its first attempt's, or a kept part's.
+/// `reuse` keeps: its own, its first attempt's, the question's it
+/// was asked once more, or a kept part's.
 fn is_log_of(file: &str, name: &str, reuse: &Reuse) -> bool {
     let Some(rest) = file.strip_prefix(name).and_then(|r| r.strip_prefix('.')) else {
         return false;
     };
-    let own = |rest: &str| ["jsonl", "stderr", "first.jsonl", "first.stderr"].contains(&rest);
+    let own = |rest: &str| {
+        let rest = ["first.", "asked."]
+            .iter()
+            .find_map(|run| rest.strip_prefix(run))
+            .unwrap_or(rest);
+        ["jsonl", "stderr"].contains(&rest)
+    };
     match reuse {
         Reuse::Whole(_) => {
             own(rest)

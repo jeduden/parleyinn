@@ -26,6 +26,7 @@ use crate::parts;
 use crate::pipeline::pipeline;
 use crate::plan::Plan;
 use crate::reading;
+use crate::restate;
 use crate::resume::Reuse;
 use crate::retry::run_one;
 use crate::run::{AgentRun, Review, Unit, describe, not_started, reused, specialist_units};
@@ -327,7 +328,8 @@ fn one(r: &Review, c: &Controls, unit: &Unit, heard: &Answers) -> Done {
         (r.progress)(&describe(&done.0));
         return done;
     }
-    let mut done = run_one(r, c, unit);
+    let (run, report) = run_one(r, c, unit);
+    let mut done = (restate::ask(r, c, unit, run), report);
     if let (Some((store, key)), Some(held)) = (stored, &held) {
         done.0.store_failed = memo::keep(r, store, (unit, key), &done, held);
     }
