@@ -2,8 +2,8 @@
 //! from the review's files and its run logs, and written as JSON lines
 //! (the schema is in the crate's documentation).
 //!
-//! An entry is one run log, `review/logs/<name>[.<part>][.first|.asked].jsonl`:
-//! an `.asked` log is the question a generalist was asked once more; a `.first` log is an attempt that was not accepted and ran once
+//! An entry is one run log, `review/logs/<name>[.<part>][.first|.asked|.skipped].jsonl`:
+//! an `.asked` or `.skipped` log is a question a generalist was asked once more; a `.first` log is an attempt that was not accepted and ran once
 //! more, its retry the log without it. Its timing is the log file's: it
 //! ended when the file was last written and started its result's
 //! duration before, or when the file was made when no result came. Its
@@ -146,6 +146,9 @@ pub enum Which {
     /// The question a generalist was asked once more, to write in form the
     /// finding lines the review could not read (ENG-41).
     Asked,
+    /// The question it was asked once more, to weigh the places it
+    /// skipped (ENG-41).
+    Skipped,
 }
 
 /// The agent, the part and which of its runs a log
@@ -153,10 +156,14 @@ pub enum Which {
 #[must_use]
 pub fn stem(file: &str) -> Option<(String, Option<usize>, Which)> {
     let stem = file.strip_suffix(".jsonl")?;
-    let (stem, which) = [(".first", Which::First), (".asked", Which::Asked)]
-        .into_iter()
-        .find_map(|(end, which)| Some((stem.strip_suffix(end)?, which)))
-        .unwrap_or((stem, Which::Last));
+    let (stem, which) = [
+        (".first", Which::First),
+        (".asked", Which::Asked),
+        (".skipped", Which::Skipped),
+    ]
+    .into_iter()
+    .find_map(|(end, which)| Some((stem.strip_suffix(end)?, which)))
+    .unwrap_or((stem, Which::Last));
     let (name, part) = match stem.rsplit_once('.') {
         Some((name, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {
             (name, n.parse().ok())

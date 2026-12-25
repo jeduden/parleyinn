@@ -128,6 +128,7 @@ fn the_agent_run_cost_is_the_log_s_own_total_never_recomputed() {
 #[test]
 fn the_question_a_generalist_is_asked_again_is_a_run_of_its_own_after_its_weighing() {
     let logs = [
+        log("review-code.skipped.jsonl", ANSWERED, 30_000),
         log("review-code.asked.jsonl", ANSWERED, 20_000),
         log("review-code.jsonl", ANSWERED, 10_000),
     ];
@@ -142,7 +143,8 @@ fn the_question_a_generalist_is_asked_again_is_a_run_of_its_own_after_its_weighi
         got,
         [
             ("review-code", 1, Status::Accepted),
-            ("review-code", 2, Status::Accepted)
+            ("review-code", 2, Status::Accepted),
+            ("review-code", 3, Status::Accepted)
         ]
     );
 }

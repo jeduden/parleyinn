@@ -542,6 +542,7 @@ fn a_log_is_an_agent_s_own_its_first_attempt_s_or_a_kept_part_s() {
         ("lang-rust.3.first.jsonl", &all, true),
         ("lang-rust.asked.jsonl", &all, true),
         ("lang-rust.asked.stderr", &all, true),
+        ("lang-rust.skipped.jsonl", &all, true),
         ("lang-rust.later.jsonl", &all, false),
         ("lang-rust.x.jsonl", &all, false),
         ("lang-rust.3.other", &all, false),

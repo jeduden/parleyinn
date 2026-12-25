@@ -22,7 +22,7 @@ pub const GAPS: &str = "review/gaps.json";
 pub const RUN_ID: &str = "review/run-id.json";
 /// Each answering agent's final answer, by name.
 pub const ANSWERS: &str = "review/answers.json";
-/// The run logs, `<name>[.<part>][.first|.asked].jsonl`.
+/// The run logs, `<name>[.<part>][.first|.asked|.skipped].jsonl`.
 pub const LOGS: &str = "review/logs";
 /// The specialists' reports, `<name>.md`.
 pub const REPORTS: &str = "review/reports";

@@ -29,15 +29,20 @@ pub struct Stem {
     pub attempt: String,
 }
 
-/// Reads `<name>[.<part>][.first|.second|.asked].jsonl`; none for any other
+/// Reads `<name>[.<part>][.first|.second|.asked|.skipped].jsonl`; none for any other
 /// file name.
 #[must_use]
 pub fn stem(file: &str) -> Option<Stem> {
     let rest = file.strip_suffix(".jsonl")?;
-    let (rest, attempt) = ["first", "second", crate::restate::ASKED]
-        .iter()
-        .find_map(|a| rest.strip_suffix(&format!(".{a}")).map(|r| (r, *a)))
-        .unwrap_or((rest, "final"));
+    let (rest, attempt) = [
+        "first",
+        "second",
+        crate::restate::ASKED,
+        crate::skipped::SKIPPED,
+    ]
+    .iter()
+    .find_map(|a| rest.strip_suffix(&format!(".{a}")).map(|r| (r, *a)))
+    .unwrap_or((rest, "final"));
     let (agent, part) = match rest.rsplit_once('.') {
         Some((agent, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {
             (agent, n.parse().ok())
@@ -96,7 +101,7 @@ fn run_of(workdir: &Path, stem: Stem, log: &RunLog, notes: &mut Vec<String>) -> 
     }
     RunUse {
         tier: tier(kind).to_owned(),
-        // The question is handed the lines it asks for, none of these.
+        // The question on a line's form is handed that line, none of these.
         handed: if stem.attempt == crate::restate::ASKED {
             Handed::default()
         } else {

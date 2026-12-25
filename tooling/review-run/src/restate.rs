@@ -1,4 +1,4 @@
-//! The one question a generalist is asked once more (ENG-41): a finding line
+//! The question that asks a generalist to write lines again (ENG-41): a finding line
 //! of its weighing the review cannot read blocks the review for its form
 //! alone, and a review run again for it pays for every agent. So the
 //! same generalist is asked once more, in the same review, to write
@@ -11,6 +11,7 @@
 //! answered and blocks the review; nothing is asked twice.
 
 use review_eval::component::{self, Kind};
+use review_eval::log::RunLog;
 use review_eval::pack;
 use review_eval::report::{self, BLOCKING, NIT, bare, split_dashes};
 use review_eval::runner;
@@ -42,9 +43,14 @@ pub(crate) fn ask(r: &Review, c: &Controls, unit: &Unit, mut run: AgentRun) -> A
         return run;
     }
     let told = |what: String| (r.progress)(&format!("{}: {what}", unit.label()));
-    match question(r, c, unit, &lines, &mut run) {
-        Ok(answer) => {
-            let (mended, taken) = mend(&weighing, &answer);
+    let question = Question {
+        which: ASKED,
+        cap: runner::RESTATE_BUDGET_USD,
+        prompt: prompt(&unit.name, &lines),
+    };
+    match put(r, c, unit, question, &mut run) {
+        Ok(log) => {
+            let (mended, taken) = mend(&weighing, &log.answer);
             told(format!(
                 "asked once more to write {} the review cannot read in form, {taken} taken",
                 counted(lines.len(), "line")
@@ -64,33 +70,44 @@ pub(crate) fn ask(r: &Review, c: &Controls, unit: &Unit, mut run: AgentRun) -> A
     run
 }
 
-/// Runs the question on `lines` and returns its answer, its cost and
-/// usage added to `run` and charged to the pull request's cap.
+/// One question a generalist is asked after its weighing, in a run of
+/// its own.
+pub(crate) struct Question {
+    /// What its log is named by, after the agent's name.
+    pub(crate) which: &'static str,
+    /// Its cost cap, in US dollars, all of which must fit.
+    pub(crate) cap: f64,
+    /// What it asks.
+    pub(crate) prompt: String,
+}
+
+/// Puts `question` to `unit`'s generalist and returns the log of its
+/// answer, its cost and usage added to `run` and charged to the pull
+/// request's cap.
 ///
 /// # Errors
 ///
 /// Fails, saying why, when it does not fit in the cap, could not run or
 /// ended without an answer.
-fn question(
+pub(crate) fn put(
     r: &Review,
     c: &Controls,
     unit: &Unit,
-    lines: &[&str],
+    question: Question,
     run: &mut AgentRun,
-) -> Result<String, String> {
+) -> Result<RunLog, String> {
+    let Question { which, cap, prompt } = question;
     let component = component::load(r.workdir, &unit.name)?;
-    let held = c
-        .budget
-        .reserve(Need::from(runner::RESTATE_BUDGET_USD), r.options.deadline)?;
+    let held = c.budget.reserve(Need::from(cap), r.options.deadline)?;
     let path = r
         .workdir
         .join(LOGS)
-        .join(format!("{}.{ASKED}.jsonl", unit.stem()));
+        .join(format!("{}.{which}.jsonl", unit.stem()));
     let world = world_of(r.workdir, r.plan, &unit.name);
     let mut command = runner::command(&component, &world, None, &path, r.options.deadline);
     runner::cap(&mut command, held.held());
-    runner::ask(&mut command, prompt(&unit.name, lines));
-    let label = format!("{} ({ASKED} once more)", unit.label());
+    runner::ask(&mut command, prompt);
+    let label = format!("{} ({which} once more)", unit.label());
     c.live.start(
         &label,
         Running {
@@ -107,7 +124,7 @@ fn question(
     run.charged += cost;
     add_usage(&mut run.log, &log);
 
-    cut_why(&log).map_or(Ok(log.answer), Err)
+    cut_why(&log).map_or(Ok(log), Err)
 }
 
 /// What generalist `name` is asked: to write `lines`, its own, again in
