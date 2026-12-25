@@ -650,11 +650,24 @@ impl Running {
         // closed the input: the harness sessions' runs end with them (LMK-01).
         self.bind();
         // Nothing reads after this: the second pass takes in what was
-        // written during the first, and the run ends are recorded
-        // whether or not each transcript was read.
+        // written during the first. Cut short, or with a transcript that
+        // did not fail in the last poll failing in it, it may have missed
+        // a run's last lines, and a run end would name too early a last
+        // event for good (LMK-01). Then none is recorded: the run's last
+        // span stays open until a later server of the harness session.
+        let failed = self.unread.clone();
         self.read_transcripts(&passed);
-        self.read_transcripts(&passed);
-        if !self.sessions.is_empty() {
+        self.unread = failed;
+        let read = self.read_transcripts(&passed);
+        if !read && !self.sessions.is_empty() {
+            tracing::warn!("a stopping server did not read every transcript: no run end recorded");
+            self.audit(&Occurrence::Degraded {
+                kind: Kind::Failed,
+                counter: Counter::LiveIngestFailed,
+                operation: "mcp",
+                detail: run_ends::AT_STOP,
+            });
+        } else if !self.sessions.is_empty() {
             self.record_run_ends(run_ends::AT_STOP, &passed);
             // With no read between, a second look finds again each run
             // end the first left waiting; after a failure none is made.

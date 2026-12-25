@@ -327,15 +327,37 @@ fn a_server_stopping_reads_the_lines_written_while_it_read() {
 }
 
 #[test]
-fn a_server_stopping_records_run_ends_though_a_transcript_does_not_read() {
+fn a_server_stopping_records_run_ends_though_a_transcript_goes_on_failing() {
     let f = Fixture::new();
     bound_report(&f);
-    std::fs::write(f.subagent("b"), [0xff, b'\n']).unwrap();
+    std::fs::write(f.subagent("b"), UNREADABLE).unwrap();
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
 
-    f.running(Some(HARNESS), None).stop();
+    running.stop();
 
     assert_eq!(ended_at(&f), (1, 1));
-    assert_eq!(failures(&f), 2, "one for each read of it");
+    assert_eq!(failures(&f), 3, "one for each read of it");
+}
+
+#[test]
+fn a_transcript_that_first_fails_as_the_server_stops_leaves_run_ends_out_audited_once() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+    // The run's last lines, which no pass of the stop reads.
+    let line = std::fs::read(f.subagent("a")).unwrap();
+    std::fs::write(f.subagent("a"), [&line[..], UNREADABLE].concat()).unwrap();
+
+    running.stop();
+
+    assert_eq!(held(&f).ends, [], "it would name too early a last event");
+    let details = details(&f, "live_ingest_failed");
+    assert_eq!(details.len(), 3, "one for each read of it, then one more");
+    assert_eq!(details.iter().filter(|d| *d == AT_STOP).count(), 1);
 }
 
 #[test]
@@ -635,7 +657,7 @@ fn a_server_stopping_past_its_deadline_records_no_run_end_and_audits_that_once()
     assert_eq!(details(&f, "live_ingest_failed"), [AT_STOP]);
     assert!(f.markers().is_empty(), "cleared as it stopped");
     let lines = logged_lines(&p);
-    let logged = |l: &Value| l["fields"]["error"] == "DeadlinePassed";
+    let logged = |l: &Value| l["msg"].to_string().contains("no run end recorded");
     assert!(lines.iter().any(logged), "{lines:?}");
 }
 
