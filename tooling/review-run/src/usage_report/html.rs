@@ -252,10 +252,10 @@ pub fn render(report: &Report, previous: Option<&Report>) -> String {
 #[must_use]
 pub fn label(run: &RunUse) -> String {
     let part = run.part.map_or_else(String::new, |p| format!(" part {p}"));
-    let attempt = if run.attempt == "final" {
-        String::new()
-    } else {
-        format!(" ({} attempt)", run.attempt)
+    let attempt = match run.attempt.as_str() {
+        "final" => String::new(),
+        crate::restate::ASKED => " (asked once more)".to_owned(),
+        attempt => format!(" ({attempt} attempt)"),
     };
 
     format!("{}{part}{attempt}", run.agent)

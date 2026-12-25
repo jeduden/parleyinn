@@ -163,3 +163,17 @@ fn a_finding_line_with_its_severity_first_and_no_line_number_blocks_beside_a_who
         d.outcome.findings
     );
 }
+
+#[test]
+fn the_lines_written_again_in_form_are_counted_in_the_summary() {
+    let (mut runs, reports) = all_answered("src/a.rs:3 — nit — a long line — lang-rust\nDone.");
+    let said = "Written again in form when asked once more: 1 line of the generalists' answers.";
+    let d = decide(&plan(DISPATCH), &runs, &reports, &known());
+    assert!(!d.outcome.summary.contains(said), "{}", d.outcome.summary);
+
+    let run = runs.iter_mut().find(|r| r.name == "review-code").unwrap();
+    run.restated = 1;
+    let d = decide(&plan(DISPATCH), &runs, &reports, &known());
+
+    assert!(d.outcome.summary.contains(said), "{}", d.outcome.summary);
+}

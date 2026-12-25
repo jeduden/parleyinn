@@ -595,6 +595,29 @@ fn a_generalist_whose_weighing_is_partial_is_never_stored_and_runs_again() {
 }
 
 #[test]
+fn a_weighing_with_a_line_written_again_in_form_is_never_stored() {
+    let dir = workdir();
+    let store = store_in(dir.path());
+
+    let ran = reviewed(dir.path(), &store, crate::parts::LIMIT, |c| {
+        if fake::agent_of(c) != "review-code" {
+            return fake::either(c);
+        }
+        let log = c.stdout_to.as_ref().unwrap().to_string_lossy();
+        let text = if log.ends_with(".asked.jsonl") {
+            "src/a.rs:3 — nit — a long line — lang-rust"
+        } else {
+            "src/a.rs:3 — a long line — nit — lang-rust"
+        };
+        fake::answer(c, &[text], text)
+    });
+
+    let run = ran.run("review-code");
+    assert_eq!(run.restated, 1);
+    assert_eq!(store.get(run.answer_key.as_ref().unwrap()), Ok(None));
+}
+
+#[test]
 fn a_stored_generalist_whose_weighing_is_partial_is_not_replayed() {
     let dir = workdir();
     let store = store_in(dir.path());

@@ -38,24 +38,31 @@ fn gap(name: &str, part: Option<usize>, reason: &str) -> Gap {
 }
 
 #[test]
-fn a_log_file_name_says_its_agent_its_part_and_whether_it_was_a_first_attempt() {
+fn a_log_file_name_says_its_agent_its_part_and_which_of_its_runs_it_holds() {
     assert_eq!(
         stem("lang-rust.jsonl"),
-        Some(("lang-rust".to_owned(), None, false))
+        Some(("lang-rust".to_owned(), None, Which::Last))
     );
     assert_eq!(
         stem("lang-rust.first.jsonl"),
-        Some(("lang-rust".to_owned(), None, true))
+        Some(("lang-rust".to_owned(), None, Which::First))
     );
     assert_eq!(
         stem("lang-rust.2.jsonl"),
-        Some(("lang-rust".to_owned(), Some(2), false))
+        Some(("lang-rust".to_owned(), Some(2), Which::Last))
     );
     assert_eq!(
         stem("lang-rust.2.first.jsonl"),
-        Some(("lang-rust".to_owned(), Some(2), true))
+        Some(("lang-rust".to_owned(), Some(2), Which::First))
     );
-    assert_eq!(stem("a.b.jsonl"), Some(("a.b".to_owned(), None, false)));
+    assert_eq!(
+        stem("a.b.jsonl"),
+        Some(("a.b".to_owned(), None, Which::Last))
+    );
+    assert_eq!(
+        stem("review-code.asked.jsonl"),
+        Some(("review-code".to_owned(), None, Which::Asked))
+    );
     assert_eq!(stem("lang-rust.stderr"), None);
     assert_eq!(stem(".jsonl"), None);
 }
@@ -116,6 +123,28 @@ fn the_agent_run_cost_is_the_log_s_own_total_never_recomputed() {
         (Status::Accepted, None)
     );
     assert!(!agent_run.reused);
+}
+
+#[test]
+fn the_question_a_generalist_is_asked_again_is_a_run_of_its_own_after_its_weighing() {
+    let logs = [
+        log("review-code.asked.jsonl", ANSWERED, 20_000),
+        log("review-code.jsonl", ANSWERED, 10_000),
+    ];
+
+    let agent_runs = agent_runs(&logs, &[], &[], &definition);
+
+    let got: Vec<_> = agent_runs
+        .iter()
+        .map(|s| (s.name.as_str(), s.attempt, s.status))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("review-code", 1, Status::Accepted),
+            ("review-code", 2, Status::Accepted)
+        ]
+    );
 }
 
 #[test]
