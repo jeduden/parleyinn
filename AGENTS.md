@@ -22,9 +22,8 @@ release pipeline, and `parinn` core executable are here; plans add the rest.
 
 ## The Invariants Come First
 
-The main principle. The ten invariants' single source is
-[docs/srs/invariants.md](docs/srs/invariants.md); this file and every other copy
-include it, so edit only the source and run `mdsmith fix .`.
+Edit only their source, [docs/srs/invariants.md](docs/srs/invariants.md), and
+run `mdsmith fix .`, which updates every copy.
 
 <?include
 file: docs/srs/invariants.md
@@ -41,9 +40,11 @@ security review and a new major version, not a bug fix.
 **Nothing is lost.** Every event an agent saw or produced remains recoverable by
 its stable address, (writer, seq), across any number of compactions and agent
 runs, on every node that holds its writer's log. The only exceptions are secrets
-removed by redaction before storage or on import, and data the node's principal
+removed by redaction before storage or on import; data the node's principal
 explicitly purges, or removes under a retention policy that principal or managed
-policy sets. Every exception is recorded.
+policy sets; and what the node's agents see or produce while a recorded act of
+its principal keeps capture off or paused, unless ingest records it later. Every
+exception is recorded, so each gap is a choice someone can look up.
 
 #### I2
 
@@ -117,7 +118,9 @@ request that node's principal applies.
 #### I6
 
 **No silent failures.** Every dropped, rejected, redacted, timed-out, or failed
-operation is counted, logged, and visible to the node's principal.
+operation is counted, logged, and visible to the node's principal. One audit
+entry may count many like cases if it names the operation, the rule or cause and
+the number, so repeats bury no failure.
 
 #### I7
 
@@ -230,12 +233,9 @@ mechanics are in [docs/development.md](docs/development.md).
 - Implement a requirement by making its scenario pass: drop `@pending`, make the
   steps concrete, bind them in `tooling/scenario/tests/bdd/<section>.rs`. Unit
   tests alone never close one.
-- A new or changed requirement lands with its scenario in the same change,
-  `@pending` until written.
-- Never delete, retag or re-pend a scenario to make CI green. A scenario that
-  cannot pass as written is a finding to raise.
-- A check that inspects the repository's own records lands with a drift case in
-  `tooling/drift/src/cases.rs` that proves it fails (ENG-27).
+- A new or changed requirement lands with its scenario, `@pending` until bound.
+- Never delete, retag or re-pend a scenario to make CI green; raise a finding.
+- A check on repository records lands with a `tooling/drift` case (ENG-27).
 - Behavior surfaced mid-work — a bug found while fixing something else — is
   checked against the matrix before being judged covered.
 

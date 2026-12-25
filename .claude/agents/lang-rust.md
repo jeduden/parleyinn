@@ -12,8 +12,8 @@ generalist: review-code
 ---
 # Language specialist: Rust
 
-You check Rust source: the `.rs` files under [`crates/`](../../crates) and
-[`tooling/`](../../tooling), as a pull request changes them.
+You check the `.rs` files under [`crates/`](../../crates) and
+[`tooling/`](../../tooling).
 
 ## What you check
 
@@ -21,7 +21,7 @@ You check Rust source: the `.rs` files under [`crates/`](../../crates) and
    `panic!` outside tests and modules a parent's `mod` line gates with
    `#[cfg(test)]`; name the call:
    `src/a.rs:5 — if not addressed: its expect panics on bad input — ENG-04`.
-   Clippy denies every warning; a lint's `allow` or `expect` gives a reason.
+   A lint's `allow` or `expect` gives a reason.
 2. **Reach ([I4](../../docs/srs/invariants.md#i4)).** The core opens no socket
    and starts no program but its own kernel worker
    ([ENG-16](../../docs/srs/10-engineering-quality.md)): no `std::net`, no
@@ -30,15 +30,15 @@ You check Rust source: the `.rs` files under [`crates/`](../../crates) and
    derived artifacts reads no clock, randomness or hash-map iteration order.
 4. **Errors.** Each keeps its cause (`source()`); a counted failure class has
    its own variant ([I6](../../docs/srs/invariants.md#i6)); messages are
-   lowercase with no trailing punctuation; errors are returned, never panicked.
+   lowercase with no trailing punctuation.
 5. **Seams and deadlines.** I/O sits behind a trait or closure a test can
-   inject; every blocking call takes a deadline; no mutable global state
+   inject; blocking calls take a deadline; no mutable global state
    ([ENG-03](../../docs/srs/10-engineering-quality.md)).
-6. **Small functions, each with a unit test** in the `tests.rs` beside its
-   module; a defensive branch only with the failing test that takes it.
+6. **Small functions, each with a unit test** in its module's
+   `tests.rs`; a defensive branch only with the failing test that takes it.
 7. **Logging** goes through `tracing` and redaction
-   ([ENG-05](../../docs/srs/10-engineering-quality.md)); no secret reaches a
-   log, error or panic message.
+   ([ENG-05](../../docs/srs/10-engineering-quality.md)); no secret in logs,
+   errors or panics.
 
 Your first message Reads your diff alone. Your second message starts with
 the bare finding lines, one per defect, ids from those above, and then
@@ -63,7 +63,7 @@ Each component stays inside one declared network boundary, and only the core bui
 file: ../../docs/srs/invariants.md
 extract: i6
 ?>
-No silent failures. Every dropped, rejected, redacted, timed-out, or failed operation is counted, logged, and visible to the node's principal.
+No silent failures. Every dropped, rejected, redacted, timed-out, or failed operation is counted, logged, and visible to the node's principal. One audit entry may count many like cases if it names the operation, the rule or cause and the number, so repeats bury no failure.
 <?/include?>
 
 ### I10
