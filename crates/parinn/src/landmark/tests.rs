@@ -300,13 +300,18 @@ fn a_run_end_that_does_not_read_is_reported_and_counted() {
     assert_eq!(counted[0].operation, "landmark list");
 }
 
-#[test]
-fn the_list_is_still_printed_when_the_audit_log_takes_no_entry() {
-    let process = with_unread_end();
+/// Leaves the audit log of `process` no directory to append to.
+fn close_audit(process: &Process) {
     let audit = process.parinn_home().join("audit");
     std::fs::remove_dir_all(&audit).unwrap();
     std::fs::write(&audit, "").unwrap();
     crate::tests::set_mode(&audit, 0o600);
+}
+
+#[test]
+fn the_list_is_still_printed_when_the_audit_log_takes_no_entry() {
+    let process = with_unread_end();
+    close_audit(&process);
 
     let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
 
@@ -389,15 +394,15 @@ fn passing_after(checks: usize) -> impl Fn() -> bool {
 }
 
 #[test]
-fn a_listing_whose_deadline_passes_fails_and_prints_no_span() {
+fn a_listing_whose_deadline_passes_prints_no_span_and_is_audited_once() {
     let (process, _) = ingested(TYPED);
-    let run = |passed: &dyn Fn() -> bool| {
-        process.with_context(&DEV, |ctx| {
-            let (mut out, mut err) = (Vec::new(), Vec::new());
-            let code = list(false, ctx, passed, &mut out, &mut err);
-            let text = |bytes| String::from_utf8(bytes).unwrap();
-            (code, text(out), text(err))
-        })
+    let run = |passed: &dyn Fn() -> bool| run_until(&process, passed);
+    let timed_out = || {
+        let entries = crate::tests::audited(&process).into_iter();
+        entries
+            .filter(|e| e.counter.as_deref() == Some("landmark_list_timed_out"))
+            .map(|e| (e.kind, e.operation))
+            .collect::<Vec<_>>()
     };
 
     // One before the device seat's page and one past its end, two in each
@@ -410,10 +415,37 @@ fn a_listing_whose_deadline_passes_fails_and_prints_no_span() {
             err,
             "parinn landmark list: the deadline passed before all of it was read\n"
         );
+        let entry = ("timed-out".to_owned(), "landmark list".to_owned());
+        assert_eq!(timed_out(), vec![entry; checks + 1], "one for each");
     }
     let (code, out, err) = run(&passing_after(7));
     assert_eq!((code, err.as_str()), (crate::EXIT_OK, ""));
     assert!(out.contains("1-1 turn open"), "{out}");
+    assert_eq!(timed_out().len(), 7, "none for a list in time");
+}
+
+/// What the list says of the store of `process`, read until `passed`.
+fn run_until(process: &Process, passed: &dyn Fn() -> bool) -> (u8, String, String) {
+    process.with_context(&DEV, |ctx| {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = list(false, ctx, passed, &mut out, &mut err);
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (code, text(out), text(err))
+    })
+}
+
+#[test]
+fn a_timed_out_listing_the_audit_log_takes_no_entry_of_says_so() {
+    let (process, _) = ingested(TYPED);
+    close_audit(&process);
+
+    let (code, out, err) = run_until(&process, &|| true);
+
+    assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
+    assert!(
+        err.contains("parinn landmark list: audit the timed-out list: "),
+        "{err}"
+    );
 }
 
 #[test]

@@ -78,7 +78,12 @@ fn list(
         Err(ReadError::Ingest(IngestError::Store(e))) => {
             return store_failed(ctx, "landmark list", &e, stderr);
         }
-        Err(ReadError::Ingest(e)) => return failed("landmark list", &e, stderr),
+        Err(ReadError::Ingest(e)) => {
+            if matches!(e, IngestError::DeadlinePassed) {
+                audit_timed_out(ctx, stderr);
+            }
+            return failed("landmark list", &e, stderr);
+        }
         Err(ReadError::Admin(e)) => return failed("landmark list", &e, stderr),
     };
     for _ in 0..listed.unread {
@@ -101,6 +106,22 @@ fn list(
     }
 
     written(writeln!(stdout, "{}", shown(&listed, as_json)), stderr)
+}
+
+/// Audits and counts a list that passed its deadline (OPS-01, I6).
+fn audit_timed_out(ctx: &Context, stderr: &mut dyn Write) {
+    let audited = ctx.audit(&Occurrence::Degraded {
+        kind: Kind::TimedOut,
+        counter: Counter::LandmarkListTimedOut,
+        operation: "landmark list",
+        detail: "the record was not read in time and no span is listed",
+    });
+    if let Err(e) = audited {
+        let _ = writeln!(
+            stderr,
+            "parinn landmark list: audit the timed-out list: {e}"
+        );
+    }
 }
 
 /// What the list shows, and what it cannot read.

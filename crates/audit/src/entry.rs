@@ -292,6 +292,9 @@ pub enum Counter {
     /// the index was left unchecked, neither passed nor failed (ADM-09,
     /// ENG-03, I6).
     VerifyTimedOut,
+    /// `parinn landmark list` passed its deadline before it had read the
+    /// record, and listed no span (LMK-01, I6).
+    LandmarkListTimedOut,
     /// A command refused a stored chain digest whose hash it does not
     /// know or that the store does not record (REC-31, I6).
     DigestRefused,
@@ -427,6 +430,7 @@ impl Counter {
             Self::RetentionFailed => "retention_failed",
             Self::SegmentMergeFailed => "segment_merge_failed",
             Self::VerifyTimedOut => "verify_timed_out",
+            Self::LandmarkListTimedOut => "landmark_list_timed_out",
             Self::DigestRefused => "digest_refused",
             Self::StoreFormatRefused => "store_format_refused",
             Self::SegmentRefused => "segment_refused",
