@@ -171,11 +171,12 @@ tell each agent that consent is the review gate's check, not its finding.
 - Ver: T
 
 The tool that runs the review (ENG-28) MUST pass each agent's run a cost cap,
-its tier's, and start a run only once that cap fits in the pull request's cap,
-5 US dollars counted over all of its reviews, beside what its earlier reviews
-spent, which the tool takes as an input, what the runs of this review that ended
-were charged, a run paid for that left no result charged the cap it was passed
-and one whose result reported no cost charged nothing, and the caps of the runs
+its tier's, or a specialist's when it asks a generalist once more (ENG-41), and
+start a run only once that cap fits in the pull request's cap, 5 US dollars
+counted over all of its reviews, beside what its earlier reviews spent, which
+the tool takes as an input, what the runs of this review that ended were
+charged, a run paid for that left no result charged the cap it was passed and
+one whose result reported no cost charged nothing, and the caps of the runs
 still running, a run that does not fit waiting for them and not starting once it
 cannot fit; a generalist's run whose tier's cap can no longer fit, whatever the
 runs still running cost, MUST start all the same once half its tier's cap is
@@ -223,7 +224,7 @@ Only an agent whose run log holds no model call did not run, and it MUST be
 named in a blocking finding of the review outcome.
 A run that was charged MUST NOT run again, however it ended and whatever lines
 of its log do not read: what its log states is its report, so no run is paid for
-twice.
+twice; asking a generalist once more (ENG-41) is an agent run of its own.
 Only an agent that did not run, its run having cost nothing, MAY run again,
 once, as the same agent, told what was wrong and the forms again, and judged by
 that run alone: one the tool could not start, or one the model's API turned away
@@ -308,6 +309,20 @@ from text another agent passes on, and alone weighs each finding `blocking` or
 severity before its place MUST be read as the finding it states, and one the
 tool that runs the review (ENG-28) cannot read, whichever it gives first, MUST
 be a blocking finding, never dropped.
+Before it decides on such a line of a generalist whose run ended with a
+successful result, the tool MUST ask that generalist once, in the same review,
+to write its lines that do not read again in form, in an agent run of its own
+that is handed those lines, told to open its weighing pack only to find a place
+a line lacks, and starts only when its cost cap, a specialist's, fits in the
+pull request's cap (ENG-38), which it is charged to.
+It MUST take a line so written only when it reads as a finding with the source of
+the line it replaces, its severity, `blocking` when a part of that line starts
+with the word, and, when that line names a place, a place it names, and is the
+same finding as no other line of the weighing; it MUST count the lines taken in
+the review outcome's summary and MUST leave every other line as it was answered,
+a blocking finding, asking no second time.
+The answer store MUST NOT keep a weighing with a line so taken, and an evaluation
+run (ENG-32) MUST ask nothing.
 A line of its answer at a place that gives `dropped` or `none` MUST be read as
 the dropped line it states and counted in the review outcome's summary; a
 finding of a severity other than `blocking` or `nit` MUST be kept as blocking,

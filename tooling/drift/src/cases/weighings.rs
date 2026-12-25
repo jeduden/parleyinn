@@ -10,7 +10,10 @@
 //! answer holding a finding of a severity other than blocking or nit
 //! stored, so its block is taken again on every later review; and a
 //! finding line that gives its severity before its place left out as
-//! prose, read or not, so the review approves over it.
+//! prose, read or not, so the review approves over it; and a generalist
+//! never asked to write such a line in form, one that writes it as a
+//! lesser finding taken at its word, and a question its pull request's
+//! cost cap does not count.
 
 use super::*;
 
@@ -39,9 +42,20 @@ fn severity_first() -> Check {
     )
 }
 
+/// The ENG-41 check of what the review does once a generalist answered a
+/// finding line it cannot read.
+fn restated() -> Check {
+    cargo_lib_test(
+        "engineering",
+        "review_restated::tests::\
+         the_checkout_s_review_run_asks_a_generalist_once_more_for_a_line_it_cannot_read",
+    )
+}
+
 pub(super) fn cases() -> Vec<Case> {
     let mut cases = weighing_cases();
     cases.extend(severity_first_cases());
+    cases.extend(restated_cases());
 
     cases
 }
@@ -155,6 +169,45 @@ fn severity_first_cases() -> Vec<Case> {
             ),
             severity_first(),
             "a finding line it cannot read does not request changes",
+        ),
+    ]
+}
+
+/// The drifts of the one question a generalist is asked once more.
+fn restated_cases() -> Vec<Case> {
+    vec![
+        case(
+            "review-run not asking a generalist once more for a line it cannot read",
+            "ENG-41",
+            Injection::replace(
+                "tooling/review-run/src/restate.rs",
+                "    if lines.is_empty() {",
+                "    if !lines.is_empty() {",
+            ),
+            restated(),
+            "a nit written again in form is not read",
+        ),
+        case(
+            "review-run taking a blocking finding written again as a nit",
+            "ENG-41",
+            Injection::replace(
+                "tooling/review-run/src/restate.rs",
+                "    finding.severity == severity(line) && (",
+                "    (",
+            ),
+            restated(),
+            "not written again in form, does not request changes",
+        ),
+        case(
+            "review-run leaving the question out of the pull request's cost cap",
+            "ENG-41",
+            Injection::replace(
+                "tooling/review-run/src/restate.rs",
+                "    let cost = billed(&log, held.held());",
+                "    let cost = 0.0 * billed(&log, held.held());",
+            ),
+            restated(),
+            "the question is not counted in it",
         ),
     ]
 }
