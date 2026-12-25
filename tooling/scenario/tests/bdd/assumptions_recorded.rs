@@ -747,6 +747,51 @@ fn continued_subagent(w: &mut World) -> Result<(), String> {
     })
 }
 
+#[then(
+    regex = r#"^the message that "SendMessage" call sends reaches the subagent's transcript as a "user" line with "origin\.kind" "([^"]+)", which no other line of that harness session carries$"#
+)]
+fn sent_message_line(w: &mut World, kind: String) -> Result<(), String> {
+    open_versions(w, "supported")?;
+    keep_recording(w, "subagent-continue in 2.1.337", |v| v.name() == "2.1.337")?;
+    each(w, |v| {
+        let parent = v.path("subagents.continued.parent_transcript")?;
+        let subagent = v.path("subagents.continued.subagent_transcript")?;
+        let main = recording::lines(&parent)?;
+        // An "api-request-blob" line holds a copy of the call.
+        let sends: Vec<(&Value, &Value)> = main
+            .iter()
+            .filter(|l| l["type"] == "assistant")
+            .flat_map(|l| blocks(l).map(move |b| (l, b)))
+            .filter(|(_, b)| b["type"] == "tool_use" && b["name"] == "SendMessage")
+            .collect();
+        let [(call, send)] = sends.as_slice() else {
+            return Err(format!("{} SendMessage calls, not one", sends.len()));
+        };
+        let message = text(send, "input.message");
+        let mut carried = Vec::new();
+        for path in recording::files(parent.parent().ok_or("no directory")?, ".jsonl")? {
+            for line in recording::lines(&path)? {
+                if text(&line, "origin.kind") == kind {
+                    carried.push((path.clone(), line));
+                }
+            }
+        }
+        Ok(none_unless(
+            !message.is_empty()
+                && matches!(carried.as_slice(), [(path, line)]
+                    if *path == subagent
+                        && line["type"] == "user"
+                        && text(line, "timestamp") > text(call, "timestamp")
+                        && content(line).contains(message)),
+            || {
+                format!(
+                    "not one user line of {kind:?} after the call with {message:?}: {carried:?}"
+                )
+            },
+        ))
+    })
+}
+
 // ASM-25.
 
 #[given(regex = r#"^the recorded transcripts "([^"]+)" of Claude Code "([^"]+)"$"#)]
