@@ -13,7 +13,7 @@ Feature: Landmarks (LMK)
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "turns-compaction-subagent"
     And "turns-compaction-subagent" contains an isMeta "user" line and a "user" line of command output
-    And midway the run joins room "L1", which names its current branch, so its later events go to the writer of its seat in "L1"
+    And midway the run joins room "L1", which names its current branch, so its later events, the first of them a line that starts no turn or compaction and is no subagent start or end, go to the writer of its seat in "L1"
     And a background subagent of "turns-compaction-subagent" whose first background-end line comes while a call of its own runs in the background, and its second after that call's completion event
     And a later tool call of "turns-compaction-subagent" continues the foreground subagent, the first background-end line naming that call coming while a call of the continued run runs in the background, and the second after that call's completion event
     And the transcript timestamps of these lines run backwards
@@ -21,7 +21,7 @@ Feature: Landmarks (LMK)
     And a fourth subagent that "turns-compaction-subagent" and the run of another subagent each continue, the background-end line naming each continuing call following
     And a fifth subagent, run in the background, and a subagent of its own that "turns-compaction-subagent" then continues and that is in the middle of a turn when the harness session ends
     And a sixth subagent whose agent id contains a space
-    And a seventh subagent whose transcript gains a line that itself starts no span once its run end is recorded, and an eighth whose transcript is rewritten while it runs, the first line that differs itself starting none
+    And a seventh subagent whose transcript gains a line once its run end is recorded, and an eighth whose transcript is rewritten while it runs, neither that line nor the first that differs starting a turn or a compaction, or being a subagent start or end
     And another tool's result of "turns-compaction-subagent" names the agent id of the background subagent
     And the store refuses the first run end the MCP server records, and holds one that does not read
     And the run is served by its harness session's MCP server, and its harness session then ends

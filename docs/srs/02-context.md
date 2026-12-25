@@ -341,8 +341,9 @@ reads it
   recordings show the hooks firing in, and S3's transcripts: the `-w-sub`
   parent's tool result names `toolUseResult.agentId`, which each subagent line
   carries, and its hooks run `PreToolUse` of `Agent`, then every subagent call,
-  then `PostToolUse` of `Agent`; a background call's result says `isAsync`; each
-  subagent tool hook input carries `agent_id`, the main run's none (OQ-54).
+  then `PostToolUse` of `Agent`; a background call's result says `isAsync` and
+  `status` `async_launched`; each subagent tool hook input carries `agent_id`,
+  the main run's none (OQ-54).
   Amended on Claude Code 2.1.337 by its recordings: a subagent continued by
   `SendMessage` writes lines to its transcript after its parent's `Agent` tool
   result, and runs in the background, its end a background-end line whose task
