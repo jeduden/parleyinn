@@ -19,7 +19,7 @@ use ingest::spans::Span;
 use ingest::{IngestError, run_end};
 use record::id::Address;
 use serde_json::json;
-use store::{Store, StoreError};
+use store::Store;
 
 use crate::repository_identity::deadline;
 use crate::{Context, EXIT_USAGE, failed, json_flag, store_failed, written};
@@ -120,12 +120,6 @@ enum ReadError {
     Admin(AdminError),
 }
 
-impl From<StoreError> for ReadError {
-    fn from(e: StoreError) -> Self {
-        Self::Ingest(IngestError::Store(e))
-    }
-}
-
 impl From<IngestError> for ReadError {
     fn from(e: IngestError) -> Self {
         Self::Ingest(e)
@@ -141,7 +135,7 @@ impl From<AdminError> for ReadError {
 /// The spans of the runs recorded under the device key of `node` or one
 /// it replaced (REC-24).
 fn listed(store: &Store, node: &Node, passed: &dyn Fn() -> bool) -> Result<Listed, ReadError> {
-    let keys = DeviceKeys::load(store, &node.device().public())?;
+    let keys = DeviceKeys::load(store, &node.device().public()).map_err(IngestError::Store)?;
     let held = run_end::recorded(store, &keys, passed)?;
     let read = run_end::spans(store, &keys, &held.ends, passed)?;
     let quarantine = Quarantine::load(store, node.personal_room())?;
