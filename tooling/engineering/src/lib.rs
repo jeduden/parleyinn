@@ -55,6 +55,7 @@ pub mod review_resume;
 pub mod review_rulings;
 pub mod review_runs;
 pub mod review_severities;
+pub mod review_skipped;
 pub mod review_spend;
 pub mod review_unformed;
 pub mod review_usage;
