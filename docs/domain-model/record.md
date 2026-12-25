@@ -100,10 +100,10 @@ summary: >-
   capture recorded live. Every event but one from a peer or a bundle also
   records its **recorder**: the hook handlers, CLI, TUI, MCP server, launcher,
   room-view component or bridge component.
-- **Span**: A contiguous range of one run's events in one writer. Its **span
-  start**, why it starts there (LMK-01), is `user_turn`, `tool_turn`, `turn`,
-  `compaction`, `subagent_start`, `subagent_end`, `transcript_generation`,
-  `after_run_end` or `writer_start`.
+- **Span**: A contiguous range of one run's events in one writer, bounded as
+  LMK-01 says. Its **span start**, why it starts there, is `user_turn`,
+  `tool_turn`, `turn`, `compaction`, `subagent_start`, `subagent_end`,
+  `transcript_generation`, `after_run_end` or `writer_start`.
 - **Landmark**: A structural headline over one span, bound to its address range
   (LMK-02). A **natural-language headline** is one LMK-06 may add to a span
   whose every event is trusted; it is no structural field and never reaches a

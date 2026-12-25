@@ -347,7 +347,9 @@ reads it
   Amended on Claude Code 2.1.337 by its recordings: a subagent continued by
   `SendMessage` writes lines to its transcript after its parent's `Agent` tool
   result, and runs in the background, its end a background-end line whose task
-  id is its agent id and whose tool-use id is the `SendMessage` call's; that
+  id is its agent id and whose tool-use id is the `SendMessage` call's; the
+  message reaches its transcript as a `user` line with `origin.kind`
+  `coordinator`; that
   tool result names it by `resumedAgentId` and `revivedAgentId`, not
   `toolUseResult.agentId`, and its tool hook inputs carry the same `agent_id`.
   REC-02 reads such a tool result as a second claim on the subagent's run, and
@@ -355,7 +357,7 @@ reads it
   (OQ-60). A foreground subagent's tool result says `status` `completed` and no
   `isAsync`
 - Verified in: S1, S3; partly in the 2.1.337 recordings
-- Affects: REC-02, REC-27, REC-29
+- Affects: REC-02, REC-27, REC-29, LMK-01
 
 The tool result of an `Agent` tool call names the subagent's agent id
 (`toolUseResult.agentId`) and whether it runs in the background (`isAsync`); a
@@ -363,7 +365,8 @@ foreground subagent makes each tool call after its parent's `Agent` call and
 has it answered before that call's tool result, but calls it runs in the
 background; it writes no line after that tool result unless another tool
 result names its agent id again, as one the harness continued
-(`resumedAgentId` or `revivedAgentId`), after which it runs in the background;
+(`resumedAgentId` or `revivedAgentId`), after which it runs in the background,
+the message that continued it a line with `origin.kind` `coordinator`;
 and each of its tool hook inputs carries its `agent_id`
 
 ### ASM-25

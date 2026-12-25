@@ -122,16 +122,17 @@ It changes only harness configuration, under I7.
   subagent's `subagent_result` event (LMK-01) or, for one run in the background,
   the background-end line naming it that is not interim (LMK-01, REC-29). A
   **tool turn** is a turn whose input a run's tool call supplied (PRV-15): the
-  message a tool call that continues a subagent sends it, a subagent's delegated
-  task or a nested harness session's prompt. A span's start says only what the
-  record shows of its turn: a user turn, a tool turn where the line itself shows
-  the call, and otherwise just a turn (LMK-01). The harness starts a subagent by
-  a tool call (Claude Code: `Agent`), and only that call's result, or one that
-  continues the subagent, names it (REC-02). A **user turn** is the turn that
-  text typed at the harness's own input starts (its prompt, or the terminal the
-  launcher hosts): a person's message in `interactive` deployment mode, a
-  pipeline's in `automation`. A line the launcher carried in starts no user
-  turn: the launcher records the carried text's commitment as its **turn
+  message a tool call that continues a subagent sends it, which the harness
+  marks (Claude Code: `origin.kind` `coordinator`, ASM-24), a subagent's
+  delegated task or a nested harness session's prompt. A span's start says only
+  what the record shows of its turn: a user turn, a tool turn where the line
+  itself shows the call, and otherwise just a turn (LMK-01). The harness starts
+  a subagent by a tool call (Claude Code: `Agent`), and only that call's result,
+  or one that continues the subagent, names it (REC-02). A **user turn** is the
+  turn that text typed at the harness's own input starts (its prompt, or the
+  terminal the launcher hosts): a person's message in `interactive` deployment
+  mode, a pipeline's in `automation`. A line the launcher carried in starts no
+  user turn: the launcher records the carried text's commitment as its **turn
   trigger** (what started a turn, LANE-14). Only that typed text is `user`,
   trusted only when matched to the prompt commitment of the text a
   `UserPromptSubmit` hook got and its hook handler found the attended mark

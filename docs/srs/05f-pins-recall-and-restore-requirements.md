@@ -306,18 +306,18 @@ input or of a run's tool call (PRV-15), every compaction, every subagent start
 or end the runs' lines alone show, each new transcript generation (REC-07), the
 first event after a run end, and where its events move to another seat's writer.
 A span's start MUST be named by what its first line starts, its turn,
-`compaction`, `subagent_start` or `subagent_end`, else by its span boundary,
-`transcript_generation`, `after_run_end` or `writer_start`. A turn's MUST be
-`user_turn` only where the record, never the line's own marks, classifies its
-typed line `user` (PRV-15); `tool_turn` where the line itself shows a run's tool
-call supplied its input (Claude Code: `origin.kind` `coordinator`); else `turn`.
+`compaction`, `subagent_start` or `subagent_end`, else `transcript_generation`,
+`after_run_end` or `writer_start`. A turn's start MUST be `user_turn` only where
+the record, never the line's own marks, classifies its typed line `user`
+(PRV-15); else `tool_turn` where the harness marks the line as a message a run's
+tool call sent (ASM-24); else `turn`.
 A run's last span MUST, but for the exceptions below, close at its end, which
 the MCP server records as a structural event when a subagent's report
 (`subagent_result`), only ever an `Agent` tool call's result (REC-02), reaches
-its parent's transcript or the background-end line naming it reaches that of the
-run that started or continued it, or when the harness session ends: its latest
-end observation follows each start observation in hook order, none lacking one
-(REC-28).
+its parent's transcript or the background-end line naming, by tool-use id, the
+call that started or continued it reaches that of the run that made the call, or
+when the harness session ends: its latest end observation follows each start
+observation in hook order, none lacking one (REC-28).
 That run end MUST be recorded in the node's device seat in its personal room, as
 an event of no run (LANE-01), and MUST name the run's last event, where its last
 span closes, why (`subagent_result`, `background_end` or `harness_session_end`)
