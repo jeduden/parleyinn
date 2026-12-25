@@ -5,11 +5,13 @@ status: proposed
 summary: >-
   ENG-29's record of a change to the invariants' form. I1, I2, I4 and I8 become
   a short rule with lists. Words that readers given only the text could read two
-  ways are settled as the requirements already settle them.
+  ways are settled as the requirements already settle them. I5 names
+  every path a quarantine closes, I2 says delegated text stays untrusted, and I9
+  says failing open excuses no loss.
 ---
 # ADR-2612251200: each invariant is a rule, then its lists
 
-Proposed on 25 December 2026. It changes the words of five invariants, so
+Proposed on 25 December 2026. It changes the words of seven invariants, so
 ENG-29 asks for a named human security reviewer's approval.
 
 ## Context
@@ -30,7 +32,8 @@ In [docs/srs/invariants.md](../srs/invariants.md):
 - **I8** separates the home rule from the rule on others' content, which
   drops "kept as theirs" and keeps the two effects it stood for.
 - **I3** stays one paragraph and changes as named below.
-- I5, I7, I9 and I10 keep their words. ADR-2612251038 records I6's change.
+- **I5** and **I9** stay one paragraph and change as named below.
+- I7 and I10 keep their words. ADR-2612251038 records I6's change.
 
 Four agents and two outside models answered questions from the text alone. Some
 sentences could be read in two ways that lead to different behaviour. There the
@@ -50,11 +53,30 @@ words now say what the requirements already say:
 7. I8 leaves to I2 whether this principal's own acts, posts and pins from
    another node are trusted.
 
+Two places promise more than the old text, though the requirements already ask
+for it:
+
+- **I5** kept quarantined content out of recall only. It now names every other
+  path to an agent and every trusted export, and says that only a widening
+  principal act changes a restore block (SEC-12).
+- **I2** let a delegated task reach another agent outside an envelope, and did
+  not say how far to trust it. It now says the text stays untrusted and is
+  marked as the delegating agent's, and that the delegate gets no looser rule
+  level (PRV-02, OWN-24).
+
+One sentence is new in meaning. I1 allows no loss through a failure, yet I9 lets
+the agent carry on when capture fails, and neither said which holds. **I9** now
+says: "Failing open excuses no loss: an event a failure loses still breaks I1,
+and I6 counts and shows the failure". What the code does on a failure stays the
+same (NFR-06). Each such loss is a defect to fix.
+
 The [page on what each invariant enables](../invariants-in-practice.md) says
 what each one gives its audiences and binds code to. It is not normative.
 
 ## Alternatives
 
+- **Name failure as an exception in I1.** Losing events through a defect would
+  then no longer break the contract.
 - **Split I4 or I8 into new invariants.** Every requirement traces to an
   invariant by number, so new numbers would touch most of the specification for
   no change in meaning.

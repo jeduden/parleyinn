@@ -62,7 +62,9 @@ and no other write to an agent exists:
 - Under a delegation grant the delegating agent's principal recorded (OWN-23),
   and, when the receiving agent has another principal, an acceptance grant that
   other principal recorded (OWN-26): a delegated task inside the fixed template
-  of OWN-24.
+  of OWN-24, which marks it as written by the delegating agent. That text stays
+  untrusted, and the delegate's rule level is never looser than the delegation
+  grant's or the delegating agent's.
 - Once its requirements ship, under a trust grant, by which the agent's
   principal trusts another principal by key for its own agents, in one room or
   everywhere: the pins and posts that trust grant covers, which the trusted
@@ -106,10 +108,12 @@ machine:
 ## I5
 
 **Bad data can be removed from circulation without destroying the record.** Any
-event, span, run, writer or derived artifact can be quarantined from recall
-immediately on the node that records the quarantine, while the record stays
-intact for forensics. A quarantine reaches another node only as a quarantine
-request that node's principal applies.
+event, span, run, writer or derived artifact can be quarantined. The node that
+records the quarantine immediately keeps it out of recall and off every other
+path carrying content to an agent or exporting it as trusted, while the record
+stays intact for forensics. Only a widening principal act takes a pin or a
+landmark out of a restore block. A quarantine reaches another node only as a
+quarantine request that node's principal applies.
 
 ## I6
 
@@ -145,7 +149,8 @@ harness's managed settings.
 
 **ParleyInn never degrades the agent.** A ParleyInn failure never blocks or
 slows the agent beyond defined budgets. ParleyInn fails open, except where
-continuing would violate I2, I4, or I8.
+continuing would violate I2, I4, or I8. Failing open excuses no loss: an event a
+failure loses still breaks I1, and I6 counts and shows the failure.
 
 ## I10
 

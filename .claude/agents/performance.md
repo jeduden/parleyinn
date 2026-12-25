@@ -77,7 +77,7 @@ on their path.
 file: ../../docs/srs/invariants.md
 extract: i9
 ?>
-ParleyInn never degrades the agent. A ParleyInn failure never blocks or slows the agent beyond defined budgets. ParleyInn fails open, except where continuing would violate I2, I4, or I8.
+ParleyInn never degrades the agent. A ParleyInn failure never blocks or slows the agent beyond defined budgets. ParleyInn fails open, except where continuing would violate I2, I4, or I8. Failing open excuses no loss: an event a failure loses still breaks I1, and I6 counts and shows the failure.
 <?/include?>
 
 <?include
