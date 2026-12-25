@@ -641,6 +641,44 @@ fn background_result_async(w: &mut World, status: String) -> Result<(), String> 
     outcome(problems)
 }
 
+#[then(
+    regex = r#"^a recorded foreground "Agent" call's tool result says "status" "([^"]+)" and no "isAsync", or is an error that says neither$"#
+)]
+fn foreground_result_status(w: &mut World, status: String) -> Result<(), String> {
+    let mut problems = Vec::new();
+    let mut completed = 0;
+    for v in &asm(w).versions {
+        for (main, _) in transcripts(v)? {
+            for (id, call) in tool_uses(&main) {
+                if call["name"] != "Agent" || call["input"]["run_in_background"] == true {
+                    continue;
+                }
+                let Some((_, line)) = result_of(&main, &id) else {
+                    problems.push(format!("{}: no result of {id}", v.name()));
+                    continue;
+                };
+                let result = &line["toolUseResult"];
+                let failed = blocks(line).any(|b| b["is_error"] == true);
+                let said = match failed {
+                    true => result.get("status").is_none(),
+                    false => result["status"] == status.as_str(),
+                };
+                completed += usize::from(!failed && said);
+                problems.extend(none_unless(said && result.get("isAsync").is_none(), || {
+                    format!(
+                        "{}: the result of {id} does not say {status:?} alone",
+                        v.name()
+                    )
+                }));
+            }
+        }
+    }
+    problems.extend(none_unless(completed > 0, || {
+        format!("no foreground Agent call says {status:?}")
+    }));
+    outcome(problems)
+}
+
 /// Problems with the lines the foreground subagent `agent`, of the `Agent`
 /// call `call`, wrote after that call's result: each needs a later tool
 /// call, whose result names `agent` again, made no later than the line.
