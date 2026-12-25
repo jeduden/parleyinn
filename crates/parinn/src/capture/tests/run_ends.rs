@@ -85,7 +85,7 @@ fn held(f: &Fixture) -> ingest::run_end::Recorded {
     let store = Store::open(&f.home.store()).unwrap();
     let node = Node::find(&f.home, &store).unwrap();
     let keys = DeviceKeys::load(&store, &node.device().public()).unwrap();
-    ingest::run_end::recorded(&store, &keys).unwrap()
+    ingest::run_end::recorded(&store, &keys, &|| false).unwrap()
 }
 
 /// The seq of the event that the one run end recorded names as its

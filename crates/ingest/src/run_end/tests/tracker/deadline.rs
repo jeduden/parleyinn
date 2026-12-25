@@ -32,7 +32,7 @@ fn a_look_whose_deadline_passed_reads_nothing_and_says_so() {
     assert!(matches!(failed, IngestError::DeadlinePassed), "{failed:?}");
     assert_eq!(
         failed.to_string(),
-        "the deadline passed before every run end was looked for and recorded"
+        "the deadline passed before all of it was read"
     );
     assert!(std::error::Error::source(&failed).is_none());
     assert_eq!(tracker.cost(), Cost::default());
@@ -40,7 +40,7 @@ fn a_look_whose_deadline_passed_reads_nothing_and_says_so() {
 
 #[test]
 fn a_look_cut_off_at_any_check_records_nothing_and_the_next_goes_on() {
-    for checks in 0.. {
+    for checks in 0..=4 {
         let mut held = Held::reported();
         let mut tracker = Tracker::default();
         assert!(look(&mut held, &mut tracker, &|| false).unwrap(), "waits");
@@ -50,13 +50,14 @@ fn a_look_cut_off_at_any_check_records_nothing_and_the_next_goes_on() {
         let Err(e) = cut else {
             // Two runs' logs, the device seat's, and the append.
             assert_eq!(checks, 4);
-            break;
+            return;
         };
         assert!(matches!(e, IngestError::DeadlinePassed), "{e:?}");
         assert_eq!(held.ends(), [], "after {checks}");
         assert!(!look(&mut held, &mut tracker, &|| false).unwrap());
         assert_eq!((held.ends().len(), tracker.cost().events_read), (1, 3));
     }
+    panic!("a look with time for four checks was cut off");
 }
 
 #[test]
@@ -104,4 +105,37 @@ fn run_ends_left_when_the_deadline_passes_are_recorded_by_the_next_look() {
     assert!(!look(&mut held, &mut tracker, &|| false).unwrap());
     let closed: BTreeSet<Address> = held.ends().iter().map(|e| e.last).collect();
     assert_eq!((held.ends().len(), closed.len()), (150, 150));
+}
+
+/// The run ends and spans of `held`, read until `passed`.
+fn listed(held: &Held, passed: &dyn Fn() -> bool) -> Result<(Recorded, Read), IngestError> {
+    let keys = held.keys();
+    let ends = recorded(&held.store, &keys, passed)?;
+    let read = spans(&held.store, &keys, &ends.ends, passed)?;
+
+    Ok((ends, read))
+}
+
+#[test]
+fn a_read_of_the_spans_cut_off_at_any_page_fails_and_with_time_reads_them_all() {
+    let mut held = Held::new();
+    let main = held.ingest_reported("s");
+    let more: Vec<NewEvent> = (3..=300)
+        .map(|n| line_event(n, &reply("s", None)))
+        .collect();
+    held.store.append(main, &more).unwrap();
+    held.record(&mut Tracker::default(), "s", &mut OsEntropy)
+        .unwrap();
+    let whole = listed(&held, &|| false).unwrap();
+    assert_eq!((whole.0.ends.len(), whole.1.spans.len()), (1, 3));
+
+    // The device seat's log, then each of the two runs' logs twice, is
+    // asked for past its end: 2, 3 and 2 pages, the last ones empty.
+    let pages = 2 + 2 * (3 + 2);
+    for checks in 0..pages {
+        let cut = listed(&held, &passing_after(checks));
+
+        assert!(matches!(cut, Err(IngestError::DeadlinePassed)), "{checks}");
+    }
+    assert_eq!(listed(&held, &passing_after(pages)).unwrap(), whole);
 }

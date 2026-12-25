@@ -241,8 +241,9 @@ pub enum IngestError {
     /// that kept no `uuid`, which a new transcript generation cannot
     /// refuse (REC-07).
     Waits { name: String },
-    /// The deadline of a look for run ends passed (ENG-03). What it read
-    /// is kept, and the next look goes on from there.
+    /// The caller's deadline passed, or it was told to stop, before all of
+    /// what was asked for was read (ENG-03). What the store took by then
+    /// stays, and the next call goes on from there.
     DeadlinePassed,
 }
 
@@ -292,9 +293,7 @@ impl fmt::Display for IngestError {
                 f,
                 "the rewritten transcript {name} waits for `parinn ingest`: a purged line of it keeps no `uuid`"
             ),
-            Self::DeadlinePassed => {
-                f.write_str("the deadline passed before every run end was looked for and recorded")
-            }
+            Self::DeadlinePassed => f.write_str("the deadline passed before all of it was read"),
         }
     }
 }
@@ -519,6 +518,15 @@ fn walk(dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), IngestError> {
         } else if path.extension().is_some_and(|e| e == "jsonl") {
             found.push(path);
         }
+    }
+
+    Ok(())
+}
+
+/// Fails once the caller's deadline has `passed` (ENG-03).
+fn in_time(passed: &dyn Fn() -> bool) -> Result<(), IngestError> {
+    if passed() {
+        return Err(IngestError::DeadlinePassed);
     }
 
     Ok(())

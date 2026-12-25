@@ -222,11 +222,11 @@ impl Held {
     }
 
     fn ends(&self) -> Vec<RunEnd> {
-        recorded(&self.store, &self.keys()).unwrap().ends
+        recorded(&self.store, &self.keys(), &|| false).unwrap().ends
     }
 
-    fn spans(&self) -> Result<Read, StoreError> {
-        spans(&self.store, &self.keys(), &self.ends())
+    fn spans(&self) -> Result<Read, IngestError> {
+        spans(&self.store, &self.keys(), &self.ends(), &|| false)
     }
 
     fn logs(&self) -> Vec<Log> {
@@ -650,10 +650,7 @@ fn a_log_that_does_not_read_fails_the_spans_and_the_record_of_run_ends() {
     let listed = held.spans();
     let failed = held.record(&mut tracker, "s", &mut OsEntropy);
 
-    assert!(
-        matches!(listed, Err(StoreError::Corrupt { .. })),
-        "{listed:?}"
-    );
+    assert!(corrupt(&listed), "{listed:?}");
     assert!(corrupt(&failed), "{failed:?}");
     held.sql("UPDATE events SET provenance = rtrim(provenance, '?')");
     assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
@@ -762,7 +759,12 @@ fn a_recorded_run_end_that_does_not_read_is_counted_once() {
     let count = held.record(&mut tracker, "s", &mut OsEntropy).unwrap();
 
     assert_eq!(count, 1);
-    assert_eq!(recorded(&held.store, &held.keys()).unwrap().unread, 1);
+    assert_eq!(
+        recorded(&held.store, &held.keys(), &|| false)
+            .unwrap()
+            .unread,
+        1
+    );
     assert_eq!((tracker.take_unread(), tracker.take_unread()), (1, 0));
 }
 
@@ -783,7 +785,7 @@ fn a_run_end_whose_content_is_gone_is_counted_and_closes_no_span_until_recorded_
 
     held.sql("UPDATE events SET content = NULL, commitment_key = NULL WHERE kind = 'run_end'");
 
-    let left = recorded(&held.store, &held.keys()).unwrap();
+    let left = recorded(&held.store, &held.keys(), &|| false).unwrap();
     assert_eq!((left.ends.len(), left.unread, open(&held)), (0, 1, 2));
     let mut tracker = Tracker::default();
     assert_eq!(held.record(&mut tracker, "s", &mut OsEntropy).unwrap(), 1);
@@ -796,9 +798,9 @@ fn a_device_seat_whose_log_does_not_read_fails_the_read_of_run_ends() {
     let keys = held.keys();
     held.sql("UPDATE events SET provenance = 'x'");
 
-    let read = recorded(&held.store, &keys);
+    let read = recorded(&held.store, &keys, &|| false);
 
-    assert!(matches!(read, Err(StoreError::Corrupt { .. })), "{read:?}");
+    assert!(corrupt(&read), "{read:?}");
 }
 
 #[test]
@@ -916,7 +918,7 @@ fn a_store_that_cannot_list_its_seats_fails_the_spans_and_the_record_after_an_id
     held.sql("UPDATE seats SET certificate = certificate || '?'");
     let mut tracker = Tracker::default();
 
-    let listed = spans(&held.store, &keys, &[]);
+    let listed = spans(&held.store, &keys, &[], &|| false);
     let failed = held.record(&mut tracker, "s", &mut OsEntropy);
 
     assert!(listed.is_err(), "{listed:?}");

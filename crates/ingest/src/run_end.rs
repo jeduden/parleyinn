@@ -32,13 +32,13 @@ use record::id::{Address, Seq, WriterId};
 use serde_json::{Value, json};
 use store::{NewEvent, Store, StoreError, Stored, StoredSeat};
 
-use crate::IngestError;
 use crate::event_marks::{LinePlace, Marks, Turn};
 use crate::run::RunKey;
 use crate::run_graph::{Graph, LogEnd, Place};
 #[cfg(test)]
 use crate::spans::Log;
 use crate::spans::{Span, Spans, WriterSpans};
+use crate::{IngestError, in_time};
 
 /// Why a run ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -356,13 +356,21 @@ pub struct Recorded {
 ///
 /// # Errors
 ///
-/// Fails when the store cannot be read.
-pub fn recorded(store: &Store, keys: &DeviceKeys) -> Result<Recorded, StoreError> {
+/// Fails when the store cannot be read, or the deadline has `passed`,
+/// which is looked at before each page.
+pub fn recorded(
+    store: &Store,
+    keys: &DeviceKeys,
+    passed: &dyn Fn() -> bool,
+) -> Result<Recorded, IngestError> {
     let mut held = Recorded::default();
+    let keep = |kind, _: &Provenance| kind == EventKind::RunEnd;
     for device in keys.device_writers() {
-        store.visit_log(
+        visit(
+            store,
             device,
-            &|kind, _| kind == EventKind::RunEnd,
+            &keep,
+            passed,
             &mut |event| match RunEnd::of(&event) {
                 Ok(end) => held.ends.push(end),
                 Err(_) => held.unread += 1,
@@ -391,8 +399,14 @@ pub struct Read {
 ///
 /// # Errors
 ///
-/// Fails when the store cannot be read.
-pub fn spans(store: &Store, keys: &DeviceKeys, ends: &[RunEnd]) -> Result<Read, StoreError> {
+/// Fails when the store cannot be read, or the deadline has `passed`,
+/// which is looked at before each page.
+pub fn spans(
+    store: &Store,
+    keys: &DeviceKeys,
+    ends: &[RunEnd],
+    passed: &dyn Fn() -> bool,
+) -> Result<Read, IngestError> {
     let mut index = Index::default();
     let mut named = Vec::new();
     let mut purged = 0;
@@ -400,7 +414,7 @@ pub fn spans(store: &Store, keys: &DeviceKeys, ends: &[RunEnd]) -> Result<Read, 
     // writer's first lines are of the run its first naming line names.
     for writer in run_writers(store, keys)? {
         let mut first = None;
-        store.visit_log(writer, &|_, _| true, &mut |event| {
+        visit(store, writer, &|_, _| true, passed, &mut |event| {
             purged += usize::from(purged_line(&event));
             let (seq, marks) = marked(&event);
             first = first.take().or_else(|| marks.run.clone());
@@ -412,7 +426,7 @@ pub fn spans(store: &Store, keys: &DeviceKeys, ends: &[RunEnd]) -> Result<Read, 
     drop(index);
     for (writer, run) in named {
         let mut read = WriterSpans::new(writer, run);
-        store.visit_log(writer, &|_, _| true, &mut |event| {
+        visit(store, writer, &|_, _| true, passed, &mut |event| {
             let (seq, marks) = marked(&event);
             spans.take(&mut read, seq, &marks);
         })?;
@@ -435,6 +449,39 @@ fn purged_line(event: &Stored) -> bool {
 
 /// How many events one read of a writer's log takes.
 const PAGE: u32 = 256;
+
+/// Hands the events `keep` takes of the next page of `writer`'s log after
+/// seq `after`, 0 for its start, to `take`, in seq order; the seq of the
+/// page's last event, none past the log's end. It fails once the deadline
+/// has `passed` before the page.
+fn page(
+    store: &Store,
+    (writer, after): (WriterId, u64),
+    keep: &dyn Fn(EventKind, &Provenance) -> bool,
+    passed: &dyn Fn() -> bool,
+    take: &mut dyn FnMut(Stored),
+) -> Result<Option<Seq>, IngestError> {
+    in_time(passed)?;
+
+    Ok(store.visit_page(writer, after, PAGE, keep, take)?)
+}
+
+/// Hands every event of `writer`'s log that `keep` takes to `take`, a
+/// [`page`] at a time.
+fn visit(
+    store: &Store,
+    writer: WriterId,
+    keep: &dyn Fn(EventKind, &Provenance) -> bool,
+    passed: &dyn Fn() -> bool,
+    take: &mut dyn FnMut(Stored),
+) -> Result<(), IngestError> {
+    let mut read = 0;
+    while let Some(last) = page(store, (writer, read), keep, passed, take)? {
+        read = last.get();
+    }
+
+    Ok(())
+}
 
 /// The writers of the runs recorded under this node's device key or one
 /// it replaced (REC-24), by writer id; a peer's is none (I8). The spans
@@ -477,15 +524,6 @@ fn marked(event: &Stored) -> (Seq, Marks) {
         header.address.seq,
         Marks::of(header.kind, event.content.as_ref()).under(&header.provenance),
     )
-}
-
-/// Fails once the deadline has `passed` (ENG-03).
-fn in_time(passed: &dyn Fn() -> bool) -> Result<(), IngestError> {
-    if passed() {
-        return Err(IngestError::DeadlinePassed);
-    }
-
-    Ok(())
 }
 
 /// What the MCP server keeps of the record to record run ends, so each
@@ -583,14 +621,13 @@ impl Tracker {
         passed: &dyn Fn() -> bool,
     ) -> Result<(), IngestError> {
         loop {
-            in_time(passed)?;
-            let after = self.index.read(writer);
-            let page = store.visit_page(writer, after, PAGE, keep, &mut |event| {
+            let after = (writer, self.index.read(writer));
+            let last = page(store, after, keep, passed, &mut |event| {
                 let (seq, marks) = marked(&event);
                 self.index.take(writer, seq, marks);
                 take(self, &event);
             })?;
-            let Some(last) = page else {
+            let Some(last) = last else {
                 return Ok(());
             };
             self.index.passed(writer, last);

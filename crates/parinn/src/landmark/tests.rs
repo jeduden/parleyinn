@@ -234,12 +234,12 @@ fn a_span_s_event_the_quarantine_cannot_read_fails_its_count() {
         let store = Store::open(&home.store()).unwrap();
         let node = Node::find(&home, &store).unwrap();
         let quarantine = Quarantine::load(&store, node.personal_room()).unwrap();
-        assert_eq!(quarantined(&read, &quarantine).unwrap(), 0);
+        assert_eq!(quarantined(&read, &quarantine, &|| false).unwrap(), 0);
 
         database(&process)
             .execute("UPDATE events SET provenance = 'x'", [])
             .unwrap();
-        assert!(quarantined(&read, &quarantine).is_err());
+        assert!(quarantined(&read, &quarantine, &|| false).is_err());
     });
 }
 
@@ -380,4 +380,64 @@ fn a_run_s_log_that_does_not_read_fails_the_list() {
         err,
         format!("parinn landmark list: the stored event {writer}:1 is corrupt: provenance\n")
     );
+}
+
+/// A deadline that has passed once asked more than `checks` times.
+fn passing_after(checks: usize) -> impl Fn() -> bool {
+    let left = std::cell::Cell::new(checks);
+    move || left.replace(left.get().saturating_sub(1)) == 0
+}
+
+#[test]
+fn a_listing_whose_deadline_passes_fails_and_prints_no_span() {
+    let (process, _) = ingested(TYPED);
+    let run = |passed: &dyn Fn() -> bool| {
+        process.with_context(&DEV, |ctx| {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = list(false, ctx, passed, &mut out, &mut err);
+            let text = |bytes| String::from_utf8(bytes).unwrap();
+            (code, text(out), text(err))
+        })
+    };
+
+    // One before the device seat's page and one past its end, two in each
+    // of the two reads of the run's log, and one for the one span.
+    for checks in 0..7 {
+        let (code, out, err) = run(&passing_after(checks));
+
+        assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""), "{checks}");
+        assert_eq!(
+            err,
+            "parinn landmark list: the deadline passed before all of it was read\n"
+        );
+    }
+    let (code, out, err) = run(&passing_after(7));
+    assert_eq!((code, err.as_str()), (crate::EXIT_OK, ""));
+    assert!(out.contains("1-1 turn open"), "{out}");
+}
+
+#[test]
+fn a_long_span_s_quarantined_events_are_counted_only_until_the_deadline() {
+    let (process, _) = ingested(TYPED);
+    let long = Span {
+        to: Seq::new(600).unwrap(),
+        ..span(true)
+    };
+
+    process.with_context(&DEV, |ctx| {
+        let home = ctx.home().unwrap();
+        let store = Store::open(&home.store()).unwrap();
+        let node = Node::find(&home, &store).unwrap();
+        let quarantine = Quarantine::load(&store, node.personal_room()).unwrap();
+
+        for checks in 0..3 {
+            let cut = quarantined(&long, &quarantine, &passing_after(checks));
+            assert!(
+                matches!(cut, Err(ReadError::Ingest(IngestError::DeadlinePassed))),
+                "{checks}"
+            );
+        }
+        let held = quarantined(&long, &quarantine, &passing_after(3));
+        assert_eq!(held.unwrap(), 0);
+    });
 }

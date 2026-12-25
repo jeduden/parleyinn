@@ -8,18 +8,20 @@
 //! Landmarks join it with LMK-02.
 
 use std::io::Write;
+use std::time::Duration;
 
 use administration::AdminError;
 use administration::node::Node;
 use administration::origin::DeviceKeys;
 use administration::quarantine::Quarantine;
 use audit::entry::{Counter, Kind, Occurrence};
-use ingest::run_end;
 use ingest::spans::Span;
+use ingest::{IngestError, run_end};
 use record::id::Address;
 use serde_json::json;
 use store::{Store, StoreError};
 
+use crate::repository_identity::deadline;
 use crate::{Context, EXIT_USAGE, failed, json_flag, store_failed, written};
 
 /// `parinn landmark ...`.
@@ -36,6 +38,25 @@ pub(crate) fn landmark(
     let Some(as_json) = json_flag("landmark list", args, stderr) else {
         return EXIT_USAGE;
     };
+
+    list(as_json, ctx, &deadline(LIST_WITHIN), stdout, stderr)
+}
+
+/// How long a listing may take (ENG-03): long enough for a store of the
+/// ten million events NFR-05 asks for, as a million take some 20 s, read
+/// twice for the spans, and some 26 s where a quarantine is counted. A
+/// principal runs it by hand and can stop it sooner.
+const LIST_WITHIN: Duration = Duration::from_secs(300);
+
+/// Lists the spans, or fails and prints none once the deadline has
+/// `passed`.
+fn list(
+    as_json: bool,
+    ctx: &Context,
+    passed: &dyn Fn() -> bool,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> u8 {
     let home = match ctx.home() {
         Ok(home) => home,
         Err(e) => return failed("landmark list", &e, stderr),
@@ -52,9 +73,12 @@ pub(crate) fn landmark(
         Ok(node) => node,
         Err(e) => return failed("landmark list", &e, stderr),
     };
-    let listed = match listed(&store, &node) {
+    let listed = match listed(&store, &node, passed) {
         Ok(read) => read,
-        Err(ReadError::Store(e)) => return store_failed(ctx, "landmark list", &e, stderr),
+        Err(ReadError::Ingest(IngestError::Store(e))) => {
+            return store_failed(ctx, "landmark list", &e, stderr);
+        }
+        Err(ReadError::Ingest(e)) => return failed("landmark list", &e, stderr),
         Err(ReadError::Admin(e)) => return failed("landmark list", &e, stderr),
     };
     for _ in 0..listed.unread {
@@ -90,14 +114,21 @@ struct Listed {
 }
 
 /// Why the record could not be listed.
+#[derive(Debug)]
 enum ReadError {
-    Store(StoreError),
+    Ingest(IngestError),
     Admin(AdminError),
 }
 
 impl From<StoreError> for ReadError {
     fn from(e: StoreError) -> Self {
-        Self::Store(e)
+        Self::Ingest(IngestError::Store(e))
+    }
+}
+
+impl From<IngestError> for ReadError {
+    fn from(e: IngestError) -> Self {
+        Self::Ingest(e)
     }
 }
 
@@ -109,14 +140,14 @@ impl From<AdminError> for ReadError {
 
 /// The spans of the runs recorded under the device key of `node` or one
 /// it replaced (REC-24).
-fn listed(store: &Store, node: &Node) -> Result<Listed, ReadError> {
+fn listed(store: &Store, node: &Node, passed: &dyn Fn() -> bool) -> Result<Listed, ReadError> {
     let keys = DeviceKeys::load(store, &node.device().public())?;
-    let held = run_end::recorded(store, &keys)?;
-    let read = run_end::spans(store, &keys, &held.ends)?;
+    let held = run_end::recorded(store, &keys, passed)?;
+    let read = run_end::spans(store, &keys, &held.ends, passed)?;
     let quarantine = Quarantine::load(store, node.personal_room())?;
     let mut spans = Vec::new();
     for span in read.spans {
-        let quarantined = quarantined(&span, &quarantine)?;
+        let quarantined = quarantined(&span, &quarantine, passed)?;
         spans.push((span, quarantined));
     }
 
@@ -127,16 +158,27 @@ fn listed(store: &Store, node: &Node) -> Result<Listed, ReadError> {
     })
 }
 
-/// How many events of `span` `quarantine` holds.
-fn quarantined(span: &Span, quarantine: &Quarantine<'_>) -> Result<usize, AdminError> {
+/// How many events of `span` `quarantine` holds, unless the deadline has
+/// `passed`, which is looked at first and again every [`CHECKED`] events.
+fn quarantined(
+    span: &Span,
+    quarantine: &Quarantine<'_>,
+    passed: &dyn Fn() -> bool,
+) -> Result<usize, ReadError> {
     let mut held = 0;
     let seqs = std::iter::successors(Some(span.from), |s| s.next());
-    for seq in seqs.take_while(|s| *s <= span.to) {
+    for (counted, seq) in seqs.take_while(|s| *s <= span.to).enumerate() {
+        if counted % CHECKED == 0 && passed() {
+            return Err(IngestError::DeadlinePassed.into());
+        }
         held += usize::from(quarantine.holds(Address::new(span.writer, seq))?);
     }
 
     Ok(held)
 }
+
+/// How many events are counted between two looks at the deadline.
+const CHECKED: usize = 256;
 
 /// The list as printed: one object, or a line for each span and one for
 /// the purged transcript lines.
