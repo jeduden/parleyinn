@@ -602,9 +602,10 @@ fn mcp(
 }
 
 /// How long `parinn mcp` waits for live ingest to stop once its input
-/// closes. A poll's look for run ends and the stop's own reads and looks
-/// have shorter deadlines, checked between reads, so only a single read
-/// that long can outlast it.
+/// closes. A poll reads no further once told to stop; its look for run
+/// ends and the stop's own reads and looks have shorter deadlines. All of
+/// them check between steps, so only a single step that long can outlast
+/// it, such as reading the other transcripts of a fork's directory.
 const CAPTURE_STOP: Duration = Duration::from_secs(5);
 
 /// The MCP server's live ingest in `home` (REC-13): its own harness

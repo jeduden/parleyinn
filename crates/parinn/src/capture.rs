@@ -205,7 +205,8 @@ impl Capture {
     }
 
     /// [`Capture::start`], its deadlines those of `ends`. Past the first
-    /// of them it reads no more: the first poll goes on from there.
+    /// of them it takes at most one line more: the first poll goes on
+    /// from there.
     fn start_with(self, ends: run_ends::RunEnds) -> Running {
         let mut running = Running {
             capture: self,
