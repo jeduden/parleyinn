@@ -7,6 +7,7 @@
 //! its run's name, which its lines give, as a hash (SEC-12, LMK-04).
 //! Landmarks join it with LMK-02.
 
+use std::fmt;
 use std::io::Write;
 use std::time::Duration;
 
@@ -105,8 +106,7 @@ fn list(
 fn not_listed(ctx: &Context, e: &ReadError, stderr: &mut dyn Write) -> u8 {
     let code = match e {
         ReadError::Ingest(IngestError::Store(e)) => store_failed(ctx, "landmark list", e, stderr),
-        ReadError::Ingest(e) => failed("landmark list", e, stderr),
-        ReadError::Admin(e) => failed("landmark list", e, stderr),
+        _ => failed("landmark list", e, stderr),
     };
     if code == EXIT_INTEGRITY {
         return code;
@@ -153,6 +153,24 @@ struct Listed {
 enum ReadError {
     Ingest(IngestError),
     Admin(AdminError),
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Ingest(e) => write!(f, "{e}"),
+            Self::Admin(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for ReadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Ingest(e) => Some(e),
+            Self::Admin(e) => Some(e),
+        }
+    }
 }
 
 impl From<IngestError> for ReadError {

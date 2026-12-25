@@ -120,6 +120,21 @@ fn a_wrong_command_line_is_a_usage_error_and_no_store_a_failure() {
     }
 }
 
+#[test]
+fn why_a_record_was_not_listed_reads_as_its_cause_and_keeps_it() {
+    let ingest = ReadError::from(IngestError::DeadlinePassed);
+    let admin = ReadError::from(AdminError::NoHome);
+
+    for (e, cause) in [
+        (ingest, IngestError::DeadlinePassed.to_string()),
+        (admin, AdminError::NoHome.to_string()),
+    ] {
+        assert_eq!(e.to_string(), cause);
+        let source = std::error::Error::source(&e).map(ToString::to_string);
+        assert_eq!(source, Some(cause));
+    }
+}
+
 const TYPED: &str = "{\"type\":\"user\",\"sessionId\":\"t\",\"promptSource\":\"sdk\",\"message\":{\"content\":\"hi\"}}\n";
 
 /// A process that ingested `text`, and the device writer of its node.
@@ -357,7 +372,7 @@ fn a_node_whose_seats_are_gone_fails_the_list() {
 }
 
 #[test]
-fn a_newer_store_or_a_loose_home_fails_saying_why() {
+fn a_newer_store_is_refused_saying_why_and_audited_by_its_refusal_alone() {
     let (process, _) = ingested("x\n");
 
     database(&process)
@@ -369,10 +384,13 @@ fn a_newer_store_or_a_loose_home_fails_saying_why() {
     let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
     assert_eq!(code, crate::EXIT_INTEGRITY);
     assert!(err.contains("newer than this parinn's"), "{err}");
-    let [(_, counter)] = &audited_kinds(&process)[..] else {
-        panic!("not one entry: {:?}", audited_kinds(&process));
-    };
-    assert_ne!(*counter, not_listed().1, "the refusal has its own");
+    let counters: Vec<_> = audited_kinds(&process).into_iter().map(|k| k.1).collect();
+    assert_eq!(counters, ["store_format_refused"]);
+}
+
+#[test]
+fn a_loose_home_fails_the_list_saying_why() {
+    let (process, _) = ingested("x\n");
 
     crate::tests::set_mode(&process.parinn_home(), 0o777);
     let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
@@ -423,9 +441,13 @@ fn a_store_that_does_not_open_fails_the_list_and_is_audited_once() {
     }
     std::fs::write(&store, "no database".repeat(100)).unwrap();
 
-    let (code, out, _) = process.invoke(&["landmark", "list"], &DEV);
+    let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
 
     assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
+    assert_eq!(
+        err,
+        "parinn landmark list: the store: file is not a database\n"
+    );
     assert_eq!(audited_kinds(&process), [not_listed()]);
 }
 
