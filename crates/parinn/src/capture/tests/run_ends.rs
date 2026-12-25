@@ -7,6 +7,8 @@ use super::super::run_ends::{AT_STOP, RunEnds, TRIED_AGAIN};
 use super::*;
 use crate::tests::{Process, log_with, logged_lines};
 
+mod cut;
+
 /// What live ingest keeps to record run ends, with deadlines that never
 /// pass, however long a test's machine stalls.
 pub(super) fn ends_without_deadline() -> RunEnds {
@@ -520,8 +522,7 @@ fn starting_looks_for_no_run_end_and_the_second_poll_records_the_one_found() {
     bound_report(&f);
     let capture = f.running(Some(HARNESS), None).capture;
 
-    let mut running = capture.start();
-    running.ends.deadline = ends_without_deadline().deadline;
+    let mut running = capture.start_with(ends_without_deadline());
 
     running.poll();
     assert_eq!(held(&f).ends.len(), 0, "{:?}", f.counted());
@@ -668,11 +669,11 @@ fn a_transcript_a_stopping_server_had_no_time_to_read_is_audited_as_left() {
     let f = Fixture::new();
     bound_report(&f);
     let mut running = f.running(Some(HARNESS), None);
-    running.ends.deadline = passing_after(1);
+    running.ends.deadline = passing_after(0);
 
     running.stop();
 
-    assert_eq!(details(&f, "ingest_remainder_left").len(), 1);
+    assert_eq!(details(&f, "ingest_remainder_left").len(), 2);
 }
 
 #[test]

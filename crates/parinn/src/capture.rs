@@ -201,6 +201,12 @@ impl Capture {
     /// and reads what their transcripts hold, before the server answers
     /// its first call.
     pub(crate) fn start(self) -> Running {
+        self.start_with(run_ends::RunEnds::default())
+    }
+
+    /// [`Capture::start`], its deadlines those of `ends`. Past the first
+    /// of them it reads no more: the first poll goes on from there.
+    fn start_with(self, ends: run_ends::RunEnds) -> Running {
         let mut running = Running {
             capture: self,
             seats: RunSeats::default(),
@@ -210,7 +216,7 @@ impl Capture {
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
             unread: BTreeSet::new(),
-            ends: run_ends::RunEnds::default(),
+            ends,
             marker: None,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
@@ -218,8 +224,10 @@ impl Capture {
         running.bind();
         // Run ends wait for the first poll after the server answers: the
         // first record reads what the record already holds of its harness
-        // sessions' runs, which must not delay the first answer (I9).
-        running.read_transcripts(&|| false);
+        // sessions' runs, which must not delay the first answer (I9). Nor
+        // must a long transcript: the poll reads on where a cut read ends.
+        let passed = (running.ends.deadline)(run_ends::START_WITHIN);
+        running.read_transcripts(&passed);
 
         running
     }
@@ -388,9 +396,11 @@ impl Running {
     /// and the line that ends it be read later in the same pass, so a run
     /// end is recorded only when the look after the next pass finds it
     /// too (LMK-01). No look follows a pass that was the first to fail to
-    /// read a transcript, whose last lines the next pass may read.
+    /// read a transcript, whose last lines the next pass may read. A pass
+    /// ends early once the server stops, so the stop gets its time.
     fn poll(&mut self) {
-        let read = self.read_transcripts(&|| false);
+        let shared = Arc::clone(&self.capture.shared);
+        let read = self.read_transcripts(&|| shared.stopping());
         if read && self.ends.ready() {
             let passed = (self.ends.deadline)(run_ends::LOOK_WITHIN);
             self.record_run_ends(run_ends::TRIED_AGAIN, &passed);
@@ -406,8 +416,9 @@ impl Running {
     /// transcript that failed in a way the next read may mend had failed
     /// in the pass before too. One that fails twice in a row holds nothing
     /// back, or one that never reads would hold back every run end; its
-    /// failures are audited. Once a deadline has `passed`, no further
-    /// transcript is read.
+    /// failures are audited. Once a deadline has `passed` it reads no
+    /// further, which is no failure, but the pass does not count as read:
+    /// a transcript cut short may hold a run's last lines.
     fn read_transcripts(&mut self, passed: &dyn Fn() -> bool) -> bool {
         let transcripts = self.transcripts();
         let new = transcripts
@@ -427,9 +438,10 @@ impl Running {
             served: served_elsewhere(&self.capture.home, &transcripts),
             ..self.capture.inputs.clone()
         };
-        let mut unread = BTreeSet::new();
+        let (mut unread, mut cut) = (BTreeSet::new(), false);
         for path in transcripts {
             if passed() {
+                cut = true;
                 break;
             }
             let read = ingest_live(
@@ -440,7 +452,7 @@ impl Running {
                 &mut self.seats,
                 self.capture.limit,
                 &mut OsEntropy,
-                &|| false,
+                passed,
             );
             if read.is_ok() {
                 self.waiting.remove(&path);
@@ -448,9 +460,11 @@ impl Running {
             match read {
                 Ok(Some(ingested)) => {
                     self.ends.due = true;
+                    cut |= ingested.cut;
                     self.audit_ingested(&ingested);
                 }
                 Ok(None) => {}
+                Err(IngestError::DeadlinePassed) => cut = true,
                 Err(e) => {
                     if self.failed(&path, &e) {
                         unread.insert(path.clone());
@@ -459,7 +473,7 @@ impl Running {
             }
             self.read_line_fields(&path);
         }
-        let read = unread.is_subset(&self.unread);
+        let read = !cut && unread.is_subset(&self.unread);
         self.unread = unread;
 
         read

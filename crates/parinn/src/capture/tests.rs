@@ -553,7 +553,7 @@ fn live_ingest_starts_bound_and_stops_when_told() {
         shared: f.shared.clone(),
     };
 
-    let started = capture.start();
+    let started = capture.start_with(run_ends::ends_without_deadline());
     assert_eq!(started.seats.runs().len(), 1, "bound before the first call");
     f.shared.stop();
     started.run();

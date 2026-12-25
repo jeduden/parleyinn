@@ -20,6 +20,11 @@ pub(super) const TRIED_AGAIN: &str = "a run end could not be recorded; it is tri
 /// What it says once the server stops, when nothing tries again.
 pub(super) const AT_STOP: &str = "a run end could not be recorded before the MCP server stopped";
 
+/// How long the MCP server's start may read its transcripts before it
+/// answers its first call (ENG-03, I9), well within the 30 s Claude Code
+/// waits for a server by default. The first poll reads on from there.
+pub(super) const START_WITHIN: Duration = Duration::from_secs(5);
+
 /// How long one look for run ends may take while live ingest polls
 /// (ENG-03): the transcripts are read again only after it, and the next
 /// look goes on from what this one read.
