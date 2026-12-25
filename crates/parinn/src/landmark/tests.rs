@@ -297,7 +297,10 @@ fn a_quarantine_that_does_not_read_fails_the_list() {
     let (code, out, err) = process.invoke(&["landmark", "list"], &DEV);
 
     assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""), "{err}");
-    assert!(err.contains("ingested run writer"), "{err}");
+    assert_eq!(
+        err,
+        "parinn landmark list: the store is corrupt: ingested run writer \"x\"\n"
+    );
     assert_eq!(audited_kinds(&process), [not_listed()]);
 }
 
@@ -364,6 +367,10 @@ fn with_unread_end() -> Process {
     process
 }
 
+/// What the list says of one run end that does not read.
+const ONE_UNREAD: &str =
+    "parinn landmark list: 1 recorded run ends do not read and close no span\n";
+
 #[test]
 fn a_run_end_that_does_not_read_is_reported_and_counted() {
     let process = with_unread_end();
@@ -371,7 +378,7 @@ fn a_run_end_that_does_not_read_is_reported_and_counted() {
     let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
 
     assert_eq!(code, crate::EXIT_OK, "{err}");
-    assert!(err.contains("1 recorded run ends do not read"), "{err}");
+    assert_eq!(err, ONE_UNREAD);
     let counted: Vec<_> = crate::tests::audited(&process)
         .into_iter()
         .filter(|e| e.counter.as_deref() == Some("run_end_unread"))
@@ -379,6 +386,24 @@ fn a_run_end_that_does_not_read_is_reported_and_counted() {
     assert_eq!(counted.len(), 1, "{counted:?}");
     assert_eq!(counted[0].operation, "landmark list");
     assert_eq!(counted[0].kind, "dropped");
+}
+
+/// Whether `err` is `before`, that the audit log of `process` took no
+/// entry of `what`, for a reason the OS words, and `after`.
+#[track_caller]
+fn assert_unaudited(process: &Process, err: &str, (before, what, after): (&str, &str, &str)) {
+    let audit = process.parinn_home().join("audit");
+    let head = format!(
+        "{before}parinn landmark list: audit {what}: {}: ",
+        audit.display()
+    );
+    let why = err
+        .strip_prefix(&*head)
+        .and_then(|rest| rest.strip_suffix(after));
+    assert!(
+        why.is_some_and(|w| !w.trim_end().is_empty() && !w.trim_end().contains('\n')),
+        "{err}"
+    );
 }
 
 /// Leaves the audit log of `process` no directory to append to.
@@ -401,10 +426,7 @@ fn the_list_is_still_printed_when_the_audit_log_takes_no_entry() {
         out, "no span is listed\n0 purged transcript lines start and name no span\n",
         "{err}"
     );
-    assert!(
-        err.contains("parinn landmark list: audit an unread run end: "),
-        "{err}"
-    );
+    assert_unaudited(&process, &err, ("", "an unread run end", ONE_UNREAD));
 }
 
 #[test]
@@ -434,7 +456,13 @@ fn a_newer_store_is_refused_saying_why_and_audited_by_its_refusal_alone() {
         .unwrap();
     let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
     assert_eq!(code, crate::EXIT_INTEGRITY);
-    assert!(err.contains("newer than this parinn's"), "{err}");
+    assert_eq!(
+        err,
+        format!(
+            "parinn landmark list: the store is schema version 9, newer than this parinn's {}\n",
+            store::SCHEMA_VERSION
+        )
+    );
     let counters: Vec<_> = audited_kinds(&process).into_iter().map(|k| k.1).collect();
     assert_eq!(counters, ["store_format_refused"]);
 }
@@ -511,10 +539,8 @@ fn a_failed_list_the_audit_log_takes_no_entry_of_says_so() {
     let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
 
     assert_eq!(code, crate::EXIT_FAILURE);
-    assert!(
-        err.contains("parinn landmark list: audit the failed list: "),
-        "{err}"
-    );
+    let failed = "parinn landmark list: the home holds a device key but the store no device seat it certified\n";
+    assert_unaudited(&process, &err, (failed, "the failed list", "\n"));
 }
 
 /// A deadline that has passed once asked more than `checks` times.
@@ -573,10 +599,8 @@ fn a_timed_out_listing_the_audit_log_takes_no_entry_of_says_so() {
     let (code, out, err) = run_until(&process, &|| true);
 
     assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
-    assert!(
-        err.contains("parinn landmark list: audit the timed-out list: "),
-        "{err}"
-    );
+    let passed = "parinn landmark list: the deadline passed before all of it was read\n";
+    assert_unaudited(&process, &err, (passed, "the timed-out list", "\n"));
 }
 
 #[test]
