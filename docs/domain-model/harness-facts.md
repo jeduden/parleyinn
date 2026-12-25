@@ -125,8 +125,8 @@ It changes only harness configuration, under I7.
   message a tool call that continues a subagent sends it, which the harness
   marks (Claude Code: `origin.kind` `coordinator`, ASM-24), a subagent's
   delegated task or a nested harness session's prompt. A span's start says only
-  what the record shows of its turn: a user turn, a tool turn where the line
-  itself shows the call, and otherwise just a turn (LMK-01). The harness starts
+  what the record shows of its turn: a user turn, a tool turn only where the
+  line carries that mark, and otherwise just a turn (LMK-01). The harness starts
   a subagent by a tool call (Claude Code: `Agent`), and only that call's result,
   or one that continues the subagent, names it (REC-02). A **user turn** is the
   turn that text typed at the harness's own input starts (its prompt, or the

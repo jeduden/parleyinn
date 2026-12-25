@@ -18,6 +18,7 @@ Feature: Provenance and trust (PRV)
     Then every event carries its writer and exactly one provenance class
     And the Bash tool result carries provenance "tool_result:Bash"
     And the principal act and the device-seat pin carry provenance "operator", the post carries "post", the run-seat pin and the run seat's room act carry "assistant", and the tombstone, the canary event, the backup event, the device key's "minted" key event, the completion event of the background-end line and the run end carry "structural"
+    And the run end's content holds only its cause and the addresses it names, none of a transcript line's text
     And every provenance class is one of:
       | user               |
       | assistant          |

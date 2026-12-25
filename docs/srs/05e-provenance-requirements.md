@@ -25,8 +25,9 @@ records (PRV-12, PRV-16), tombstones, canary events (OPS-04), backup events
 (ADM-06), arrival events (PRV-13), node identity change events (REC-24),
 refused-segment events (REC-21), completion events (REC-28) and time marks
 (REC-15) MUST carry `structural`, posts `post`, room summaries `summary`, and
-every other room act its seat's pin class. Run ends (LMK-01), which the
-MCP server records, MUST carry `structural` too.
+every other room act its seat's pin class. Run ends, which the MCP
+server records, MUST carry `structural` too, their content only the cause and
+the addresses LMK-01 names, never a transcript line's text.
 
 ### PRV-02
 
