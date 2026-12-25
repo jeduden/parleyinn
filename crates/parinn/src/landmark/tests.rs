@@ -231,6 +231,28 @@ fn an_ingested_transcript_s_spans_are_listed() {
 }
 
 #[test]
+fn the_json_flag_lists_an_ingested_transcript_s_spans_as_one_object() {
+    let (process, device) = ingested(TYPED);
+    let writer = run_writer(&process, &device);
+
+    let (code, out, err) = process.invoke(&["landmark", "list", "--json"], &DEV);
+
+    assert_eq!((code, err.as_str()), (crate::EXIT_OK, ""));
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&out).unwrap(),
+        serde_json::json!({"spans": [{
+            "run": "t",
+            "writer": writer,
+            "from": format!("{writer}:1"),
+            "to": format!("{writer}:1"),
+            "start": "turn",
+            "closed": false,
+            "quarantined_events": 0,
+        }], "purged_transcript_lines": 0})
+    );
+}
+
+#[test]
 fn a_quarantine_changes_no_span_and_each_counts_the_events_it_holds() {
     let second = TYPED.replace("hi", "again");
     let (process, device) = ingested(&format!("{TYPED}{second}"));
@@ -356,6 +378,7 @@ fn a_run_end_that_does_not_read_is_reported_and_counted() {
         .collect();
     assert_eq!(counted.len(), 1, "{counted:?}");
     assert_eq!(counted[0].operation, "landmark list");
+    assert_eq!(counted[0].kind, "dropped");
 }
 
 /// Leaves the audit log of `process` no directory to append to.
