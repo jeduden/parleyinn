@@ -28,19 +28,23 @@ In [docs/srs/invariants.md](../srs/invariants.md):
 - **I2** is a rule and two lists: the trusted sources and the closed paths.
 - **I4** lists the boundaries B0 to B3, then what reaches the model, then what
   leaves the machine.
-- **I8** separates the home rule from the rule on others' content, in the
-  same words.
+- **I8** separates the home rule from the rule on others' content, which
+  drops "kept as theirs" and keeps the two effects it stood for.
 - I3, I5, I7, I9 and I10 keep their words. ADR-2612251038 records I6's change.
+
+Two agents answered 24 questions from the text alone. Sentences both could read
+two ways are reworded to say outright whose principal, whose agents
+and which key is meant.
 
 The words do more than move in three places, and none lets more reach a model
 or leave the machine:
 
 1. I2 gave its device-key exception once without the key's scope and once with
-   it. The one list left keeps "within that key's scope", the narrower reading.
+   it. The one list left keeps the key's scope, the narrower reading.
    PRV-10 narrows it further, by rule level and revocation, as before.
 2. I2 said "once PRV-10 ships" and "once its requirements ship" inside single
-   clauses. One sentence now covers every source and path: each counts only once
-   the requirements it cites ship.
+   clauses. One sentence now covers every source and path: each counts only
+   once every requirement it cites has shipped.
 3. The rule on what the launcher carries moves out of B1's entry and names the
    launcher as a B1 component.
 

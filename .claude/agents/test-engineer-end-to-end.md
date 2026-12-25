@@ -73,7 +73,7 @@ extract: i4.items
 - B2, peer: encrypted, mutually authenticated connections to nodes and paired phones the node's principal enrolled by key, off until that principal turns it on.
 - B3, public: read-only publishing and outbound exchange with hosts the node's principal names, off until turned on.
 - To the model: the launcher, a B1 component, carries into the harness's input only text the core built.
-- Off the machine: ParleyInn's components send data only as recalled content an agent receives through a tool call, or as what ParleyInn writes to an agent through I2's closed paths, both of which the harness sends to its model, or through a B2 or B3 component the node's principal turned on; whatever such a component brings in is trusted only as I2 allows.
+- Off the machine: ParleyInn's components send data in two ways only. One is as recalled content an agent receives through a tool call, or as what ParleyInn writes to an agent through I2's closed paths, both of which the harness sends to its model. The other is through a B2 or B3 component the node's principal turned on; whatever such a component brings in is trusted only as I2 allows.
 <?/include?>
 
 ## How you report

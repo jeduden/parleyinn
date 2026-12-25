@@ -35,9 +35,9 @@ each, and a large transcript can hold very many.
    a recorded principal act keeps capture off or paused, unless ingest
    records it later". I1 then says why each exception is recorded: "so
    each can be looked up".
-2. **I6** gains: "One audit entry may count many like cases, so repeats
-   bury no failure, if it names the operation, rule or cause, and number,
-   and each case still counts."
+2. **I6** gains: "So that repeats bury no failure, one audit entry may
+   stand for many like cases if it names the operation, the rule or cause,
+   and the number of cases, and if every case is still counted."
 
 What the words mean:
 

@@ -28,11 +28,11 @@ each can be looked up. The only exceptions are:
 **No automatic path from untrusted content to the model.** Content that
 originates outside the trusted sources (tool output, web, MCP servers, files,
 the model's replies, and anything else another node or principal produced)
-reaches the model only inside an untrusted-data envelope when the agent
-explicitly calls a recall tool, or through one of the closed paths below that a
-principal act names. ParleyInn applies a principal's trust grants and never
-grants trust itself. A source or path below counts only once the requirements it
-cites ship. The trusted sources are:
+reaches the model in two ways only: inside an untrusted-data envelope when the
+agent explicitly calls a recall tool, or through one of those closed paths below
+that a principal act names. ParleyInn applies a principal's trust grants and
+never grants trust itself. A source or path below counts only once every
+requirement it cites has shipped. The trusted sources are:
 
 - this node's own `operator` and structural events (hook observations only as
   PRV-08 allows);
@@ -40,14 +40,14 @@ cites ship. The trusted sources are:
 - while the deployment mode is `interactive` and no run on the node leaves R3 or
   R8 open, the `user` events matched to a prompt (PRV-08);
 - principal acts signed by a device key the agent's principal certified, and
-  posts and pins written from a device seat such a key certified, within that
-  key's scope (PRV-10);
+  posts and pins written from a device seat such a key certified, acts, posts
+  and pins alike only within that key's scope (PRV-10);
 - a pin version a principal stamped, for that principal's own agents (PRV-10);
 - the posts and pins a trust grant of the agent's principal covers (PRV-10,
   OWN-29).
 
-ParleyInn writes to an agent only through these closed paths, and no other write
-to an agent exists:
+Besides recall, ParleyInn writes to an agent only through these closed paths,
+and no other write to an agent exists:
 
 - Without a principal act: restore blocks (INJ-01, INJ-02, INJ-04), built only
   from qualifying pins, trusted structural fields and fixed text ParleyInn
@@ -58,13 +58,15 @@ to an agent exists:
 - On a principal act recorded at that time: through the harness's own input,
   only principal-typed text, a fixed template that references ids, or a post a
   principal endorsed exactly as shown inside the template of OWN-08.
-- Under a delegation grant its principal recorded (OWN-23), and, for an agent of
-  another principal, an acceptance grant that agent's principal recorded
-  (OWN-26): a delegated task inside the fixed template of OWN-24.
-- Under a trust grant, by which a principal trusts another principal by key for
-  its own agents, in one room or everywhere: the pins that other principal wrote
-  from device seats one of its device keys certified restore to those agents,
-  and its posts reach them inside the fixed template of OWN-29.
+- Under a delegation grant the delegating agent's principal recorded (OWN-23),
+  and, when the receiving agent has another principal, an acceptance grant that
+  other principal recorded (OWN-26): a delegated task inside the fixed template
+  of OWN-24.
+- Under a trust grant, by which one principal, the grantor, trusts another by
+  key for the grantor's own agents, in one room or everywhere: the pins the
+  trusted principal wrote from device seats that one of its device keys
+  certified are restored to those agents, and its posts reach them inside the
+  fixed template of OWN-29.
 
 ## I3
 
@@ -92,11 +94,12 @@ machine:
   node's principal names, off until turned on.
 - **To the model:** the launcher, a B1 component, carries into the harness's
   input only text the core built.
-- **Off the machine:** ParleyInn's components send data only as recalled content
-  an agent receives through a tool call, or as what ParleyInn writes to an agent
-  through I2's closed paths, both of which the harness sends to its model, or
-  through a B2 or B3 component the node's principal turned on; whatever such a
-  component brings in is trusted only as I2 allows.
+- **Off the machine:** ParleyInn's components send data in two ways only. One is
+  as recalled content an agent receives through a tool call, or as what
+  ParleyInn writes to an agent through I2's closed paths, both of which the
+  harness sends to its model. The other is through a B2 or B3 component the
+  node's principal turned on; whatever such a component brings in is trusted
+  only as I2 allows.
 
 ## I5
 
@@ -109,9 +112,10 @@ request that node's principal applies.
 ## I6
 
 **No silent failures.** Every dropped, rejected, redacted, timed-out, or failed
-operation is counted, logged, and visible to the node's principal. One audit
-entry may count many like cases, so repeats bury no failure, if it names the
-operation, rule or cause, and number, and each case still counts.
+operation is counted, logged, and visible to the node's principal. So that
+repeats bury no failure, one audit entry may stand for many like cases if it
+names the operation, the rule or cause, and the number of cases, and if every
+case is still counted.
 
 ## I7
 
@@ -127,12 +131,12 @@ harness's managed settings.
 - **Home.** All local state is bound to one principal's home with strict
   permissions, and ParleyInn refuses to operate on a home that does not belong
   to the OS user running it.
-- **Others' content.** Content another principal wrote, or another node wrote
-  other than this principal's acts signed by a device key it certified and its
-  posts and pins written from a device seat such a key certified, is kept as
-  theirs: attributed to its seat key, and untrusted unless this principal's own
-  stamp or trust grant covers it. On its own it never makes this principal's
-  agents trust it, nor extends their recall.
+- **Others' content.** Content another principal wrote is attributed to its seat
+  key, and is untrusted unless this principal's own stamp or trust grant covers
+  it. The same holds for content another node wrote, except this principal's own
+  acts signed by a device key it certified, and its own posts and pins written
+  from a device seat such a key certified. Such content can never by itself make
+  this principal's agents trust it, nor extend their recall.
 
 ## I9
 
