@@ -138,6 +138,20 @@ fn ingested(text: &str) -> (Process, String) {
     (process, device)
 }
 
+/// What each audit entry of a list says: its kind and counter.
+fn audited_kinds(process: &Process) -> Vec<(String, String)> {
+    let entries = crate::tests::audited(process).into_iter();
+    entries
+        .filter(|e| e.operation == "landmark list")
+        .map(|e| (e.kind, e.counter.unwrap_or_default()))
+        .collect()
+}
+
+/// The entry of a list that failed.
+fn not_listed() -> (String, String) {
+    ("failed".to_owned(), "landmark_list_failed".to_owned())
+}
+
 fn database(process: &Process) -> rusqlite::Connection {
     rusqlite::Connection::open(process.parinn_home().join("store.db")).unwrap()
 }
@@ -219,6 +233,7 @@ fn a_quarantine_that_does_not_read_fails_the_list() {
 
     assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""), "{err}");
     assert!(err.contains("ingested run writer"), "{err}");
+    assert_eq!(audited_kinds(&process), [not_listed()]);
 }
 
 #[test]
@@ -338,6 +353,7 @@ fn a_node_whose_seats_are_gone_fails_the_list() {
         err,
         "parinn landmark list: the home holds a device key but the store no device seat it certified\n"
     );
+    assert_eq!(audited_kinds(&process), [not_listed()]);
 }
 
 #[test]
@@ -353,6 +369,10 @@ fn a_newer_store_or_a_loose_home_fails_saying_why() {
     let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
     assert_eq!(code, crate::EXIT_INTEGRITY);
     assert!(err.contains("newer than this parinn's"), "{err}");
+    let [(_, counter)] = &audited_kinds(&process)[..] else {
+        panic!("not one entry: {:?}", audited_kinds(&process));
+    };
+    assert_ne!(*counter, not_listed().1, "the refusal has its own");
 
     crate::tests::set_mode(&process.parinn_home(), 0o777);
     let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
@@ -384,6 +404,43 @@ fn a_run_s_log_that_does_not_read_fails_the_list() {
     assert_eq!(
         err,
         format!("parinn landmark list: the stored event {writer}:1 is corrupt: provenance\n")
+    );
+    assert_eq!(audited_kinds(&process), [not_listed()]);
+    let entries = crate::tests::audited(&process);
+    let entry = entries.iter().find(|e| e.operation == "landmark list");
+    assert_eq!(
+        entry.unwrap().detail,
+        "the record could not be read and no span is listed"
+    );
+}
+
+#[test]
+fn a_store_that_does_not_open_fails_the_list_and_is_audited_once() {
+    let (process, _) = ingested("x\n");
+    let store = process.parinn_home().join("store.db");
+    for file in ["store.db-wal", "store.db-shm"] {
+        let _ = std::fs::remove_file(store.with_file_name(file));
+    }
+    std::fs::write(&store, "no database".repeat(100)).unwrap();
+
+    let (code, out, _) = process.invoke(&["landmark", "list"], &DEV);
+
+    assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
+    assert_eq!(audited_kinds(&process), [not_listed()]);
+}
+
+#[test]
+fn a_failed_list_the_audit_log_takes_no_entry_of_says_so() {
+    let (process, _) = ingested("x\n");
+    database(&process).execute("DELETE FROM seats", []).unwrap();
+    close_audit(&process);
+
+    let (code, _, err) = process.invoke(&["landmark", "list"], &DEV);
+
+    assert_eq!(code, crate::EXIT_FAILURE);
+    assert!(
+        err.contains("parinn landmark list: audit the failed list: "),
+        "{err}"
     );
 }
 
@@ -422,6 +479,7 @@ fn a_listing_whose_deadline_passes_prints_no_span_and_is_audited_once() {
     assert_eq!((code, err.as_str()), (crate::EXIT_OK, ""));
     assert!(out.contains("1-1 turn open"), "{out}");
     assert_eq!(timed_out().len(), 7, "none for a list in time");
+    assert_eq!(audited_kinds(&process).len(), 7, "nor any other");
 }
 
 /// What the list says of the store of `process`, read until `passed`.

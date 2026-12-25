@@ -22,7 +22,7 @@ use serde_json::json;
 use store::Store;
 
 use crate::repository_identity::deadline;
-use crate::{Context, EXIT_USAGE, failed, json_flag, store_failed, written};
+use crate::{Context, EXIT_INTEGRITY, EXIT_USAGE, failed, json_flag, store_failed, written};
 
 /// `parinn landmark ...`.
 pub(crate) fn landmark(
@@ -68,24 +68,15 @@ fn list(
     }
     let store = match Store::open(&home.store()) {
         Ok(store) => store,
-        Err(e) => return store_failed(ctx, "landmark list", &e, stderr),
+        Err(e) => return not_listed(ctx, &IngestError::Store(e).into(), stderr),
     };
     let node = match Node::find(&home, &store) {
         Ok(node) => node,
-        Err(e) => return failed("landmark list", &e, stderr),
+        Err(e) => return not_listed(ctx, &e.into(), stderr),
     };
     let listed = match listed(&store, &node, passed) {
         Ok(read) => read,
-        Err(ReadError::Ingest(IngestError::Store(e))) => {
-            return store_failed(ctx, "landmark list", &e, stderr);
-        }
-        Err(ReadError::Ingest(e)) => {
-            if matches!(e, IngestError::DeadlinePassed) {
-                audit_timed_out(ctx, stderr);
-            }
-            return failed("landmark list", &e, stderr);
-        }
-        Err(ReadError::Admin(e)) => return failed("landmark list", &e, stderr),
+        Err(e) => return not_listed(ctx, &e, stderr),
     };
     for _ in 0..listed.unread {
         let audited = ctx.audit(&Occurrence::Degraded {
@@ -109,20 +100,42 @@ fn list(
     written(writeln!(stdout, "{}", shown(&listed, as_json)), stderr)
 }
 
-/// Audits and counts a list that passed its deadline (OPS-01, I6).
-fn audit_timed_out(ctx: &Context, stderr: &mut dyn Write) {
+/// Reports a list that failed with `e`, audited and counted once
+/// (OPS-01, I6): a refused store by its refusal, any other here.
+fn not_listed(ctx: &Context, e: &ReadError, stderr: &mut dyn Write) -> u8 {
+    let code = match e {
+        ReadError::Ingest(IngestError::Store(e)) => store_failed(ctx, "landmark list", e, stderr),
+        ReadError::Ingest(e) => failed("landmark list", e, stderr),
+        ReadError::Admin(e) => failed("landmark list", e, stderr),
+    };
+    if code == EXIT_INTEGRITY {
+        return code;
+    }
+    let (kind, counter, detail, list) = match e {
+        ReadError::Ingest(IngestError::DeadlinePassed) => (
+            Kind::TimedOut,
+            Counter::LandmarkListTimedOut,
+            "the record was not read in time and no span is listed",
+            "timed-out",
+        ),
+        _ => (
+            Kind::Failed,
+            Counter::LandmarkListFailed,
+            "the record could not be read and no span is listed",
+            "failed",
+        ),
+    };
     let audited = ctx.audit(&Occurrence::Degraded {
-        kind: Kind::TimedOut,
-        counter: Counter::LandmarkListTimedOut,
+        kind,
+        counter,
         operation: "landmark list",
-        detail: "the record was not read in time and no span is listed",
+        detail,
     });
     if let Err(e) = audited {
-        let _ = writeln!(
-            stderr,
-            "parinn landmark list: audit the timed-out list: {e}"
-        );
+        let _ = writeln!(stderr, "parinn landmark list: audit the {list} list: {e}");
     }
+
+    code
 }
 
 /// What the list shows, and what it cannot read.

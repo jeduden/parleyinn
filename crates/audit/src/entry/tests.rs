@@ -167,6 +167,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::SegmentMergeFailed, "segment_merge_failed"),
         (Counter::VerifyTimedOut, "verify_timed_out"),
         (Counter::LandmarkListTimedOut, "landmark_list_timed_out"),
+        (Counter::LandmarkListFailed, "landmark_list_failed"),
         (Counter::DigestRefused, "digest_refused"),
         (Counter::StoreFormatRefused, "store_format_refused"),
         (Counter::SegmentRefused, "segment_refused"),
