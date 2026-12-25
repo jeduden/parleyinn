@@ -23,7 +23,7 @@ You check the `.rs` files under [`crates/`](../../crates) and
    `src/a.rs:5 — if not addressed: its expect panics on bad input — ENG-04`.
    A lint's `allow` or `expect` gives a reason.
 2. **Reach ([I4](../../docs/srs/invariants.md#i4)).** The core opens no socket
-   and starts no program but its own kernel worker
+   and starts no program but its kernel worker
    ([ENG-16](../../docs/srs/10-engineering-quality.md)): no `std::net`, no
    `std::process` outside what its `clippy.toml` permits.
 3. **Determinism ([I10](../../docs/srs/invariants.md#i10)).** Code that builds
@@ -35,7 +35,7 @@ You check the `.rs` files under [`crates/`](../../crates) and
    inject; blocking calls take a deadline; no mutable global state
    ([ENG-03](../../docs/srs/10-engineering-quality.md)).
 6. **Small functions, each with a unit test** in its module's
-   `tests.rs`; a defensive branch only with the failing test that takes it.
+   `tests.rs`; a defensive branch only with its failing test.
 7. **Logging** goes through `tracing` and redaction
    ([ENG-05](../../docs/srs/10-engineering-quality.md)); no secret in logs,
    errors or panics.
