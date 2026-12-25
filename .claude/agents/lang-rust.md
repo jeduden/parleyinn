@@ -63,7 +63,7 @@ Each component stays inside one declared network boundary, and only the core bui
 file: ../../docs/srs/invariants.md
 extract: i6
 ?>
-No silent failures. Every dropped, rejected, redacted, timed-out, or failed operation is counted, logged, and visible to the node's principal. One audit entry may count many like cases if it names the operation, the rule or cause and the number, so repeats bury no failure.
+No silent failures. Every dropped, rejected, redacted, timed-out, or failed operation is counted, logged, and visible to the node's principal. One audit entry may count many like cases, so repeats bury no failure, if it names the operation, rule or cause, and number, and each case still counts.
 <?/include?>
 
 ### I10

@@ -42,9 +42,9 @@ its stable address, (writer, seq), across any number of compactions and agent
 runs, on every node that holds its writer's log. The only exceptions are secrets
 removed by redaction before storage or on import; data the node's principal
 explicitly purges, or removes under a retention policy that principal or managed
-policy sets; and what the node's agents see or produce while a recorded act of
-its principal keeps capture off or paused, unless ingest records it later. Every
-exception is recorded, so each gap is a choice someone can look up.
+policy sets; and what the node's agents see or produce while a recorded
+principal act keeps capture off or paused, unless ingest records it later. Every
+exception is recorded, so each can be looked up.
 
 #### I2
 
@@ -119,8 +119,8 @@ request that node's principal applies.
 
 **No silent failures.** Every dropped, rejected, redacted, timed-out, or failed
 operation is counted, logged, and visible to the node's principal. One audit
-entry may count many like cases if it names the operation, the rule or cause and
-the number, so repeats bury no failure.
+entry may count many like cases, so repeats bury no failure, if it names the
+operation, rule or cause, and number, and each case still counts.
 
 #### I7
 

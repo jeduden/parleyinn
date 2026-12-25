@@ -5,7 +5,7 @@ status: proposed
 summary: >-
   ENG-29's record of a change to I1 and I6. I1's closed list of
   exceptions gains what a node's agents see or produce while a recorded
-  act of its principal keeps capture off or paused. I6 says that one
+  principal act keeps capture off or paused. I6 says that one
   audit entry may count many like cases, and what it must name. Each
   now says why.
 ---
@@ -32,17 +32,17 @@ each, and a large transcript can hold very many.
 [docs/srs/invariants.md](../srs/invariants.md) changes in two places.
 
 1. **I1's exceptions** gain: "what the node's agents see or produce while
-   a recorded act of its principal keeps capture off or paused, unless
-   ingest records it later". I1 then says why each exception is recorded:
-   "so each gap is a choice someone can look up".
-2. **I6** gains: "One audit entry may count many like cases if it names
-   the operation, the rule or cause and the number, so repeats bury no
-   failure."
+   a recorded principal act keeps capture off or paused, unless ingest
+   records it later". I1 then says why each exception is recorded: "so
+   each can be looked up".
+2. **I6** gains: "One audit entry may count many like cases, so repeats
+   bury no failure, if it names the operation, rule or cause, and number,
+   and each case still counts."
 
 What the words mean:
 
 - The exception holds only while the act does. It removes nothing already
-  recorded, and the acts that turn capture off and on bound the gap.
+  recorded, and the acts that turn capture off and on bound it.
 - What the harness's transcripts still hold may be ingested later. What
   ingest then records is no exception, and I1 covers it from there on.
 - Only the principal's act opens the exception. Capture that stops
@@ -66,11 +66,13 @@ What the words mean:
 - ADM-02 can name what is not recorded while capture is off as I1's
   exception. Its own words change in a change of their own.
 - No requirement changes here. OPS-01 still asks for an audit entry for
-  each operation. A change that groups entries changes OPS-01 and its
-  scenario with the code. A counter counts audit entries today, so that
-  change must also make it rise by the number an entry gives.
-- LANE-38's "counting and auditing each redaction" holds with a counted
-  entry, which counts each.
+  each operation. A change that groups entries changes OPS-01, its
+  scenario and the domain model's Counter with the code.
+- A counter counts audit entries today, the one for omitted pins among
+  them. That change must make a counter rise by the number an entry
+  gives.
+- LANE-38's "counting and auditing each redaction" allows a counted entry
+  once OPS-01 does.
 - To keep the agent instructions within their length limits, some
   sentences of CLAUDE.md and of the `lang-rust` agent are shorter. No
   rule is dropped.
