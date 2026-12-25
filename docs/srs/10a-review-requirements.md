@@ -337,12 +337,12 @@ lines or names, whatever the generalist says of its scope, and MUST then name
 each such place in a blocking finding and the generalist as not reviewed; a
 partial weighing MUST NOT be stored or reused.
 Before it decides so on a weighing it can read, of a run that ended with a
-successful result, the tool MUST likewise ask that generalist once to weigh
-those places alone, from its weighing pack, under half its tier's cost cap.
-It MUST add to the weighing only a line so answered that weighs such a place and
-is the same finding as no line that stands, and none of an answer holding a line
-it cannot read or a finding, no `nit`, that it would neither add nor already
-keep as blocking.
+successful result, the tool MUST ask that generalist once to weigh those places
+alone, from its pack, in a run of its own that starts only when its cap, half a
+generalist's, fits whole.
+It MUST add to the weighing only a dropped line, a `nit` or a `blocking` finding
+so answered at such a place, and none of an answer holding a line it cannot read
+or another finding, no `nit`, that does not already stand as blocking.
 The summary MUST count the lines either question gave, the answer store MUST NOT
 keep a weighing with one, and an evaluation run (ENG-32) MUST ask neither.
 A place a generalist names under the pull request's tree it reads MUST be read

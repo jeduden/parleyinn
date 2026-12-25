@@ -1,4 +1,4 @@
-//! The one question a generalist is asked once more (ENG-41): a finding line
+//! The question that asks a generalist to write lines again (ENG-41): a finding line
 //! of its weighing the review cannot read blocks the review for its form
 //! alone, and a review run again for it pays for every agent. So the
 //! same generalist is asked once more, in the same review, to write

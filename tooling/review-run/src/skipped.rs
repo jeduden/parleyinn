@@ -6,14 +6,14 @@
 //! other, from its weighing pack: a run of its own, capped at
 //! [`runner::SKIPPED_BUDGET_USD`], started only when that fits in the
 //! pull request's cost cap and charged to it. A line it answers is
-//! taken only when it weighs a skipped place and is the same finding as
-//! no line that stands, and an answer that would lose a finding is taken
-//! not at all ([`add`]), so asking can lessen or lose none. A place still
+//! taken only when it is at a skipped place, where no line stands to be
+//! replaced, and an answer that would lose a finding is taken not at all
+//! ([`add`]), so asking can lessen or lose none. A place still
 //! weighed nowhere blocks the review as before; nothing is asked twice.
 
 use review_eval::component::Kind;
 use review_eval::pack;
-use review_eval::report::{self, BLOCKING, NIT};
+use review_eval::report::{self, NIT};
 use review_eval::runner;
 
 use crate::controls::Controls;
@@ -62,7 +62,7 @@ pub(crate) fn ask(
                 counted(taken, "line")
             ));
             if taken > 0 {
-                run.reweighed = taken;
+                run.weighed_late = taken;
                 run.log.texts.clear();
                 run.log.answer = whole;
             }
@@ -110,34 +110,30 @@ pub fn prompt(name: &str, places: &[String], weighing: &str) -> String {
     )
 }
 
-/// `weighing` with each line of `answer` added that weighs a place of
-/// `reports` it skipped, reads as a finding of a severity a generalist
-/// gives or as a dropped line, and is the same finding as no line that
-/// stands, which it would replace or withdraw; and how many were. An
-/// answer is taken not at all when leaving a line of it out would lose a
-/// finding: one the review cannot read, or one that is no nit, is not
-/// taken and does not stand already as blocking.
+/// `weighing` with each line of `answer` added that is at a place of
+/// `reports` it skipped and reads as a dropped line or a finding of a
+/// severity a generalist gives, and how many were. No line that stands is
+/// at such a place, so none is replaced or withdrawn. An answer is taken
+/// not at all when leaving a line of it out would lose a finding: one the
+/// review cannot read, or one that is no nit, is not taken and does not
+/// stand already as one that blocks.
 #[must_use]
 pub fn add(weighing: &str, answer: &str, reports: &[&str]) -> (String, usize) {
     let skipped = missed(reports.iter().copied(), weighing);
-    let stand: Vec<_> = weighing
-        .lines()
-        .filter_map(|l| Some((report::identity(l)?, blocks(l))))
-        .collect();
     let takes = |line: &str| {
-        let reads = report::dropped(line) || !report::other_severity(line);
-        let still = missed(reports.iter().copied(), line);
-        let new = report::identity(line).is_some_and(|id| stand.iter().all(|(s, _)| *s != id));
-        reads && new && skipped.iter().any(|place| !still.contains(place))
+        report::place_of(line).is_some_and(|(path, number)| {
+            // The line's own place, whatever else its text names.
+            let at = format!("{path}:{number} — {NIT} — here");
+            let still = missed(reports.iter().copied(), &at);
+            !report::other_severity(line) && skipped.iter().any(|place| !still.contains(place))
+        })
     };
-    let stands = |line: &str| {
-        report::identity(line).is_some_and(|id| blocks(line) && stand.contains(&(id, true)))
-    };
-    let lost = |line: &str| {
-        let finds =
-            !report::dropped(line) && report::finding(line).is_some_and(|f| f.severity != NIT);
-        report::unread(line) || (finds && !takes(line) && !stands(line))
-    };
+    let standing: Vec<_> = (weighing.lines())
+        .filter(|l| blocks(l))
+        .filter_map(report::identity)
+        .collect();
+    let stands = |line: &str| report::identity(line).is_some_and(|id| standing.contains(&id));
+    let lost = |line: &str| report::unread(line) || (blocks(line) && !takes(line) && !stands(line));
     if answer.lines().any(lost) {
         return (weighing.to_owned(), 0);
     }
@@ -147,9 +143,10 @@ pub fn add(weighing: &str, answer: &str, reports: &[&str]) -> (String, usize) {
     (whole.join("\n"), taken.len())
 }
 
-/// Whether `line` reads as a blocking finding.
+/// Whether `line` is a finding the review keeps as blocking: one of any
+/// severity but `nit`, and no dropped line.
 fn blocks(line: &str) -> bool {
-    report::finding(line).is_some_and(|f| f.severity == BLOCKING)
+    !report::dropped(line) && report::finding(line).is_some_and(|f| f.severity != NIT)
 }
 
 #[cfg(test)]

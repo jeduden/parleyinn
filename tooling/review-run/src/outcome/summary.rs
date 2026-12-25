@@ -32,7 +32,7 @@ pub(super) struct Counts<'a> {
     pub(super) restated: usize,
     /// The generalists' lines taken at places they skipped, when asked
     /// once more ([`crate::skipped`]).
-    pub(super) reweighed: usize,
+    pub(super) weighed_late: usize,
 }
 
 /// The agents the summary names for what went wrong.
@@ -148,7 +148,7 @@ fn mended(counts: &Counts) -> String {
         ),
         (
             "Weighed at places first skipped when asked once more",
-            counts.reweighed,
+            counts.weighed_late,
         ),
     ]
     .into_iter()

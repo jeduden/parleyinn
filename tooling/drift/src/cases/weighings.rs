@@ -245,8 +245,8 @@ fn skipped_cases() -> Vec<Case> {
             "ENG-41",
             Injection::replace(
                 "tooling/review-run/src/skipped.rs",
-                "        reads && new && ",
-                "        reads && (new || true) && ",
+                "            let at = format!(\"{path}:{number} — {NIT} — here\");",
+                "            let at = format!(\"{path}:{number} — {NIT} — {line}\");",
             ),
             skipped(),
             "is withdrawn by the question on src/a.rs:1",

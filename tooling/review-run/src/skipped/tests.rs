@@ -89,7 +89,7 @@ fn a_skipped_place_is_weighed_in_the_same_review_and_paid_from_its_budget() {
 
     assert_eq!(calls.len(), 2);
     assert_eq!(run.log.answer, format!("{ELSEWHERE}\n{THERE}"));
-    assert_eq!(run.reweighed, 1);
+    assert_eq!(run.weighed_late, 1);
     assert!((run.charged - 0.12).abs() < 1e-9, "{}", run.charged);
     let spent = fs::read_to_string(dir.path().join(crate::spend::SPEND)).unwrap();
     let spent = crate::spend::check(&spent).unwrap();
@@ -121,7 +121,7 @@ fn a_place_skipped_again_is_asked_for_no_third_time() {
     let (run, calls, told, _) = reviewed(ELSEWHERE, 0.10, with("None."));
 
     assert_eq!(calls.len(), 2);
-    assert_eq!((run.log.answer.as_str(), run.reweighed), (ELSEWHERE, 0));
+    assert_eq!((run.log.answer.as_str(), run.weighed_late), (ELSEWHERE, 0));
     assert!((run.charged - 0.12).abs() < 1e-9, "{}", run.charged);
     assert!(told.contains("0 lines taken, 1 still skipped"), "{told}");
 }
@@ -131,7 +131,7 @@ fn a_whole_weighing_and_one_that_says_nothing_are_asked_nothing() {
     for first in [THERE, "I looked at it."] {
         let (run, calls, _, _) = reviewed(first, 0.10, with(THERE));
 
-        assert_eq!((calls.len(), run.reweighed), (1, 0), "{first}");
+        assert_eq!((calls.len(), run.weighed_late), (1, 0), "{first}");
     }
 }
 
@@ -246,6 +246,11 @@ fn a_line_is_added_only_where_it_weighs_a_skipped_place_and_replaces_none() {
             "src/b.rs:9 — nit — small, as src/a.rs:3 — lang-rust".to_owned(),
             vec![],
         ),
+        // Nor does a line elsewhere that only names it weigh it.
+        (
+            "dropped — src/z.rs:8 — could not open src/a.rs:3 — lang-rust".to_owned(),
+            vec![],
+        ),
         // What would be lost if left out keeps the whole answer out.
         (format!("src/c.rs:1 — blocking — x — me\n{THERE}"), vec![]),
         (format!("src/a.rs:3 — note — x — me\n{THERE}"), vec![]),
@@ -273,6 +278,17 @@ fn a_blocking_finding_where_only_a_nit_stands_keeps_the_answer_out() {
     assert_eq!(
         add(weighing, &answer, &[fake::FINDING]),
         (weighing.to_owned(), 0)
+    );
+}
+
+#[test]
+fn a_finding_that_stands_in_another_severity_blocks_already() {
+    let weighing = "src/b.rs:9 — major — a panic — lang-rust";
+    let answer = format!("src/b.rs:9 — blocking — a panic — lang-rust\n{THERE}");
+
+    assert_eq!(
+        add(weighing, &answer, &[fake::FINDING]),
+        (format!("{weighing}\n{THERE}"), 1)
     );
 }
 

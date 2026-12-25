@@ -173,7 +173,7 @@ fn the_lines_written_again_in_form_are_counted_in_the_summary() {
 
     let run = runs.iter_mut().find(|r| r.name == "review-code").unwrap();
     run.restated = 1;
-    run.reweighed = 2;
+    run.weighed_late = 2;
     let d = decide(&plan(DISPATCH), &runs, &reports, &known());
 
     assert!(d.outcome.summary.contains(said), "{}", d.outcome.summary);

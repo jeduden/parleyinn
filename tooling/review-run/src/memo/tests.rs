@@ -632,7 +632,7 @@ fn a_weighing_made_whole_by_the_question_on_its_skipped_places_is_never_stored()
     });
 
     let run = ran.run("review-code");
-    assert_eq!(run.reweighed, 1);
+    assert_eq!(run.weighed_late, 1);
     assert_eq!(store.get(run.answer_key.as_ref().unwrap()), Ok(None));
 }
 
