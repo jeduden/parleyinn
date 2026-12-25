@@ -323,8 +323,9 @@ an event of no run (LANE-01), and MUST name the run's last event, where its last
 span closes, why (`subagent_result`, `background_end` or `harness_session_end`)
 and, except for a harness session's end, the line that ended the run.
 One that fails to be recorded MUST be counted, audited and tried again while the
-MCP server runs, and a recorded one that does not read MUST be counted and
-audited, and closes no span.
+MCP server runs. A recorded one that does not read closes no span, and an MCP
+server stopping with its last read of the transcripts cut short or newly failing
+MUST record no run end: each MUST be counted and audited.
 A background-end line naming a run can be interim (ASM-25) where the run, or a
 run below it that no other run continued since, holds a call run in the
 background or was continued (REC-29): it MUST then end nothing until each such

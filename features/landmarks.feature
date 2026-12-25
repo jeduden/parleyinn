@@ -45,6 +45,8 @@ Feature: Landmarks (LMK)
     Then the run's last span is open, as the harness session's latest start observation follows its end observation in hook order
     When the harness session ends again and the person runs "parinn landmark list --json"
     Then the run's last span is closed by that end, recorded as a second run end
+    When the harness session is resumed and ends once more, a transcript first failing to read as its MCP server stops
+    Then that server records no run end, which is counted and audited, and the run's last span stays open until the harness session is resumed and ends again, and its later MCP server records that end
     And after the person runs "parinn rebuild" the span boundaries are identical
     And after a node identity change the list shows the same spans
     And in a home where only "parinn ingest" recorded the same transcripts, a span starts at each subagent start and end too
