@@ -53,7 +53,7 @@ while encryption at rest is on, in memory or encrypted under the at-rest key
     purge **(N)**
 - `events_fts`, derived: FTS5 over event text
   - Constraints: rebuildable **(N)**
-- `spans`, derived: run, address range, span boundary kind
+- `spans`, derived: run, address range, span start
   - Constraints: rebuildable **(N)**
 - `landmarks`, derived: tier, address range, rendered text, taint
   - Constraints: rebuildable **(N)**

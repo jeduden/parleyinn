@@ -295,8 +295,8 @@ pub enum Counter {
     /// `parinn landmark list` passed its deadline before it had read the
     /// record, and listed no span (LMK-01, I6).
     LandmarkListTimedOut,
-    /// `parinn landmark list` could not read the record, and listed no
-    /// span (LMK-01, I6).
+    /// `parinn landmark list` found no record or could not read it, and
+    /// listed no span (LMK-01, I6).
     LandmarkListFailed,
     /// A command refused a stored chain digest whose hash it does not
     /// know or that the store does not record (REC-31, I6).
