@@ -266,22 +266,35 @@ impl Seek for Range {
 
 /// Hands `take` each line of the transcript at `path` between the bytes
 /// `from` and `to`, a line at a time: a line too long to hold as its
-/// [`Skeleton`], empty when it has none. Returns how many long lines had
-/// none, for a caller that reads their structure to count (I6).
+/// [`Skeleton`], empty when it has none, with the byte offset just past
+/// it, until `take` answers that it wants no more. Returns how many of
+/// the long lines handed over had none, for a caller that reads their
+/// structure to count (I6).
 ///
 /// # Errors
 ///
 /// Fails when the file cannot be opened or read.
-pub fn each_line(path: &Path, from: u64, to: u64, take: &mut dyn FnMut(&str)) -> io::Result<u64> {
+pub fn each_line(
+    path: &Path,
+    from: u64,
+    to: u64,
+    take: &mut dyn FnMut(&str, u64) -> bool,
+) -> io::Result<u64> {
     let mut unread = 0;
     for piece in windows(path, from, to, 0)? {
-        match piece? {
-            Piece::Lines(window) => take(&String::from_utf8_lossy(&window.bytes)),
+        let more = match piece? {
+            Piece::Lines(window) => {
+                let end = window.offset + window.bytes.len() as u64;
+                take(&String::from_utf8_lossy(&window.bytes), end)
+            }
             Piece::Long(long) => {
                 let skeleton = Skeleton::of(path, &long)?;
                 unread += u64::from(skeleton.text.is_empty());
-                take(&skeleton.text);
+                take(&skeleton.text, long.offset + long.length)
             }
+        };
+        if !more {
+            break;
         }
     }
 

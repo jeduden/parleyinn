@@ -535,7 +535,7 @@ fn comparable(text: &str, skeletal: bool) -> Result<String, IngestError> {
 /// Adds to `found` each `uuid` the transcript at `path` holds, a line at a
 /// time; `bound` when an MCP server holds a session binding for it.
 fn uuids(path: &Path, bound: bool, found: &mut Siblings) -> std::io::Result<()> {
-    read::each_line(path, 0, u64::MAX, &mut |line| {
+    read::each_line(path, 0, u64::MAX, &mut |line, _| {
         let parsed: Value = serde_json::from_str(line).unwrap_or(Value::Null);
         if let Some(uuid) = parsed["uuid"].as_str() {
             found.all.insert(uuid.to_owned());
@@ -543,6 +543,7 @@ fn uuids(path: &Path, bound: bool, found: &mut Siblings) -> std::io::Result<()> 
                 found.served.insert(uuid.to_owned());
             }
         }
+        true
     })
     // A line with no skeleton holds no `uuid` to find, and is counted
     // `unparsed` where it is recorded.

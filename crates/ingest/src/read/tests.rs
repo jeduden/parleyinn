@@ -249,7 +249,11 @@ fn each_line_is_handed_over_and_a_long_one_as_its_skeleton() {
     std::fs::write(&path, format!("{{\"b\":1}}\n{long}\n")).unwrap();
     let mut got = Vec::new();
 
-    each_line(&path, 0, u64::MAX, &mut |text| got.push(text.to_owned())).unwrap();
+    each_line(&path, 0, u64::MAX, &mut |text, _| {
+        got.push(text.to_owned());
+        true
+    })
+    .unwrap();
 
     assert_eq!(got[0], "{\"b\":1}\n");
     assert!(got[1].len() < 10_000 && got[1].starts_with("{\"a\":\"xxx"));
@@ -266,10 +270,37 @@ fn each_long_line_with_no_skeleton_is_handed_over_empty_and_counted() {
     std::fs::write(&path, text).unwrap();
     let mut empty = Vec::new();
 
-    let unread = each_line(&path, 0, u64::MAX, &mut |text| empty.push(text.is_empty())).unwrap();
+    let unread = each_line(&path, 0, u64::MAX, &mut |text, _| {
+        empty.push(text.is_empty());
+        true
+    })
+    .unwrap();
 
     assert_eq!(unread, 2);
     assert_eq!(empty, [true, false, false, true]);
+}
+
+#[test]
+fn lines_are_handed_over_until_no_more_are_wanted_and_go_on_past_the_last() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t");
+    let long = "x".repeat(WINDOW_BYTES + 1);
+    std::fs::write(&path, format!("a\n{long}\nb\n{long}\n")).unwrap();
+    // Where each line starts, and how many long ones had no skeleton.
+    let (mut starts, mut unread, mut from) = (Vec::new(), Vec::new(), 0);
+
+    for _ in 0..4 {
+        starts.push(from);
+        let read = each_line(&path, from, u64::MAX, &mut |_, end| {
+            from = end;
+            false
+        });
+        unread.push(read.unwrap());
+    }
+
+    let past = long.len() as u64 + 1;
+    assert_eq!(starts, [0, 2, 2 + past, 4 + past]);
+    assert_eq!((unread, from), (vec![0, 1, 0, 1], 4 + 2 * past));
 }
 
 #[test]
