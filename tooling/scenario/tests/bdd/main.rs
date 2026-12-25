@@ -21,6 +21,7 @@ mod administration_verify;
 mod assumptions;
 mod assumptions_later;
 mod assumptions_recorded;
+mod assumptions_subagents;
 mod engineering;
 mod engineering_adr;
 mod engineering_analyzers;
