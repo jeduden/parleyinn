@@ -119,6 +119,7 @@ fn a_poll_ends_its_read_once_the_server_is_stopping_and_records_no_run_end() {
 
 #[test]
 fn a_pass_cut_short_anywhere_does_not_count_as_read() {
+    let mut cut_in_scan = false;
     for checks in 0..64 {
         let f = Fixture::new();
         let mut running = four_windows(&f);
@@ -127,10 +128,85 @@ fn a_pass_cut_short_anywhere_does_not_count_as_read() {
         let passed = passing_after(checks)(std::time::Duration::ZERO);
         let read = running.read_transcripts(&passed);
 
-        assert_eq!(read, lines(&f).0 == 4, "{checks}");
+        let ingested = lines(&f).0 == 4;
+        let scanned = running.transcripts.values().sum::<u64>();
+        let whole = fs::metadata(f.main()).unwrap().len();
+        assert_eq!(read, ingested && scanned == whole, "{checks}");
+        cut_in_scan |= ingested && !read;
         if read {
+            assert!(cut_in_scan);
             return;
         }
     }
     panic!("64 checks were too few to read four lines");
+}
+
+/// A line of the subagent `b` making the tool call `id`, its `cwd`
+/// outside every allowed root.
+fn outside(id: &str) -> Value {
+    json!({"type": "assistant", "sessionId": SESSION, "agentId": "b", "cwd": format!("/out/{id}"),
+        "message": {"content": [{"type": "tool_use", "id": id, "name": "Read"}]}})
+}
+
+#[test]
+fn a_scan_cut_after_each_line_takes_every_line_once_and_goes_on_in_the_next_pass() {
+    let f = Fixture::new();
+    let ids = ["t1", "t2", "t3", "t4"];
+    ids.iter().for_each(|id| append(&f.main(), &outside(id)));
+    let redactor = Redactor::new(&[]).unwrap().0;
+    ingest::ingest_path(&f.home, &f.main(), &redactor, &mut OsEntropy).unwrap();
+    let mut running = f.running(Some(HARNESS), None);
+    running.transcripts.insert(f.main(), 0);
+
+    for (at, id) in ids.iter().enumerate() {
+        let cut = running.read_line_fields(&f.main(), &|| true);
+
+        assert_eq!(cut, at < 3, "{id}: the last line leaves none");
+        // Forgotten after each pass, so a line taken twice shows.
+        let taken = std::mem::take(&mut *f.shared.tool_uses.lock().unwrap());
+        assert_eq!(taken.keys().collect::<Vec<_>>(), [id]);
+        running.refused.clear();
+        assert_eq!(f.counted(), vec!["path_outside_allowed_roots"; at + 1]);
+    }
+
+    assert!(!running.read_line_fields(&f.main(), &|| true));
+    assert!(f.shared.tool_uses.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_poll_whose_scan_is_cut_records_no_run_end_and_the_next_finds_the_call() {
+    let f = Fixture::new();
+    bound_report(&f);
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+    // The last transcript of the pass. Its first `cwd` is refused and
+    // audited, which asks the clock for the time: the input closes then.
+    for id in ["t1", "t2"] {
+        append(&f.subagent("b"), &outside(id));
+    }
+    let (shared, home) = (f.shared.clone(), f.home.clone());
+    running.capture.clock = Box::new(move || {
+        let store = Store::open(&home.store()).unwrap();
+        if store.ingested_runs().unwrap().len() == 3 {
+            shared.stop();
+        }
+        1_760_000_000
+    });
+    let found = |id| Finder(f.shared.clone()).find(id, Duration::ZERO).0;
+
+    running.poll();
+
+    assert_eq!(lines(&f).0, 5, "every line is ingested");
+    assert_eq!(held(&f).ends, []);
+    let run = format!("{SESSION}/b");
+    assert_eq!((found("t1"), found("t2")), (vec![run.clone()], vec![]));
+    running.poll();
+    assert_eq!(found("t2"), Vec::<String>::new(), "the server is stopping");
+
+    running.read_transcripts(&|| false);
+    assert_eq!(found("t2"), [run]);
+    running.stop();
+    assert_eq!(held(&f).ends.len(), 1);
+    assert_eq!(details(&f, "live_ingest_failed"), Vec::<String>::new());
 }

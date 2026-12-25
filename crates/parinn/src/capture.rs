@@ -471,7 +471,7 @@ impl Running {
                     }
                 }
             }
-            self.read_line_fields(&path);
+            cut |= self.read_line_fields(&path, passed);
         }
         let read = !cut && unread.is_subset(&self.unread);
         self.unread = unread;

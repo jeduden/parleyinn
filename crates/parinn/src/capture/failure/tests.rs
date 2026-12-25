@@ -40,15 +40,15 @@ fn a_transcript_that_cannot_be_scanned_is_audited_once_and_read_again() {
     let mut running = f.running(Some(HARNESS), None);
     running.transcripts.insert(f.main(), 0);
 
-    running.read_line_fields(&f.main());
-    running.read_line_fields(&f.main());
+    running.read_line_fields(&f.main(), &|| false);
+    running.read_line_fields(&f.main(), &|| false);
 
     assert_eq!(f.counted(), ["live_ingest_failed"]);
     assert_eq!(running.transcripts.get(&f.main()), Some(&0));
 
     std::fs::remove_dir(f.main()).unwrap();
     std::fs::write(f.main(), line(1, Some("toolu_m"))).unwrap();
-    running.read_line_fields(&f.main());
+    running.read_line_fields(&f.main(), &|| false);
     assert!(running.unscanned.is_empty());
     assert_eq!(f.shared.runs_of("toolu_m").len(), 1);
 }
