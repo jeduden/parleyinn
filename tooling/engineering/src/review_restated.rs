@@ -52,18 +52,25 @@ pub fn taken_problems(workdir: &Path) -> Vec<String> {
             "the nit {GENERALIST} wrote again in form is not kept at {PLACE}"
         ));
     }
+    problems.extend(spend_problem(workdir));
+
+    problems
+}
+
+/// What is wrong with the spend `review-run` kept in `workdir` for a
+/// review whose generalist was asked once more: other than [`SPENT`], or
+/// one that does not read; none when it counts the question.
+pub(crate) fn spend_problem(workdir: &Path) -> Option<String> {
     let spent = fs::read_to_string(workdir.join(review_run::spend::SPEND))
         .map_err(|e| e.to_string())
         .and_then(|text| review_run::spend::check(&text));
     match spent {
-        Ok(spent) if (spent - SPENT).abs() < 1e-9 => {}
-        Ok(spent) => problems.push(format!(
+        Ok(spent) if (spent - SPENT).abs() < 1e-9 => None,
+        Ok(spent) => Some(format!(
             "the review's spend is {spent} USD, not {SPENT}: the question is not counted in it"
         )),
-        Err(e) => problems.push(format!("the review's spend does not read: {e}")),
+        Err(e) => Some(format!("the review's spend does not read: {e}")),
     }
-
-    problems
 }
 
 /// What is wrong with the outcome `review-run` wrote in `workdir` for a

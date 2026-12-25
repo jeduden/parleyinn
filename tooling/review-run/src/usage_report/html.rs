@@ -255,6 +255,7 @@ pub fn label(run: &RunUse) -> String {
     let attempt = match run.attempt.as_str() {
         "final" => String::new(),
         crate::restate::ASKED => " (asked once more)".to_owned(),
+        crate::skipped::SKIPPED => " (asked for skipped places)".to_owned(),
         attempt => format!(" ({attempt} attempt)"),
     };
 

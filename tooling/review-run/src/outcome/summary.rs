@@ -30,6 +30,9 @@ pub(super) struct Counts<'a> {
     /// The generalists' finding lines the review could not read, written
     /// again in form when asked once more ([`crate::restate`]).
     pub(super) restated: usize,
+    /// The generalists' lines taken at places they skipped, when asked
+    /// once more ([`crate::skipped`]).
+    pub(super) weighed_late: usize,
 }
 
 /// The agents the summary names for what went wrong.
@@ -53,7 +56,7 @@ pub(super) struct Named<'a> {
 /// specialists were cut off with their whole diff read, how many
 /// generalists were cut off, how many lines were set aside, how many of
 /// the generalists' lines were read as the dropped line they state, how
-/// many they wrote again in form, who
+/// many they wrote again in form or at places first skipped, who
 /// did not run, who read part of their diff, whose report holds a line
 /// that does not read or the gate refuses, whose answer the review
 /// cannot read, who was consulted, and each generalist's closing
@@ -131,7 +134,8 @@ pub(super) fn summary(counts: &Counts, named: &Named, closings: &[String]) -> St
 }
 
 /// What the summary says of the generalists' lines read as the dropped
-/// line they state and of those written again in form; empty for none.
+/// line they state, of those written again in form and of those taken at
+/// places first skipped; empty for none.
 fn mended(counts: &Counts) -> String {
     [
         (
@@ -141,6 +145,10 @@ fn mended(counts: &Counts) -> String {
         (
             "Written again in form when asked once more",
             counts.restated,
+        ),
+        (
+            "Weighed at places first skipped when asked once more",
+            counts.weighed_late,
         ),
     ]
     .into_iter()
