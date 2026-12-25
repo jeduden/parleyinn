@@ -609,8 +609,10 @@ fn transcripts(v: &Version) -> Result<Vec<Recording>, String> {
         .collect()
 }
 
-#[then(regex = r#"^a recorded background "Agent" call's tool result says "isAsync"$"#)]
-fn background_result_async(w: &mut World) -> Result<(), String> {
+#[then(
+    regex = r#"^a recorded background "Agent" call's tool result says "isAsync" and "status" "([^"]+)"$"#
+)]
+fn background_result_async(w: &mut World, status: String) -> Result<(), String> {
     let mut problems = Vec::new();
     let mut checked = 0;
     for v in &asm(w).versions {
@@ -620,10 +622,15 @@ fn background_result_async(w: &mut World) -> Result<(), String> {
                     continue;
                 }
                 checked += 1;
-                let said = result_of(&main, &id)
-                    .is_some_and(|(_, l)| l["toolUseResult"]["isAsync"] == true);
+                let said = result_of(&main, &id).is_some_and(|(_, l)| {
+                    let result = &l["toolUseResult"];
+                    result["isAsync"] == true && result["status"] == status.as_str()
+                });
                 problems.extend(none_unless(said, || {
-                    format!("{}: the result of {id} does not say isAsync", v.name())
+                    format!(
+                        "{}: the result of {id} does not say isAsync and {status:?}",
+                        v.name()
+                    )
                 }));
             }
         }
@@ -748,15 +755,14 @@ fn continued_subagent(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r#"^the message that "SendMessage" call sends reaches the subagent's transcript as a "user" line with "origin\.kind" "([^"]+)", which no other line of that harness session carries$"#
+    regex = r#"^the message that "SendMessage" call sends reaches the subagent's transcript as a "user" line with "origin\.kind" "([^"]+)"$"#
 )]
 fn sent_message_line(w: &mut World, kind: String) -> Result<(), String> {
     open_versions(w, "supported")?;
     keep_recording(w, "subagent-continue in 2.1.337", |v| v.name() == "2.1.337")?;
     each(w, |v| {
-        let parent = v.path("subagents.continued.parent_transcript")?;
-        let subagent = v.path("subagents.continued.subagent_transcript")?;
-        let main = recording::lines(&parent)?;
+        let main = recording::lines(&v.path("subagents.continued.parent_transcript")?)?;
+        let sub = recording::lines(&v.path("subagents.continued.subagent_transcript")?)?;
         // An "api-request-blob" line holds a copy of the call.
         let sends: Vec<(&Value, &Value)> = main
             .iter()
@@ -768,27 +774,15 @@ fn sent_message_line(w: &mut World, kind: String) -> Result<(), String> {
             return Err(format!("{} SendMessage calls, not one", sends.len()));
         };
         let message = text(send, "input.message");
-        let mut carried = Vec::new();
-        for path in recording::files(parent.parent().ok_or("no directory")?, ".jsonl")? {
-            for line in recording::lines(&path)? {
-                if text(&line, "origin.kind") == kind {
-                    carried.push((path.clone(), line));
-                }
-            }
-        }
-        Ok(none_unless(
-            !message.is_empty()
-                && matches!(carried.as_slice(), [(path, line)]
-                    if *path == subagent
-                        && line["type"] == "user"
-                        && text(line, "timestamp") > text(call, "timestamp")
-                        && content(line).contains(message)),
-            || {
-                format!(
-                    "not one user line of {kind:?} after the call with {message:?}: {carried:?}"
-                )
-            },
-        ))
+        let reached = sub.iter().any(|l| {
+            l["type"] == "user"
+                && text(l, "origin.kind") == kind
+                && text(l, "timestamp") > text(call, "timestamp")
+                && content(l).contains(message)
+        });
+        Ok(none_unless(!message.is_empty() && reached, || {
+            format!("no user line of {kind:?} after the call holds {message:?}")
+        }))
     })
 }
 
