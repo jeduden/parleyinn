@@ -142,6 +142,9 @@ pub struct AgentRun {
     /// not read it wrote again in form when asked once more
     /// ([`crate::restate`]).
     pub restated: usize,
+    /// For a generalist, how many lines it answered when asked once more
+    /// for the places it skipped were taken ([`crate::skipped`]).
+    pub reweighed: usize,
 }
 
 impl AgentRun {
@@ -173,6 +176,7 @@ impl AgentRun {
             store_failed: false,
             charged: 0.0,
             restated: 0,
+            reweighed: 0,
         }
     }
 

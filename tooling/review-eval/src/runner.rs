@@ -67,6 +67,11 @@ pub const GENERALIST_RESERVE_USD: f64 = GENERALIST_BUDGET_USD / 2.0;
 /// (ENG-41): it is handed those lines and no pack, so a specialist's cap
 /// is ample.
 pub const RESTATE_BUDGET_USD: f64 = SPECIALIST_BUDGET_USD;
+/// The same for the one question that asks a generalist to weigh the
+/// places it skipped (ENG-41): it reads its whole weighing pack again,
+/// so it gets a generalist's reserve, which the dearest generalist run on
+/// record fits in, and starts only when all of it fits.
+pub const SKIPPED_BUDGET_USD: f64 = GENERALIST_RESERVE_USD;
 
 /// The result subtype of a run its `--max-budget-usd` cap stopped.
 pub const OVER_BUDGET: &str = "error_max_budget_usd";

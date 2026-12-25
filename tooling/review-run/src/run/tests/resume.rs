@@ -64,7 +64,8 @@ fn a_resumed_specialist_runs_only_its_parts_not_kept_and_merges_the_kept_one() {
     let (runs, lines, host) = resumed_split_run(dir.path(), &resume);
 
     let prompts: Vec<String> = host.calls.lock().unwrap().iter().map(prompt_of).collect();
-    assert_eq!(host.agents(), ["lang-rust", "review-code"]);
+    // The generalist's second run is asked for the place it skipped.
+    assert_eq!(host.agents(), ["lang-rust", "review-code", "review-code"]);
     assert!(prompts[0].contains("you are part 2 of 2"), "{}", prompts[0]);
     let rust = &runs[0];
     assert!(rust.answered(), "{:?}", rust.failure);
@@ -95,7 +96,8 @@ fn a_kept_part_is_read_again_and_its_line_that_does_not_read_kept_in_no_form_by_
 
     let (runs, _, host) = resumed_split_run(dir.path(), &resume);
 
-    assert_eq!(host.agents(), ["lang-rust", "review-code"]);
+    // The generalist's second run is asked for the place it skipped.
+    assert_eq!(host.agents(), ["lang-rust", "review-code", "review-code"]);
     let rust = &runs[0];
     assert!(rust.unreadable.is_empty(), "{rust:?}");
     let kept: Vec<_> = rust.ignored.iter().filter(|l| l.no_form()).collect();

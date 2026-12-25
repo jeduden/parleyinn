@@ -126,6 +126,7 @@ pub fn decide(
         ignored: crate::reading::summary(&ignored),
         dropped_off_form: dropped_off_form(&weighings),
         restated: runs.iter().map(|run| run.restated).sum(),
+        reweighed: runs.iter().map(|run| run.reweighed).sum(),
     };
 
     Decision {

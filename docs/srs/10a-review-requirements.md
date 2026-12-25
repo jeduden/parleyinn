@@ -171,22 +171,22 @@ tell each agent that consent is the review gate's check, not its finding.
 - Ver: T
 
 The tool that runs the review (ENG-28) MUST pass each agent's run a cost cap,
-its tier's, or a specialist's when it asks a generalist once more (ENG-41), and
-start a run only once that cap fits in the pull request's cap, 5 US dollars
-counted over all of its reviews, beside what its earlier reviews spent, which
-the tool takes as an input, what the runs of this review that ended were
-charged, a run paid for that left no result charged the cap it was passed and
-one whose result reported no cost charged nothing, and the caps of the runs
-still running, a run that does not fit waiting for them and not starting once it
-cannot fit; a generalist's run whose tier's cap can no longer fit, whatever the
-runs still running cost, MUST start all the same once half its tier's cap is
-left, unless the mass failure below has happened, and MUST be passed what is
-left as its cap, so no run spends past the pull request's cap; and once more
-than a third of the dispatched specialists, counted in whole numbers and those a
-cost cap stopped or kept from starting among them, ended without an accepted
-report it MUST start no generalist and open the review outcome with a blocking
-finding naming that mass failure; a specialist that stated its report and read
-only part of its diff did not fail, and MUST NOT count toward it.
+its tier's, or ENG-41's when it asks a generalist once more, and start a run
+only once that cap fits in the pull request's cap, 5 US dollars counted over all
+of its reviews, beside what its earlier reviews spent, which the tool takes as
+an input, what the runs of this review that ended were charged, a run paid for
+that left no result charged the cap it was passed and one whose result reported
+no cost charged nothing, and the caps of the runs still running, a run that does
+not fit waiting for them and not starting once it cannot fit; a generalist's run
+whose tier's cap can no longer fit, whatever the runs still running cost, MUST
+start all the same once half its tier's cap is left, unless the mass failure
+below has happened, and MUST be passed what is left as its cap, so no run spends
+past the pull request's cap; and once more than a third of the dispatched
+specialists, counted in whole numbers and those a cost cap stopped or kept from
+starting among them, ended without an accepted report it MUST start no
+generalist and open the review outcome with a blocking finding naming that mass
+failure; a specialist that stated its report and read only part of its diff did
+not fail, and MUST NOT count toward it.
 The tool MUST write beside the review outcome each dispatched agent, or part of
 one, not reviewed whole, one that did not run, read only part of its diff,
 stated a line that does not read and names no file and line or was left without
@@ -315,14 +315,11 @@ to write its lines that do not read again in form, in an agent run of its own
 that is handed those lines, told to open its weighing pack only to find a place
 a line lacks, and starts only when its cost cap, a specialist's, fits in the
 pull request's cap (ENG-38), which it is charged to.
-It MUST take a line so written only when it reads as a finding with the source of
-the line it replaces, its severity, `blocking` when a part of that line starts
-with the word, and, when that line names a place, a place it names, and is the
-same finding as no other line of the weighing; it MUST count the lines taken in
-the review outcome's summary and MUST leave every other line as it was answered,
-a blocking finding, asking no second time.
-The answer store MUST NOT keep a weighing with a line so taken, and an evaluation
-run (ENG-32) MUST ask nothing.
+It MUST take a line so written only when it reads as a finding with the source
+of the line it replaces, its severity, `blocking` when a part of that line
+starts with the word, and, when that line names a place, a place it names, and
+is the same finding as no other line of the weighing; it MUST leave every other
+line as it was answered, a blocking finding, asking no second time.
 A line of its answer at a place that gives `dropped` or `none` MUST be read as
 the dropped line it states and counted in the review outcome's summary; a
 finding of a severity other than `blocking` or `nit` MUST be kept as blocking,
@@ -339,6 +336,15 @@ finding or dropped line of the weighing is at, covers as a range of at most 20
 lines or names, whatever the generalist says of its scope, and MUST then name
 each such place in a blocking finding and the generalist as not reviewed; a
 partial weighing MUST NOT be stored or reused.
+Before it decides so on a weighing it can read, of a run that ended with a
+successful result, the tool MUST likewise ask that generalist once to weigh
+those places alone, from its weighing pack, under half its tier's cost cap.
+It MUST add to the weighing only a line so answered that weighs such a place and
+is the same finding as no line that stands, and none of an answer holding a line
+it cannot read or a finding, no `nit`, that it would neither add nor already
+keep as blocking.
+The summary MUST count the lines either question gave, the answer store MUST NOT
+keep a weighing with one, and an evaluation run (ENG-32) MUST ask neither.
 A place a generalist names under the pull request's tree it reads MUST be read
 as the same place, for its weighing and for each finding it keeps.
 
