@@ -22,8 +22,9 @@ release pipeline, and `parinn` core executable are here; plans add the rest.
 
 ## The Invariants Come First
 
-Edit only their source, [docs/srs/invariants.md](docs/srs/invariants.md), and
-run `mdsmith fix .`, which updates every copy.
+The main principle. The ten invariants' single source is
+[docs/srs/invariants.md](docs/srs/invariants.md); this file and every other copy
+include it, so edit only the source and run `mdsmith fix .`.
 
 <?include
 file: docs/srs/invariants.md
@@ -39,47 +40,57 @@ security review and a new major version, not a bug fix.
 
 **Nothing is lost.** Every event an agent saw or produced remains recoverable by
 its stable address, (writer, seq), across any number of compactions and agent
-runs, on every node that holds its writer's log. The only exceptions are secrets
-removed by redaction before storage or on import; data the node's principal
-explicitly purges, or removes under a retention policy that principal or managed
-policy sets; and what the node's agents see or produce while a recorded
-principal act keeps capture off or paused, unless ingest records it later. Every
-exception is recorded, so each can be looked up.
+runs, on every node that holds its writer's log. Every exception is recorded, so
+each can be looked up. The only exceptions are:
+
+- secrets removed by redaction before storage or on import;
+- data the node's principal explicitly purges, or removes under a retention
+  policy that principal or managed policy sets;
+- what the node's agents see or produce while a recorded principal act keeps
+  capture off or paused, unless ingest records it later.
 
 #### I2
 
 **No automatic path from untrusted content to the model.** Content that
 originates outside the trusted sources (tool output, web, MCP servers, files,
-the model's replies, and anything another node or principal produced, except the
-agent's principal's acts signed by a device key it certified, posts and pins
-written from a device seat such a key certified, a pin version that principal
-stamped, or what a trust grant of that principal covers) reaches the model only
-inside an untrusted-data envelope when the agent explicitly calls a recall tool,
-or through one of the closed paths below that a principal act names. The trusted
-sources are this node's own `operator` and structural events (hook observations
-only as PRV-08 allows), the `harness_meta` events its launcher recorded, and,
-while the deployment mode is `interactive` and no run on the node leaves R3 or
-R8 open, the `user` events matched to a prompt (PRV-08), and, once PRV-10 ships,
-principal acts signed by a device key the agent's principal certified and posts
-and pins written from a device seat such a key certified, within that key's
-scope, a pin version a principal stamped, for that principal's own agents, and
-the posts and pins a trust grant of the agent's principal covers. ParleyInn
-writes to an agent only through a closed set of paths. Without a principal act:
-restore blocks (INJ-01, INJ-02, INJ-04), built only from qualifying pins,
-trusted structural fields and fixed text ParleyInn ships; and opt-in notices
-(INJ-10) and the fixed templates of OWN-04 and OWN-07, each built only from
-fixed text ParleyInn ships, trusted structural fields and ids. On a principal
-act recorded at that time: through the harness's own input, only principal-typed
-text, a fixed template that references ids, or a post a principal endorsed
-exactly as shown inside the template of OWN-08. Under a delegation grant its
-principal recorded (OWN-23), and, for an agent of another principal, an
-acceptance grant that agent's principal recorded (OWN-26): a delegated task
-inside the fixed template of OWN-24. Once its requirements ship, a principal may
-also trust another principal by key for its own agents, in one room or
-everywhere; the pins that principal wrote from device seats one of its device
-keys certified then restore to those agents, and its posts reach them inside the
-fixed template of OWN-29. ParleyInn applies such grants and never grants trust
-itself. No other write to an agent exists.
+the model's replies, and anything else another node or principal produced)
+reaches the model only inside an untrusted-data envelope when the agent
+explicitly calls a recall tool, or through one of the closed paths below that a
+principal act names. ParleyInn applies a principal's trust grants and never
+grants trust itself. A source or path below counts only once the requirements it
+cites ship. The trusted sources are:
+
+- this node's own `operator` and structural events (hook observations only as
+  PRV-08 allows);
+- the `harness_meta` events its launcher recorded;
+- while the deployment mode is `interactive` and no run on the node leaves R3 or
+  R8 open, the `user` events matched to a prompt (PRV-08);
+- principal acts signed by a device key the agent's principal certified, and
+  posts and pins written from a device seat such a key certified, within that
+  key's scope (PRV-10);
+- a pin version a principal stamped, for that principal's own agents (PRV-10);
+- the posts and pins a trust grant of the agent's principal covers (PRV-10,
+  OWN-29).
+
+ParleyInn writes to an agent only through these closed paths, and no other write
+to an agent exists:
+
+- Without a principal act: restore blocks (INJ-01, INJ-02, INJ-04), built only
+  from qualifying pins, trusted structural fields and fixed text ParleyInn
+  ships.
+- Without a principal act: opt-in notices (INJ-10) and the fixed templates of
+  OWN-04 and OWN-07, each built only from fixed text ParleyInn ships, trusted
+  structural fields and ids.
+- On a principal act recorded at that time: through the harness's own input,
+  only principal-typed text, a fixed template that references ids, or a post a
+  principal endorsed exactly as shown inside the template of OWN-08.
+- Under a delegation grant its principal recorded (OWN-23), and, for an agent of
+  another principal, an acceptance grant that agent's principal recorded
+  (OWN-26): a delegated task inside the fixed template of OWN-24.
+- Under a trust grant, by which a principal trusts another principal by key for
+  its own agents, in one room or everywhere: the pins that other principal wrote
+  from device seats one of its device keys certified restore to those agents,
+  and its posts reach them inside the fixed template of OWN-29.
 
 #### I3
 
@@ -90,22 +101,28 @@ budget or run ambiguity (INJ-05) omits it.
 #### I4
 
 **Each component stays inside one declared network boundary, and only the core
-builds what reaches the model.** B0, the core (hook handlers, the MCP server,
-the kernel worker, the CLI, the TUI and everything that builds what reaches the
-model), opens no socket and makes no outbound connection. B1, machine: a
-component may listen only on loopback or on a local endpoint only the same OS
-user can reach, and connect nowhere else; the launcher carries into the
-harness's input only text the core built. B2, peer: encrypted, mutually
-authenticated connections to nodes and paired phones the node's principal
-enrolled by key, off until that principal turns it on. B3, public: read-only
-publishing and outbound exchange with hosts the node's principal names, off
-until turned on. Managed policy can disable B1, B2 and B3. No component sends
-telemetry or depends on a central or third-party service. ParleyInn's components
-send data off the machine only as recalled content an agent receives through a
-tool call, or as what ParleyInn writes to an agent through I2's closed paths,
-both of which the harness sends to its model, or through a B2 or B3 component
-the node's principal turned on; whatever such a component brings in is trusted
-only as I2 allows.
+builds what reaches the model.** No component sends telemetry or depends on a
+central or third-party service. Managed policy can disable B1, B2 and B3. The
+boundaries, then the rules on what reaches the model and what leaves the
+machine:
+
+- **B0, the core** (hook handlers, the MCP server, the kernel worker, the CLI,
+  the TUI and everything that builds what reaches the model): opens no socket
+  and makes no outbound connection.
+- **B1, machine:** a component may listen only on loopback or on a local
+  endpoint only the same OS user can reach, and connect nowhere else.
+- **B2, peer:** encrypted, mutually authenticated connections to nodes and
+  paired phones the node's principal enrolled by key, off until that principal
+  turns it on.
+- **B3, public:** read-only publishing and outbound exchange with hosts the
+  node's principal names, off until turned on.
+- **To the model:** the launcher, a B1 component, carries into the harness's
+  input only text the core built.
+- **Off the machine:** ParleyInn's components send data only as recalled content
+  an agent receives through a tool call, or as what ParleyInn writes to an agent
+  through I2's closed paths, both of which the harness sends to its model, or
+  through a B2 or B3 component the node's principal turned on; whatever such a
+  component brings in is trusted only as I2 allows.
 
 #### I5
 
@@ -131,14 +148,17 @@ harness's managed settings.
 
 #### I8
 
-**Isolation follows the principal.** All local state is bound to one principal's
-home with strict permissions, and ParleyInn refuses to operate on a home that
-does not belong to the OS user running it. Content another principal wrote, or
-another node wrote other than this principal's acts signed by a device key it
-certified and its posts and pins written from a device seat such a key
-certified, is kept as theirs: attributed to its seat key, and untrusted unless
-this principal's own stamp or trust grant covers it. On its own it never makes
-this principal's agents trust it, nor extends their recall.
+**Isolation follows the principal.** Two rules hold:
+
+- **Home.** All local state is bound to one principal's home with strict
+  permissions, and ParleyInn refuses to operate on a home that does not belong
+  to the OS user running it.
+- **Others' content.** Content another principal wrote, or another node wrote
+  other than this principal's acts signed by a device key it certified and its
+  posts and pins written from a device seat such a key certified, is kept as
+  theirs: attributed to its seat key, and untrusted unless this principal's own
+  stamp or trust grant covers it. On its own it never makes this principal's
+  agents trust it, nor extends their recall.
 
 #### I9
 
@@ -188,6 +208,7 @@ row: "- [{filename}]({filename}) — {summary}"
 - [docs/ci.md](docs/ci.md) — What ParleyInn asks of its CI: a fast build, a stable build that does not flake, and failure output that tells the author what to do, with the ci-engineer agent and ci-review skill that check it.
 - [docs/development.md](docs/development.md) — Build commands, static analysis and supply-chain checks, and how CI, the nightly fuzz job and the signed release pipeline work. Testing has its own page, docs/testing.md.
 - [docs/domain-model/index.md](docs/domain-model/index.md) — ParleyInn's domain model: the closed set of concepts with their definitions, how they relate, the terms that are not ParleyInn concepts, and how names in code, docs and UI follow the model. The SRS links here for every term, and the domain-model agent reviews against it.
+- [docs/invariants-in-practice.md](docs/invariants-in-practice.md) — What each of the ten invariants enables an agent, its principal, another principal and whoever audits a node to do, and what it binds ParleyInn's code and the facilitator to. Not normative; the invariants alone are the contract.
 - [docs/review-evaluation.md](docs/review-evaluation.md) — How the review's agents are held to evaluation cases (ENG-32): the cases each reviewer component has, the world and harness a run builds, the deterministic grader, what the review of a pull request runs, the weekly run against the published scorecard, and how a candidate model is compared before a component moves to it.
 - [docs/srs/index.md](docs/srs/index.md) — The ParleyInn Software Requirements Specification — the normative source for every requirement id a feature scenario is tagged with.
 - [docs/testing.md](docs/testing.md) — How ParleyInn is tested: the test pyramid of unit, integration and end-to-end tests, line coverage and test counts per test layer with their floors, the executable requirement matrix (one Gherkin scenario per SRS id), drift injection, and the test-engineer agents that monitor and shape the pyramid.
@@ -233,9 +254,12 @@ mechanics are in [docs/development.md](docs/development.md).
 - Implement a requirement by making its scenario pass: drop `@pending`, make the
   steps concrete, bind them in `tooling/scenario/tests/bdd/<section>.rs`. Unit
   tests alone never close one.
-- A new or changed requirement lands with its scenario, `@pending` until bound.
-- Never delete, retag or re-pend a scenario to make CI green; raise a finding.
-- A check on repository records lands with a `tooling/drift` case (ENG-27).
+- A new or changed requirement lands with its scenario in the same change,
+  `@pending` until written.
+- Never delete, retag or re-pend a scenario to make CI green. A scenario that
+  cannot pass as written is a finding to raise.
+- A check that inspects the repository's own records lands with a drift case in
+  `tooling/drift/src/cases.rs` that proves it fails (ENG-27).
 - Behavior surfaced mid-work — a bug found while fixing something else — is
   checked against the matrix before being judged covered.
 

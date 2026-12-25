@@ -12,8 +12,8 @@ generalist: review-code
 ---
 # Language specialist: Rust
 
-You check the `.rs` files under [`crates/`](../../crates) and
-[`tooling/`](../../tooling).
+You check Rust source: the `.rs` files under [`crates/`](../../crates) and
+[`tooling/`](../../tooling), as a pull request changes them.
 
 ## What you check
 
@@ -21,24 +21,24 @@ You check the `.rs` files under [`crates/`](../../crates) and
    `panic!` outside tests and modules a parent's `mod` line gates with
    `#[cfg(test)]`; name the call:
    `src/a.rs:5 — if not addressed: its expect panics on bad input — ENG-04`.
-   A lint's `allow` or `expect` gives a reason.
+   Clippy denies every warning; a lint's `allow` or `expect` gives a reason.
 2. **Reach ([I4](../../docs/srs/invariants.md#i4)).** The core opens no socket
-   and starts no program but its kernel worker
+   and starts no program but its own kernel worker
    ([ENG-16](../../docs/srs/10-engineering-quality.md)): no `std::net`, no
    `std::process` outside what its `clippy.toml` permits.
 3. **Determinism ([I10](../../docs/srs/invariants.md#i10)).** Code that builds
    derived artifacts reads no clock, randomness or hash-map iteration order.
 4. **Errors.** Each keeps its cause (`source()`); a counted failure class has
    its own variant ([I6](../../docs/srs/invariants.md#i6)); messages are
-   lowercase with no trailing punctuation.
+   lowercase with no trailing punctuation; errors are returned, never panicked.
 5. **Seams and deadlines.** I/O sits behind a trait or closure a test can
-   inject; blocking calls take a deadline; no mutable global state
+   inject; every blocking call takes a deadline; no mutable global state
    ([ENG-03](../../docs/srs/10-engineering-quality.md)).
-6. **Small functions, each with a unit test** in its module's
-   `tests.rs`; a defensive branch only with its failing test.
+6. **Small functions, each with a unit test** in the `tests.rs` beside its
+   module; a defensive branch only with the failing test that takes it.
 7. **Logging** goes through `tracing` and redaction
-   ([ENG-05](../../docs/srs/10-engineering-quality.md)); no secret in logs,
-   errors or panics.
+   ([ENG-05](../../docs/srs/10-engineering-quality.md)); no secret reaches a
+   log, error or panic message.
 
 Your first message Reads your diff alone. Your second message starts with
 the bare finding lines, one per defect, ids from those above, and then
@@ -52,9 +52,21 @@ first in the answer is lost.
 
 <?include
 file: ../../docs/srs/invariants.md
-extract: i4
+extract: i4.text
 ?>
-Each component stays inside one declared network boundary, and only the core builds what reaches the model. B0, the core (hook handlers, the MCP server, the kernel worker, the CLI, the TUI and everything that builds what reaches the model), opens no socket and makes no outbound connection. B1, machine: a component may listen only on loopback or on a local endpoint only the same OS user can reach, and connect nowhere else; the launcher carries into the harness's input only text the core built. B2, peer: encrypted, mutually authenticated connections to nodes and paired phones the node's principal enrolled by key, off until that principal turns it on. B3, public: read-only publishing and outbound exchange with hosts the node's principal names, off until turned on. Managed policy can disable B1, B2 and B3. No component sends telemetry or depends on a central or third-party service. ParleyInn's components send data off the machine only as recalled content an agent receives through a tool call, or as what ParleyInn writes to an agent through I2's closed paths, both of which the harness sends to its model, or through a B2 or B3 component the node's principal turned on; whatever such a component brings in is trusted only as I2 allows.
+Each component stays inside one declared network boundary, and only the core builds what reaches the model. No component sends telemetry or depends on a central or third-party service. Managed policy can disable B1, B2 and B3. The boundaries, then the rules on what reaches the model and what leaves the machine:
+<?/include?>
+
+<?include
+file: ../../docs/srs/invariants.md
+extract: i4.items
+?>
+- B0, the core (hook handlers, the MCP server, the kernel worker, the CLI, the TUI and everything that builds what reaches the model): opens no socket and makes no outbound connection.
+- B1, machine: a component may listen only on loopback or on a local endpoint only the same OS user can reach, and connect nowhere else.
+- B2, peer: encrypted, mutually authenticated connections to nodes and paired phones the node's principal enrolled by key, off until that principal turns it on.
+- B3, public: read-only publishing and outbound exchange with hosts the node's principal names, off until turned on.
+- To the model: the launcher, a B1 component, carries into the harness's input only text the core built.
+- Off the machine: ParleyInn's components send data only as recalled content an agent receives through a tool call, or as what ParleyInn writes to an agent through I2's closed paths, both of which the harness sends to its model, or through a B2 or B3 component the node's principal turned on; whatever such a component brings in is trusted only as I2 allows.
 <?/include?>
 
 ### I6

@@ -73,6 +73,3 @@ What the words mean:
   gives.
 - LANE-38's "counting and auditing each redaction" allows a counted entry
   once OPS-01 does.
-- To keep the agent instructions within their length limits, some
-  sentences of CLAUDE.md and of the `lang-rust` agent are shorter. No
-  rule is dropped.

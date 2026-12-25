@@ -460,17 +460,17 @@ summary: >-
 - **3.3-draft**, 2026-12-23: ENG-48, ENG-49
   ([ADR-2612231100](../adr/ADR-2612231100-watch-program-in-the-repository.md))
 - **3.4-draft**, 2026-12-23: SEC-05: 8 MiB
-- **4.0-draft**, 2026-12-25: I1, I6
-  ([ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md))
+- **4.0-draft**, 2026-12-25: I1, I2, I4, I6, I8
+  ([ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md),
+  [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md))
 
 ## How to read this document
 
-- §1–§3 explain **why** ParleyInn exists and **what** it promises. Read these
-first.
+- Read §1–§3 first: **why** ParleyInn exists, **what** it promises.
 - §4 is a **non-normative** reference architecture.
 - §5–§7 are the **normative** requirements; §8–§10 define normative **data**,
   **interfaces**, and **engineering quality**.
-- §11–§13 cover **verification**, **delivery**, and **open issues**.
+- §11–§13 cover **verification**, **delivery**, **open issues**.
 - Appendices A–C trace requirements to concerns, invariants and personas.
 
 ## Conventions
