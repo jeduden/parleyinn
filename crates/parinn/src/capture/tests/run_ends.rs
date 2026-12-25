@@ -342,6 +342,24 @@ fn a_server_stopping_records_run_ends_though_a_transcript_goes_on_failing() {
 }
 
 #[test]
+fn a_poll_the_stop_cuts_short_forgets_no_transcript_that_goes_on_failing() {
+    let f = Fixture::new();
+    bound_report(&f);
+    std::fs::write(f.subagent("b"), UNREADABLE).unwrap();
+    let mut running = f.running(Some(HARNESS), None);
+    running.bind();
+    running.poll();
+    // The input closes between two polls, so one more poll runs.
+    f.shared.stop();
+    running.poll();
+
+    running.stop();
+
+    assert_eq!(ended_at(&f), (1, 1));
+    assert_eq!(failures(&f), 3, "one for each read of it");
+}
+
+#[test]
 fn a_transcript_that_first_fails_as_the_server_stops_leaves_run_ends_out_audited_once() {
     let f = Fixture::new();
     bound_report(&f);

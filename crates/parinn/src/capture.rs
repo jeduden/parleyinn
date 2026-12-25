@@ -419,7 +419,8 @@ impl Running {
     /// back, or one that never reads would hold back every run end; its
     /// failures are audited. Once a deadline has `passed` it reads no
     /// further, which is no failure, but the pass does not count as read:
-    /// a transcript cut short may hold a run's last lines.
+    /// a transcript cut short may hold a run's last lines. One not read
+    /// to a result still counts as failed if it failed in the pass before.
     fn read_transcripts(&mut self, passed: &dyn Fn() -> bool) -> bool {
         let transcripts = self.transcripts();
         let new = transcripts
@@ -439,7 +440,8 @@ impl Running {
             served: served_elsewhere(&self.capture.home, &transcripts),
             ..self.capture.inputs.clone()
         };
-        let (mut unread, mut cut) = (BTreeSet::new(), false);
+        let failed = transcripts.iter().filter(|t| self.unread.contains(*t));
+        let (mut unread, mut cut) = (failed.cloned().collect::<BTreeSet<_>>(), false);
         for path in transcripts {
             if passed() {
                 cut = true;
@@ -457,6 +459,9 @@ impl Running {
             );
             if read.is_ok() {
                 self.waiting.remove(&path);
+            }
+            if !matches!(read, Err(IngestError::DeadlinePassed)) {
+                unread.remove(&path);
             }
             match read {
                 Ok(Some(ingested)) => {
