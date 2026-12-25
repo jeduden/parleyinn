@@ -559,11 +559,14 @@ pub struct Cost {
 impl Tracker {
     /// Takes in what each writer of the runs of `harness_sessions` and
     /// each device seat of `node` gained, and reads no other log; a read
-    /// that fails part way keeps what it took. The writers come from
-    /// [`Store::ingested_runs`], which ingest keeps before a writer's
-    /// first event and which names no peer's (I8): a run end is recorded,
-    /// not derived, so they need not come from the record, as those of
-    /// [`run_writers`] must (I10).
+    /// that fails part way keeps what it took.
+    ///
+    /// [`Store::ingested_runs`] only decides which logs this look reads;
+    /// it names no peer's (I8), and ingest adds a writer to it before the
+    /// writer's first event. No derived artifact rests on it (I10): a run
+    /// end found here becomes an event of the device seat's log, recorded
+    /// once, and every rebuild reads it from there ([`recorded`]) and never
+    /// asks this table again.
     fn read(
         &mut self,
         store: &Store,
