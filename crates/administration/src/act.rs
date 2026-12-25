@@ -37,6 +37,11 @@ use crate::quarantine::{self, Selector};
 /// terminal (OWN-02).
 pub const PRINCIPAL_SURFACE: &str = "cli";
 
+/// The act that turns capture off, and the one that turns it on again
+/// (ADM-02).
+const CAPTURE_OFF: &str = "capture_off";
+const CAPTURE_ON: &str = "capture_on";
+
 /// The risk every risk acceptance names besides the open ones (OWN-22).
 pub const FORGEABLE: &str = "an unsandboxed agent can forge this risk acceptance itself";
 
@@ -67,7 +72,7 @@ impl Class {
 pub fn class_of(name: &str) -> Class {
     match name {
         "counter_ack" | crate::pin::UNPIN_VERDICT => Class::Neutral,
-        "risk_acceptance_withdraw" => Class::Cut,
+        "risk_acceptance_withdraw" | CAPTURE_ON => Class::Cut,
         _ => Class::Widening,
     }
 }
@@ -233,6 +238,8 @@ pub enum Act {
     /// recording its own runs' events, so it is widening whatever verb
     /// carries it (OWN-11).
     CaptureOff,
+    /// Turn capture on again on this node (ADM-02); a cut act (OWN-11).
+    CaptureOn,
 }
 
 impl Act {
@@ -254,7 +261,8 @@ impl Act {
             Self::PinEdit { .. } => crate::pin::EDIT,
             Self::PinUnpin { .. } => crate::pin::UNPIN,
             Self::VerdictUnpin { .. } => crate::pin::UNPIN_VERDICT,
-            Self::CaptureOff => "capture_off",
+            Self::CaptureOff => CAPTURE_OFF,
+            Self::CaptureOn => CAPTURE_ON,
         }
     }
 
@@ -291,7 +299,7 @@ impl Act {
                 content.insert("risks".into(), json!(ids));
                 content.insert("forgeable".into(), json!(FORGEABLE));
             }
-            Self::RiskAcceptanceWithdraw | Self::CaptureOff => {}
+            Self::RiskAcceptanceWithdraw | Self::CaptureOff | Self::CaptureOn => {}
             Self::RepositoryBind { identity } => {
                 if let Value::Object(fields) = identity {
                     content.extend(fields.clone());
@@ -383,8 +391,13 @@ pub fn acts_in(
     devices: &[WriterId],
     writer: WriterId,
 ) -> Result<Vec<Recorded>, AdminError> {
-    Ok(kept::acts(store, devices, writer)?
-        .into_iter()
+    Ok(recorded(writer, kept::acts(store, devices, writer)?))
+}
+
+/// The principal acts of `writer` whose contents, each with its seq, are
+/// `held`, in the same order. A content that names no act is none.
+fn recorded(writer: WriterId, held: Vec<(Seq, Value)>) -> Vec<Recorded> {
+    held.into_iter()
         .filter_map(|(seq, content)| {
             let name = content.get("act")?.as_str()?.to_owned();
             Some(Recorded {
@@ -395,7 +408,7 @@ pub fn acts_in(
                 content,
             })
         })
-        .collect())
+        .collect()
 }
 
 /// The last act named `name` among `acts`.
@@ -443,6 +456,31 @@ pub fn standing_risk_acceptance(acts: &[Recorded]) -> Option<BTreeSet<ResidualRi
             .filter_map(|r| ResidualRisk::parse(r.as_str()?))
             .collect(),
     )
+}
+
+/// Whether capture is on by `acts`, one device seat's: until the act that
+/// turns it off, and again from the one that turns it on (ADM-02, OWN-11).
+#[must_use]
+pub fn capture_is_on(acts: &[Recorded]) -> bool {
+    let taken = |name| last(acts, name).map(|act| act.seq);
+
+    taken(CAPTURE_OFF) <= taken(CAPTURE_ON)
+}
+
+/// [`capture_is_on`] by the acts in `device`, a device seat's writer, read
+/// from `store` alone: a running MCP server asks it often, and a home whose
+/// device key `parinn uninstall` removed still has its answer. The acts
+/// that turn capture off and on are short enough that the log itself holds
+/// them whole, wherever their content is kept (REC-09), so content lost
+/// from the payload store does not hide it.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn capture_is_on_in(store: &Store, device: WriterId) -> Result<bool, AdminError> {
+    let acts = kept::acts_in_log(store, &[device], device)?;
+
+    Ok(capture_is_on(&recorded(device, acts)))
 }
 
 /// The residual risks the runs on the node leave open, and those runs,

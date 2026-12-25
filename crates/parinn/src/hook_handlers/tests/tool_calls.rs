@@ -43,13 +43,19 @@ fn fmt_check() -> String {
     tool_call::tests::command(tool_call::tests::LIST, "fmt", None)
 }
 
+/// The hook input of `hook` for a planned check's `Bash` call, as
+/// [`tool_call`] makes one.
+pub(super) fn planned_check(hook: &str) -> String {
+    tool_call(hook, &fmt_check(), false)
+}
+
 /// A clone at `w/app` in the test's home whose default branch has no
 /// commit yet, so it holds no list of checks, made with no `git`; and
 /// `s1`'s `SessionStart` hook observation naming it, taken by its MCP
 /// server as its session binding; its transcript holds `transcript`
 /// bytes. The git-driven cases are the integration test
 /// `tool_call_worktree_match`'s.
-fn bound_clone(p: &mut Process, transcript: &str) -> PathBuf {
+pub(super) fn bound_clone(p: &mut Process, transcript: &str) -> PathBuf {
     let repo = p.dir.path().join("w").join("app");
     let git_dir = repo.join(".git");
     fs::create_dir_all(git_dir.join("refs").join("heads")).unwrap();

@@ -71,6 +71,9 @@ fn arguments(w: &mut World, verb: &str) -> Result<Vec<String>, String> {
         "parinn risk-acceptance withdraw" => {
             run_core_at_terminal(w, &["risk-acceptance", "record"])?;
         }
+        // Capture is turned on only once it is off; an uninstall whose act
+        // the audit log takes no entry for fails, but its act stands.
+        "parinn capture on" => run_core_at_terminal(w, &["uninstall"])?,
         "parinn ingest --path" => {
             let acts = w.section::<Acts>();
             acts.transcripts += 1;

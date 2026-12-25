@@ -140,6 +140,7 @@ Feature: Observability (OPS)
       | parinn risk-acceptance withdraw       | risk-acceptance withdraw | risk acceptance withdrawn |
       | parinn ingest --path                  | ingest                   | transcript path named     |
       | parinn uninstall                      | uninstall                | capture turned off        |
+      | parinn capture on                     | capture on               | capture turned on         |
       | parinn counter ack                    | counter ack              | counters acknowledged     |
       | parinn pin add                        | pin add                  | pin added                 |
       | parinn pin edit                       | pin edit                 | pin edited                |

@@ -176,11 +176,23 @@ withdraw`.
    version recorded later may still restore. When `parinn pin list` says
    `quarantined but still restores`, run `parinn quarantine add` with that
    selector again.
-3. To stop capture while the cause is open, take ParleyInn out of the
-   harness the way it came in: `parinn uninstall` after `parinn install`,
-   the harness's own plugin removal for the plugin, or an administrator
-   for a [managed install](managed-install.md). Then end the running
-   harness sessions, since today their capture goes on until they end.
+3. To stop capture while the cause is open, run `parinn uninstall`,
+   however ParleyInn was installed. From then on the node's hook handlers
+   and MCP servers, those already running included, record none of its
+   runs' events (ADM-02). The MCP servers still record each recall and
+   each pin candidate, in the device seat. When ParleyInn
+   refuses it, take out what registers ParleyInn instead: the plugin
+   through the harness's own plugin removal, a [managed
+   install](managed-install.md) through its administrator, or its entries
+   in the harness's settings. Then end the running harness sessions,
+   since their runs are recorded until they end.
+   Once a harness session that went on has ended, `parinn verify` exits
+   non-zero and names its transcript, whose last lines the record lacks
+   (ADM-09). `parinn capture on` turns capture on again. Ingest then
+   resumes each transcript where it stopped and reads what was written
+   meanwhile, and `parinn ingest` reads it even while capture is off, so
+   before either end the harness sessions and delete every transcript the
+   record must not hold.
 4. For a secret, first rotate it at its issuer and end the harness
    sessions that hold it. Then `parinn purge <scope> --reason <text>`
    erases the stored copy (ADM-07). It cannot be undone, and on an SSD

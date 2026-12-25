@@ -3,7 +3,8 @@
 //! ([`crate::live`]), finds the run that made each tool call only by the
 //! transcript line carrying the call's tool-use id, waiting for its
 //! ingest at most 2 s, and refuses, counts and logs every call whose run
-//! it cannot find.
+//! it cannot find. While it serves no run it looks for none: it serves
+//! each call under no run, and logs that.
 //!
 //! `@PRV-14`'s calls name `event_search`, which phase 12 serves; until
 //! it lands, a call found under its run is answered "no such tool", so
@@ -17,8 +18,9 @@ use cucumber::{given, then, when};
 use serde_json::{Value, json};
 
 use crate::World;
+use crate::erasure::{accept_risks, expect_success};
 use crate::live::{lines_read, wait_until};
-use crate::record::home;
+use crate::record::{home, run_core_at_terminal};
 use crate::record_hooks::counted;
 use crate::record_live::{harness, live, make_run, named, reply_text, serve};
 use crate::record_transcript::recorded_call;
@@ -116,19 +118,29 @@ fn harness_session(w: &mut World, tool: String) -> Result<(), String> {
     steps(w).tool = tool;
     make_run(w, MAIN, 3, Some(SUBAGENT))?;
     serve(w, MAIN, "startup", &[])?;
+    count_refusals(w)
+}
+
+/// Notes how many each refusal counter holds before the case.
+fn count_refusals(w: &mut World) -> Result<(), String> {
+    let mut before = Vec::new();
     for counter in REFUSALS {
-        let n = counted(w, counter)?;
-        steps(w).before.push((counter.to_owned(), n));
+        before.push((counter.to_owned(), counted(w, counter)?));
     }
+    steps(w).before = before;
     Ok(())
 }
 
 /// The counters a refused call feeds.
-const REFUSALS: [&str; 3] = [
+const REFUSALS: [&str; 4] = [
     "tool_call_run_not_found",
     "tool_call_without_tool_use_id",
     "tool_call_run_ambiguous",
+    SCOPE_REFUSED,
 ];
+
+/// The counter of a call refused for its scope.
+const SCOPE_REFUSED: &str = "recall_refused";
 
 #[when(
     regex = r"^ingest has read the line carrying the call's tool-use id before the call arrives$"
@@ -208,15 +220,58 @@ fn restarts(w: &mut World) -> Result<(), String> {
     call(w, Some("toolu_restart"), &json!({}))
 }
 
+/// Calls in the scope "room", then in the scope "run", each call's line
+/// in the main run's transcript by then, as the harness writes it.
+fn call_in_each_scope(w: &mut World) -> Result<(), String> {
+    for scope in ["room", "run"] {
+        let id = format!("toolu_in_{scope}");
+        append_call(w, MAIN, &id)?;
+        call(w, Some(&id), &json!({"scope": scope}))?;
+    }
+    Ok(())
+}
+
+#[when(regex = r"^the MCP server restarts and holds no session binding yet$")]
+fn restarts_unbound(w: &mut World) -> Result<(), String> {
+    let old = live(w).harness.take().ok_or("no MCP server is running")?;
+    old.stop()?;
+    // No `SessionStart` hook handler ran below the new one yet.
+    let unbound = crate::live::start(w, true, &[])?;
+    live(w).harness = Some(unbound);
+    call_in_each_scope(w)
+}
+
+/// The person turns capture off by `parinn uninstall`, whose widening act
+/// needs the residual risks accepted that the served run leaves open
+/// (OWN-22). The running MCP server takes a moment to see it: until then it
+/// refuses, and counts, a call that carries no tool-use id.
+#[when(regex = r"^capture is off$")]
+fn capture_is_off(w: &mut World) -> Result<(), String> {
+    accept_risks(w)?;
+    run_core_at_terminal(w, &["uninstall"])?;
+    expect_success(w, "parinn uninstall")?;
+    wait_until("the MCP server to serve no run", || {
+        let bare = json!({"name": "pin_list", "arguments": {"scope": "room"}});
+        let reply = harness(w)?.request("tools/call", bare)?;
+        Ok(reply["result"]["isError"] == false)
+    })?;
+    count_refusals(w)?;
+    call_in_each_scope(w)
+}
+
 /// The run each logged call of the tool-use id `id` names, how long it
-/// waited, and the cause of its refusal, read from the structured log.
+/// waited, the cause of its refusal and the log's message, read from the
+/// structured log.
 fn logged(w: &World, id: &str) -> Result<Vec<Value>, String> {
     let file = home(w)?.root().join("logs").join("parinn.jsonl");
     let text = fs::read_to_string(&file).map_err(|e| format!("read {}: {e}", file.display()))?;
     Ok(text
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .map(|l| l["fields"].clone())
+        .map(|mut l| {
+            l["fields"]["msg"] = l["msg"].take();
+            l["fields"].take()
+        })
         .filter(|f| f["tool_use_id"] == id && f.get("waited_ms").is_some())
         .collect())
 }
@@ -314,6 +369,31 @@ fn served_after_restart(w: &mut World) -> Result<(), String> {
     served_under(w, 0, MAIN).map(drop)
 }
 
+#[then(
+    regex = r#"^the call is served under no run: answered in scope "room", refused in "run", counted as "recall_refused"$"#
+)]
+fn served_under_no_run(w: &mut World) -> Result<(), String> {
+    let calls = steps(w).calls.clone();
+    let [(_, room), (_, run)] = calls.as_slice() else {
+        return Err(format!("the step made {} calls, not two", calls.len()));
+    };
+    if room["result"]["isError"] != false {
+        return Err(format!("the scope \"room\" gave {room}"));
+    }
+    if run["result"]["isError"] != true || !reply_text(run).contains("serves no run") {
+        return Err(format!("the scope \"run\" gave {run}"));
+    }
+    // The refused call counts for its scope, and neither as one whose run
+    // was not found.
+    for (counter, before) in steps(w).before.clone() {
+        let now = counted(w, &counter)?;
+        if now != before + usize::from(counter == SCOPE_REFUSED) {
+            return Err(format!("{counter} went from {before} to {now}"));
+        }
+    }
+    Ok(())
+}
+
 #[then(regex = r"^the redacted log \(OPS-05\) names the call's tool-use id and (.+)$")]
 fn log_names(w: &mut World, what: String) -> Result<(), String> {
     let calls = steps(w).calls.clone();
@@ -340,6 +420,12 @@ fn log_names(w: &mut World, what: String) -> Result<(), String> {
                 line["cause"].is_string() && line["waited_ms"].as_u64() >= Some(2000)
             }
             "the cause" => line["cause"].is_string(),
+            "that it was served under no run" => {
+                line["msg"] == "tool call under no run"
+                    && line["run"].is_null()
+                    && line["cause"].is_null()
+                    && line["waited_ms"] == 0
+            }
             _ => line["run"].is_string() && line["waited_ms"].is_u64(),
         };
         if !names {

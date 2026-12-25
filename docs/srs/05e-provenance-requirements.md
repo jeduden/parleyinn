@@ -332,12 +332,17 @@ its ingest has read (REC-13), or by waiting for ingest to read that line, at
 most 2 s†.
 It MUST NOT take the run from the call's arguments or from any other field of
 the call.
-A call whose run it cannot find, because the call carries no tool-use id, no
-line carries the id within that bound, or lines of two runs carry it, MUST be
-refused with an explicit error, counted per cause, audited and shown by
-`parinn status`, and never served under a guessed run.
+While its ingest serves runs, a call whose run it cannot find, because the call
+carries no tool-use id, no line carries the id within that bound, or lines of
+two runs carry it, MUST be refused with an explicit error, counted per cause,
+audited and shown by `parinn status`, and never served under a guessed run.
+While its ingest serves none, because the server holds no session binding yet
+(REC-13) or capture is off (ADM-02), there is no run to find: it MUST look for
+no line and serve the call under no run, and MUST refuse, audit and count one
+that needs a run, such as a recall in the scope `run` (RCL-05) or a room act.
 Each call MUST be logged through redaction (OPS-05) with its tool-use id, the
-run found or the cause it was refused for, and how long it waited (OQ-54).
+run found, the cause it was refused for or that it was served under no run, and
+how long it waited (OQ-54).
 
 ### PRV-15
 

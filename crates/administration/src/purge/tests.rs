@@ -13,7 +13,7 @@ fn seq(n: u64) -> Seq {
 }
 
 struct Fixture {
-    _dir: TempDir,
+    dir: TempDir,
     home: Home,
     store: Store,
     node: Node,
@@ -57,7 +57,7 @@ fn fixture() -> Fixture {
         .unwrap();
 
     Fixture {
-        _dir: dir,
+        dir,
         home,
         store,
         node,
@@ -978,4 +978,5 @@ fn a_scope_takes_a_range_only_where_it_would_erase_something_of_it() {
     );
 }
 
+mod capture_state;
 mod created_rooms;

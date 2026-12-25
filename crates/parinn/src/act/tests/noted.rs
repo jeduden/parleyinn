@@ -14,7 +14,7 @@ use crate::audit_outbox::what_it_did;
 use crate::tests::break_the_audit_log;
 
 /// The operation and detail of each principal act `p`'s audit log notes.
-fn notes(p: &Process) -> Vec<(String, String)> {
+pub(super) fn notes(p: &Process) -> Vec<(String, String)> {
     let acts = audited(p)
         .into_iter()
         .filter(|e| e.kind == audit::entry::PRINCIPAL_ACT);
@@ -60,7 +60,7 @@ fn an_accepted_configuration_and_a_risk_acceptance_are_noted_in_the_audit_log() 
 }
 
 #[test]
-fn an_uninstall_and_a_path_named_for_ingest_are_noted_without_the_path() {
+fn capture_off_and_on_and_a_path_named_for_ingest_are_noted_without_the_path() {
     let p = Process::new();
     let path = outside(&p).display().to_string();
     assert_eq!(p.invoke(&["ingest", "--path", &path], &DEV).0, EXIT_OK);
@@ -69,12 +69,15 @@ fn an_uninstall_and_a_path_named_for_ingest_are_noted_without_the_path() {
         EXIT_OK,
         "the ingested run leaves risks open"
     );
-    assert_eq!(p.invoke(&["uninstall"], &DEV).0, EXIT_OK);
+    for args in [&["uninstall"][..], &["capture", "on"], &["capture", "on"]] {
+        assert_eq!(p.invoke(args, &DEV).0, EXIT_OK, "{args:?}");
+    }
 
     let expected = [
         note("ingest", "transcript path named"),
         note("risk-acceptance record", "residual risks accepted"),
         note("uninstall", "capture turned off"),
+        note("capture on", "capture turned on"),
     ];
     assert_eq!(notes(&p), expected);
 }
@@ -95,13 +98,15 @@ fn an_act_that_is_refused_or_not_needed_is_not_noted() {
 #[test]
 fn an_act_the_audit_log_takes_no_note_of_fails_its_verb_naming_the_act() {
     let p = with_a_run();
-    p.configure("node.deployment_mode = 'interactive'\n");
     let path = outside(&p).display().to_string();
     assert_eq!(p.invoke(&["risk-acceptance", "record"], &DEV).0, EXIT_OK);
+    assert_eq!(p.invoke(&["uninstall"], &DEV).0, EXIT_OK);
+    p.configure("node.deployment_mode = 'interactive'\n");
     break_the_audit_log(&p);
 
     for (args, op) in [
-        (&["configuration", "accept"][..], "configuration accept"),
+        (&["capture", "on"][..], "capture on"),
+        (&["configuration", "accept"], "configuration accept"),
         (&["ingest", "--path", &path], "ingest"),
         (&["risk-acceptance", "record"], "risk-acceptance record"),
         (&["risk-acceptance", "withdraw"], "risk-acceptance withdraw"),
@@ -235,6 +240,7 @@ fn what_each_act_did_is_said_in_fixed_text() {
         (Act::PinUnpin { pin }, "pin unpinned"),
         (Act::VerdictUnpin { pin }, "pin unpinned"),
         (Act::CaptureOff, "capture turned off"),
+        (Act::CaptureOn, "capture turned on"),
     ];
 
     for (act, text) in kinds {

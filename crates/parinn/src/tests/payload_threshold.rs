@@ -144,3 +144,24 @@ fn a_recall_and_the_labels_it_assigns_keep_to_the_payload_threshold() {
     assert_eq!(served.matches("atis-latch").count(), 2, "{served}");
     assert_in_payloads(&p, &["recall", "writer_label"]);
 }
+
+/// ADM-02: the act that turns capture off has its effect wherever its
+/// content is kept, until the one that turns it on again.
+#[test]
+fn capture_off_and_on_keep_to_the_payload_threshold_and_their_effect() {
+    let mut p = payloads_only();
+    let start = crate::hook_handlers::tests::session_start(&p, "s1", "startup");
+    p.lines = vec![start];
+    let observations = |p: &Process| {
+        ran(p, &["hook", "SessionStart"]);
+        let store = Store::open(&p.parinn_home().join("store.db")).unwrap();
+        store.hook_observations().unwrap().len()
+    };
+
+    ran(&p, &["uninstall"]);
+    assert_in_payloads(&p, &["principal_act"]);
+    assert_eq!(observations(&p), 0, "capture is off");
+
+    ran(&p, &["capture", "on"]);
+    assert_eq!(observations(&p), 1, "capture is on");
+}

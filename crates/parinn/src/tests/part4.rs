@@ -222,7 +222,7 @@ fn ingest_fails_on_a_store_the_node_cannot_be_found_in_and_audits_no_key_failure
 }
 
 /// Runs `statement` on the store in `p`'s home.
-pub(super) fn store_sql(p: &Process, statement: &str) {
+pub(crate) fn store_sql(p: &Process, statement: &str) {
     rusqlite::Connection::open(p.parinn_home().join("store.db"))
         .unwrap()
         .execute_batch(statement)
@@ -333,20 +333,21 @@ fn status_and_verify_exit_3_naming_a_newer_store_and_leave_it_unchanged() {
     let path = p.parinn_home().join("store.db");
     let before = std::fs::read(&path).unwrap();
 
-    for command in ["status", "verify"] {
-        let (code, out, err) = p.invoke(&[command], &DEV);
+    // Whether capture is on does not read either, which a status says too.
+    let newer = "the store is schema version 2, newer than this parinn's 1\n";
+    let unread = "parinn status: whether capture is on could not be read: ";
+    for (command, also) in [
+        ("status", format!("{unread}{newer}")),
+        ("verify", String::new()),
+    ] {
+        let said = format!("parinn {command}: {newer}{also}");
         assert_eq!(
-            (code, out.as_str(), err.as_str()),
-            (
-                EXIT_INTEGRITY,
-                "",
-                format!(
-                    "parinn {command}: the store is schema version 2, newer than this parinn's 1\n"
-                )
-                .as_str()
-            )
+            p.invoke(&[command], &DEV),
+            (EXIT_INTEGRITY, String::new(), said)
         );
     }
+    let counted = |e: &audit::entry::Entry| e.counter.as_deref() == Some("capture_unread");
+    assert_eq!(audited(&p).iter().filter(|e| counted(e)).count(), 1);
     let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript(CLEAN_LINE)], &DEV);
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("the store is schema version 2"), "{err}");

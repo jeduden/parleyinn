@@ -13,6 +13,8 @@ use audit::entry::{Counter, Kind, Occurrence};
 use hook::Hook;
 use serde_json::{Map, Value, json};
 
+use crate::act::capture_off;
+use crate::settings::{capture_is_on_in_home, say_capture_unread};
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, written};
 
 const OP: &str = "install";
@@ -172,6 +174,15 @@ fn diff(change: &Change) -> Option<String> {
     })
 }
 
+/// The diff of each of `planned` that changes its file.
+fn diffs(planned: &[Change]) -> String {
+    planned
+        .iter()
+        .filter(|c| c.old != c.new)
+        .filter_map(diff)
+        .collect()
+}
+
 /// An edit of one settings file.
 pub(super) type Edit = fn(Value) -> Result<Value, String>;
 
@@ -274,13 +285,18 @@ pub(super) fn refused(
         operation,
         detail,
     };
-    let also = ctx
-        .audit(&occurrence)
-        .err()
-        .map_or_else(String::new, |e| format!("; audit it: {e}"));
+    let also = unaudited(ctx, &occurrence);
     let _ = writeln!(stderr, "parinn {operation}: refused: {shown}{also}");
 
     EXIT_FAILURE
+}
+
+/// Audits `occurrence`, and gives what to add to the line that says it:
+/// nothing, or why the audit log did not take it (I6).
+fn unaudited(ctx: &Context, occurrence: &Occurrence) -> String {
+    ctx.audit(occurrence)
+        .err()
+        .map_or_else(String::new, |e| format!("; audit it: {e}"))
 }
 
 /// The two flags, or the usage failure.
@@ -328,13 +344,9 @@ pub(crate) fn install(
         Ok(planned) => planned,
         Err(e) => return refused(ctx, OP, "settings unreadable", &e, stderr),
     };
-    let shown: String = planned
-        .iter()
-        .filter(|c| c.old != c.new)
-        .filter_map(diff)
-        .collect();
+    let shown = diffs(&planned);
     if shown.is_empty() {
-        return written(writeln!(stdout, "already installed"), stderr);
+        return finished(ctx, "already installed", stdout, stderr);
     }
     if !yes {
         let _ = write!(stdout, "{shown}");
@@ -344,7 +356,26 @@ pub(crate) fn install(
         return code;
     }
 
-    written(writeln!(stdout, "{shown}installed"), stderr)
+    finished(ctx, &format!("{shown}installed"), stdout, stderr)
+}
+
+/// Says how the install ended, and while capture is off that too:
+/// installing does not turn it on, which is an act of its own (ADM-02,
+/// OWN-11). An install needs no store, so where whether capture is on does
+/// not read, that is audited and counted, `stderr` says why and the exit
+/// code stays (I6).
+fn finished(ctx: &Context, how: &str, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
+    let capture_on = capture_is_on_in_home(ctx);
+    let mut lines = vec![how];
+    if capture_on == Ok(false) {
+        lines.push(capture_off(ctx));
+    }
+    let code = written(writeln!(stdout, "{}", lines.join("\n")), stderr);
+    if let Err(why) = capture_on {
+        say_capture_unread(ctx, OP, &why, stderr);
+    }
+
+    code
 }
 
 mod uninstall;

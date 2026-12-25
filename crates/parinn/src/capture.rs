@@ -10,6 +10,8 @@
 //!   runs' run seats, whose keys it holds in memory alone (SEC-10), and
 //!   reads the tool-use ids of the lines ingest read, by run, for the
 //!   server to find each tool call's run by (PRV-14).
+//! - While capture is off it does neither, and the server serves no run
+//!   (ADM-02).
 //! - When it stops, it audits each transcript it left short of its end
 //!   under `ingest_remainder_left`, closes its run seats' open segments
 //!   (REC-19) and clears its start marker. A server killed first leaves
@@ -30,7 +32,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::settings::capture_unread;
 use crate::{index_gaps, merge};
+use administration::AdminError;
 use administration::home::Home;
 use allowed_root::{Access, AllowedRoots};
 use audit::entry::{Counter, Kind, Occurrence};
@@ -41,7 +45,10 @@ use ingest::{IngestError, Ingested};
 use key::random::{OsEntropy, draw};
 use redaction::Redactor;
 use serde_json::Value;
-use store::Store;
+use store::{Store, StoreError};
+
+mod state;
+use state::{CaptureState, LastRead};
 
 /// How often live ingest reads its transcripts again.
 pub(crate) const POLL: Duration = Duration::from_millis(100);
@@ -67,12 +74,13 @@ fn left_by_test(path: &Path) -> Option<u64> {
 }
 
 /// What live ingest shares with the server: the runs of each tool-use
-/// id its ingest read, whether it holds a session binding, and whether
-/// it should stop.
+/// id its ingest read, whether it holds a session binding, whether
+/// capture is off, and whether it should stop.
 #[derive(Debug, Default)]
 pub(crate) struct Shared {
     tool_uses: Mutex<BTreeMap<String, BTreeSet<String>>>,
     serving: AtomicBool,
+    off: AtomicBool,
     stop: AtomicBool,
 }
 
@@ -105,7 +113,14 @@ impl Shared {
 pub(crate) struct Finder(pub(crate) Arc<Shared>);
 
 impl mcp::tool_call::Runs for Finder {
+    /// Whether ingest reads the lines that name each call's run: not
+    /// before it holds a session binding, nor while capture is off, when no
+    /// call could find its run (ADM-02).
     fn serving(&self) -> bool {
+        self.holds_session_binding() && !self.0.off.load(Ordering::SeqCst)
+    }
+
+    fn holds_session_binding(&self) -> bool {
         self.0.serving.load(Ordering::SeqCst)
     }
 
@@ -188,6 +203,10 @@ pub(crate) struct Running {
     /// audited once until it is ingested again (REC-07).
     waiting: BTreeSet<PathBuf>,
     marker: Option<StartMarker>,
+    /// Whether capture is on, as the last round read it.
+    state: CaptureState,
+    /// Whether the last round could not take the session bindings.
+    untaken: bool,
     /// When its run seats' open segments last closed, and how often
     /// they close while it appends (REC-19).
     closed: Instant,
@@ -208,11 +227,12 @@ impl Capture {
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
             marker: None,
+            state: CaptureState::default(),
+            untaken: false,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
         };
-        running.bind();
-        running.poll();
+        running.look();
 
         running
     }
@@ -224,10 +244,62 @@ impl Running {
     pub(crate) fn run(mut self) {
         while !self.capture.shared.stopping() {
             std::thread::sleep(POLL);
-            self.bind();
-            self.poll();
+            self.look();
         }
         self.stop();
+    }
+
+    /// One round of live ingest: takes the session bindings held since
+    /// the last and reads what each transcript gained; nothing while
+    /// capture is off (ADM-02). A server below no harness process takes no
+    /// session binding, so it has no run whose capture could be off.
+    fn look(&mut self) {
+        if let Some(harness) = self.capture.harness {
+            let (store, read) = self.read_state();
+            if self.stands_down(read) {
+                return;
+            }
+            if let Some(mut store) = store {
+                self.take_bindings(&mut store, harness);
+            }
+        }
+        self.poll();
+    }
+
+    /// Whether capture is on as the store now says, and that store: a round
+    /// opens it once, for this and for the session bindings it takes, whose
+    /// repository bind keeps to the payload threshold (REC-09).
+    fn read_state(&self) -> (Option<Store>, Result<LastRead, AdminError>) {
+        let threshold = self.capture.inputs.payload.payload_threshold;
+        match Store::open(&self.capture.home.store()) {
+            Ok(store) => {
+                let read = self.state.read(&self.capture.home, &store);
+                (Some(store.with_payload_threshold(threshold)), read)
+            }
+            Err(e) => (None, Err(e.into())),
+        }
+    }
+
+    /// Whether capture is off, by what the round `read`. Where it could not
+    /// read, that is audited, counted and logged (I6), and what was read
+    /// last stands. As capture turns off the server closes its run seats'
+    /// open segments, which it stops appending to (REC-19). It keeps its
+    /// transcripts and its start marker, so it resumes at each ingest
+    /// position once capture is on again, and one that stops before then
+    /// audits what it left (REC-13).
+    fn stands_down(&mut self, read: Result<LastRead, AdminError>) -> bool {
+        if let Some(error) = self.state.keep(read) {
+            self.audit(&capture_unread("mcp"));
+            // After the audit entry, which must not wait on the log.
+            tracing::warn!(%error, "read whether capture is on");
+        }
+        let off = self.state.is_off();
+        let was_off = self.capture.shared.off.swap(off, Ordering::SeqCst);
+        if off && !was_off && !self.seats.runs().is_empty() {
+            self.close_segments();
+        }
+
+        off
     }
 }
 
@@ -253,23 +325,19 @@ impl Running {
         left.unwrap_or_else(|| (self.capture.clock)())
     }
 
-    /// Takes every session binding of its harness process no MCP server
-    /// took, each transcript path resolved within the transcript roots or
-    /// the run's worktree.
-    fn bind(&mut self) {
-        let Some(harness) = self.capture.harness else {
-            return;
+    /// Takes every session binding `store` holds of `harness`, its harness
+    /// process, that no MCP server took, each transcript path resolved
+    /// within the transcript roots or the run's worktree. Where the store
+    /// gives none up, the next round tries again: that is audited, counted
+    /// and logged once until a round takes them (I6), and one that stays
+    /// untaken is counted too (REC-19).
+    fn take_bindings(&mut self, store: &mut Store, harness: u32) {
+        let taken = match store.take_bindings(harness) {
+            Ok(taken) => taken,
+            Err(error) => return self.bindings_not_taken(&error),
         };
-        let threshold = self.capture.inputs.payload.payload_threshold;
-        let Some((mut store, taken)) = Store::open(&self.capture.home.store())
-            .ok()
-            .map(|s| s.with_payload_threshold(threshold))
-            .and_then(|mut s| Some((s.take_bindings(harness).ok()?, s)))
-            .map(|(taken, s)| (s, taken))
-        else {
-            return;
-        };
-        self.bind_repositories(&mut store, &taken);
+        self.untaken = false;
+        self.bind_repositories(store, &taken);
         for held in taken {
             self.capture.shared.serving.store(true, Ordering::SeqCst);
             // The run's worktree, from the cwd of the session binding it
@@ -281,6 +349,22 @@ impl Running {
                 self.sessions.push(Bound { main });
             }
         }
+    }
+
+    /// Audits, once until a round takes them, that the session bindings
+    /// could not be taken: a round comes every 100 ms.
+    fn bindings_not_taken(&mut self, error: &StoreError) {
+        if std::mem::replace(&mut self.untaken, true) {
+            return;
+        }
+        self.audit(&Occurrence::Degraded {
+            kind: Kind::Failed,
+            counter: Counter::LiveIngestFailed,
+            operation: "mcp",
+            detail: "the session bindings could not be taken; the next round tries again",
+        });
+        // After the audit entry, which must not wait on the log.
+        tracing::warn!(%error, "take the session bindings");
     }
 
     /// Binds the identity of the repositories the session bindings just
