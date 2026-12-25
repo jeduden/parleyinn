@@ -11,6 +11,10 @@ use serde_json::{Map, Value, json};
 use crate::AuditError;
 use crate::log;
 
+mod kind;
+
+pub use kind::Kind;
+
 /// The fields of an entry, the hash included; `counter` only on an
 /// entry that feeds one, `act` only on one that notes a principal act or
 /// a purge.
@@ -25,34 +29,6 @@ const FIELDS: [&str; 9] = [
     "prev_hash",
     "time",
 ];
-
-/// How an operation degraded (OPS-01).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Failed,
-    Dropped,
-    Rejected,
-    Redacted,
-    TimedOut,
-    Truncated,
-    Coalesced,
-}
-
-impl Kind {
-    /// Its name in an entry.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Failed => "failed",
-            Self::Dropped => "dropped",
-            Self::Rejected => "rejected",
-            Self::Redacted => "redacted",
-            Self::TimedOut => "timed-out",
-            Self::Truncated => "truncated",
-            Self::Coalesced => "coalesced",
-        }
-    }
-}
 
 /// A named counter (OPS-01).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
