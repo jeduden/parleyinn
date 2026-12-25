@@ -440,6 +440,7 @@ impl Running {
                 &mut self.seats,
                 self.capture.limit,
                 &mut OsEntropy,
+                &|| false,
             );
             if read.is_ok() {
                 self.waiting.remove(&path);

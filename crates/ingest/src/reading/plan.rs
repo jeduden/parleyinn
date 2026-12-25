@@ -41,6 +41,8 @@ pub(super) struct Read<'r> {
     /// The source's path, and where its long lines are spooled.
     pub(super) path: &'r Path,
     pub(super) spools: &'r Path,
+    /// Whether the ingest's deadline has passed (ENG-03).
+    pub(super) passed: &'r dyn Fn() -> bool,
 }
 
 /// What an ingest will append, line by line, with what reading found.

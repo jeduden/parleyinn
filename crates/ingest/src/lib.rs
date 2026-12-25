@@ -124,6 +124,9 @@ pub struct Ingested {
     pub held: bool,
     /// Whether that hold began with this ingest.
     pub hold_started: bool,
+    /// Whether it stopped with lines left to read, its caller's deadline
+    /// past: the next ingest goes on from there.
+    pub cut: bool,
     /// How many lines a hold released into their own run's writer.
     pub released: usize,
     /// How many repeat references it recorded.
@@ -467,7 +470,7 @@ fn ingest_once(
     inputs: &Inputs,
     entropy: &mut dyn Entropy,
 ) -> Result<Ingested, IngestError> {
-    let survey = survey::Survey::of(path, inputs.window(), u64::MAX)?;
+    let survey = survey::Survey::of(path, inputs.window(), u64::MAX, &|| false)?;
     if survey.len == 0 {
         return Err(IngestError::Empty(path.to_path_buf()));
     }
@@ -479,6 +482,7 @@ fn ingest_once(
         inputs,
         &mut reading::Recorder::Cli,
         entropy,
+        &|| false,
     )
 }
 

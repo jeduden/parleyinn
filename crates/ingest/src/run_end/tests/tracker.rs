@@ -153,6 +153,7 @@ impl Held {
             seats,
             None,
             &mut OsEntropy,
+            &|| false,
         );
 
         gained.unwrap().unwrap().writer

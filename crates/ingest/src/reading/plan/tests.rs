@@ -191,6 +191,7 @@ fn a_witnessed_line_repeating_an_event_whose_content_was_erased_is_refused() {
         &mut crate::live::RunSeats::default(),
         None,
         &mut key::random::OsEntropy,
+        &|| false,
     )
     .unwrap()
     .unwrap();

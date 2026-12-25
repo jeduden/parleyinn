@@ -14,6 +14,7 @@ use std::path::Path;
 use record::digest::{Digest, Running};
 use store::source::{Span, Zeroed};
 
+use crate::IngestError;
 use crate::skeleton::Skeleton;
 
 /// The most bytes of a source one window holds: a line longer than this is
@@ -371,13 +372,37 @@ fn complete_end_of(mut reader: impl BufRead, limit: Option<usize>) -> io::Result
 ///
 /// # Errors
 ///
-/// Fails when the file cannot be opened or read.
-pub fn prefix_digest(path: &Path, offset: u64, spans: &[Span]) -> io::Result<Option<Digest>> {
-    Ok(prefix_digests(path, offset, [spans])?.map(|[digest]| digest))
+/// Fails when the file cannot be opened or read, or the deadline has
+/// `passed`, which is looked at before each buffer read.
+pub(crate) fn prefix_digest(
+    path: &Path,
+    offset: u64,
+    spans: &[Span],
+    passed: &dyn Fn() -> bool,
+) -> Result<Option<Digest>, IngestError> {
+    let mut hash = Zeroed::new(spans);
+    let mut cut = false;
+    let read = prefix(path, offset, &mut |bytes| {
+        cut = passed();
+        if !cut {
+            hash.update(bytes);
+        }
+        !cut
+    });
+    let read = read.map_err(|source| IngestError::Read {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    if cut {
+        return Err(IngestError::DeadlinePassed);
+    }
+
+    Ok((read == offset).then(|| hash.digest()))
 }
 
-/// [`prefix_digest`] once per set of `spans`, the transcript read once,
-/// a buffer at a time: how a purge reads it ([`store::source::Transcripts`]).
+/// The consumed-prefix hash [`prefix_digest`] gives, once per set of
+/// `spans`, the transcript read once, a buffer at a time: how a purge
+/// reads it ([`store::source::Transcripts`]).
 ///
 /// # Errors
 ///
@@ -387,16 +412,27 @@ pub fn prefix_digests<const N: usize>(
     offset: u64,
     spans: [&[Span]; N],
 ) -> io::Result<Option<[Digest; N]>> {
-    let mut reader = BufReader::with_capacity(BUFFER_BYTES, regular_file(path)?.take(offset));
     let mut hashes = spans.map(Zeroed::new);
+    let read = prefix(path, offset, &mut |bytes| {
+        for hash in &mut hashes {
+            hash.update(bytes);
+        }
+        true
+    })?;
+
+    Ok((read == offset).then(|| hashes.map(|h| h.digest())))
+}
+
+/// Hands the first `offset` bytes of the transcript at `path` to `take`,
+/// a buffer at a time, until it answers that it wants no more; how many
+/// bytes it read.
+fn prefix(path: &Path, offset: u64, take: &mut dyn FnMut(&[u8]) -> bool) -> io::Result<u64> {
+    let mut reader = BufReader::with_capacity(BUFFER_BYTES, regular_file(path)?.take(offset));
     let mut read = 0u64;
     loop {
         let chunk = reader.fill_buf()?;
-        if chunk.is_empty() {
-            return Ok((read == offset).then(|| hashes.map(|h| h.digest())));
-        }
-        for hash in &mut hashes {
-            hash.update(chunk);
+        if chunk.is_empty() || !take(chunk) {
+            return Ok(read);
         }
         let taken = chunk.len();
         read += taken as u64;

@@ -323,16 +323,19 @@ fn a_transcript_s_prefix_hashes_as_its_bytes_do() {
         length: 2,
     }];
 
-    let got = prefix_digest(&path, 4, &spans).unwrap();
+    let got = prefix_digest(&path, 4, &spans, &|| false).unwrap();
 
     assert_eq!(got, store::source::prefix_digest(b"abcdef", 4, &spans));
-    assert_eq!(prefix_digest(&path, 7, &[]).unwrap(), None);
+    assert_eq!(prefix_digest(&path, 7, &[], &|| false).unwrap(), None);
     let both = prefix_digests(&path, 4, [&[], &spans]).unwrap().unwrap();
     assert_eq!(
         both,
-        [prefix_digest(&path, 4, &[]).unwrap().unwrap(), got.unwrap()]
+        [
+            prefix_digest(&path, 4, &[], &|| false).unwrap().unwrap(),
+            got.unwrap()
+        ]
     );
-    assert!(prefix_digest(&dir.path().join("none"), 0, &[]).is_err());
+    assert!(prefix_digest(&dir.path().join("none"), 0, &[], &|| false).is_err());
 }
 
 /// A source that grows after a read found its end: each chunk is one

@@ -9,6 +9,8 @@ use testkit::TempDir;
 
 use super::*;
 
+mod cut;
+
 const SESSION: &str = "5e55a0de-0000-4000-8000-00000000000a";
 
 fn home(dir: &TempDir) -> Home {
@@ -47,6 +49,7 @@ fn ingest(
         seats,
         limit,
         &mut OsEntropy,
+        &|| false,
     )
     .unwrap()
 }
@@ -295,6 +298,7 @@ fn a_link_swapped_in_for_a_transcript_is_refused() {
         &mut seats,
         None,
         &mut OsEntropy,
+        &|| false,
     )
     .unwrap_err();
 
@@ -316,6 +320,7 @@ fn a_transcript_that_is_not_utf8_records_nothing() {
         &mut RunSeats::default(),
         None,
         &mut OsEntropy,
+        &|| false,
     )
     .unwrap_err();
 
@@ -349,7 +354,17 @@ fn held_for(served: &[&Path], now_ms: u64) -> Inputs {
 }
 
 fn live(home: &Home, path: &Path, inputs: &Inputs, seats: &mut RunSeats) -> Option<Ingested> {
-    ingest_live(home, path, &redactor(), inputs, seats, None, &mut OsEntropy).unwrap()
+    ingest_live(
+        home,
+        path,
+        &redactor(),
+        inputs,
+        seats,
+        None,
+        &mut OsEntropy,
+        &|| false,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -555,6 +570,7 @@ fn a_rewritten_transcript_with_a_purged_line_that_kept_no_uuid_waits_for_parinn_
             &mut seats,
             None,
             &mut OsEntropy,
+            &|| false,
         )
     };
     let waits = read().unwrap_err();
@@ -611,7 +627,7 @@ fn a_rewritten_transcript_whose_purged_lines_keep_their_uuid_is_ingested_live() 
 fn a_source_gone_before_its_prefix_is_hashed_fails_as_a_read() {
     let dir = TempDir::new().unwrap();
 
-    let err = gained(&home(&dir), &dir.path().join("gone.jsonl"), 0).unwrap_err();
+    let err = gained(&home(&dir), &dir.path().join("gone.jsonl"), 0, &|| false).unwrap_err();
 
     assert!(matches!(err, IngestError::Read { .. }), "{err}");
 }
@@ -643,6 +659,7 @@ fn a_transcript_that_disappears_while_it_is_read_is_not_one_not_written_yet() {
             &mut RunSeats::default(),
             None,
             entropy,
+            &|| false,
         )
         .unwrap_err()
     };
