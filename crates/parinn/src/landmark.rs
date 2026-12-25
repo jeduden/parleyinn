@@ -43,10 +43,11 @@ pub(crate) fn landmark(
 }
 
 /// How long a listing may take (ENG-03): long enough for a store of the
-/// ten million events NFR-05 asks for, as a million take some 20 s, read
-/// twice for the spans, and some 26 s where a quarantine is counted. A
-/// principal runs it by hand and can stop it sooner.
-const LIST_WITHIN: Duration = Duration::from_secs(300);
+/// ten million events NFR-05 asks for, on a slower machine too. As
+/// extrapolated from smaller stores, those take about 200 s in all, or
+/// about 260 s in all where a quarantine is counted. A principal runs it
+/// by hand and can stop it sooner.
+const LIST_WITHIN: Duration = Duration::from_secs(600);
 
 /// Lists the spans, or fails and prints none once the deadline has
 /// `passed`.
