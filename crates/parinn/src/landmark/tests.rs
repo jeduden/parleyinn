@@ -508,8 +508,13 @@ fn a_timed_out_listing_the_audit_log_takes_no_entry_of_says_so() {
 
 #[test]
 fn a_long_span_s_quarantined_events_are_counted_only_until_the_deadline() {
-    let (process, _) = ingested(TYPED);
+    let (process, device) = ingested(TYPED);
+    let writer = run_writer(&process, &device);
+    let range = format!("{writer}:1-1");
+    let (code, _, err) = process.invoke(&["quarantine", "add", "--range", &range], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
     let long = Span {
+        writer: WriterId::parse(&writer).unwrap(),
         to: Seq::new(600).unwrap(),
         ..span(true)
     };
@@ -528,6 +533,6 @@ fn a_long_span_s_quarantined_events_are_counted_only_until_the_deadline() {
             );
         }
         let held = quarantined(&long, &quarantine, &passing_after(3));
-        assert_eq!(held.unwrap(), 0);
+        assert_eq!(held.unwrap(), 1);
     });
 }
