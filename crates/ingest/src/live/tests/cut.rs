@@ -102,6 +102,10 @@ fn held(home: &Home) -> BTreeMap<String, Vec<(Value, Value, Value)>> {
 /// two of its later lines.
 fn waiting(dir: &TempDir, before: Option<&str>) -> (Home, PathBuf, RunSeats) {
     let home = home(dir);
+    // What a fork's lines repeat, which only a fork's ingest reads.
+    let sibling = |name: &str, lines: String| std::fs::write(dir.path().join(name), lines);
+    sibling("other.jsonl", [wide(3, None), wide(4, None)].concat()).unwrap();
+    sibling("parent.jsonl", wide(5, None)).unwrap();
     let mut seats = RunSeats::default();
     if let Some(before) = before {
         let path = main_transcript(dir, before);
@@ -117,13 +121,31 @@ fn waiting(dir: &TempDir, before: Option<&str>) -> (Home, PathBuf, RunSeats) {
 
 #[test]
 fn a_transcript_cut_short_anywhere_is_read_on_with_no_line_lost_or_doubled() {
-    let inputs = Inputs::default();
+    read_on_after_every_cut(4, |_| Inputs::default());
+}
+
+#[test]
+fn a_fork_cut_short_anywhere_in_it_or_its_siblings_is_read_on_with_each_line_once() {
+    // Lines 3 and 4 repeat a transcript no server serves; line 5 is held.
+    let fork = |dir: &TempDir| held_for(&[&dir.path().join("parent.jsonl")], 1_000);
+
+    let whole = read_on_after_every_cut(9, fork);
+
+    assert!(whole.held && whole.hold_started);
+    assert_eq!(whole.witnessed_repeats, 2);
+}
+
+/// Cuts a read of the transcript at each of its looks at the deadline, at
+/// least `cuts` of them once it records, and has another go on from there:
+/// both record and count what one read does, which is given back.
+fn read_on_after_every_cut(cuts: usize, inputs: impl Fn(&TempDir) -> Inputs) -> Ingested {
+    let mut last = None;
     // Rewritten from its third line on, so the read skips two lines.
     let rewritten = [wide(1, None), wide(2, None), wide(9, None)].concat();
     for before in [None, Some(rewritten.as_str())] {
         let dir = TempDir::new().unwrap();
         let (home, path, mut seats) = waiting(&dir, before);
-        let whole = read(&home, &path, &mut seats, &inputs, &|| false);
+        let whole = read(&home, &path, &mut seats, &inputs(&dir), &|| false);
         let whole = whole.unwrap().unwrap();
         let want = held(&home);
         assert!(!whole.cut && whole.new_generation == before.is_some());
@@ -132,11 +154,12 @@ fn a_transcript_cut_short_anywhere_is_read_on_with_no_line_lost_or_doubled() {
         for checks in 0..100 {
             let dir = TempDir::new().unwrap();
             let (home, path, mut seats) = waiting(&dir, before);
-            let mut landed = (0, 0, 0);
+            let inputs = inputs(&dir);
+            let mut landed = [0; 5];
             let mut count = |i: &Ingested| {
-                landed.0 += i.events;
-                landed.1 += i.redactions.len();
-                landed.2 += i.observations;
+                for (sum, n) in landed.iter_mut().zip(counts(i)) {
+                    *sum += n;
+                }
             };
             match read(&home, &path, &mut seats, &inputs, &passing_after(checks)) {
                 Ok(done) => {
@@ -159,17 +182,65 @@ fn a_transcript_cut_short_anywhere_is_read_on_with_no_line_lost_or_doubled() {
             count(&rest);
             assert_eq!(held(&home), want, "{checks}");
             assert_eq!(rest.generation, whole.generation, "{checks}");
-            assert_eq!(
-                landed,
-                (whole.events, whole.redactions.len(), whole.observations),
-                "{checks}: each counted once"
-            );
+            assert_eq!(landed, counts(&whole), "{checks}: each counted once");
         }
         // It fails while it surveys and seeks where to go on, and is cut
-        // after each window but the last.
-        assert!(cut >= 4 && failed >= 5, "{before:?}: {cut} {failed}");
+        // after each window but the last, and in a fork's siblings.
+        assert!(cut >= cuts && failed >= 5, "{before:?}: {cut} {failed}");
         assert!(cut + failed < 100, "every read was cut");
+        last = Some(whole);
     }
+
+    last.unwrap()
+}
+
+/// What `ingested` counts: events, redactions, observations, repeats and
+/// holds begun.
+fn counts(ingested: &Ingested) -> [usize; 5] {
+    [
+        ingested.events,
+        ingested.redactions.len(),
+        ingested.observations,
+        ingested.witnessed_repeats,
+        usize::from(ingested.hold_started),
+    ]
+}
+
+#[test]
+fn a_read_cut_in_a_fork_s_siblings_lands_the_lines_before_the_one_that_asked() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let line = |uuid: &str| format!("{}\n", json!({"type": "mode", "uuid": uuid}));
+    std::fs::write(dir.path().join("parent.jsonl"), line("u1") + &line("u2")).unwrap();
+    std::fs::create_dir(dir.path().join("unreadable.jsonl")).unwrap();
+    let first = "{\"type\":\"mode\"}\n";
+    // One window, so only the siblings can cut the read of it.
+    let path = main_transcript(&dir, &format!("{first}{}{}", line("u3"), line("u1")));
+    let inputs = held_for(&[&dir.path().join("parent.jsonl")], 1_000);
+    let mut seats = RunSeats::default();
+    let (mut events, mut cuts) = (0, 0);
+
+    for checks in 0..100 {
+        let read = read(&home, &path, &mut seats, &inputs, &passing_after(checks));
+        let Ok(read) = read else { continue };
+        let read = read.unwrap();
+        events += read.events;
+        let store = Store::open(&home.store()).unwrap();
+        let source = store.source(&path.to_string_lossy()).unwrap().unwrap();
+        if !read.cut {
+            assert_eq!((events, read.held), (2, true));
+            assert_eq!(read.unread_sources.len(), 1);
+            assert_eq!(source.held_since, Some(1_000));
+            assert!(cuts > 4, "{cuts}");
+            return;
+        }
+        cuts += 1;
+        assert_eq!((events, read.held), (1, false), "{checks}");
+        assert_eq!(read.unread_sources, [], "{checks}");
+        assert_eq!(source.held_since, None, "{checks}");
+        assert_eq!(source.position.offset, first.len() as u64, "{checks}");
+    }
+    panic!("every read was cut");
 }
 
 #[test]
@@ -191,11 +262,11 @@ fn a_hold_a_cut_read_released_lines_of_goes_on_until_a_read_ends() {
     let (first, since) = read_at(1_000, &|| false);
     assert_eq!((first.events, first.held, since), (1, true, Some(1_000)));
 
-    // The next look comes after the window with the line read before, the
-    // one after it after the first window with a new line.
+    // The next look comes after the window with the line read before, three
+    // in the parent the next line asks for, then one after that line.
     let (again, since) = read_at(31_000, &passing_after(SOUGHT));
     assert_eq!((again.events, again.cut, since), (0, true, Some(1_000)));
-    let (released, since) = read_at(31_000, &passing_after(SOUGHT + 1));
+    let (released, since) = read_at(31_000, &passing_after(SOUGHT + 4));
     assert_eq!(
         (released.events, released.cut, since),
         (1, true, Some(1_000)),

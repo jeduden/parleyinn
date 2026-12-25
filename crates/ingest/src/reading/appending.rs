@@ -61,7 +61,7 @@ pub(super) struct Appending<'s> {
     chosen: BTreeSet<(WriterId, WriterId)>,
     /// Whether every window was appended.
     whole: bool,
-    /// Whether the deadline passed with windows left.
+    /// Whether the deadline passed with lines left.
     pub(super) cut: bool,
 }
 
@@ -89,9 +89,10 @@ impl<'s> Appending<'s> {
         }
     }
 
-    /// Plans and appends each window of `survey` until a line is held or,
-    /// after a window, the deadline has passed; then closes the segments
-    /// left open and moves the position to where reading stopped.
+    /// Plans and appends each window of `survey` until a line is held or
+    /// the deadline has passed, after a window or as it was planned; then
+    /// closes the segments left open and moves the position to where
+    /// reading stopped.
     pub(super) fn all(
         &mut self,
         store: &mut Store,
@@ -110,7 +111,7 @@ impl<'s> Appending<'s> {
             for line in &lines[..consumed] {
                 planning.classifier.line(line.text);
             }
-            planning.planner.plan(
+            self.cut = planning.planner.plan(
                 store,
                 planning.runs,
                 planning.classifier,
@@ -131,8 +132,8 @@ impl<'s> Appending<'s> {
             if planning.plan.hold {
                 break;
             }
-            if chunk.end() < survey.len && (read.passed)() {
-                self.cut = true;
+            self.cut = self.cut || (chunk.end() < survey.len && (read.passed)());
+            if self.cut {
                 break;
             }
         }
