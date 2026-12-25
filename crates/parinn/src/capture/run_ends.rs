@@ -35,6 +35,10 @@ pub(super) const LOOK_WITHIN: Duration = Duration::from_secs(1);
 /// still fit in the time `parinn mcp` waits for it.
 pub(super) const STOP_WITHIN: Duration = Duration::from_secs(3);
 
+// A poll's look and the stop after it end before the MCP server exits.
+const _: () =
+    assert!(LOOK_WITHIN.as_nanos() + STOP_WITHIN.as_nanos() < crate::CAPTURE_STOP.as_nanos());
+
 /// Starts a deadline that long from now: whether it has passed.
 pub(super) type Deadlines = Box<dyn Fn(Duration) -> Box<dyn Fn() -> bool> + Send>;
 

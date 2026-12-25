@@ -3,7 +3,7 @@
 use administration::node::Node;
 use administration::origin::DeviceKeys;
 
-use super::super::run_ends::{AT_STOP, LOOK_WITHIN, RunEnds, STOP_WITHIN, TRIED_AGAIN};
+use super::super::run_ends::{AT_STOP, RunEnds, TRIED_AGAIN};
 use super::*;
 use crate::tests::{Process, log_with, logged_lines};
 
@@ -640,7 +640,8 @@ fn a_server_stopping_past_its_deadline_records_no_run_end_and_audits_that_once()
 
 #[test]
 fn a_server_whose_deadline_passes_as_it_stops_records_each_run_end_or_audits_once() {
-    for checks in 0.. {
+    let mut failed = 0;
+    for checks in 0..64 {
         let f = Fixture::new();
         bound_report(&f);
         let mut running = f.running(Some(HARNESS), None);
@@ -649,15 +650,17 @@ fn a_server_whose_deadline_passes_as_it_stops_records_each_run_end_or_audits_onc
         running.stop();
 
         assert!(f.markers().is_empty(), "cleared as it stopped");
-        if failures(&f) == 0 {
+        failed = failures(&f);
+        if failed == 0 {
             // Two passes over two transcripts asked it, then the looks.
             assert!(checks > 4, "{checks}");
             assert_eq!(held(&f).ends.len(), 1);
-            break;
+            return;
         }
-        assert_eq!(failures(&f), 1, "after {checks}");
+        assert_eq!(failed, 1, "after {checks}");
         assert_eq!(held(&f).ends, [], "after {checks}");
     }
+    panic!("64 checks were too few to record the run end: {failed} failures");
 }
 
 #[test]
@@ -692,6 +695,9 @@ fn a_poll_whose_look_runs_out_of_time_is_audited_and_a_later_one_goes_on() {
 }
 
 #[test]
-fn a_poll_s_look_and_the_stop_after_it_end_before_the_mcp_server_exits() {
-    assert!(LOOK_WITHIN + STOP_WITHIN < crate::CAPTURE_STOP);
+fn a_deadline_passes_once_its_time_is_over_and_not_before() {
+    let deadline = RunEnds::default().deadline;
+
+    assert!(!deadline(std::time::Duration::from_secs(60 * 60))());
+    assert!(deadline(std::time::Duration::ZERO)());
 }
