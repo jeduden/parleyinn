@@ -9,7 +9,7 @@ summary: >-
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                                                                                                                                                                                 |
 | **Document**                | Software Requirements Specification (SRS)                                                                                                                                                                                                                                         |
-| **Version**                 | 4.1-draft                                                                                                                                                                                                                                                                         |
+| **Version**                 | 4.2-draft                                                                                                                                                                                                                                                                         |
 | **Status**                  | Draft; §1.3 approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md), [ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md) and [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md) (ENG-29) |
 | **Date**                    | 2026-12-26                                                                                                                                                                                                                                                                        |
 | **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                                                                                                                                                                            |
@@ -463,7 +463,8 @@ summary: >-
 - **4.0-draft**, 2026-12-25: I1, I3 to I10
   ([ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md),
   [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md))
-- **4.1-draft**, 2026-12-26: OPS-01: counted audit entries
+- **4.1-draft**, 2026-12-26: ADR-2612261500
+- **4.2-draft**, 2026-12-26: OPS-01: counted audit entries
 
 ## How to read this document
 
@@ -509,7 +510,7 @@ row: "- [{title}]({filename}) — {summary}"
 - [5. Functional requirements: room collaboration](05b-room-collaboration-requirements.md) — Room acts, roles, pins and linked issues (LANE). Part of §5.11.
 - [5. Functional requirements: room view](05b-room-view-requirements.md) — Normative functional requirements for the room view (VIEW): what a person reads on every surface, the outcome window included. Part of §5.
 - [5. Functional requirements: principal acts](05c-principal-and-peer-requirements.md) — Normative functional requirements for principal acts (OWN): answers to held requests, run controls, endorsement, the principal-act classes and the sandbox state they rest on. Part of §5; the peer network continues in 05d.
-- [5. Functional requirements: peer network](05d-peer-requirements.md) — Normative functional requirements for the peer network (PEER): enrollment, sync, ephemeral nodes, blind peers and what peers exchange. Part of §5.
+- [5. Functional requirements: peer network](05d-peer-requirements.md) — Normative requirements for the peer network (PEER): enrollment, sync, ephemeral nodes and blind peers. Part of §5.
 - [5. Functional requirements: provenance and trust](05e-provenance-requirements.md) — Normative functional requirements for provenance and trust (PRV): provenance classes, the trusted sources, deployment mode, writers, and the keys and certificates that tie seats to principals. Part of §5.
 - [5. Functional requirements: pins, recall and restore](05f-pins-recall-and-restore-requirements.md) — Normative functional requirements for pins, recall, landmarks, restore and the kernel (PIN, RCL, LMK, INJ, CMP). Part of §5.
 - [6. Security](06-security.md) — The normative security requirements SEC-01..33, SEC-28 in 06b. The threat model is in 06a, and the boundary register in 06b.

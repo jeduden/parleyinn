@@ -38,3 +38,5 @@ summary: >-
     Poisoning.
 17. latent-spaces/sottochat at commit `dae5739`: its Claude Code transcript
     parser and transcript discovery (`src/jsonl.ts`, `src/claude-discovery.ts`).
+18. Clarke, *Freenet: A Peer-to-Peer Platform for Real-Time Decentralized
+    Applications*, github.com/freenet/paper-1 at commit `4974017`, 2026.

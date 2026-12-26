@@ -399,6 +399,9 @@ concurrent ones by the lower commitment (open: OQ-46).
 An act that supersedes something a concurrent winning act removed MUST be void;
 only a later explicit act brings it back.
 Every resolved conflict MUST be recorded and shown with both acts.
+Property-based tests over generated room histories MUST prove that every node
+holding the same acts derives the same room state, whether it recorded an act
+itself or received its sealed range, in any order, again or in parts.
 
 ### LANE-32
 
