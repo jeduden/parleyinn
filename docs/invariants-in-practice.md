@@ -79,8 +79,8 @@ last line says what it binds them to.
 - **Agent:** Stops getting wrong or poisoned content back in recall once its
   node has quarantined it.
 - **Its principal:** Keeps bad content away from agents at once on their own
-  node, except a pin or a landmark already in a restore block, which only a
-  widening quarantine takes out. Purges for good what must not be kept at all.
+  node, except a pin or a landmark in a restore block, which only a widening
+  quarantine takes out. Purges for good what must not be kept at all.
 - **Another principal and their agents:** Gets a quarantine or a purge only as a
   quarantine request or an erasure request, and decides whether to apply it on
   their node.
@@ -128,8 +128,8 @@ last line says what it binds them to.
 
 - **Agent:** Keeps working when ParleyInn breaks, except where going on would
   break I2, I4 or I8.
-- **Its principal:** Can try ParleyInn on real work: a fault costs history
-  features and at most the delay its defined budgets allow, with the same
+- **Its principal:** Can try ParleyInn on real work: a fault costs the features
+  it breaks and at most the delay its defined budgets allow, with the same
   exception.
 - **Whoever audits a node or sets its managed policy:** Checks ParleyInn's cost
   to each agent against defined budgets.

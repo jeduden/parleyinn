@@ -197,11 +197,11 @@ intact for forensics. Anything in the record, and anything derived from it, can
 be quarantined. On the node that records it, a quarantine takes effect
 immediately, on every path that carries content to an agent or exports it as
 trusted. The one exception is the restore block: a quarantine takes a pin or a
-landmark out of it only when it is a widening principal act. Purge erases
-content for good from the node's store, and names every backup that still holds
-it. What was erased and why stays on record, never the content itself. No node
-can quarantine or purge content on another node. It can only ask, and the other
-node's principal decides.
+landmark out of it only when it is a widening principal act. A completed purge
+erases content for good from the node's store, and names every backup that still
+holds it. What was erased and why stays on record, never the content itself. No
+node can quarantine or purge content on another node. It can only ask, and the
+other node's principal decides.
 
 ### I6
 

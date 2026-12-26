@@ -24,7 +24,7 @@ ADM-02 cannot both hold.
 **I6.** I6 asks that every failed or redacted operation is counted,
 logged and visible. It does not say whether a thousand redactions by one
 rule need a thousand audit entries. Pins omitted over the pin budget
-already share one entry that gives their number. Redactions get one entry
+already are named by id and count, audited. Redactions get one entry
 each, and a large transcript can hold very many.
 
 ## Decision

@@ -82,5 +82,9 @@ what each one gives its audiences and binds code to. It is not normative.
   and `i4.items`. One include of `i4` fails the check.
 - The other invariants stay one paragraph. An include of a two-paragraph section
   takes only the first, with no error.
+- Settings that shape a derived artifact, such as the search index's tokenizer
+  and indexing cap (REC-11, §8.3), are not in a writer log today. I10 already
+  ruled that out before this change; the requirements must follow in one of
+  their own.
 - OPS-01's change to counted entries, which ADR-2612251038 names, also records
   the two times.
