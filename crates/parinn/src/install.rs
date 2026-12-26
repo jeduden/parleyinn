@@ -14,6 +14,7 @@ use hook::Hook;
 use serde_json::{Map, Value, json};
 
 use crate::act::capture_off;
+use crate::pin::also_unaudited;
 use crate::settings::{capture_is_on_in_home, say_capture_unread};
 use crate::{Context, EXIT_FAILURE, EXIT_USAGE, written};
 
@@ -285,18 +286,10 @@ pub(super) fn refused(
         operation,
         detail,
     };
-    let also = unaudited(ctx, &occurrence);
+    let also = also_unaudited(ctx.audit(&occurrence));
     let _ = writeln!(stderr, "parinn {operation}: refused: {shown}{also}");
 
     EXIT_FAILURE
-}
-
-/// Audits `occurrence`, and gives what to add to the line that says it:
-/// nothing, or why the audit log did not take it (I6).
-fn unaudited(ctx: &Context, occurrence: &Occurrence) -> String {
-    ctx.audit(occurrence)
-        .err()
-        .map_or_else(String::new, |e| format!("; audit it: {e}"))
 }
 
 /// The two flags, or the usage failure.

@@ -269,14 +269,19 @@ fn a_device_seat_that_cannot_be_looked_up_leaves_what_was_read_last() {
     ];
     for (what, broken) in breaks {
         let (_dir, home, store, _node) = started();
+        let mut known = CaptureState::default();
+        assert!(!off_in(&mut known, &home, &store), "{what}");
+        // The seat that joined makes the next round look for the node again.
+        known.last.as_mut().unwrap().seats = None;
         broken(&home);
-        let mut state = CaptureState::default();
 
-        let read = state.read(&home, &store);
+        for (mut state, off) in [(CaptureState::default(), true), (known, false)] {
+            let read = state.read(&home, &store);
 
-        assert!(read.is_err(), "{what}: {read:?}");
-        assert!(state.keep(read).is_some(), "{what}");
-        assert!(state.is_off(), "{what}: never read");
+            assert!(read.is_err(), "{what}: {read:?}");
+            assert!(state.keep(read).is_some(), "{what}");
+            assert_eq!(state.is_off(), off, "{what}");
+        }
     }
 }
 

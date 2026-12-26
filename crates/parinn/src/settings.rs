@@ -23,6 +23,7 @@ use store::Store;
 
 use crate::Context;
 use crate::event::inline;
+use crate::pin::also_unaudited;
 
 /// The settings layers as read, and resolved.
 #[derive(Debug)]
@@ -141,10 +142,7 @@ pub(crate) fn say_capture_unread(
     why: &str,
     stderr: &mut dyn Write,
 ) {
-    let also = ctx
-        .audit(&capture_unread(operation))
-        .err()
-        .map_or_else(String::new, |e| format!("; audit it: {e}"));
+    let also = also_unaudited(ctx.audit(&capture_unread(operation)));
     let why = inline(why);
     let _ = writeln!(
         stderr,

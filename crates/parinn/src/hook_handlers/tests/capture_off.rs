@@ -130,16 +130,18 @@ fn a_hook_handler_that_cannot_read_whether_capture_is_on_holds_nothing_and_count
                 session_start(p, "s1", "compact")
             });
 
-            assert_eq!(ran, (EXIT_OK, String::new(), String::new()));
-            assert_eq!(held(&p).len(), 0, "{uninstall:?}, {unreadable}");
+            let case = format!("{uninstall:?}, {unreadable}");
+            assert_eq!(ran, (EXIT_OK, String::new(), String::new()), "{case}");
+            assert_eq!(held(&p).len(), 0, "{case}");
             let audited = entries(&p).split_off(before);
             let counters: Vec<_> = audited.iter().filter_map(|(c, _)| c.as_deref()).collect();
             assert_eq!(
                 counters,
                 ["capture_unread", "restore_failed"],
-                "{audited:?}"
+                "{case}: {audited:?}"
             );
-            assert_eq!(audited[0].1, "whether capture is on could not be read");
+            let detail = audited[0].1.as_str();
+            assert_eq!(detail, "whether capture is on could not be read", "{case}");
         }
     }
 }

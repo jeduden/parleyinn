@@ -362,15 +362,21 @@ fn whether_capture_is_on_is_an_error_where_a_device_seat_s_acts_do_not_read() {
 /// that it does not read, each under its own operation.
 #[test]
 fn a_failure_to_read_whether_capture_is_on_is_counted_under_its_operation() {
-    assert_eq!(
-        capture_unread("install"),
-        Occurrence::Degraded {
-            kind: Kind::Failed,
-            counter: Counter::CaptureUnread,
-            operation: "install",
-            detail: "whether capture is on could not be read",
-        }
-    );
+    for operation in ["install", "mcp"] {
+        let entry = capture_unread(operation);
+        assert!(
+            matches!(
+                entry,
+                Occurrence::Degraded {
+                    kind: Kind::Failed,
+                    counter: Counter::CaptureUnread,
+                    operation: under,
+                    ..
+                } if under == operation
+            ),
+            "{entry:?}"
+        );
+    }
 }
 
 /// Before there is a store, or a schema in it, no act turned capture off.
