@@ -8,6 +8,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
+use record::id::Address;
+use record::recall_result::Pieces;
 use redaction::stream::{Chunking, StreamError};
 use redaction::{Redacted, Redactor};
 use store::search_index::DEFAULT_CAP;
@@ -21,6 +23,9 @@ use crate::stable::Stable;
 /// indexing cap, and a character past it, so the index cuts it where it
 /// would cut the whole.
 const HEAD: usize = DEFAULT_CAP + 4;
+
+/// How many bytes of the spool one read asks for.
+const READ: usize = 64 << 10;
 
 /// A long line's redacted text.
 pub(crate) struct LongText {
@@ -91,6 +96,35 @@ impl LongText {
             .and_then(|_| Skeleton::read(&mut self.spool))
             .map(|s| comparable(&s))
             .map_err(IngestError::Spool)
+    }
+
+    /// Whether an envelope in it names an event that `erased` says a
+    /// purge erased, so that it may hold a copy (SEC-31).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the spool cannot be read or `erased` does.
+    pub(crate) fn names_any(
+        &mut self,
+        erased: &dyn Fn(Address) -> Result<bool, IngestError>,
+    ) -> Result<bool, IngestError> {
+        let (mut pieces, mut buffer) = (Pieces::default(), vec![0; READ]);
+        let mut named = false;
+        self.spool
+            .seek(SeekFrom::Start(0))
+            .map_err(IngestError::Spool)?;
+        loop {
+            let n = self.spool.read(&mut buffer).map_err(IngestError::Spool)?;
+            if n == 0 {
+                return Ok(false);
+            }
+            for address in pieces.take(&buffer[..n]) {
+                named = named || erased(address)?;
+            }
+            if named && pieces.enveloped() {
+                return Ok(true);
+            }
+        }
     }
 
     /// The spool, to append from.

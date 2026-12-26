@@ -4,10 +4,12 @@ use std::path::PathBuf;
 use key::certificate::SeatCertificate;
 use key::random::OsEntropy;
 use record::event::EventKind;
+use record::id::{Address, Seq};
 use serde_json::{Value, json};
 use testkit::TempDir;
 
 use super::*;
+use crate::tests::recall_results::{RECALL, called, envelope};
 
 const SESSION: &str = "5e55a0de-0000-4000-8000-00000000000a";
 
@@ -457,6 +459,33 @@ fn a_witnessed_line_whose_uuid_names_a_purged_event_is_refused() {
     assert_eq!(ingested.witnessed_repeats, 0);
 }
 
+/// SEC-31: the live ingest records no copy of a purged event either, and
+/// names the address of a line that only may hold one.
+#[test]
+fn a_recall_result_that_names_a_purged_event_is_refused_and_a_possible_copy_reported() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let parent = dir.path().join("parent.jsonl");
+    std::fs::write(&parent, line(1)).unwrap();
+    let owner = crate::ingest_path(&home, &parent, &redactor(), &mut OsEntropy).unwrap();
+    purge_event(&home, owner.writer, 1);
+    let named = envelope(&owner, &[1]);
+    let lines = [
+        called(RECALL, 1, &named),
+        called("mcp__other__event_get", 2, &named),
+    ];
+    let path = main_transcript(&dir, &lines.concat());
+
+    let ingested = ingest(&home, &path, &mut RunSeats::default(), None).unwrap();
+
+    assert_eq!((ingested.recall_results_refused, ingested.events), (1, 3));
+    let third = Address::new(ingested.writer, Seq::new(3).unwrap());
+    assert_eq!(ingested.possible_copies, [third]);
+    let kept = contents(&home, ingested.writer);
+    assert_eq!(kept.len(), 3);
+    assert!(kept[2].to_string().contains("parinn_envelope"), "{kept:?}");
+}
+
 #[test]
 fn a_purged_line_of_a_served_transcript_does_not_read_as_a_rewrite() {
     let dir = TempDir::new().unwrap();
@@ -616,13 +645,16 @@ fn a_source_gone_before_its_prefix_is_hashed_fails_as_a_read() {
     assert!(matches!(err, IngestError::Read { .. }), "{err}");
 }
 
-/// Random bytes, the transcript at the path deleted before the first are
-/// drawn: once the ingest surveyed it.
-struct Deletes(PathBuf);
+/// Random bytes, the transcript at the path deleted before those of the
+/// given draw, the first being 1: once the ingest surveyed it.
+struct Deletes(PathBuf, usize);
 
 impl Entropy for Deletes {
     fn fill<'b>(&mut self, buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
-        let _ = std::fs::remove_file(&self.0);
+        self.1 = self.1.saturating_sub(1);
+        if self.1 == 0 {
+            let _ = std::fs::remove_file(&self.0);
+        }
         OsEntropy.fill(buf)
     }
 }
@@ -647,7 +679,7 @@ fn a_transcript_that_disappears_while_it_is_read_is_not_one_not_written_yet() {
         .unwrap_err()
     };
 
-    let gone = read(&mut Deletes(path.clone()));
+    let gone = read(&mut Deletes(path.clone(), 1));
     let absent = read(&mut OsEntropy);
 
     let said = format!(
@@ -658,4 +690,36 @@ fn a_transcript_that_disappears_while_it_is_read_is_not_one_not_written_yet() {
     assert!(std::error::Error::source(&gone).is_some());
     assert!(!gone.position_moved(), "read again on its own");
     assert!(matches!(absent, IngestError::Read { .. }), "{absent}");
+}
+
+/// The same once a window of it is recorded: what that recorded is
+/// reported, and what stopped it is no transcript not written yet.
+#[test]
+fn a_transcript_that_disappears_between_two_windows_is_said_as_gone_too() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    // A line longer than a window is read from the file on its own.
+    let lines: String = (1..=20).map(line).collect();
+    let long = format!("{{\"long\":\"{}\"}}\n", "x".repeat(1000));
+    let path = main_transcript(&dir, &(lines + &long));
+    let inputs = Inputs {
+        window_bytes: Some(200),
+        ..Inputs::default()
+    };
+
+    let read = ingest_live(
+        &home,
+        &path,
+        &redactor(),
+        &inputs,
+        &mut RunSeats::default(),
+        None,
+        &mut Deletes(path.clone(), 16),
+    );
+
+    let Err(IngestError::Partial { report, source, .. }) = read else {
+        panic!("{read:?}");
+    };
+    assert!((1..=20).contains(&report.events), "{report:?}");
+    assert!(matches!(*source, IngestError::Gone { .. }), "{source}");
 }

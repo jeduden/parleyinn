@@ -24,7 +24,9 @@
 //! A scope holding a writer with a pending ingest marker is refused,
 //! until `parinn ingest` brings its run in.
 
+mod copies;
 pub mod kept;
+pub(crate) mod prompts;
 pub mod tombstone_writers;
 
 use std::collections::BTreeSet;
@@ -35,10 +37,13 @@ use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{Erase, NewEvent, Owing, RangeEvent, Reinstate, Store, StoredSeat};
+use store::{
+    Beside, Erase, NewEvent, Owing, PromptCommitmentName, RangeEvent, Reinstate, Store, StoredSeat,
+};
 
 use crate::AdminError;
 use crate::node::Node;
+use crate::purge::copies::{Copies, EnvelopeLines};
 use crate::purge::kept::KeptAct;
 use crate::quarantine::{Invalid, Selector, utc_seconds};
 
@@ -196,7 +201,8 @@ pub enum Refusal {
     /// The event at `address` is of a kind the key set or room state
     /// derives from, or one that holds no content (ADM-07).
     Kept { address: Address, kind: EventKind },
-    /// The scope holds no event that still has content to erase.
+    /// The scope holds no event that still has content to erase, and no
+    /// prompt commitment that still has its key.
     NothingSelected,
     /// The writer's run still has lines past its ingest marker or hook
     /// observations held at it (ADM-07, REC-19).
@@ -209,7 +215,7 @@ impl Refusal {
     pub fn detail(&self) -> &'static str {
         match self {
             Self::NothingHeld => "refused: the range holds no event",
-            Self::NothingSelected => "refused: the scope holds no event to purge",
+            Self::NothingSelected => "refused: the scope holds nothing to purge",
             Self::Kept { .. } => "refused: the range holds an event of a kind a purge keeps",
             Self::PendingIngest { .. } => {
                 "refused: the range lies in a run with a pending ingest marker"
@@ -222,7 +228,9 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NothingHeld => f.write_str("the writer holds no event in the range"),
-            Self::NothingSelected => f.write_str("the scope holds no event left to purge"),
+            Self::NothingSelected => {
+                f.write_str("the scope holds no event and no prompt commitment left to purge")
+            }
             Self::Kept {
                 address,
                 kind: EventKind::Arrival,
@@ -257,6 +265,21 @@ pub struct Plan {
     pub tombstone: Tombstone,
     /// How many of its events still hold content.
     pub held: u64,
+    /// Whether nothing selected it: its events are copies, recall results
+    /// naming one that another plan erases (SEC-31).
+    pub copy: bool,
+}
+
+impl Plan {
+    /// Why it purges its range.
+    fn reason(&self) -> Reason {
+        match &self.tombstone.policy {
+            Some(policy) => Reason::Retention {
+                policy: policy.clone(),
+            },
+            None => Reason::Purged,
+        }
+    }
 }
 
 /// The outcome of planning a purge.
@@ -336,6 +359,7 @@ fn planned(writer: WriterId, events: &[RangeEvent], acts: Vec<KeptAct>, reason: 
             acts,
         },
         held: events.iter().filter(|e| !e.erased).count() as u64,
+        copy: false,
     }
 }
 
@@ -438,9 +462,12 @@ pub struct Selection {
     pub plans: Vec<Plan>,
     /// The events the scope holds that a purge keeps.
     pub kept: Vec<Refusal>,
-    /// The events a time window could not date: they hold content of a
-    /// kind a purge may erase, and no transcript timestamp.
+    /// The events and prompt commitments a time window could not date:
+    /// events that hold content of a kind a purge may erase and no
+    /// transcript timestamp, and commitments with no hook time.
     pub undated: u64,
+    /// The prompt commitments recorded inside the scope (SEC-31).
+    pub prompt_commitments: Vec<PromptCommitmentName>,
 }
 
 /// The outcome of selecting a scope.
@@ -459,10 +486,11 @@ enum Match {
 }
 
 /// Plans the purge of what `scope` holds that still has content: one
-/// range for each contiguous run of events a purge may erase. It is
-/// refused when a writer it may hold has a pending ingest marker, a time
-/// window or a provenance class holding every writer's, or when it holds
-/// nothing to erase (ADM-07).
+/// range for each contiguous run of events a purge may erase, and the
+/// prompt commitments recorded inside it, which may be all it holds
+/// (SEC-31). It is refused when a writer it may hold has a pending ingest
+/// marker, a time window or a provenance class holding every writer's, or
+/// when it holds nothing to erase (ADM-07).
 ///
 /// # Errors
 ///
@@ -478,11 +506,16 @@ pub fn select(store: &Store, scope: &Scope) -> Result<Selected, AdminError> {
     if !refusals.is_empty() {
         return Ok(Selected::Refused(refusals));
     }
-    let mut selection = Selection::default();
+    let (prompt_commitments, undated) = prompts::inside(store, scope, &writers)?;
+    let mut selection = Selection {
+        prompt_commitments,
+        undated,
+        ..Selection::default()
+    };
     for writer in writers {
         select_writer(store, writer, scope, &mut selection)?;
     }
-    if selection.plans.is_empty() {
+    if selection.plans.is_empty() && selection.prompt_commitments.is_empty() {
         let mut why = selection.kept;
         why.push(Refusal::NothingSelected);
         return Ok(Selected::Refused(why));
@@ -713,40 +746,122 @@ fn pending_ingest(store: &Store, writer: WriterId) -> Result<bool, AdminError> {
     Ok(unread || held)
 }
 
-/// What a purge recorded.
+/// What a purge did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Done {
     /// The principal act, when a principal took one.
     pub act: Option<Address>,
-    /// One tombstone for each range, in the order planned.
+    /// The ranges purged: those planned, then those of their copies
+    /// (SEC-31).
+    pub plans: Vec<Plan>,
+    /// One tombstone for each range, in the same order.
     pub tombstones: Vec<Address>,
     /// How many events lost their content.
     pub erased: u64,
+    /// How many of them were copies: recall results naming another.
+    pub copies: u64,
+    /// The lines that name an event it purged without being a recall
+    /// result of it, so that each may hold a copy: they stay, for a
+    /// principal to purge by address (SEC-31, I1, I6).
+    pub possible_copies: Vec<Address>,
+    /// How many prompt commitments lost their key (SEC-31).
+    pub prompt_commitments: u64,
+    /// How many payload files no event references went with it: what a
+    /// command cut short left (SEC-31).
+    pub unreferenced: u64,
+    /// How many events could not be read to look for a recall result or
+    /// a `prompt_id`.
+    pub unread: u64,
     /// What finishing the purge did: whether the logs were checkpointed
     /// and both files vacuumed (SEC-14).
     pub finished: store::Finished,
+    /// Why a step of finishing it failed, if one did: the erasure stands
+    /// all the same, and is the caller's to audit (I6).
+    pub finish_failure: Option<String>,
 }
 
-/// Purges the planned ranges: records `act` if there is one, with the
-/// audit entries it owes the audit log (OPS-07), then a
-/// tombstone for each range, in the node's device seat, in the one
-/// transaction that erases their content (ADM-07).
+/// How many times [`carry_out`] plans a purge again that another command
+/// overtakes.
+pub const TRIES: usize = 8;
+
+/// The principal act that purges, and the audit entries it owes the audit
+/// log for the ranges it purged and what it erased beside them (OPS-07).
+pub type Acted<'a> = (NewEvent, &'a dyn Fn(&[Plan], Beside) -> Vec<Owing>);
+
+/// Purges the planned ranges and every recall result that holds a copy of
+/// them (SEC-31): records `act` if there is one, with what it owes the
+/// audit log, then a tombstone for each range, in the node's device seat,
+/// in the one transaction that erases their content and the prompt
+/// commitments whose `prompt_id` they carry or that `prompts` names
+/// (ADM-07). When another command overtakes it, by recording a line that
+/// may be a copy or moving an ingest position, it looks for the copies of
+/// `plans` again, up to [`TRIES`] times; `plans` themselves stay as the
+/// caller planned them.
 ///
 /// # Errors
 ///
 /// Fails, changing nothing, when no key can be drawn or the store
-/// fails; the steps after the transaction stay journalled when they
-/// fail (`store::Store::finish_purge`).
+/// fails. A step after the transaction that fails stays journalled
+/// (`store::Store::finish_purge`), and [`Done::finish_failure`] says why.
 pub fn carry_out(
     store: &mut Store,
     node: &Node,
     plans: &[Plan],
-    act: Option<(NewEvent, Vec<Owing>)>,
+    act: Option<Acted<'_>>,
+    prompts: &[PromptCommitmentName],
     entropy: &mut dyn Entropy,
 ) -> Result<Done, AdminError> {
-    let acted = act.is_some();
-    let (act, owed) = act.unzip();
-    let mut record: Vec<NewEvent> = act.into_iter().collect();
+    let (act, owes) = act.unzip();
+    let mut lines = EnvelopeLines::new();
+    let mut tries = 1;
+    loop {
+        // A purge that erases no event leaves no copy to look for.
+        let (copies, scan) = if plans.is_empty() {
+            (Copies::default(), None)
+        } else {
+            lines.read_on(store)?;
+            (lines.copies(store, plans)?, Some(&lines.scan))
+        };
+        let mut all = plans.to_vec();
+        all.extend(copies.plans.iter().cloned());
+        let record = recorded_events(&all, act.as_ref(), entropy)?;
+        let erase: Vec<Erase> = all.iter().map(|p| p.erase).collect();
+        let device = node.device_writer();
+        let owed = |beside| owes.map_or_else(Vec::new, |owes| owes(&all, beside));
+        let purged = store.purge_unless_overtaken(device, &record, &erase, prompts, scan, &owed);
+        let purged = match purged {
+            Err(e) if e.moved() && tries < TRIES => {
+                tries += 1;
+                continue;
+            }
+            purged => purged?,
+        };
+        let mut appended = purged.appended.into_iter();
+        lines.unread.extend(purged.unread);
+
+        return Ok(Done {
+            act: act.as_ref().and_then(|_| appended.next()),
+            plans: all,
+            tombstones: appended.collect(),
+            erased: purged.events,
+            copies: copies.plans.iter().map(|p| p.held).sum(),
+            possible_copies: copies.possible,
+            prompt_commitments: purged.prompt_commitments,
+            unreferenced: purged.unreferenced,
+            unread: lines.unread.len() as u64,
+            finished: purged.finished,
+            finish_failure: purged.finish_failure,
+        });
+    }
+}
+
+/// The events a purge of `plans` appends: `act`, then the tombstones.
+fn recorded_events(
+    plans: &[Plan],
+    act: Option<&NewEvent>,
+    entropy: &mut dyn Entropy,
+) -> Result<Vec<NewEvent>, AdminError> {
+    let mut record: Vec<NewEvent> = act.cloned().into_iter().collect();
     for plan in plans {
         record.push(NewEvent {
             kind: EventKind::Tombstone,
@@ -756,22 +871,8 @@ pub fn carry_out(
             transcript_timestamp: None,
         });
     }
-    let erase: Vec<Erase> = plans.iter().map(|p| p.erase).collect();
-    let purged = store.purge_owing(
-        node.device_writer(),
-        &record,
-        &erase,
-        &owed.unwrap_or_default(),
-    )?;
-    let mut appended = purged.appended.into_iter();
-    let act = if acted { appended.next() } else { None };
-    let tombstones: Vec<Address> = appended.collect();
-    Ok(Done {
-        act,
-        tombstones,
-        erased: purged.events,
-        finished: purged.finished,
-    })
+
+    Ok(record)
 }
 
 #[cfg(test)]

@@ -346,7 +346,9 @@ fn owing() -> Owing {
         operation: "backup restore".to_owned(),
         detail: "backup restore made".to_owned(),
         range: None,
+        count: None,
         selected: None,
+        copy: false,
     }
 }
 

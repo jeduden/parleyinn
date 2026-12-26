@@ -413,7 +413,7 @@ fn a_held_room_shows_the_tombstones_its_own_node_recorded_there_and_those_of_thi
     let Planned::Ready(plan) = planned else {
         panic!("refused");
     };
-    purge::carry_out(&mut store, &node, &[*plan], None, &mut OsEntropy).unwrap();
+    purge::carry_out(&mut store, &node, &[*plan], None, &[], &mut OsEntropy).unwrap();
     let of_both = tool(&mut server, "event_expand", range);
 
     let its_own = json!({"range": held.address(1, 1), "reason": "retention"});

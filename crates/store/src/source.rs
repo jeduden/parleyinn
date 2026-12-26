@@ -24,8 +24,7 @@ use record::event::EventKind;
 use record::id::{Address, WriterId};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
-use crate::LongText;
-use crate::{NewEvent, Out, Store, StoreError, seq_of, sql};
+use crate::{LongText, NewEvent, Out, Store, StoreError, purge, seq_of, sql};
 
 pub(crate) mod purged;
 pub use purged::Transcripts;
@@ -457,14 +456,15 @@ pub(crate) const SUPERSEDED: &str = "WHERE generation < (SELECT max(generation)
      FROM transcript_sources t WHERE t.path = transcript_sources.path)";
 
 /// Starts the next generation of the source at `path`, in `directory`,
-/// nothing read of it, its ingest marker left at `at`.
+/// its position standing at `position` and its ingest marker left at
+/// `at`.
 pub(crate) fn start(
     conn: &Connection,
     path: &str,
     directory: &str,
+    position: Position,
     at: u64,
 ) -> Result<Source, StoreError> {
-    let position = Position::start();
     let next = "SELECT ifnull(max(generation), 0) + 1 FROM transcript_sources WHERE path = ?1";
     let generation: Result<i64, _> = conn.query_row(next, [path], |r| r.get(0));
     let generation = generation?;
@@ -472,12 +472,15 @@ pub(crate) fn start(
         "INSERT INTO transcript_sources
              (path, generation, directory, byte_offset, prefix_hash, lines, seen, held_since, lost,
               marked_at)
-         VALUES (?1, ?2, ?3, 0, ?4, 0, 0, NULL, 0, ?5)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, 0, ?8)",
         params![
             path,
             generation,
             directory,
+            sql_count(position.offset),
             position.prefix.to_hex(),
+            sql_count(position.lines),
+            sql_count(position.seen),
             sql_count(at)
         ],
     );
@@ -497,7 +500,9 @@ pub(crate) fn start(
 }
 
 /// Moves source `id`'s position to `position`, never back, its ingest
-/// marker left there at `at`.
+/// marker left there at `at`. A position that stays where it is keeps
+/// its consumed-prefix hash: only a purge changes that one, zeroing the
+/// purged bytes this caller may not know of yet (SEC-31).
 pub(crate) fn advance(
     conn: &Connection,
     id: i64,
@@ -505,8 +510,9 @@ pub(crate) fn advance(
     at: u64,
 ) -> Result<(), StoreError> {
     let updated = conn.execute(
-        "UPDATE transcript_sources SET byte_offset = ?2, prefix_hash = ?3, lines = ?4, seen = ?5,
-             marked_at = ?6
+        "UPDATE transcript_sources SET
+             prefix_hash = CASE byte_offset WHEN ?2 THEN prefix_hash ELSE ?3 END,
+             byte_offset = ?2, lines = ?4, seen = ?5, marked_at = ?6
          WHERE id = ?1 AND byte_offset <= ?2",
         params![
             id,
@@ -674,7 +680,9 @@ impl Store {
     /// Appends transcript lines and atomically keeps the positions of
     /// refused copies of purged lines which the new position crosses.
     /// The copies' bytes are zeroed in the position's hash (REC-04,
-    /// SEC-31).
+    /// SEC-31). [`StoreError::Overtaken`], appending nothing, once
+    /// another command purged and this store refuses after that
+    /// ([`refusing_after_a_purge`](Store::refusing_after_a_purge)).
     #[expect(
         clippy::too_many_arguments,
         reason = "the appended lines and refused copies share one source position transaction"
@@ -718,6 +726,7 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        purge::since(&tx, self.purges)?;
         let first = places
             .first()
             .into_iter()
@@ -747,7 +756,9 @@ impl Store {
     }
 
     /// Moves a source past refused copies of purged lines, keeping their
-    /// positions and zeroed hash in one transaction (REC-04, SEC-31).
+    /// positions and zeroed hash in one transaction (REC-04, SEC-31);
+    /// refused as [`append_lines_refusing`](Self::append_lines_refusing)
+    /// is.
     pub fn advance_refusing(
         &mut self,
         id: i64,
@@ -757,6 +768,7 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        purge::since(&tx, self.purges)?;
         let first = refused.first().map_or(position.offset, |p| p.offset);
         if offset(&tx, id)? > first {
             return Err(StoreError::PositionMoved { source: id });

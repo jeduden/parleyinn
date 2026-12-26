@@ -30,7 +30,9 @@ fn owing(detail: &str) -> Owing {
         operation: "pin add".to_owned(),
         detail: detail.to_owned(),
         range: None,
+        count: None,
         selected: None,
+        copy: false,
     }
 }
 
@@ -120,20 +122,48 @@ fn a_purge_owes_its_act_s_entries_in_the_transaction_that_erases() {
         selected: Some("run r-1".to_owned()),
         ..owing("content purged")
     };
+    let copy = Owing {
+        copy: true,
+        ..entry.clone()
+    };
+    let counted = |beside: crate::Beside| Owing {
+        count: Some(beside.prompt_commitments + 7),
+        ..owing("prompt commitments")
+    };
     let device = WriterId::derive(&[2; 32]);
 
     let done = store
-        .purge_owing(
+        .purge_unless_overtaken(
             device,
             &[act(json!({"act": "purge"}))],
             &[erase],
-            std::slice::from_ref(&entry),
+            &[],
+            None,
+            &|beside| vec![entry.clone(), copy.clone(), counted(beside)],
         )
         .unwrap();
 
-    let owed = store.owed().unwrap();
-    assert_eq!(owed.len(), 1);
-    assert_eq!((owed[0].act, &owed[0].entry), (done.appended[0], &entry));
+    let owed = store.owed().unwrap().into_iter();
+    let owed: Vec<_> = owed.map(|o| (o.act, o.entry)).collect();
+    let none = crate::Beside::default();
+    let expected = [entry, copy, counted(none)].map(|e| (done.appended[0], e));
+    assert_eq!(owed, expected);
+}
+
+/// I6: damage is said, never read as a purge that erased none.
+#[test]
+fn a_count_below_zero_fails_the_read() {
+    let dir = TempDir::new().unwrap();
+    let store = open(&dir);
+    store.conn.execute_batch(SCHEMA).unwrap();
+    let act = Address::new(WriterId::derive(&[2; 32]), Seq::FIRST).to_string();
+    let none = None::<String>;
+    let row = params![act, "purge", "prompt commitments", none, -3, none, false];
+    store.conn.execute(OWE, row).unwrap();
+
+    let err = store.owed().unwrap_err().to_string();
+
+    assert!(err.contains("-3"), "{err}");
 }
 
 #[test]
@@ -145,7 +175,15 @@ fn a_row_that_names_no_act_fails_the_read() {
         .conn
         .execute(
             OWE,
-            params!["nowhere", "pin add", "x", None::<String>, None::<String>],
+            params![
+                "nowhere",
+                "pin add",
+                "x",
+                None::<String>,
+                None::<i64>,
+                None::<String>,
+                false
+            ],
         )
         .unwrap();
 

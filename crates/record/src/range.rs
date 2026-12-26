@@ -9,7 +9,7 @@
 
 use std::fmt;
 
-use crate::id::{RoomId, Seq, WriterId};
+use crate::id::{FULL, RoomId, Seq, WriterId};
 
 /// The longest part of a refused range an error repeats.
 const SHOWN: usize = 80;
@@ -80,7 +80,7 @@ impl Range {
     /// Fails on any other text, and on a range that runs backwards.
     pub fn parse(text: &str) -> Result<Self, RangeError> {
         let refused = || RangeError::new(text);
-        let (room, rest) = match text.strip_prefix("parinn:room/") {
+        let (room, rest) = match text.strip_prefix(FULL) {
             Some(full) => {
                 let parts: Vec<&str> = full.split('/').collect();
                 let [room, "w", writer, seqs] = parts.as_slice() else {

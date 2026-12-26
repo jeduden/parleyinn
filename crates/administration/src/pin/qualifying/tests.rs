@@ -379,7 +379,15 @@ impl Fixture {
             panic!("the room holds nothing to purge");
         };
         let plans = &chosen.plans;
-        carry_out(&mut self.store, &self.node, plans, None, &mut OsEntropy).unwrap();
+        carry_out(
+            &mut self.store,
+            &self.node,
+            plans,
+            None,
+            &[],
+            &mut OsEntropy,
+        )
+        .unwrap();
     }
 
     /// The texts of the pins that qualify now.

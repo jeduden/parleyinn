@@ -1,4 +1,6 @@
-use crate::tests::{DEV, Process, audited};
+use record::id::{Address, Seq};
+
+use crate::tests::{DEV, Process, audited, store_sql};
 
 /// What an ingest of a one-line transcript found.
 fn ingested(p: &Process) -> ingest::Ingested {
@@ -31,7 +33,10 @@ fn each_finding_of_a_transcript_source_is_audited_once() {
     found.hold_started = true;
     found.released = 3;
     found.refused = 2;
+    found.recall_results_refused = 3;
     found.unchecked = 2;
+    let at = |n| Address::new(found.writer, Seq::new(n).unwrap());
+    found.possible_copies = vec![at(3), at(8)];
 
     p.with_context(&DEV, |ctx| super::audit(ctx, &found, &mut Vec::new()));
 
@@ -41,7 +46,15 @@ fn each_finding_of_a_transcript_source_is_audited_once() {
     assert_eq!(counted(&p, "repeat_held"), 1);
     assert_eq!(counted(&p, "repeat_released"), 3);
     assert_eq!(counted(&p, "repeat_of_purged_refused"), 2);
+    assert_eq!(counted(&p, "recall_result_of_purged_refused"), 3);
     assert_eq!(counted(&p, "repeat_of_purged_unchecked"), 2);
+    let kept: Vec<String> = audited(&p)
+        .into_iter()
+        .filter(|e| e.counter.as_deref() == Some("possible_copy_of_purged_kept"))
+        .map(|e| format!("{}: {}", e.kind, e.detail))
+        .collect();
+    let says = "failed: kept an event that names a purged event in an envelope and may hold a copy of it, at";
+    assert_eq!(kept, [3, 8].map(|n| format!("{says} {}", at(n))));
 }
 
 #[test]
@@ -58,7 +71,9 @@ fn an_ingest_that_found_nothing_audits_nothing() {
         "repeat_held",
         "repeat_released",
         "repeat_of_purged_refused",
+        "recall_result_of_purged_refused",
         "repeat_of_purged_unchecked",
+        "possible_copy_of_purged_kept",
     ] {
         assert_eq!(counted(&p, counter), 0, "{counter}");
     }
@@ -175,4 +190,26 @@ fn a_sibling_transcript_the_audit_log_cannot_take_is_said_on_stderr() {
         text.contains("parinn ingest: audit the transcript source: "),
         "{text}"
     );
+}
+
+/// What an ingest recorded before it failed is audited: the next one
+/// goes on past it (I6).
+#[test]
+fn what_an_ingest_that_failed_part_way_recorded_is_audited() {
+    let p = Process::new();
+    p.invoke(&["ingest", "--path", &p.transcript("a\n")], &DEV);
+    store_sql(
+        &p,
+        "CREATE TRIGGER refusing BEFORE INSERT ON events WHEN NEW.seq = 120
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    let lines: String = (2..=150).map(|n| format!("{{\"n\":{n}}}\n")).collect();
+    let path = p.transcript(&format!("{{\"t\":\"AKIAABCDEFGHIJKLMNOP\"}}\n{lines}"));
+
+    let (code, _, err) = p.invoke(&["ingest", "--path", &path], &DEV);
+
+    assert_eq!(code, crate::EXIT_FAILURE, "{err}");
+    assert!(err.contains("recorded 100 of 150 lines"), "{err}");
+    let counts = ["redactions", "new_transcript_generation"].map(|c| counted(&p, c));
+    assert_eq!(counts, [1, 1], "{err}");
 }

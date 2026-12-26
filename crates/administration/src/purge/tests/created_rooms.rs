@@ -112,7 +112,7 @@ fn a_purged_create_room_act_is_read_as_no_principal_act() {
     let pin = crate::act::record_in(&mut f.store, seat.writer, &act, &[], &mut OsEntropy).unwrap();
     let got = selected(&f, &Scope::Room(seat.room));
     assert_eq!(got.plans[0].tombstone.acts.len(), 2);
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
 
     let acts = kept::acts(&f.store, &[f.node.device_writer()], seat.writer).unwrap();
 
@@ -128,7 +128,7 @@ fn a_kept_act_field_does_not_make_a_create_room_act_a_principal_act() {
     let seat = created(&mut f);
     let mut got = selected(&f, &Scope::Room(seat.room));
     got.plans[0].tombstone.acts[0].fields["act"] = json!("pin_add");
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
 
     let acts = kept::acts(&f.store, &[f.node.device_writer()], seat.writer).unwrap();
 

@@ -135,7 +135,8 @@ pub(crate) fn apply_retention(
 }
 
 /// Ingests each transcript source at `paths`. Returns a report of each
-/// ingested, and how many failed, each said on `stderr`.
+/// ingested, and how many failed, each said on `stderr`; what one that
+/// failed part way recorded is audited as any other's (I6).
 pub(crate) fn ingest_all(
     ctx: &Context,
     home: &Home,
@@ -148,7 +149,12 @@ pub(crate) fn ingest_all(
     let mut failures = 0;
     for path in paths {
         let ingested = redactor.as_ref().map_err(Clone::clone).and_then(|r| {
-            ingest::ingest_with(home, path, r, inputs, &mut OsEntropy).map_err(|e| e.to_string())
+            ingest::ingest_with(home, path, r, inputs, &mut OsEntropy).map_err(|e| {
+                if let ingest::IngestError::Partial { report, .. } = &e {
+                    record_ingested(ctx, report, stderr);
+                }
+                e.to_string()
+            })
         });
         match ingested {
             Ok(i) => {

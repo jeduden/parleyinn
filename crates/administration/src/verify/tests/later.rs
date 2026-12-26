@@ -451,6 +451,7 @@ fn purge(f: &mut Fixture, first: u64, last: u64) {
         &f.node,
         std::slice::from_ref(&planned),
         None,
+        &[],
         &mut OsEntropy,
     )
     .unwrap();
@@ -545,6 +546,7 @@ fn purge_room(f: &mut Fixture, room: RoomId) {
         &f.node,
         &selection.plans,
         None,
+        &[],
         &mut OsEntropy,
     )
     .unwrap();

@@ -8,19 +8,19 @@ use std::mem::MaybeUninit;
 use store::{Position, Reinstate, StoredSeat};
 use testkit::TempDir;
 
-fn seq(n: u64) -> Seq {
+pub(super) fn seq(n: u64) -> Seq {
     Seq::new(n).unwrap()
 }
 
-struct Fixture {
+pub(super) struct Fixture {
     _dir: TempDir,
     home: Home,
-    store: Store,
-    node: Node,
-    ingest: StoredSeat,
+    pub(super) store: Store,
+    pub(super) node: Node,
+    pub(super) ingest: StoredSeat,
 }
 
-fn line(n: u8, kind: EventKind) -> NewEvent {
+pub(super) fn line(n: u8, kind: EventKind) -> NewEvent {
     NewEvent {
         kind,
         provenance: Provenance::Web,
@@ -32,7 +32,7 @@ fn line(n: u8, kind: EventKind) -> NewEvent {
 
 /// A node with an ingest seat holding four lines, the third a repeat
 /// reference.
-fn fixture() -> Fixture {
+pub(super) fn fixture() -> Fixture {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("machine-id"), "first").unwrap();
     let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None)
@@ -66,7 +66,23 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
-    fn plan(&self, first: u64, last: u64) -> Planned {
+    fn home(&self) -> Home {
+        let root = self._dir.path().join(".parinn");
+
+        Home::locate(Some(root.as_os_str()), None).unwrap()
+    }
+
+    /// The fixture's store, opened as another command does.
+    pub(super) fn reopened(&self) -> Store {
+        Store::open(&self.home().store()).unwrap()
+    }
+
+    /// Where the fixture's store keeps its payload files.
+    pub(super) fn payloads(&self) -> std::path::PathBuf {
+        self.home().store().with_file_name("payloads")
+    }
+
+    pub(super) fn plan(&self, first: u64, last: u64) -> Planned {
         plan(
             &self.store,
             self.ingest.writer,
@@ -78,7 +94,7 @@ impl Fixture {
     }
 }
 
-fn ready(planned: Planned) -> Plan {
+pub(super) fn ready(planned: Planned) -> Plan {
     match planned {
         Planned::Ready(plan) => *plan,
         Planned::Refused(why) => panic!("refused: {why:?}"),
@@ -183,6 +199,7 @@ fn a_range_already_purged_holds_nothing_more() {
         &f.node,
         std::slice::from_ref(&plan),
         None,
+        &[],
         &mut OsEntropy,
     )
     .unwrap();
@@ -369,7 +386,8 @@ fn a_purge_records_its_act_and_tombstone_and_erases_the_content() {
         &mut f.store,
         &f.node,
         std::slice::from_ref(&plan),
-        Some((act, Vec::new())),
+        Some((act, &|_, _| Vec::new())),
+        &[],
         &mut OsEntropy,
     )
     .unwrap();
@@ -404,6 +422,7 @@ fn a_retention_purge_records_a_tombstone_and_no_act() {
         &f.node,
         std::slice::from_ref(&plan),
         None,
+        &[],
         &mut OsEntropy,
     )
     .unwrap();
@@ -441,6 +460,7 @@ fn a_purge_that_cannot_draw_a_key_changes_nothing() {
             &f.node,
             std::slice::from_ref(&plan),
             None,
+            &[],
             &mut Dry
         )
         .is_err()
@@ -478,6 +498,7 @@ fn the_tombstones_of_a_device_seat_are_read_in_the_order_they_were_recorded() {
             &f.node,
             std::slice::from_ref(&plan),
             None,
+            &[],
             &mut OsEntropy,
         )
         .unwrap();
@@ -586,7 +607,15 @@ fn a_scope_with_nothing_left_to_erase_is_refused_naming_what_is_kept() {
     let mut f = fixture();
     let scope = Scope::Writer(f.ingest.writer);
     let first = selected(&f, &scope);
-    carry_out(&mut f.store, &f.node, &first.plans, None, &mut OsEntropy).unwrap();
+    carry_out(
+        &mut f.store,
+        &f.node,
+        &first.plans,
+        None,
+        &[],
+        &mut OsEntropy,
+    )
+    .unwrap();
 
     let Selected::Refused(why) = select(&f.store, &scope).unwrap() else {
         panic!("the scope was selected again");
@@ -602,7 +631,7 @@ fn a_purge_of_several_ranges_records_a_tombstone_for_each() {
     let mut f = fixture();
     let got = selected(&f, &Scope::Writer(f.ingest.writer));
 
-    let done = carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    let done = carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
 
     assert_eq!((done.tombstones.len(), done.erased), (2, 3));
     let held = recorded(&f.store, &[f.node.device_writer()]).unwrap();
@@ -638,38 +667,6 @@ fn a_scope_reads_its_values_as_a_quarantine_selector_does_and_says_them() {
 }
 
 #[test]
-fn a_scope_reads_back_from_its_words() {
-    let f = fixture();
-    let (writer, seat) = (f.ingest.writer, f.ingest.seat);
-    for scope in [
-        Scope::run("0d3f-a1/agent-7").unwrap(),
-        Scope::Writer(writer),
-        Scope::Room(f.node.personal_room()),
-        Scope::Author(seat),
-        Scope::before("2026-01-01T00:30:00+01:00").unwrap(),
-        Scope::provenance("web").unwrap(),
-        Scope::provenance("tool_result:Read the file").unwrap(),
-    ] {
-        assert_eq!(Scope::parse(&scope.describe()), Some(scope));
-    }
-    let short = &writer.to_string()[1..];
-    for text in [
-        "",
-        "run",
-        "run a b",
-        "writer w",
-        &format!("room {short}"),
-        &format!("author {short}"),
-        "before soon",
-        "provenance gossip",
-        "since 2026-01-01",
-        &format!("range {writer}:1-2"),
-    ] {
-        assert_eq!(Scope::parse(text), None, "{text}");
-    }
-}
-
-#[test]
 fn a_writer_with_no_events_holds_nothing_to_select() {
     let f = fixture();
     let nobody = WriterId::parse(&"ab".repeat(32)).unwrap();
@@ -687,7 +684,7 @@ fn a_pin_candidate_is_purged_and_a_repeat_reference_beside_it_kept() {
         .unwrap();
 
     let got = selected(&f, &Scope::Writer(f.ingest.writer));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
 
     assert_eq!(ranges(&got), [(1, 2), (4, 5)]);
     let log = f.store.log(f.ingest.writer).unwrap();
@@ -779,7 +776,7 @@ fn a_room_purge_leaves_quarantines_and_acts_standing_without_their_text() {
     let room = f.node.personal_room();
 
     let got = selected(&f, &Scope::Room(room));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
 
     let after = set_of(&f);
     let selectors = |set: &crate::quarantine::QuarantineSet| -> Vec<_> {
@@ -822,7 +819,7 @@ fn a_room_purge_of_many_acts_leaves_what_derives_from_them_standing() {
     }
     let got = selected(&f, &Scope::Room(room));
 
-    let done = carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    let done = carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
 
     let in_payload = |at: &Address| f.store.event(*at).unwrap().unwrap().payload.is_some();
     assert!(done.tombstones.iter().any(in_payload));
@@ -895,7 +892,7 @@ fn keeps(kind: EventKind, content: serde_json::Value, why: &str) {
 
         assert!(got.kept.contains(&kept), "{}", scope.describe());
         assert!(got.plans.iter().all(|p| !p.tombstone.covers(at)));
-        carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+        carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
         take(&mut f, &pin_add("r"));
     }
 
@@ -906,23 +903,11 @@ fn keeps(kind: EventKind, content: serde_json::Value, why: &str) {
 }
 
 #[test]
-fn a_room_and_an_author_scope_are_named_in_words() {
-    let f = fixture();
-    let room = f.node.personal_room();
-
-    assert_eq!(Scope::Room(room).describe(), format!("room {room}"));
-    assert_eq!(
-        Scope::Author(f.ingest.seat).describe(),
-        format!("author {}", f.ingest.seat)
-    );
-}
-
-#[test]
 fn purged_and_held_acts_are_read_together_in_seq_order() {
     let mut f = fixture();
     let first = take(&mut f, &pin_add("r"));
     let got = selected(&f, &Scope::Room(f.node.personal_room()));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
     let second = take(&mut f, &pin_add("r"));
     let device = f.node.device_writer();
     let damaged = NewEvent {
@@ -966,7 +951,7 @@ fn a_scope_takes_a_range_only_where_it_would_erase_something_of_it() {
     let elsewhere = Scope::Writer(device);
     assert!(!takes(&elsewhere, ingest, 1, 4), "another writer");
     let got = selected(&f, &Scope::Writer(ingest));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
     let all = Reinstate {
         writer: ingest,
         first: seq(1),
@@ -979,3 +964,4 @@ fn a_scope_takes_a_range_only_where_it_would_erase_something_of_it() {
 }
 
 mod created_rooms;
+mod said;

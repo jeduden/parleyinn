@@ -318,6 +318,17 @@ pub struct PromptCommitment {
     pub used: bool,
 }
 
+/// What the store keeps of a prompt commitment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PromptState {
+    Held(PromptCommitment),
+    /// A purge erased it with its key, so nothing matches it any more;
+    /// whether a line had used it up (SEC-31).
+    Erased {
+        used: bool,
+    },
+}
+
 /// Erases every prompt commitment from `copy`, a copy of the store: its
 /// key is kept only on this node, outside every backup (PRV-08). The
 /// caller syncs the file, which nothing here does.
@@ -693,7 +704,7 @@ impl Store {
         &self,
         harness_session: &str,
         prompt_id: &str,
-    ) -> Result<Option<PromptCommitment>, StoreError> {
+    ) -> Result<Option<PromptState>, StoreError> {
         let row: Option<(String, String, bool)> = self
             .conn
             .query_row(
@@ -708,14 +719,18 @@ impl Store {
             what: format!("prompt commitment of {prompt_id:?}: {what}"),
         };
         row.map(|(key, commitment, used)| {
-            Ok(PromptCommitment {
+            if key.is_empty() {
+                return Ok(PromptState::Erased { used });
+            }
+
+            Ok(PromptState::Held(PromptCommitment {
                 harness_session: harness_session.to_owned(),
                 prompt_id: prompt_id.to_owned(),
                 key: CommitmentKey::from_hex(&key).map_err(|e| corrupt(e.to_string()))?,
                 commitment: Commitment::from_text(&commitment)
                     .map_err(|e| corrupt(e.to_string()))?,
                 used,
-            })
+            }))
         })
         .transpose()
     }

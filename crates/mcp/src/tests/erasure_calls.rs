@@ -8,7 +8,9 @@ use super::*;
 use administration::act::{self, Act, Class};
 use administration::purge::{self, Planned, Reason};
 use administration::quarantine::Selector;
+use record::event::Provenance;
 use record::id::{Address, Seq};
+use record::recall_result;
 
 /// A fixture of ten lines, the first line `needle` for a search.
 fn ten() -> Fixture {
@@ -39,6 +41,7 @@ fn purge_for(f: &Fixture, first: u64, last: u64, reason: &Reason) {
         &node,
         std::slice::from_ref(&plan),
         None,
+        &[],
         &mut OsEntropy,
     )
     .unwrap();
@@ -92,6 +95,36 @@ fn expand(server: &mut Server, range: &str) -> Value {
         "event_expand",
         arguments,
     ))
+}
+
+/// SEC-31: a purge finds the copies an agent's harness records of what
+/// these tools return by the events it reads back from them.
+#[test]
+fn a_recorded_recall_result_names_each_event_it_holds_and_no_other() {
+    let f = ten();
+    purge(&f, 3, 5);
+    let mut server = super::recall_calls::recording(&f);
+    let held = |seqs: &[u64]| -> Vec<Address> {
+        let of = |n: &u64| Address::new(f.ingested.writer, seq(*n));
+        seqs.iter().map(of).collect()
+    };
+    for (tool, arguments, seqs) in [
+        ("event_get", json!({"address": "A1:2"}), &[2][..]),
+        ("event_expand", json!({"range": "A1:1-7"}), &[1, 2, 6, 7]),
+        ("event_search", json!({"query": "\"line 9\""}), &[9]),
+    ] {
+        let mut arguments = arguments;
+        arguments["scope"] = json!("room");
+        let result = super::recall_calls::tool(&mut server, tool, arguments);
+        let line = json!({"message": {"content": [{"content": result["content"]}]}}).to_string();
+        for server in recall_result::OWN_SERVER_NAMES {
+            let class = Provenance::Mcp(server.to_owned());
+            let named = recall_result::named_events(&class, &line);
+            let copied: Vec<Address> = named.iter().map(|n| n.address).collect();
+            assert_eq!(copied, held(seqs), "{tool}: {line}");
+            assert!(named.iter().all(|n| n.recalled), "{tool}: {line}");
+        }
+    }
 }
 
 #[test]

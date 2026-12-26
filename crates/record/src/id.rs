@@ -129,6 +129,9 @@ impl fmt::Display for Seq {
     }
 }
 
+/// What the full form of an address or a range starts with.
+pub(crate) const FULL: &str = "parinn:room/";
+
 /// An event's address: (writer, seq), the only way the record names
 /// an event (REC-06).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -148,7 +151,7 @@ impl Address {
     /// writer whose seat is in `room`.
     #[must_use]
     pub fn full(&self, room: &RoomId) -> String {
-        format!("parinn:room/{room}/w/{}/{}", self.writer, self.seq)
+        format!("{FULL}{room}/w/{}/{}", self.writer, self.seq)
     }
 
     /// The address `text` names, in the ASCII input form `<writer
@@ -159,7 +162,7 @@ impl Address {
     /// Fails on any other text.
     pub fn parse(text: &str) -> Result<(Self, Option<RoomId>), AddressError> {
         let refused = || AddressError::new(text);
-        if let Some(rest) = text.strip_prefix("parinn:room/") {
+        if let Some(rest) = text.strip_prefix(FULL) {
             let parts: Vec<&str> = rest.split('/').collect();
             let [room, "w", writer, seq] = parts.as_slice() else {
                 return Err(refused());

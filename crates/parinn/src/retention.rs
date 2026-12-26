@@ -8,6 +8,7 @@
 use std::io::Write;
 
 use administration::node::Node;
+use administration::purge::Done;
 use administration::retention::{self, Applied, Policy};
 use audit::entry::{Counter, Kind, Occurrence};
 use configuration::resolve::Settings;
@@ -18,7 +19,8 @@ use record::id::RoomId;
 use store::Store;
 
 use crate::Context;
-use crate::purge::audit_refusals;
+use crate::purge::erased;
+use crate::purge::{audit_refusals, audit_residue, audit_undated};
 
 /// The retention policies `settings` holds, by key. A key that does not
 /// read as a room and a provenance class holds none.
@@ -65,10 +67,11 @@ pub(crate) fn apply(
     let policies = policies(settings);
     let mut applied = Applied::default();
     let outcome = retention::apply(store, node, &policies, (ctx.clock)(), entropy, &mut applied);
-    // Whatever the outcome: a range purged before a failure stays purged
-    // (ADM-07).
+    // Whatever the outcome: a range refused before a failure stays
+    // refused (ADM-07).
     audit(ctx, &applied);
-    if !applied.purged.is_empty() {
+    // A backup holds no prompt commitment, so only an event's is named.
+    if applied.purged.as_ref().is_some_and(|done| done.erased > 0) {
         crate::purge::backups::warn(ctx, stderr);
     }
     if let Err(e) = outcome {
@@ -115,24 +118,27 @@ pub(crate) fn apply_opened(
 
 /// Audits each range purged and each refused (SEC-22, ADM-07, I6).
 fn audit(ctx: &Context, applied: &Applied) {
-    for (range, done) in &applied.purged {
-        let scope = format!("{}:{}-{}", range.writer, range.first, range.last);
-        let occurrence = Occurrence::Purged {
-            scope: &scope,
-            reason: "retention",
-            by: "retention policy",
-            behind: &range.policy,
-            act: None,
-            selected: None,
-            counter: Some(Counter::RetentionPurged),
-        };
-        crate::logged("audit a retention purge", ctx.audit(&occurrence));
-        if !done.finished.vacuumed {
-            crate::purge::audit_residue(ctx);
-        }
+    if let Some(done) = &applied.purged {
+        audit_purged(ctx, done, &applied.behind);
     }
     for (_, refusals) in &applied.refused {
         audit_refusals(ctx, refusals);
+    }
+    audit_undated(ctx, "retention", "retention_policy", applied.undated);
+}
+
+/// Audits what the purge under `policies`, their settings keys, erased,
+/// and what it could not read or clear.
+fn audit_purged(ctx: &Context, done: &Done, policies: &[String]) {
+    let names: Vec<&str> = policies.iter().map(String::as_str).collect();
+    let noted = erased::audit_by_policies(ctx, done, &names);
+    crate::logged("audit a retention purge", noted);
+    erased::audit_left(ctx, done);
+    if let Some(cause) = &done.finish_failure {
+        crate::logged("finish a retention purge", Err::<(), _>(cause));
+    }
+    if !done.finished.vacuumed {
+        audit_residue(ctx);
     }
 }
 

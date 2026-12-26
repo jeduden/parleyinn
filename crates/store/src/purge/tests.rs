@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Search, SeatId, StoredSeat};
+use crate::{Place, Position, Search, SeatId, StoredSeat};
 use record::chain;
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
@@ -122,6 +122,7 @@ fn a_purge_erases_what_confirms_a_guess_and_keeps_the_chain() {
     assert_eq!(purged.events, 1);
     assert_eq!(purged.appended, [Address::new(writer(2), seq(1))]);
     assert!(purged.finished.vacuumed && !purged.finished.nothing);
+    assert_eq!(purged.finish_failure, None);
     assert_eq!(after[1].content, None);
     assert_eq!(after[1].commitment_key, None);
     assert_eq!(after[1].payload, None);
@@ -336,22 +337,23 @@ fn a_purge_cut_short_is_finished_by_the_next_attempt() {
     };
     store.append(writer(1), &[big]).unwrap();
 
-    let err = store
+    let cut = store
         .purge(writer(2), &[recorded(1)], &[range(2, 2)])
-        .unwrap_err();
+        .unwrap();
 
-    assert!(matches!(err, StoreError::Io(_)), "{err}");
+    let why = cut.finish_failure.unwrap();
+    assert!(why.contains("the disk is gone"), "{why}");
+    assert_eq!(cut.finished, Finished::default());
+    assert_eq!(cut.events, 1);
     assert_eq!(
         store.log(writer(1)).unwrap()[1].content,
         None,
         "the erasure stands"
     );
     assert!(store.purge_pending().unwrap());
-    assert_eq!(
-        store.log(writer(2)).unwrap().len(),
-        1,
-        "and so does its record"
-    );
+    let recorded = store.log(writer(2)).unwrap();
+    assert_eq!(recorded.len(), 1, "and so does its record");
+    assert_eq!(cut.appended, [Address::new(writer(2), seq(1))]);
     drop(store);
     broken.store(false, Ordering::SeqCst);
     let mut store = open(&dir).with_disk(Box::new(Breaking(broken)));
@@ -853,4 +855,76 @@ fn a_hook_order_a_purge_erased_is_never_reused() {
 
     let held = store.hook_observations().unwrap().pop().unwrap();
     assert_eq!(held.observation.hook_order, Some(2));
+}
+
+/// SEC-31: an ingest that planned its lines before a purge would record
+/// a copy of what the purge erased, so its append is refused whole.
+#[test]
+fn a_store_that_refuses_after_a_purge_records_no_line_planned_before_one() {
+    let dir = TempDir::new().unwrap();
+    let mut other = filled(&dir, &["erased", "kept"]);
+    let ingest = || {
+        let store = Store::open(&dir.path().join("store.db")).unwrap();
+        store.refusing_after_a_purge().unwrap()
+    };
+    let mut early = ingest();
+    let source = early.start_generation("/t/a.jsonl", "/t").unwrap();
+    let place = |n: u64| Place {
+        line: n,
+        offset: (n - 1) * 10,
+        length: 10,
+        uuid: None,
+    };
+    let to = |n: u64| Position {
+        offset: n * 10,
+        prefix: record::digest::Digest::of(&[&n.to_be_bytes()]),
+        lines: n,
+        seen: n * 10,
+    };
+    let append = |store: &mut Store, n: u64| {
+        let (events, places) = ([line(n, "a copy")], [place(n)]);
+        store.append_lines_refusing(writer(3), &events, &places, &[true], source.id, &to(n), &[])
+    };
+    append(&mut early, 1).unwrap();
+    other.purge(writer(2), &[], &[range(1, 1)]).unwrap();
+
+    let refused = append(&mut early, 2).unwrap_err();
+    let unmoved = [
+        early.advance_refusing(source.id, &to(2), &[place(2)]),
+        early.advance(source.id, &to(2)),
+        early
+            .start_generation_at("/t/a.jsonl", "/t", to(2))
+            .map(drop),
+    ];
+
+    assert!(matches!(refused, StoreError::Overtaken), "{refused}");
+    for unmoved in unmoved {
+        assert!(matches!(unmoved, Err(StoreError::Overtaken)), "{unmoved:?}");
+    }
+    assert_eq!(early.log(writer(3)).unwrap().len(), 1);
+    let now = early.source("/t/a.jsonl").unwrap().unwrap();
+    assert_eq!(now.position, to(1));
+    append(&mut ingest(), 2).unwrap();
+}
+
+#[test]
+fn a_store_counts_its_purges_and_refuses_a_count_it_cannot_read() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a", "b"]);
+    assert_eq!(purges(&store.conn).unwrap(), 0);
+    store.purge(writer(2), &[], &[range(1, 1)]).unwrap();
+    store.purge(writer(2), &[], &[range(2, 2)]).unwrap();
+    assert_eq!(purges(&store.conn).unwrap(), 2);
+    store
+        .conn
+        .execute("UPDATE meta SET value = 'x' WHERE key = 'purges'", [])
+        .unwrap();
+
+    let refused = store.refusing_after_a_purge().unwrap_err();
+
+    assert!(
+        matches!(&refused, StoreError::Corrupt { what, .. } if what.contains("count of purges")),
+        "{refused}"
+    );
+    assert!(!refused.moved());
 }

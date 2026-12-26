@@ -364,9 +364,11 @@ fn the_unconfirmed_count_outlives_a_finishing_step_that_fails() {
         )
         .unwrap();
 
-    let failed = store.purge(writer(2), &[], &[range(writer(1), 2, 2)]);
+    let purged = store
+        .purge(writer(2), &[], &[range(writer(1), 2, 2)])
+        .unwrap();
 
-    assert!(failed.is_err(), "the finishing step fails");
+    assert!(purged.finish_failure.is_some(), "the finishing step fails");
     store
         .conn
         .execute("DELETE FROM purge_journal WHERE kind = 'payload'", [])
@@ -444,12 +446,16 @@ fn each_purge_adds_the_sources_it_could_not_confirm_to_those_journalled() {
     assert!(
         store
             .purge(writer(2), &[], &[range(writer(1), 2, 2)])
-            .is_err()
+            .unwrap()
+            .finish_failure
+            .is_some()
     );
     assert!(
         store
             .purge(writer(2), &[], &[range(writer(1), 3, 3)])
-            .is_err()
+            .unwrap()
+            .finish_failure
+            .is_some()
     );
 
     store

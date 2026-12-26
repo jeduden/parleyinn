@@ -344,6 +344,16 @@ fn purged_line_kept_by_the_harness(w: &mut World) -> Result<(), String> {
     purge_run_events(w, "run-a", 2, 2)
 }
 
+#[given(
+    regex = r"^an ingest refused a recall result of a purged event, and the transcript still holds the bytes of both lines$"
+)]
+fn refused_line_kept_by_the_harness(w: &mut World) -> Result<(), String> {
+    crate::recall::record_runs(w)?;
+    crate::record_purged::recall_purged_line(w, "run-a", 2)?;
+
+    crate::record_ingest::ingest_all(w)
+}
+
 /// Purges an event read from the transcript while its file is away, so
 /// the purge cannot read it and leaves its source a hash that confirms
 /// nothing (ADM-07); returns where the file was and where it is kept.
@@ -402,6 +412,23 @@ fn passes_with_purged_bytes_zeroed(w: &mut World) -> Result<(), String> {
         return Err(format!("parinn verify names a failed check: {shown}"));
     }
     crate::erasure_prefix::hash_confirms_nothing(w)
+}
+
+#[then(
+    regex = r"^the output names no failed check, the transcript's bytes up to its ingest position matching its consumed-prefix hash with the bytes of the purged and of the refused line zeroed$"
+)]
+fn passes_with_refused_bytes_zeroed(w: &mut World) -> Result<(), String> {
+    passes_with_purged_bytes_zeroed(w)?;
+    let store = store::Store::open(&home(w)?.store()).map_err(|e| e.to_string())?;
+    let sources = store.sources().map_err(|e| e.to_string())?;
+    let zeroed: Vec<usize> = sources.iter().map(|s| s.purged.len()).collect();
+    if zeroed == [2] {
+        return Ok(());
+    }
+
+    Err(format!(
+        "the sources zero {zeroed:?} lines each, not the purged and the refused one of one"
+    ))
 }
 
 #[then(

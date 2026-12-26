@@ -31,6 +31,7 @@ mod merge;
 mod origin;
 mod outbox;
 pub mod payload;
+mod permissions;
 mod purge;
 mod recall;
 mod refusal;
@@ -62,13 +63,17 @@ use rusqlite::{
 use serde_json::Value;
 
 pub use hook::{
-    Held, Observation, PromptCommitment, Side, WorktreeDigest, WorktreeMatch, WorktreeMatchState,
+    Held, Observation, PromptCommitment, PromptState, Side, WorktreeDigest, WorktreeMatch,
+    WorktreeMatchState,
 };
 use insert::{Body, Inserts};
 pub use long_line::{HeldContent, HeldLine, LongText};
 pub use outbox::{Owed, Owing};
 pub use payload::{Disk, OsDisk, PayloadReference, Payloads};
-pub use purge::{Erase, Finished, Purged};
+use permissions::{create_owner_only, owner_only};
+pub use purge::{
+    Beside, Erase, Finished, HeldPromptCommitment, Owes, PromptCommitmentName, Purged, Scan, Unread,
+};
 pub use recall::{EventFacts, HeldHash, RangeEvent, RecallReach, Stats};
 pub use reinstate::{NotReinstated, PayloadsLeft, Reinstate, Reinstated};
 pub use search::rank::Hit;
@@ -194,6 +199,10 @@ pub enum StoreError {
     /// are recorded already: the append is refused whole, for the caller
     /// to read the source again (REC-06, REC-13).
     PositionMoved { source: i64 },
+    /// Another command changed first what this one was planned on: it
+    /// purged, or recorded a line that may copy what a purge erases
+    /// (SEC-31). Nothing was done.
+    Overtaken,
     /// A purge has steps still to finish, so a copy made now could hold
     /// what it erases (SEC-31).
     PurgePending,
@@ -279,6 +288,9 @@ impl fmt::Display for StoreError {
                 f,
                 "another ingest moved the ingest position of transcript source {source} first"
             ),
+            Self::Overtaken => {
+                f.write_str("another command changed what this one was planned on first")
+            }
             Self::PurgePending => {
                 f.write_str("a purge is pending: run parinn rebuild to finish it")
             }
@@ -370,6 +382,9 @@ pub struct Store {
     /// store leaves is left (ADM-09).
     marker_time: u64,
     transcripts: Option<source::Transcripts>,
+    /// How many purges the store had recorded when its caller began to
+    /// plan ([`refusing_after_a_purge`](Self::refusing_after_a_purge)).
+    purges: Option<u64>,
 }
 
 impl fmt::Debug for Store {
@@ -481,6 +496,7 @@ impl Store {
             threshold: DEFAULT_PAYLOAD_THRESHOLD,
             marker_time: 0,
             transcripts: None,
+            purges: None,
         })
     }
 
@@ -926,39 +942,6 @@ fn advanced_heads(tx: &Transaction<'_>, writer: WriterId) -> Result<Vec<SeenHead
         Ok(SeenHead::new(address.ok_or_else(corrupt)?, head))
     })
     .collect()
-}
-
-/// Creates the store file, readable only by its owner, before SQLite
-/// opens it, so neither it nor the WAL and shared-memory files SQLite
-/// makes beside it with its mode are ever readable by others (§8.1).
-/// An existing file is left as it is.
-fn create_owner_only(path: &Path) -> Result<(), StoreError> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(false);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path).map(drop).map_err(StoreError::Io)
-}
-
-/// Refuses a store file others can read (SEC-02), leaving it as it is
-/// so the principal sees that it was exposed.
-fn owner_only(path: &Path) -> Result<(), StoreError> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(path)
-            .map_err(StoreError::Io)?
-            .permissions()
-            .mode()
-            & 0o777;
-        if mode & 0o077 != 0 {
-            return Err(StoreError::Permissions { mode });
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = path;
-
-    Ok(())
 }
 
 #[cfg(test)]

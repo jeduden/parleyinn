@@ -1,4 +1,7 @@
+use record::id::{RoomId, Seq};
+
 use super::*;
+use crate::reading::found::Tally;
 
 #[test]
 fn the_directory_s_other_transcripts_give_their_uuids() {
@@ -290,8 +293,85 @@ fn a_background_end_line_notes_the_call_it_ends_and_one_that_does_not_read_is_dr
     plan.ending(&json!({"type": "user"}), &redactor());
 
     assert_eq!(plan.completions, [(1, "toolu_9".to_owned())]);
-    assert_eq!(plan.drifts.len(), 1, "{:?}", plan.drifts);
-    assert!(plan.drifts[0].contains("2.1.296"), "{:?}", plan.drifts);
+    let mut tally = Tally::default();
+    plan.found.tally(None, &mut tally);
+    let drifts = tally.drifts;
+    assert_eq!(drifts.len(), 1, "{drifts:?}");
+    assert!(drifts[0].contains("2.1.296"), "{drifts:?}");
+}
+
+#[test]
+fn only_a_decision_that_records_no_line_is_counted_as_a_refusal() {
+    assert_eq!(refusal(&Decision::Refused), Some(Found::Refused));
+    let recalled = refusal(&Decision::RecallResultRefused);
+    assert_eq!(recalled, Some(Found::RecallResultRefused));
+    for other in [
+        Decision::Own,
+        Decision::Released,
+        Decision::Conflict,
+        Decision::Hold,
+    ] {
+        assert_eq!(refusal(&other), None);
+    }
+}
+
+#[test]
+fn a_line_that_does_not_parse_has_a_class_like_any_other() {
+    let line = Classified::Line(Provenance::Web, None);
+
+    assert_eq!(class_of(&line), &Provenance::Web);
+    let unparsed = Classified::Unparsed(None);
+    assert_eq!(class_of(&unparsed), &Provenance::Unparsed);
+}
+
+/// SEC-31, I1: a line is a copy by the word of ParleyInn's own server
+/// alone, and only of an event a purge erased.
+#[test]
+fn a_recall_result_of_an_erased_event_is_a_copy_and_any_other_line_naming_it_only_may_be() {
+    let dir = testkit::TempDir::new().unwrap();
+    let mut store = Store::open(&dir.path().join("store.db")).unwrap();
+    let (writer, device) = (WriterId::derive(&[1; 32]), WriterId::derive(&[2; 32]));
+    let event = |n| NewEvent {
+        kind: EventKind::TranscriptLine,
+        provenance: Provenance::Web,
+        content: json!({"text": n}),
+        commitment_key: CommitmentKey::from_bytes([n; 32]),
+        transcript_timestamp: None,
+    };
+    store.append(writer, &[event(1), event(2)]).unwrap();
+    let (first, last) = (Seq::FIRST, Seq::FIRST);
+    let erase = [store::Erase {
+        writer,
+        first,
+        last,
+    }];
+    store.purge(device, &[], &erase).unwrap();
+    let envelope = |items: &[(u64, &str)]| {
+        let room = RoomId::derive(&[1; 32], &[1; 16]);
+        let item = |(seq, content): &(u64, &str)| {
+            let address = Address::new(writer, Seq::new(*seq).unwrap()).full(&room);
+            json!({"address": address, "content": content})
+        };
+        testkit::transcript::envelope(&items.iter().map(item).collect())
+    };
+    let own = Provenance::Mcp("parinn".to_owned());
+    let of = |class: &Provenance, text: &str| {
+        let pair = testkit::transcript::mcp_pair("mcp__parinn__event_get", 1, text).unwrap();
+        copied(&store, class, &pair[1].to_string(), None).unwrap()
+    };
+
+    let erased = envelope(&[(1, "")]);
+    assert_eq!(of(&own, &erased), Some(Copied::Recalled));
+    assert_eq!(of(&Provenance::Web, &erased), Some(Copied::Possibly));
+    for other in ["no envelope", &envelope(&[(2, "")]), &envelope(&[(3, "")])] {
+        assert_eq!(of(&own, other), None, "{other}");
+        assert_eq!(of(&Provenance::Web, other), None, "{other}");
+    }
+    // A held page that names the event, recalled alone and before it.
+    let page = envelope(&[(2, &erased)]);
+    assert_eq!(of(&own, &page), Some(Copied::Possibly));
+    let both = envelope(&[(2, &erased), (1, "")]);
+    assert_eq!(of(&own, &both), Some(Copied::Recalled));
 }
 
 /// A plan with every field filled, its one line a long one in `dir`.
@@ -324,21 +404,11 @@ fn full(dir: &testkit::TempDir) -> Plan {
         places: vec![place.clone()],
         ends: vec![(writer, true, 2)],
         hold: true,
-        released: 1,
-        references: 2,
-        conflicts: 3,
-        refused: 4,
+        found: Findings::default(),
         refused_places: vec![place],
         refused_to: Some((1, 2)),
-        unchecked: 5,
-        chosen: BTreeSet::from([(writer, writer)]),
-        redactions: ["rule"].iter().collect(),
-        scan_limited: 6,
-        unparsed: 7,
-        drifts: vec!["drift".to_owned()],
         prompts: vec![(0, "p1".to_owned(), Outcome::Matched)],
         completions: vec![(0, "toolu_1".to_owned())],
-        witnessed_repeats: 8,
         unread: vec![crate::UnreadSource {
             name: "t2".to_owned(),
             why: "why".to_owned(),
@@ -364,37 +434,15 @@ fn a_cleared_plan_holds_no_line_and_keeps_what_the_whole_ingest_reports() {
         refused_to,
         long,
         hold,
-        released,
-        references,
-        conflicts,
-        refused,
-        unchecked,
-        scan_limited,
-        unparsed,
-        witnessed_repeats,
-        redactions,
-        drifts,
         unread,
-        // What the lines say in the device seat is `keep`'s to take.
+        // What was found of the lines and what they say in the device
+        // seat is `keep`'s to take.
+        found: _,
         prompts: _,
         completions: _,
-        chosen: _,
     } = plan;
     assert!(events.is_empty() && places.is_empty() && ends.is_empty());
     assert!(refused_places.is_empty() && refused_to.is_none() && long.is_empty());
     assert!(hold);
-    assert_eq!(
-        [
-            released,
-            references,
-            conflicts,
-            refused,
-            unchecked,
-            scan_limited,
-            unparsed,
-            witnessed_repeats
-        ],
-        [1, 2, 3, 4, 5, 6, 7, 8]
-    );
-    assert_eq!([redactions.len(), drifts.len(), unread.len()], [1; 3]);
+    assert_eq!(unread.len(), 1);
 }

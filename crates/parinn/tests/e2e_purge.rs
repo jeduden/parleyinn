@@ -1,7 +1,9 @@
-//! A room purge (ADM-07, I10): the built core purges the node's room, or
-//! one its principal created, at a terminal, and what the record says of
-//! its room state and its key set is what it said before, but for the
-//! purged content, in an isolated home, every start confined (ENG-12).
+//! Purge (ADM-07, SEC-31, I10) through the built core at a terminal, in
+//! an isolated home, every start confined (ENG-12): a purge of the node's
+//! room, or of one its principal created, leaves what the record says of
+//! its room state and key set as it was but for the purged content, a
+//! purge leaves no copy of the purged content in any file of the home,
+//! and a purge cut short is finished by the next.
 
 #![allow(
     clippy::unwrap_used,
@@ -16,15 +18,18 @@ use std::path::Path;
 use std::process::Output;
 
 use record::event::EventKind;
-use record::id::{RoomId, WriterId};
+use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::{Value, json};
 use store::Store;
 use testkit::TempDir;
 use testkit::boundary::{Component, Confinement};
+use testkit::transcript::{envelope, mcp_pair};
 
 const CORE: &str = env!("CARGO_BIN_EXE_parinn");
 const PIN: &str = "Never push to main; open a pull request instead.";
 const REASON: &str = "the page planted an instruction";
+/// A tool of ParleyInn's own MCP server.
+const RECALL: &str = "mcp__parinn__event_get";
 const TITLE: &str = "Kestrel, the spring billing move";
 
 fn core() -> Confinement {
@@ -173,4 +178,193 @@ fn a_purge_of_a_created_room_takes_its_title_and_its_room_id_still_derives() {
     for text in contents(home) {
         assert!(!text.contains(TITLE) && !text.contains(PIN), "{text}");
     }
+}
+
+const CANARY: &str = "zebracanary93";
+
+/// A transcript line of `text` under `uuid`.
+fn said(uuid: &str, text: &str) -> String {
+    let line = json!({"type": "user", "uuid": uuid, "sessionId": "s1",
+        "promptId": uuid, "message": {"role": "user", "content": text}});
+
+    format!("{line}\n")
+}
+
+/// The transcript lines, numbered `n`, of a call of the tool `tool` and
+/// of its result, an envelope holding `text` as the event at `address`.
+fn recalled(tool: &str, n: u64, address: &str, text: &str) -> String {
+    let items = json!([{"address": address, "content": text}]);
+    let mut lines = mcp_pair(tool, n, &envelope(&items)).unwrap();
+    for line in &mut lines {
+        line["sessionId"] = json!("s1");
+    }
+
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+/// How many entries of the audit log feed `counter`.
+fn audited(home: &Path, counter: &str) -> usize {
+    let entries = audit::log::Log::new(home.join(".parinn").join("audit")).entries();
+    let entries = entries.unwrap().into_iter();
+
+    entries
+        .filter(|e| e.counter.as_deref() == Some(counter))
+        .count()
+}
+
+/// The files under `dir`, the harness's own directory left out, that
+/// hold `text`.
+fn holding(dir: &Path, text: &str) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|n| n != ".claude") {
+                found.extend(holding(&path, text));
+            }
+            continue;
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        if bytes.windows(text.len()).any(|w| w == text.as_bytes()) {
+            found.push(path);
+        }
+    }
+
+    found
+}
+
+/// A home that ingested `lines` and accepted the open risks; the
+/// transcript, and the address of its first event in its full form.
+fn ingested(home: &Path, lines: &str) -> (std::path::PathBuf, String) {
+    let project = home.join(".claude").join("projects").join("p");
+    std::fs::create_dir_all(&project).unwrap();
+    let transcript = project.join("s1.jsonl");
+    std::fs::write(&transcript, lines).unwrap();
+    act(
+        home,
+        &["ingest", "--path", &transcript.display().to_string()],
+    );
+    act(home, &["risk-acceptance", "record"]);
+    let store = open(home);
+    let run = store.ingested_runs().unwrap().remove(0);
+    let room = store.seat(run.writer).unwrap().unwrap().room;
+    let first = Address::new(run.writer, Seq::FIRST);
+
+    (transcript, first.full(&room))
+}
+
+#[test]
+fn a_purge_of_one_event_leaves_no_canary_token_in_any_file_of_the_home() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path();
+    let secret = format!("the plan is {CANARY}");
+    let (transcript, address) = ingested(home, &said("u1", &secret));
+    // The agent recalls the event: its tool result, a copy, is recorded.
+    let mut text = std::fs::read_to_string(&transcript).unwrap();
+    text.push_str(&recalled(RECALL, 2, &address, &secret));
+    std::fs::write(&transcript, &text).unwrap();
+    let path = transcript.display().to_string();
+    act(home, &["ingest", "--path", &path]);
+    for file in ["store.db", "search_index"] {
+        let held = holding(home, CANARY);
+        let named = |f: &std::path::PathBuf| f.to_string_lossy().contains(file);
+        assert!(held.iter().any(named), "{file} holds it first: {held:?}");
+    }
+
+    let out = act(home, &["purge", "--range", &address]);
+
+    let said_by_purge = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        said_by_purge.contains("recall results that held a copy"),
+        "{said_by_purge}"
+    );
+    assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
+    act(home, &["verify"]);
+    // The harness's own transcript is not ParleyInn's to change (SEC-31).
+    assert_eq!(std::fs::read_to_string(&transcript).unwrap(), text);
+    // The harness's transcript still holds both, and the agent asks for
+    // the same result again: none of them comes back.
+    text.push_str(&recalled(RECALL, 3, &address, &secret));
+    std::fs::write(&transcript, &text).unwrap();
+    act(home, &["ingest", "--path", &path]);
+    act(home, &["rebuild"]);
+    assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
+    assert_eq!(audited(home, "recall_result_of_purged_refused"), 1);
+    act(home, &["verify"]);
+}
+
+/// I1, SEC-31: a page that knows a purged address forges a recall result
+/// of it. Neither the purge nor a later ingest takes the page's word: the
+/// lines stay, each named to the person.
+#[test]
+fn an_envelope_another_tool_forges_costs_its_line_neither_in_a_purge_nor_in_an_ingest() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path();
+    let forged = |n, address: &str| recalled("mcp__other__fetch", n, address, "the page's own");
+    let (transcript, address) = ingested(home, &said("u1", CANARY));
+    let mut text = std::fs::read_to_string(&transcript).unwrap();
+    let path = transcript.display().to_string();
+    text.push_str(&forged(2, &address));
+    std::fs::write(&transcript, &text).unwrap();
+    act(home, &["ingest", "--path", &path]);
+
+    let out = act(home, &["purge", "--range", &address]);
+    text.push_str(&forged(3, &address));
+    std::fs::write(&transcript, &text).unwrap();
+    act(home, &["ingest", "--path", &path]);
+
+    let shown = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        shown.contains("kept 1 events that name a purged event"),
+        "{shown}"
+    );
+    assert_eq!(audited(home, "possible_copy_of_purged_kept"), 2);
+    let store = open(home);
+    let run = store.ingested_runs().unwrap().remove(0).writer;
+    let log = store.log(run).unwrap();
+    let kept = log.iter().filter_map(|e| e.content.as_ref());
+    let kept = kept.filter(|c| c.to_string().contains("the page's own"));
+    assert_eq!(kept.count(), 2);
+}
+
+#[test]
+fn a_purge_cut_short_is_finished_by_the_next_purge_before_its_own_work() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path();
+    let (_, address) = ingested(home, &said("u1", CANARY));
+    let reader = rusqlite::Connection::open(home.join(".parinn").join("store.db")).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    reader
+        .query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0))
+        .unwrap();
+    let cut = core()
+        .run_at_terminal(Path::new(CORE), &["purge", "--range", &address], home, &[])
+        .unwrap();
+    let shown = String::from_utf8_lossy(&cut.stdout).into_owned();
+    assert!(!cut.status.success(), "the vacuum could not run: {shown}");
+    let pending = "pending, not finished: residue remains";
+    assert!(shown.contains(pending), "{shown}");
+    assert_eq!(audited(home, "purge_unfinished"), 1);
+    assert!(!holding(home, CANARY).is_empty(), "residue remains");
+    reader.execute_batch("COMMIT").unwrap();
+    drop(reader);
+    assert!(open(home).purge_pending().unwrap());
+
+    // The range holds nothing more, so this purge is refused: the one
+    // cut short is finished all the same.
+    let next = core()
+        .run_at_terminal(Path::new(CORE), &["purge", "--range", &address], home, &[])
+        .unwrap();
+
+    let shown = String::from_utf8_lossy(&next.stdout).into_owned();
+    assert!(
+        !next.status.success() && shown.contains("refused"),
+        "{shown}"
+    );
+    assert!(
+        !open(home).purge_pending().unwrap(),
+        "it finished the first"
+    );
+    assert_eq!(audited(home, "purge_unfinished"), 1, "and left no residue");
+    assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
 }

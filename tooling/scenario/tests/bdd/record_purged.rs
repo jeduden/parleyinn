@@ -3,7 +3,9 @@
 //! with each purged line's bytes zeroed, and one rewritten after a purge
 //! starts a new transcript generation that refuses each purged line by
 //! its `uuid`, audits each refusal and records neither again (REC-04,
-//! SEC-31). A purged line that carries no `uuid` cannot be refused: the
+//! SEC-31). A recall result of a purged line, which a transcript gains
+//! after the purge, is refused, audited and its bytes zeroed the same
+//! way. A purged line that carries no `uuid` cannot be refused: the
 //! MCP server serving the rewritten transcript leaves it waiting for
 //! `parinn ingest`, audited, and the transcript generation that command
 //! starts records the line again, counted and audited as unchecked
@@ -11,18 +13,25 @@
 
 use std::fs;
 
+use ::record::id::Address;
 use cucumber::{then, when};
+use serde_json::{Value, json};
+use testkit::transcript::{envelope, mcp_pair};
 
 use crate::World;
 use crate::live::wait_until;
 use crate::record::home;
 use crate::record_ingest::{generations, ingest_all, lines, open, placed, rewritten};
 use crate::record_live::{live, serve};
-use crate::security_redaction::transcript;
+use crate::security_redaction::{append, transcript};
 
 /// What the audit log says of each line a purge erased that ingest
 /// refuses, before the transcript it names.
 const REFUSED: &str = "refused a repeated line whose `uuid` names a purged event";
+
+/// What the audit log says of each recall result of a purged event that
+/// ingest refuses, before the transcript it names.
+const RECALL_REFUSED: &str = "refused a line whose recall result names a purged event";
 
 /// What the audit log says of each line recorded without a check
 /// against purged lines, before the transcript it names.
@@ -44,20 +53,51 @@ struct Waited {
 /// of these steps has.
 const NO_UUID: &str = "{\"type\":\"x\",\"note\":\"this line carries no uuid\"}\n";
 
+/// The address of the event read from `line` of the transcript `name`.
+fn address_of(w: &mut World, name: &str, line: u64) -> Result<Address, String> {
+    placed(w, name)?
+        .iter()
+        .find(|p| p.place.line == line)
+        .map(|p| p.address)
+        .ok_or_else(|| format!("line {line} of {name:?} is not in the record"))
+}
+
 /// Purges the events read from lines `from` to `to` of the transcript
 /// `name`, as a person does.
 fn purge_lines(w: &mut World, name: &str, from: u64, to: u64) -> Result<(), String> {
-    let placed = placed(w, name)?;
-    let seq_of = |line: u64| {
-        placed
-            .iter()
-            .find(|p| p.place.line == line)
-            .map(|p| p.address.seq.get())
-            .ok_or_else(|| format!("line {line} of {name:?} is not in the record"))
-    };
-    let (first, last) = (seq_of(from)?, seq_of(to)?);
+    let (first, last) = (address_of(w, name, from)?, address_of(w, name, to)?);
 
-    crate::erasure::purge_run_events(w, name, first, last)
+    crate::erasure::purge_run_events(w, name, first.seq.get(), last.seq.get())
+}
+
+/// Appends `more` lines of its own to the transcript `name`.
+fn gain_lines(w: &mut World, name: &str, more: u64) -> Result<(), String> {
+    let path = transcript(w, name)?;
+    let mut text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let count = text.lines().count() as u64;
+    text.push_str(&lines(name, count + 1, count + more));
+
+    fs::write(&path, text).map_err(|e| e.to_string())
+}
+
+/// Purges the event read from `line` of the transcript `name`, then
+/// appends to that transcript, as the harness records them, a call of
+/// ParleyInn's own MCP server and its result, a recall of that event.
+pub(crate) fn recall_purged_line(w: &mut World, name: &str, line: u64) -> Result<(), String> {
+    let address = address_of(w, name, line)?;
+    let seat = open(w)?.seat(address.writer).map_err(|e| e.to_string())?;
+    let room = seat.ok_or("the line's writer holds no seat")?.room;
+    purge_lines(w, name, line, line)?;
+    let held = fs::read_to_string(transcript(w, name)?).map_err(|e| e.to_string())?;
+    let first = held.lines().next().unwrap_or_default();
+    let first: Value = serde_json::from_str(first).map_err(|e| e.to_string())?;
+    let items = json!([{"address": address.full(&room), "content": "what the line said"}]);
+    for mut recorded in mcp_pair("mcp__parinn__event_expand", 1, &envelope(&items))? {
+        recorded["sessionId"] = first["sessionId"].clone();
+        append(w, name, &recorded)?;
+    }
+
+    Ok(())
 }
 
 #[when(
@@ -71,11 +111,17 @@ fn purged_then_appended(
     to: u64,
 ) -> Result<(), String> {
     purge_lines(w, &name, from, to)?;
-    let path = transcript(w, &name)?;
-    let mut text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let count = text.lines().count() as u64;
-    text.push_str(&lines(&name, count + 1, count + more));
-    fs::write(&path, text).map_err(|e| e.to_string())
+
+    gain_lines(w, &name, more)
+}
+
+#[when(
+    regex = r#"^"([^"]+)" is appended to by a recall result of its line (\d+) and by (\d+) more lines, after a purge of that line$"#
+)]
+fn purged_then_recalled(w: &mut World, name: String, line: u64, more: u64) -> Result<(), String> {
+    recall_purged_line(w, &name, line)?;
+
+    gain_lines(w, &name, more)
 }
 
 #[then(
@@ -109,6 +155,32 @@ fn resumed_past_a_purge(w: &mut World, name: String, more: u64) -> Result<(), St
     Err(format!(
         "{name:?} stands at {offset} of {} bytes and records lines {recorded:?}",
         bytes.len()
+    ))
+}
+
+#[then(
+    regex = r#"^"([^"]+)" stays in transcript generation 1, its consumed prefix matching the stored hash with the bytes of the purged and of the refused line zeroed, and its (\d+) new lines are recorded, the recall result alone refused, with an audit entry$"#
+)]
+fn resumed_past_a_refusal(w: &mut World, name: String, more: u64) -> Result<(), String> {
+    resumed_past_a_purge(w, name.clone(), more)?;
+    let source = generations(w, &name)?.remove(0);
+    let zeroed = open(w)?.purged_places(source.id);
+    let zeroed: Vec<u64> = zeroed
+        .map_err(|e| e.to_string())?
+        .iter()
+        .map(|p| p.line)
+        .collect();
+    let recorded: Vec<u64> = placed(w, &name)?.iter().map(|p| p.place.line).collect();
+    let total = zeroed.len() + recorded.len();
+    let refused = (total as u64).saturating_sub(more);
+    let audited = audited(w, RECALL_REFUSED)?;
+    let one_each = zeroed.len() == 2 && zeroed.contains(&refused);
+    if one_each && recorded.contains(&(refused - 1)) && audited == 1 {
+        return Ok(());
+    }
+
+    Err(format!(
+        "{name:?}: lines {zeroed:?} are zeroed, not the purged one and the recall result at {refused}; lines {recorded:?} are recorded; {audited} refusals are audited"
     ))
 }
 

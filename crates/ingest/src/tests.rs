@@ -1,6 +1,7 @@
 use super::*;
 use key::random::OsEntropy;
 use record::event::{EventKind, Provenance};
+use record::id::WriterId;
 use std::ffi::OsStr;
 use std::mem::MaybeUninit;
 use store::Store;
@@ -18,6 +19,21 @@ fn transcript(dir: &TempDir, text: &str) -> std::path::PathBuf {
     let path = dir.path().join("t.jsonl");
     std::fs::write(&path, text).unwrap();
     path
+}
+
+/// Erases the content of the first `count` events of `writer`, as a
+/// purge does: the rows and their places stay.
+pub(crate) fn purged(home: &Home, writer: WriterId, count: u64) {
+    let mut store = Store::open(&home.store()).unwrap();
+    let device = administration::node::Node::find(home, &store)
+        .unwrap()
+        .device_writer();
+    let erase = store::Erase {
+        writer,
+        first: record::id::Seq::FIRST,
+        last: record::id::Seq::new(count).unwrap(),
+    };
+    store.purge(device, &[], &[erase]).unwrap();
 }
 
 #[test]
@@ -184,15 +200,16 @@ fn a_store_that_fails_part_way_names_the_writer_and_what_landed() {
 
     let err = ingest_path(&home, &long, &redactor(), &mut OsEntropy).unwrap_err();
 
-    let IngestError::Partial { writer, landed, .. } = &err else {
+    let IngestError::Partial { report, .. } = &err else {
         panic!("{err}");
     };
-    assert_eq!(*landed, 100);
+    let writer = report.writer;
+    assert_eq!(report.events, 100);
     let store = Store::open(&home.store()).unwrap();
-    assert_eq!(store.log(*writer).unwrap().len(), 100);
+    assert_eq!(store.log(writer).unwrap().len(), 100);
     assert!(
         err.to_string().starts_with(&format!(
-            "writer {writer} recorded 100 of 250 lines before the store failed: the store: "
+            "writer {writer} recorded 100 of 250 lines before the ingest stopped: the store: "
         )),
         "{err}"
     );
@@ -757,5 +774,7 @@ fn a_grown_transcript_source_is_ingested_only_past_its_position() {
 }
 
 mod completions;
+mod cut_short;
+pub(crate) mod recall_results;
 mod resume_and_forks;
 mod windows;

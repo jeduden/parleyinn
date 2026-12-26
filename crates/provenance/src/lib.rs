@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub mod structural_field;
 
 use record::event::Provenance;
+use record::recall_result::OWN_SERVER_NAMES;
 use redaction::Redactor;
 use serde_json::Value;
 use transcript::shape::Shapes;
@@ -197,11 +198,7 @@ impl<'a> Classifier<'a> {
         if !self.plain(tool) {
             return None;
         }
-        let server = tool
-            .strip_prefix("mcp__")
-            .and_then(|rest| rest.split_once("__"))
-            .filter(|(server, name)| !server.is_empty() && !name.is_empty());
-        if let Some((server, _)) = server {
+        if let Some(server) = tool.strip_prefix("mcp__").and_then(mcp_server) {
             return Some(Provenance::Mcp(server.to_owned()));
         }
 
@@ -275,6 +272,22 @@ impl<'a> Classifier<'a> {
                 .all(|c| c.is_ascii_alphanumeric() || " _.-".contains(c))
             && self.redactor.redact_text(name).text == name
     }
+}
+
+/// The server of the tool the harness names `mcp__` and then `joined`,
+/// the server's name and the tool's with `__` between: what stands before
+/// the first `__`. Either name may hold one itself, but no tool of
+/// ParleyInn's own server does, so a name that begins like that server's
+/// is split at the last: another server is never taken for it (SEC-31).
+fn mcp_server(joined: &str) -> Option<&str> {
+    let (first, _) = joined.split_once("__")?;
+    let (server, tool) = if OWN_SERVER_NAMES.contains(&first) {
+        joined.rsplit_once("__")?
+    } else {
+        joined.split_once("__")?
+    };
+
+    (!server.is_empty() && !tool.is_empty()).then_some(server)
 }
 
 /// The string at `key` of `value`, or `""` when it is missing or not a

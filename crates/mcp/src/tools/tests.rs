@@ -17,6 +17,19 @@ fn a_recall_tool_is_one_of_the_six() {
     assert_eq!(recall_tool(None), None);
 }
 
+/// SEC-31: the harness joins the server's name and a tool's with `__`, so
+/// a recall result is told from another server's only while no tool's name
+/// can be read as part of the server's.
+#[test]
+fn no_tool_s_name_holds_what_the_harness_joins_it_to_the_server_s_with() {
+    let tools = list()["tools"].clone();
+    for tool in tools.as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+
+        assert!(!name.contains("__") && !name.starts_with('_'), "{name}");
+    }
+}
+
 #[test]
 fn each_tool_declares_the_parameters_section_9_2_specifies() {
     let tools = list()["tools"].clone();

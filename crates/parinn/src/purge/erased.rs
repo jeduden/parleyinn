@@ -1,0 +1,209 @@
+//! What a purge erased, as the audit log and the person read it (ADM-07,
+//! SEC-31, I6): each range, a copy's named as one, then how many prompt
+//! commitments and payload files that no range names, the events that may
+//! hold a copy and stay, and how many events it could not read, never
+//! content.
+
+use administration::act::Act;
+use administration::purge::{Done, Plan};
+use audit::entry::{Chosen, Counter, Erased, Kind, Occurrence};
+use record::id::Address;
+use store::{Beside, Owing};
+
+use super::{OP, SHOWN, listed, range_of};
+use crate::{Context, audit_outbox};
+
+/// The entry of `operation` for the event at `address`, which names a
+/// purged event in an envelope and is no recall result of it: it may hold
+/// a copy, and was kept (SEC-31, I1, I6).
+pub(crate) fn possible_copy<'a>(operation: &'static str, address: &'a str) -> Occurrence<'a> {
+    Occurrence::Keyed {
+        kind: Kind::Failed,
+        counter: Counter::PossibleCopyOfPurgedKept,
+        operation,
+        detail: "kept an event that names a purged event in an envelope and may hold a copy of it, at",
+        key: address,
+    }
+}
+
+/// What a purge erased in no range, by how many, and what the audit log
+/// calls them; none for what it erased none of.
+fn counted(beside: Beside) -> impl Iterator<Item = (u64, &'static str)> {
+    [
+        (beside.prompt_commitments, PROMPT_COMMITMENTS),
+        (beside.unreferenced, "payload files no event references"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+}
+
+const PROMPT_COMMITMENTS: &str = "prompt commitments";
+
+/// The audit entries `act` owes for the purge of `plans`, which `scope`
+/// selected if the person named none, and of what lies `beside` them: one
+/// for each range, and one for each count. An act that erased nothing
+/// owes the entry any act does (OPS-07, ADM-07).
+pub(super) fn owed(act: &Act, scope: Option<&str>, plans: &[Plan], beside: Beside) -> Vec<Owing> {
+    let entry = audit_outbox::owing(OP, act);
+    let selected = scope.map(str::to_owned);
+    let ranges = plans.iter().map(|plan| Owing {
+        range: Some(range_of(plan)),
+        copy: plan.copy,
+        selected: selected.clone().filter(|_| !plan.copy),
+        ..entry.clone()
+    });
+    let counts = counted(beside).map(|(count, what)| Owing {
+        detail: what.to_owned(),
+        count: Some(count),
+        selected: selected.clone().filter(|_| what == PROMPT_COMMITMENTS),
+        ..entry.clone()
+    });
+    let mut owed: Vec<Owing> = ranges.chain(counts).collect();
+    if owed.is_empty() {
+        owed.push(entry);
+    }
+
+    owed
+}
+
+/// The entry for `what`, purged under the retention policies `behind`.
+fn by_policies<'a>(
+    what: Erased<'a>,
+    behind: &'a [&'a str],
+    chosen: Option<Chosen<'a>>,
+) -> Occurrence<'a> {
+    Occurrence::Purged {
+        what,
+        reason: "retention",
+        by: "retention policy",
+        behind,
+        act: None,
+        chosen,
+        counter: Some(Counter::RetentionPurged),
+    }
+}
+
+/// Audits what `done` erased under the retention policies `policies`:
+/// each range by the policy its tombstone names, then each count. Each is
+/// tried whatever became of the one before it.
+///
+/// # Errors
+///
+/// Fails, with the first cause, when the audit log took no note of one.
+pub(crate) fn audit_by_policies(
+    ctx: &Context,
+    done: &Done,
+    policies: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut noted = Ok(());
+    for plan in &done.plans {
+        let policy = plan.tombstone.policy.as_deref().map(|p| [p]);
+        let behind = policy.as_ref().map_or(policies, <[&str; 1]>::as_slice);
+        let copy = plan.copy.then_some(Chosen::Copy);
+        let range = range_of(plan);
+        let entry = by_policies(Erased::Range(&range), behind, copy);
+        noted = noted.and(ctx.audit(&entry).map(drop));
+    }
+    let beside = Beside {
+        prompt_commitments: done.prompt_commitments,
+        unreferenced: done.unreferenced,
+    };
+    for (count, what) in counted(beside) {
+        let entry = by_policies(Erased::Count { count, what }, policies, None);
+        noted = noted.and(ctx.audit(&entry).map(drop));
+    }
+
+    noted
+}
+
+/// Audits what the purge `done` left: each event that may hold a copy,
+/// and how many events it could not read (SEC-31, I6).
+pub(crate) fn audit_left(ctx: &Context, done: &Done) {
+    for address in &done.possible_copies {
+        let kept = ctx.audit(&possible_copy(OP, &address.to_string()));
+        crate::logged("audit an event a purge kept that may hold a copy", kept);
+    }
+    audit_unread(ctx, done.unread);
+}
+
+/// Audits and counts that a purge could not read `unread` events to look
+/// for a copy of what it purged, or for their prompt ids (SEC-31, I6).
+fn audit_unread(ctx: &Context, unread: u64) {
+    if unread == 0 {
+        return;
+    }
+    let occurrence = Occurrence::Counted {
+        kind: Kind::Failed,
+        counter: Counter::PurgeEventUnread,
+        operation: OP,
+        count: usize::try_from(unread).unwrap_or(usize::MAX),
+        detail: "events a purge could not read to look for a recall result or a prompt id",
+    };
+    crate::logged("audit a purge's unread events", ctx.audit(&occurrence));
+}
+
+/// What `done` did, for a person: `ranges` and `tombstones` as the
+/// caller lists them, then what lies in no range.
+pub(super) fn said(done: &Done, ranges: &str, tombstones: &str) -> String {
+    let mut out = if done.plans.is_empty() {
+        "purged no event: the scope holds none left".to_owned()
+    } else {
+        format!(
+            "purged {} events of {ranges}; tombstones {tombstones}",
+            done.erased
+        )
+    };
+    let counts = [
+        (
+            done.copies,
+            "of them recall results that held a copy of a purged event",
+        ),
+        (done.prompt_commitments, "prompt commitments erased"),
+        (
+            done.unreferenced,
+            "payload files removed that no event references, left by a command cut short",
+        ),
+        (
+            done.unread,
+            "events could not be read to look for a copy or a prompt id; parinn verify names the first",
+        ),
+    ];
+    for (count, what) in counts.into_iter().filter(|(count, _)| *count > 0) {
+        out.push_str(&format!("\n{count} {what}"));
+    }
+    if let Some(kept) = possible_said(done) {
+        out.push_str(&format!("\n{kept}"));
+    }
+
+    out
+}
+
+/// The events `done` kept that may hold a copy, for a person; none when
+/// there are none.
+pub(super) fn possible_said(done: &Done) -> Option<String> {
+    let ranges = possible_ranges(done);
+    let rest = if ranges.len() > SHOWN {
+        ", each named in the audit log"
+    } else {
+        ""
+    };
+
+    (!ranges.is_empty()).then(|| {
+        format!(
+            "kept {} events that name a purged event in an envelope and may hold a copy of it; purge each that does by its range: {}{rest}",
+            ranges.len(),
+            listed(&ranges)
+        )
+    })
+}
+
+/// Each event `done` kept that may hold a copy, as the range `parinn
+/// purge --range` takes.
+pub(super) fn possible_ranges(done: &Done) -> Vec<String> {
+    let range = |a: &Address| format!("{}:{}-{}", a.writer, a.seq, a.seq);
+
+    done.possible_copies.iter().map(range).collect()
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

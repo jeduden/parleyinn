@@ -145,17 +145,46 @@ its sources, its control and how far that holds.
   tail, or the store rewritten with every chain whole again, verifies, and
   `parinn verify` says so in its own line. Pending, M7.
 - **Erasure residue** (S3, S6). A purge erases each event's content,
-  commitment key, preview, payload and transcript timestamp, takes its search
-  index postings out and vacuums both files with secure delete (ADM-07,
-  SEC-14). It recomputes the consumed-prefix hash of each transcript source
-  with a purged line, that line's bytes zeroed, so the hash confirms no guess
-  of them (SEC-31). A purge that cannot read the transcript leaves a hash that
-  confirms nothing and counts the source (I6). What stays is each purged
+  commitment key, preview, payload and transcript timestamp, and each prompt
+  commitment with its key, takes its search index postings out and vacuums
+  both files with secure delete (ADM-07, SEC-14). It recomputes the
+  consumed-prefix hash of each transcript source with a purged line, each
+  purged or refused line's bytes zeroed, so the hash confirms no guess of
+  them (SEC-31). A purge that cannot read the transcript leaves a hash that
+  confirms nothing and counts the source (I6). What stays is each such
   line's position, its length and the harness's own `uuid`, as REC-04 keeps
-  it. Another source that holds the line as a repeated line keeps its hash
-  over the line's bytes, open as OQ-57. The audit's purge entry names the
+  it. Another source that holds the line as a repeated line, or a later
+  transcript generation that skipped it, keeps its hash over the line's
+  bytes, open as OQ-57. The audit's purge entry names the
   range and the act, never the content. The store's tests pin what is left
   (`crates/store/src/source/purged/tests.rs`).
+- **A copy a purge does not find** (S3). A purge takes the recall results
+  that name what it erases, by address. Any other line that names it in an
+  envelope may hold a copy: `parinn event` run in a shell, a tool result whose
+  call ingest did not read, a line cut short. Such a line stays, is audited and
+  counted, and is named to purge by its own range (I6). No address reaches a
+  copy without its envelope, the same line recorded twice under one harness
+  `uuid`, nor the harness's own lines that copy a prompt's text
+  (`last-prompt`, `queue-operation`, `api-request-blob`): purge those by
+  their own ranges. Open, M3 phase 3.
+- **A purge or a refusal used against the record** (S1, S2, S4). Hostile content
+  that knows a purged address can forge an envelope naming it, to have its own
+  line, and what else that line holds, purged as a copy or refused. Only a line
+  whose tool results are envelopes ParleyInn's own MCP server returned, and
+  nothing else, is a recall result (SEC-31). An envelope inside a text it
+  recalls is that text's, and one the harness writes beside it, as the name of a
+  folder or a branch, is not the server's. So a page, a file, another tool's
+  output and a prompt that name one all stay (I1). Tests:
+  `only_what_parleyinn_s_own_server_returned_is_a_recall_result`,
+  `an_envelope_inside_a_recalled_text_makes_no_recall_result_of_what_it_names`
+  and `what_stands_beside_a_recall_result_in_its_line_changes_nothing`.
+  The class goes by the name the harness gives the server, `parinn` or, from
+  ParleyInn's plugin, `plugin_parinn_parinn`. A name that only begins so, such
+  as `parinn__docs`, is another server's (test:
+  `a_server_whose_name_only_begins_like_parleyinn_s_own_is_not_taken_for_it`). A
+  repository whose own MCP server the person approves under one of the two names
+  can have the lines of that server's results refused or purged, and no other.
+  Each is audited and counted, and the harness's transcript still holds it.
 - **A secret stored before redaction** (S1). Ingest redacts each line before
   anything is written (SEC-08). Enforced in M1 in part (test:
   `ingest_redacts_before_anything_is_written`); the SEC-08 scenario is still

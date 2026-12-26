@@ -441,9 +441,27 @@ impl Running {
     /// is refused; one another ingest got ahead of, or not written yet,
     /// is read again next time, while one that disappeared as it was read
     /// is a failure (REC-08); a rewritten one that waits for `parinn
-    /// ingest` is audited once until it is ingested again (REC-07).
+    /// ingest` is audited once until it is ingested again (REC-07). What
+    /// one stopped part way recorded is audited first, and what could not
+    /// follow from it: the next read goes on past it (I6).
     fn failed(&mut self, path: &Path, e: &IngestError) {
-        match e {
+        let mut stopped = e;
+        if let IngestError::Partial {
+            report,
+            source,
+            follow_failures,
+            ..
+        } = e
+        {
+            self.audit_ingested(report);
+            stopped = source;
+            for _ in follow_failures {
+                self.audit(&ingest_failed(
+                    "what follows from the transcript lines recorded, such as a prompt match, could not be recorded, and no later ingest records it",
+                ));
+            }
+        }
+        match stopped {
             e if e.position_moved() => {}
             IngestError::Read { source, .. } if source.kind() == io::ErrorKind::NotFound => {}
             IngestError::Read { source, .. } if source.kind() == io::ErrorKind::InvalidInput => {
@@ -461,12 +479,9 @@ impl Running {
                     ));
                 }
             }
-            _ => self.audit(&Occurrence::Degraded {
-                kind: Kind::Failed,
-                counter: Counter::LiveIngestFailed,
-                operation: "mcp",
-                detail: "a transcript could not be ingested; the next read tries again",
-            }),
+            _ => self.audit(&ingest_failed(
+                "an ingest of a transcript failed; the next read goes on past what it recorded",
+            )),
         }
     }
 
@@ -517,7 +532,9 @@ impl Running {
                 &ingested.name,
             ));
         }
-        self.audit_purged_repeats(ingested);
+        crate::sourcing::audit_purged_lines(ingested, "mcp", &mut |occurrence| {
+            self.audit(occurrence);
+        });
         if ingested.hold_started {
             self.audit(&keyed(
                 Kind::Truncated,
@@ -540,27 +557,6 @@ impl Running {
             self.audit(&crate::sourcing::unread_occurrence("mcp", &unread.name));
         }
         self.audit_index_gaps(ingested);
-    }
-
-    /// Audits each line refused for its purged `uuid`, and each recorded
-    /// unchecked against purged lines (REC-04, REC-07, I6).
-    fn audit_purged_repeats(&self, ingested: &Ingested) {
-        for _ in 0..ingested.refused {
-            self.audit(&keyed(
-                Kind::Rejected,
-                Counter::RepeatOfPurgedRefused,
-                "refused a repeated line whose `uuid` names a purged event, in",
-                &ingested.name,
-            ));
-        }
-        for _ in 0..ingested.unchecked {
-            self.audit(&keyed(
-                Kind::Failed,
-                Counter::RepeatOfPurgedUnchecked,
-                "recorded a line that keeps no `uuid`, unchecked against purged lines, in",
-                &ingested.name,
-            ));
-        }
     }
 
     /// Audits, once each, the events the search index leaves out that no
@@ -637,12 +633,9 @@ impl Running {
         }
         let why = e.to_string();
         tracing::warn!(error = why.as_str(), "scan a transcript's tool uses");
-        self.audit(&Occurrence::Degraded {
-            kind: Kind::Failed,
-            counter: Counter::LiveIngestFailed,
-            operation: "mcp",
-            detail: "a transcript's tool-use ids could not be read; the next read tries again",
-        });
+        self.audit(&ingest_failed(
+            "a transcript's tool-use ids could not be read; the next read tries again",
+        ));
     }
 
     /// Audits each transcript left short of its end, closes the run
@@ -667,6 +660,17 @@ fn keyed<'a>(kind: Kind, counter: Counter, detail: &'static str, key: &'a str) -
         operation: "mcp",
         detail,
         key,
+    }
+}
+
+/// The entry of a failed live ingest of the MCP server, `detail` saying
+/// what of it failed.
+fn ingest_failed(detail: &'static str) -> Occurrence<'static> {
+    Occurrence::Degraded {
+        kind: Kind::Failed,
+        counter: Counter::LiveIngestFailed,
+        operation: "mcp",
+        detail,
     }
 }
 

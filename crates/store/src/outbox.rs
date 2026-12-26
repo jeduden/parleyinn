@@ -18,27 +18,34 @@ CREATE TABLE IF NOT EXISTS audit_outbox (
     operation TEXT NOT NULL,
     detail TEXT NOT NULL,
     range TEXT,
-    selected TEXT
+    count INTEGER,
+    selected TEXT,
+    copy INTEGER NOT NULL
 ) STRICT;
 ";
 
 const HAS_OUTBOX: &str = "SELECT count(*) FROM sqlite_master WHERE name = 'audit_outbox'";
-const OWE: &str = "INSERT INTO audit_outbox (act, operation, detail, range, selected)
-    VALUES (?1, ?2, ?3, ?4, ?5)";
-const OWED: &str = "SELECT id, act, operation, detail, range, selected FROM audit_outbox
-    ORDER BY id";
+const OWE: &str = "INSERT INTO audit_outbox (act, operation, detail, range, count, selected, copy)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+const OWED: &str = "SELECT id, act, operation, detail, range, count, selected, copy
+    FROM audit_outbox ORDER BY id";
 
 /// What the audit entry of an act says beside the act's address.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Owing {
     /// The operation that took the act.
     pub operation: String,
-    /// What the act did, in fixed text.
+    /// What the act did, or what `count` counts, in fixed text.
     pub detail: String,
     /// The range the entry names, for one of a purge.
     pub range: Option<String>,
-    /// The selector that chose the range, when it was not named itself.
+    /// How many of what `detail` names a purge erased that lies in no
+    /// range, such as prompt commitments (SEC-31).
+    pub count: Option<u64>,
+    /// The selector that chose what it names, when it was not named itself.
     pub selected: Option<String>,
+    /// Whether the range holds a copy of an event the purge erased (SEC-31).
+    pub copy: bool,
 }
 
 /// An audit entry the act at `act` owes the audit log.
@@ -90,11 +97,14 @@ impl Store {
         }
         let mut statement = self.conn.prepare(OWED)?;
         let rows = statement.query_map([], |r| {
+            let count = r.get::<_, Option<i64>>(5)?.map(counted).transpose()?;
             let entry = Owing {
                 operation: r.get(2)?,
                 detail: r.get(3)?,
                 range: r.get(4)?,
-                selected: r.get(5)?,
+                count,
+                selected: r.get(6)?,
+                copy: r.get(7)?,
             };
             Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, entry))
         })?;
@@ -139,7 +149,9 @@ pub(crate) fn owe(conn: &Connection, act: Address, owed: &[Owing]) -> Result<(),
                 entry.operation,
                 entry.detail,
                 entry.range,
-                entry.selected
+                entry.count.map(|n| i64::try_from(n).unwrap_or(i64::MAX)),
+                entry.selected,
+                entry.copy
             ],
         )?;
     }
@@ -150,6 +162,12 @@ pub(crate) fn owe(conn: &Connection, act: Address, owed: &[Owing]) -> Result<(),
 /// Whether the store made the outbox.
 fn has_outbox(conn: &Connection) -> Result<bool, StoreError> {
     Ok(conn.query_row(HAS_OUTBOX, [], |r| r.get::<_, bool>(0))?)
+}
+
+/// The count an owed entry holds as `n`: one below zero is damage, never
+/// a count of none (I6).
+fn counted(n: i64) -> rusqlite::Result<u64> {
+    u64::try_from(n).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(5, n))
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@
 //! written again.
 
 use administration::act::Act;
-use audit::entry::Occurrence;
+use audit::entry::{Chosen, Erased, Occurrence};
 use store::{Owed, Owing, Store, StoreError};
 
 use crate::Context;
@@ -19,7 +19,9 @@ pub(crate) fn owing(operation: &'static str, act: &Act) -> Owing {
         operation: operation.to_owned(),
         detail: what_it_did(act).to_owned(),
         range: None,
+        count: None,
         selected: None,
+        copy: false,
     }
 }
 
@@ -63,20 +65,29 @@ pub(crate) fn settle(ctx: &Context, store: &mut Store) -> Result<(), Box<dyn std
 fn write(ctx: &Context, owed: &Owed) -> Result<(), Box<dyn std::error::Error>> {
     let entry = &owed.entry;
     let act = owed.act.to_string();
-    let occurrence = match &entry.range {
-        Some(range) => Occurrence::Purged {
-            scope: range,
+    let what = &entry.detail;
+    let erased = match (&entry.range, entry.count) {
+        (Some(range), _) => Some(Erased::Range(range)),
+        (None, Some(count)) => Some(Erased::Count { count, what }),
+        (None, None) => None,
+    };
+    let occurrence = match erased {
+        Some(what) => Occurrence::Purged {
+            what,
             reason: "purged",
             by: "principal act",
-            behind: &act,
+            behind: &[&act],
             act: Some(owed.act),
-            selected: entry.selected.as_deref(),
+            chosen: match entry.copy {
+                true => Some(Chosen::Copy),
+                false => entry.selected.as_deref().map(Chosen::Scope),
+            },
             counter: None,
         },
         None => Occurrence::PrincipalAct {
             act: owed.act,
             operation: &entry.operation,
-            detail: &entry.detail,
+            detail: what,
         },
     };
 

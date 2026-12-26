@@ -235,7 +235,8 @@ impl Fixture {
             &mut self.store,
             &self.node,
             plans,
-            Some((act, Vec::new())),
+            Some((act, &|_, _| Vec::new())),
+            &[],
             &mut OsEntropy,
         );
 

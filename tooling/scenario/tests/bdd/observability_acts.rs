@@ -163,7 +163,7 @@ fn ingested_after_a_kill_before_the_strike_off(w: &mut World) -> Result<(), Stri
     rusqlite::Connection::open(home(w)?.store())
         .and_then(|store| {
             store.execute(
-                "INSERT INTO audit_outbox (act, operation, detail) VALUES (?1, ?2, ?3)",
+                "INSERT INTO audit_outbox (act, operation, detail, copy) VALUES (?1, ?2, ?3, 0)",
                 [&act, &entry.operation, &entry.detail],
             )
         })

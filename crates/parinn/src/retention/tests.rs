@@ -7,6 +7,11 @@ use record::event::Provenance;
 use store::Store;
 
 use super::*;
+use crate::hook_handlers::tests::{hook, user_prompt_submit};
+use crate::purge::erased::tests::{done, plan, writer};
+use crate::purge::tests::counted;
+use crate::purge::tests::prompt_commitments::back_up;
+use crate::purge::tests::residue::stuck;
 use crate::tests::{DEV, NOW, Process, audited, transcript_in};
 use crate::{EXIT_OK, settings};
 
@@ -14,14 +19,6 @@ const DAY: u64 = 86_400;
 
 /// A policy file for every room's `unparsed` lines.
 const EVERY_ROOM: &str = "[retention_policy.\"*\"]\nunparsed = 30\n";
-
-fn counted(p: &Process, counter: &str) -> Vec<String> {
-    audited(p)
-        .into_iter()
-        .filter(|e| e.counter.as_deref() == Some(counter))
-        .map(|e| e.detail)
-        .collect()
-}
 
 fn open(p: &Process) -> (Home, Store, Node) {
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
@@ -231,38 +228,39 @@ fn a_failure_to_apply_the_policies_is_audited_and_counted_and_stops_nothing() {
     assert_eq!(counted(&p, "retention_failed").len(), 1);
 }
 
-/// ADM-07, SEC-31: a purge that stands is audited, and the backups it
-/// left are listed, though a later range then failed.
+/// ADM-07, SEC-31: whatever aged out goes in one purge. When a key for a
+/// tombstone cannot be drawn nothing is purged, so nothing is said to
+/// be; the next pass purges it all, audits each range and lists the
+/// backups it left.
 #[test]
-fn a_range_purged_before_the_policies_failed_is_audited_and_lists_the_backups() {
+fn a_purge_under_the_policies_goes_whole_or_not_at_all_and_lists_the_backups() {
     let mut p = Process::new();
     p.manage(EVERY_ROOM);
     transcript_in(&p, "-w-a", "a.jsonl", b"one\n");
     transcript_in(&p, "-w-b", "b.jsonl", b"two\n");
     p.invoke(&["ingest", "--all"], &DEV);
-    let dir = p.dir.path().join("copy");
-    let made = p.invoke(&["backup", "create", dir.to_str().unwrap()], &DEV);
-    assert_eq!(made.0, EXIT_OK, "{}", made.2);
+    back_up(&p);
     let (home, mut store, node) = open(&p);
     p.now = NOW + 31 * DAY;
-    let mut err = Vec::new();
+    let mut applied_with = |entropy: &mut dyn Entropy| {
+        let mut err = Vec::new();
+        p.with_context(&DEV, |ctx| {
+            let settings = settings::in_force(ctx, &home, &[]).resolved.settings;
+            apply(ctx, &mut store, &node, &settings, entropy, &mut err);
+        });
 
-    p.with_context(&DEV, |ctx| {
-        let in_force = settings::in_force(ctx, &home, &[]);
-        apply(
-            ctx,
-            &mut store,
-            &node,
-            &in_force.resolved.settings,
-            // Enough for the time mark and the first range's tombstone.
-            &mut Draws(2),
-            &mut err,
-        );
-    });
+        String::from_utf8(err).unwrap()
+    };
 
+    // Enough for the time mark and the first range's tombstone, then for
+    // both tombstones: the mark stands, and no range was purged alone.
+    assert_eq!(applied_with(&mut Draws(2)), "");
     assert_eq!(counted(&p, "retention_failed").len(), 1);
-    assert_eq!(counted(&p, "retention_purged").len(), 1);
-    let err = String::from_utf8(err).unwrap();
+    assert!(counted(&p, "retention_purged").is_empty());
+
+    let err = applied_with(&mut Draws(2));
+    assert_eq!(counted(&p, "retention_failed").len(), 1);
+    assert_eq!(counted(&p, "retention_purged").len(), 2);
     assert!(err.contains("backups this purge did not erase"), "{err}");
 }
 
@@ -347,28 +345,81 @@ fn a_key_is_a_policy_only_when_it_names_a_room_a_class_and_a_window() {
 
 #[test]
 fn a_purge_whose_logs_were_held_open_is_audited_as_residue_too() {
-    let p = Process::new();
-    let range = administration::retention::Aged {
-        writer: record::id::WriterId::derive(&[1; 32]),
-        first: record::id::Seq::FIRST,
-        last: record::id::Seq::FIRST,
-        policy: "retention_policy.*.web".to_owned(),
-    };
-    let done = administration::purge::Done {
-        act: None,
-        tombstones: vec![record::id::Address::new(range.writer, range.first)],
-        erased: 1,
-        finished: store::Finished::default(),
-    };
-    let applied = Applied {
-        purged: vec![(range, done)],
-        refused: Vec::new(),
-    };
+    let mut p = Process::new();
+    p.manage(EVERY_ROOM);
+    transcript_in(&p, "-w-a", "a.jsonl", b"one\n");
+    assert_eq!(p.invoke(&["ingest", "--all"], &DEV).0, EXIT_OK);
+    p.now = NOW + 31 * DAY;
+    let (home, _, _) = open(&p);
+    let reader = rusqlite::Connection::open(home.store()).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    reader
+        .query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0))
+        .unwrap();
 
-    p.with_context(&DEV, |ctx| audit(ctx, &applied));
+    let (code, _, err) = p.invoke(&["ingest", "--all"], &DEV);
 
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""), "it stops no ingest");
     assert_eq!(counted(&p, "retention_purged").len(), 1);
     assert_eq!(counted(&p, "purge_unfinished").len(), 1);
+    reader.execute_batch("COMMIT").unwrap();
+}
+
+/// SEC-31, I6: a purge whose last step fails has purged all the same, so
+/// each range is audited under its policy, then the residue, and the
+/// backups are listed.
+#[test]
+fn a_purge_whose_last_step_failed_audits_each_range_and_the_residue_and_lists_the_backups() {
+    let mut p = Process::new();
+    p.manage(EVERY_ROOM);
+    let long = format!("{}\n", "x".repeat(9_000));
+    transcript_in(&p, "-w-a", "a.jsonl", long.as_bytes());
+    transcript_in(&p, "-w-b", "b.jsonl", b"two\n");
+    p.invoke(&["ingest", "--all"], &DEV);
+    back_up(&p);
+    let first = open(&p).1.ingested_runs().unwrap()[0].writer;
+    stuck(&p, first);
+    p.now = NOW + 31 * DAY;
+
+    let (code, _, err) = p.invoke(&["ingest", "--all"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "it stops no ingest: {err}");
+    assert!(err.contains("backups this purge did not erase"), "{err}");
+    assert_eq!(counted(&p, "retention_purged").len(), 2);
+    assert_eq!(counted(&p, "purge_unfinished").len(), 1);
+    assert!(counted(&p, "retention_failed").is_empty(), "it was applied");
+}
+
+/// SEC-31, I6: an aged event the pass could not read may hold a copy it
+/// cannot name.
+#[test]
+fn a_retention_purge_says_which_events_it_could_not_read_and_names_each_range_by_its_policy() {
+    let p = Process::new();
+    let policies = ["web", "user"].map(|class| format!("retention_policy.*.{class}"));
+    let done = Done {
+        unread: 1,
+        prompt_commitments: 2,
+        ..done(vec![
+            plan(1, Some(&policies[0]), false),
+            plan(5, Some(&policies[1]), false),
+        ])
+    };
+
+    p.with_context(&DEV, |ctx| audit_purged(ctx, &done, &policies));
+
+    let named = counted(&p, "retention_purged");
+    let [web, user] = &policies;
+    let writer = writer();
+    assert_eq!(
+        named,
+        [
+            format!("purge of {writer}:1-1 (retention) by retention policy {web}"),
+            format!("purge of {writer}:5-5 (retention) by retention policy {user}"),
+            format!("purge of 2 prompt commitments (retention) by retention policy {web}, {user}"),
+        ]
+    );
+    assert_eq!(counted(&p, "purge_event_unread").len(), 1);
+    assert!(counted(&p, "purge_unfinished").is_empty(), "it finished");
 }
 
 #[test]
@@ -387,4 +438,54 @@ fn a_store_that_would_not_open_is_audited_as_a_retention_failure() {
     });
 
     assert_eq!(counted(&p, "retention_failed").len(), 1);
+}
+
+/// SEC-31: a prompt the harness never wrote to a transcript ages like any
+/// other, and its commitment goes with its key.
+#[test]
+fn ingest_erases_an_aged_prompt_commitment_and_audits_the_policy_behind_it() {
+    let mut p = Process::new();
+    p.manage("[retention_policy.\"*\"]\nuser = 30\n");
+    hook(&mut p, "UserPromptSubmit", |p| {
+        user_prompt_submit(p, "s1", "p1", "hello")
+    });
+    assert_eq!(p.invoke(&["ingest", "--all"], &DEV).0, EXIT_OK);
+    assert!(counted(&p, "retention_purged").is_empty(), "it is young");
+    back_up(&p);
+    p.now = NOW + 31 * DAY;
+
+    let (code, _, err) = p.invoke(&["ingest", "--all"], &DEV);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    assert!(open(&p).1.held_prompt_commitments().unwrap().is_empty());
+    let policy = "retention_policy.*.user";
+    assert_eq!(
+        counted(&p, "retention_purged"),
+        [format!(
+            "purge of 1 prompt commitments (retention) by retention policy {policy}"
+        )]
+    );
+}
+
+/// SEC-31, I6: a prompt commitment with no hook time never ages out, so
+/// each time the policies apply it is counted.
+#[test]
+fn a_prompt_commitment_no_policy_can_date_is_audited_and_counted() {
+    let p = Process::new();
+    let applied = |undated| Applied {
+        undated,
+        ..Applied::default()
+    };
+
+    p.with_context(&DEV, |ctx| audit(ctx, &applied(0)));
+    assert!(audited(&p).is_empty());
+    p.with_context(&DEV, |ctx| audit(ctx, &applied(2)));
+
+    assert_eq!(
+        counted(&p, "purge_refused"),
+        [
+            "kept: events or prompt commitments with no recorded time, which cannot be dated against retention_policy"
+        ]
+    );
+    assert_eq!(audited(&p)[0].operation, "retention");
 }

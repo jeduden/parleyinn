@@ -1,9 +1,10 @@
 use super::*;
 use crate::home::Home;
 use crate::node_identity::IdentitySource;
+use crate::purge::prompts::tests::{prompted, recorded_by, undated};
 use crate::tests::Draws;
 use key::random::OsEntropy;
-use testkit::TempDir;
+use testkit::{TempDir, transcript};
 
 const T0: u64 = 1_760_000_000;
 
@@ -28,13 +29,20 @@ fn line(n: u8, class: Provenance, kind: EventKind) -> NewEvent {
     }
 }
 
+/// The home in `dir`, of the identity the fixture wrote there.
+fn home_in(dir: &TempDir) -> Home {
+    let root = dir.path().join(".parinn");
+
+    Home::locate(Some(root.as_os_str()), None)
+        .unwrap()
+        .with_identity(IdentitySource::Files(vec![dir.path().join("machine-id")]))
+}
+
 /// A node with an ingest seat; no event yet.
 fn fixture() -> Fixture {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("machine-id"), "first").unwrap();
-    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None)
-        .unwrap()
-        .with_identity(IdentitySource::Files(vec![dir.path().join("machine-id")]));
+    let home = home_in(&dir);
     home.create().unwrap();
     let mut store = Store::open(&home.store()).unwrap();
     let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
@@ -64,6 +72,33 @@ impl Fixture {
         mark(&mut self.store, &self.node, now, &mut OsEntropy).unwrap()
     }
 
+    /// The writer of one more ingest seat.
+    fn another_seat(&mut self) -> WriterId {
+        let home = home_in(&self._dir);
+        let seat = self
+            .node
+            .certify_ingest_seat(&home, &mut self.store, &mut OsEntropy);
+
+        seat.unwrap().writer
+    }
+
+    /// Has the ingest seat's writer record a run whose transcript has
+    /// bytes past the ingest marker, so a purge refuses it (ADM-07).
+    fn pend_ingest(&mut self) {
+        self.store
+            .add_run(&store::IngestedRun {
+                writer: self.ingest.writer,
+                path: "/t/a.jsonl".to_owned(),
+                harness_session: "s".to_owned(),
+                agent_id: None,
+            })
+            .unwrap();
+        let source = self.store.start_generation("/t/a.jsonl", "/t").unwrap();
+        let mut position = store::Position::start();
+        position.seen = 10;
+        self.store.advance(source.id, &position).unwrap();
+    }
+
     /// What applying `policies` at `now` did, which must not fail.
     fn applied(&mut self, policies: &[Policy], now: u64) -> Applied {
         let mut applied = Applied::default();
@@ -90,6 +125,14 @@ fn policy(class: Provenance, days: u64) -> Policy {
         class,
         days,
     }
+}
+
+/// The seqs of each range `done` purged, first and last.
+fn ranges(done: &Done) -> Vec<(u64, u64)> {
+    done.plans
+        .iter()
+        .map(|p| (p.erase.first.get(), p.erase.last.get()))
+        .collect()
 }
 
 #[test]
@@ -233,6 +276,7 @@ fn a_purge_may_not_erase_what_it_keeps_nor_an_erased_event_again() {
         &f.node,
         std::slice::from_ref(&plan),
         None,
+        &[],
         &mut OsEntropy,
     )
     .unwrap();
@@ -297,9 +341,8 @@ fn applying_marks_the_time_then_purges_what_a_window_has_passed_naming_the_polic
     );
     let later = f.applied(&policies, T0 + 31 * DAY);
 
-    assert_eq!(later.purged.len(), 1);
-    let (range, done) = &later.purged[0];
-    assert_eq!((range.first.get(), range.last.get()), (1, 1));
+    let done = later.purged.unwrap();
+    assert_eq!(ranges(&done), [(1, 1)]);
     assert_eq!(done.act, None);
     let tombstone = f.store.event(done.tombstones[0]).unwrap().unwrap();
     let tombstone = crate::purge::Tombstone::from_value(&tombstone.content.unwrap()).unwrap();
@@ -330,24 +373,13 @@ fn with_no_policy_applying_records_no_mark_and_removes_nothing() {
 fn a_range_a_purge_refuses_is_reported_not_purged() {
     let mut f = fixture();
     f.lines(&[Provenance::Web]);
-    f.store
-        .add_run(&store::IngestedRun {
-            writer: f.ingest.writer,
-            path: "/t/a.jsonl".to_owned(),
-            harness_session: "s".to_owned(),
-            agent_id: None,
-        })
-        .unwrap();
-    let source = f.store.start_generation("/t/a.jsonl", "/t").unwrap();
-    let mut position = store::Position::start();
-    position.seen = 10;
-    f.store.advance(source.id, &position).unwrap();
+    f.pend_ingest();
     let policies = [policy(Provenance::Web, 1)];
     f.applied(&policies, T0);
 
     let applied = f.applied(&policies, T0 + 3 * DAY);
 
-    assert!(applied.purged.is_empty());
+    assert_eq!(applied.purged, None);
     assert_eq!(
         applied.refused[0].1,
         [Refusal::PendingIngest {
@@ -376,26 +408,164 @@ fn a_failure_to_draw_a_key_stops_the_application() {
     assert_eq!(applied, Applied::default());
 }
 
+/// ADM-07: whatever aged out goes in one purge, so a failure before it
+/// leaves every range whole for the next ingest, none erased and not
+/// reported.
 #[test]
-fn a_range_purged_before_a_failure_is_still_reported() {
+fn a_key_that_cannot_be_drawn_for_one_range_leaves_every_range_whole() {
     let mut f = fixture();
     f.lines(&[Provenance::Web, Provenance::User, Provenance::Web]);
     let policies = [policy(Provenance::Web, 30)];
     f.applied(&policies, T0);
     let mut applied = Applied::default();
 
-    // Enough for the time mark and the first range's tombstone.
+    // Enough for the time mark and the first range's tombstone, then,
+    // as the mark stands, for a tombstone of each range.
+    let pass = |f: &mut Fixture, applied: &mut Applied| {
+        let (store, now) = (&mut f.store, T0 + 31 * DAY);
+        let keys = &mut Draws(2);
+        apply(store, &f.node, &policies, now, keys, applied).is_ok()
+    };
+
+    assert!(!pass(&mut f, &mut applied));
+
+    assert_eq!(applied, Applied::default());
+    let log = f.store.log(f.ingest.writer).unwrap();
+    assert!(log.iter().all(|e| e.content.is_some()));
+    assert!(pass(&mut f, &mut applied));
+    assert_eq!(ranges(&applied.purged.unwrap()), [(1, 1), (3, 3)]);
+}
+
+/// ADM-07, I6: a range refused before the failure stays refused, so its
+/// caller still audits it.
+#[test]
+fn a_range_refused_before_a_key_cannot_be_drawn_is_still_reported() {
+    let mut f = fixture();
+    f.lines(&[Provenance::Web]);
+    let other = f.another_seat();
+    let aged = line(9, Provenance::Web, EventKind::TranscriptLine);
+    f.store.append(other, &[aged]).unwrap();
+    f.pend_ingest();
+    let policies = [policy(Provenance::Web, 1)];
+    f.applied(&policies, T0);
+    let mut applied = Applied::default();
+
+    // Enough for the time mark alone.
     let e = apply(
         &mut f.store,
         &f.node,
         &policies,
-        T0 + 31 * DAY,
-        &mut Draws(2),
+        T0 + 3 * DAY,
+        &mut Draws(1),
         &mut applied,
     );
 
     assert!(e.is_err());
-    assert_eq!(applied.purged.len(), 1);
-    let log = f.store.log(f.ingest.writer).unwrap();
-    assert!(log[0].content.is_none() && log[2].content.is_some());
+    assert_eq!(applied.purged, None);
+    let refused: Vec<WriterId> = applied.refused.iter().map(|(a, _)| a.writer).collect();
+    assert_eq!(refused, [f.ingest.writer]);
+}
+
+/// SEC-22, SEC-31: whatever aged out goes in one purge, each range under
+/// its own policy, with every copy of it however young.
+#[test]
+fn applying_purges_all_that_aged_out_at_once_and_the_copies_of_it() {
+    let mut f = fixture();
+    let writer = f.ingest.writer;
+    let first = Address::new(writer, seq(1)).full(&f.node.personal_room());
+    let text = transcript::envelope(&json!([{"address": first}]));
+    let pair = transcript::mcp_pair("mcp__parinn__event_get", 1, &text).unwrap();
+    let copy = NewEvent {
+        content: json!({"text": pair[1].to_string()}),
+        ..line(
+            4,
+            Provenance::Mcp("parinn".to_owned()),
+            EventKind::TranscriptLine,
+        )
+    };
+    f.lines(&[Provenance::Web, Provenance::User, Provenance::HarnessText]);
+    f.store.append(writer, &[copy]).unwrap();
+    f.mark(T0);
+    let policies = [
+        policy(Provenance::Web, 1),
+        policy(Provenance::HarnessText, 2),
+    ];
+
+    let applied = f.applied(&policies, T0 + 3 * DAY);
+
+    let done = applied.purged.unwrap();
+    assert_eq!(ranges(&done), [(1, 1), (3, 3), (4, 4)]);
+    assert_eq!((done.erased, done.copies), (3, 1));
+    let named = done.plans.iter().map(|p| p.tombstone.policy.as_deref());
+    let [web, text] = [&policies[0].key, &policies[1].key].map(|k| Some(k.as_str()));
+    let expected = [web, text, web];
+    assert!(named.eq(expected), "a copy goes for its original's policy");
+}
+
+#[test]
+fn a_user_policy_takes_the_prompt_commitments_older_than_its_window_in_its_room() {
+    let mut f = fixture();
+    let (here, other) = (f.node.personal_room(), RoomId::derive(&[8; 32], &[8; 16]));
+    recorded_by(&mut f.store, f.ingest.writer, "here", None);
+    let unseated = WriterId::derive(&[7; 32]);
+    recorded_by(&mut f.store, unseated, "unseated", None);
+    for (session, id, at) in [
+        ("here", "old", T0),
+        ("here", "young", T0 + 2 * DAY),
+        ("nowhere", "unknown", T0),
+        ("unseated", "roomless", T0),
+    ] {
+        prompted(&mut f.store, session, id, at);
+    }
+    undated(&mut f.store, "here", "undated");
+    let undated = |policies: &[Policy]| {
+        let found = aged_prompt_commitments(&f.store, policies, T0 + 3 * DAY);
+        found.unwrap().1
+    };
+    let ids = |policies: &[Policy]| -> Vec<String> {
+        let (aged, _) = aged_prompt_commitments(&f.store, policies, T0 + 3 * DAY).unwrap();
+        aged.into_iter().map(|((_, id), _)| id).collect()
+    };
+    let of = |room, class, days| Policy {
+        room: Some(room),
+        ..policy(class, days)
+    };
+
+    let every = ids(&[policy(Provenance::User, 1)]);
+    assert_eq!(every, ["old", "unknown", "roomless"], "none without a time");
+    assert_eq!(ids(&[of(here, Provenance::User, 1)]), ["old"]);
+    let none: [&str; 0] = [];
+    assert_eq!(ids(&[of(other, Provenance::User, 1)]), none);
+    assert_eq!(ids(&[policy(Provenance::Web, 1)]), none);
+    assert_eq!(undated(&[policy(Provenance::User, 1)]), 1);
+    assert_eq!(undated(&[policy(Provenance::Web, 1)]), 0, "covers none");
+    let both = [policy(Provenance::User, 1), of(here, Provenance::User, 9)];
+    let roomless = ["unknown", "roomless"];
+    assert_eq!(
+        ids(&both),
+        roomless,
+        "the room's own policy covers the rest"
+    );
+}
+
+/// SEC-31: a prompt commitment ages like the prompt it commits to, also
+/// when no line was ever matched to it and nothing else has aged out.
+#[test]
+fn applying_erases_an_aged_prompt_commitment_though_no_event_has_aged_out() {
+    let mut f = fixture();
+    prompted(&mut f.store, "nowhere", "unmatched", T0);
+    let policies = [policy(Provenance::User, 1), policy(Provenance::Web, 1)];
+
+    let early = f.applied(&policies, T0 + DAY);
+    assert_eq!(early.purged, None, "not older than its window");
+    let applied = f.applied(&policies, T0 + 3 * DAY);
+
+    let done = applied.purged.unwrap();
+    assert_eq!(
+        (done.plans.len(), done.erased, done.prompt_commitments),
+        (0, 0, 1)
+    );
+    assert_eq!(applied.behind, [policies[0].key.clone()]);
+    let again = f.applied(&policies, T0 + 4 * DAY);
+    assert_eq!(again.purged, None, "nothing is left to erase");
 }

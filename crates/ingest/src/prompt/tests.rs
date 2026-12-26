@@ -1,17 +1,18 @@
 use record::commitment::CommitmentKey;
 use serde_json::json;
+use store::PromptCommitment;
 
 use super::*;
 
-fn committed(text: &str, used: bool) -> PromptCommitment {
+fn committed(text: &str, used: bool) -> PromptState {
     let key = CommitmentKey::from_bytes([3; 32]);
-    PromptCommitment {
+    PromptState::Held(PromptCommitment {
         harness_session: "s".into(),
         prompt_id: "p".into(),
         commitment: commit(&key, &json!(text)).unwrap(),
         key,
         used,
-    }
+    })
 }
 
 fn typed(text: &str) -> PromptLine {
@@ -112,6 +113,18 @@ fn a_commitment_used_up_already_is_a_conflict_and_none_is_nothing() {
         Some(Outcome::Conflict)
     );
     assert_eq!(outcome(None, false, true, &typed("hi"), &plain), None);
+}
+
+#[test]
+fn nothing_matches_a_commitment_a_purge_erased_and_its_later_lines_are_conflicts() {
+    let first = |used_before, used| {
+        let erased = PromptState::Erased { used: used_before };
+        outcome(Some(&erased), used, true, &typed("hi"), &plain)
+    };
+
+    assert_eq!(first(false, false), Some(Outcome::Unmatched));
+    assert_eq!(first(false, true), Some(Outcome::Conflict));
+    assert_eq!(first(true, false), Some(Outcome::Conflict));
 }
 
 #[test]

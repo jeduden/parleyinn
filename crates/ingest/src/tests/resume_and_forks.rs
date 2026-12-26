@@ -192,7 +192,7 @@ fn an_ingest_leaves_its_ingest_marker_at_the_time_on_its_clock() {
 }
 
 /// Inputs naming the harness session `fork` a fork, at `now_ms`.
-fn forked(fork: &str, now_ms: u64) -> Inputs {
+pub(super) fn forked(fork: &str, now_ms: u64) -> Inputs {
     Inputs {
         forks: [fork.to_owned()].into(),
         now_ms,
@@ -325,7 +325,7 @@ fn a_repeated_line_refers_through_a_repeat_reference_when_a_generation_compares(
 
 /// A recorded Claude Code 2.1.296 line typed at the harness's input,
 /// carrying `text` as its prompt `prompt_id` marked `source`.
-fn typed(text: &str, prompt_id: &str, source: &str) -> String {
+pub(super) fn typed(text: &str, prompt_id: &str, source: &str) -> String {
     let recorded = std::fs::read_to_string(
         testkit::repo_root()
             .join("testdata/claude-code/2.1.296/transcripts/rewind/1-before-rewind.jsonl"),
@@ -364,7 +364,7 @@ fn observation(hook: &str, session: &str) -> store::Observation {
 
 /// Holds, in `home`'s store, a `SessionStart` hook observation of
 /// `session` that read its process ancestry, nested or not.
-fn observe_start(home: &Home, session: &str, nested: bool) {
+pub(super) fn observe_start(home: &Home, session: &str, nested: bool) {
     home.create().unwrap();
     let mut store = Store::open(&home.store()).unwrap();
     let mut start = observation("SessionStart", session);
@@ -374,7 +374,13 @@ fn observe_start(home: &Home, session: &str, nested: bool) {
 
 /// Holds a `UserPromptSubmit` hook observation of `session` for the
 /// prompt `prompt_id` committing to `text`.
-fn observe_prompt(home: &Home, session: &str, prompt_id: &str, text: &str, attended: bool) {
+pub(super) fn observe_prompt(
+    home: &Home,
+    session: &str,
+    prompt_id: &str,
+    text: &str,
+    attended: bool,
+) {
     let mut store = Store::open(&home.store()).unwrap();
     let mut prompt = observation("UserPromptSubmit", session);
     prompt.prompt_id = Some(prompt_id.to_owned());
@@ -391,7 +397,7 @@ fn observe_prompt(home: &Home, session: &str, prompt_id: &str, text: &str, atten
 }
 
 /// The provenance of each event of `writer`.
-fn classes(home: &Home, writer: WriterId) -> Vec<String> {
+pub(super) fn classes(home: &Home, writer: WriterId) -> Vec<String> {
     let store = Store::open(&home.store()).unwrap();
     store
         .log(writer)
@@ -553,17 +559,31 @@ fn a_fork_observation_the_store_holds_names_a_harness_fork() {
 }
 
 #[test]
-fn only_a_position_another_ingest_moved_is_read_again() {
+fn only_a_position_another_ingest_moved_or_a_plan_a_purge_overtook_is_read_again() {
     let moved = || store::StoreError::PositionMoved { source: 1 };
-    let partial = IngestError::Partial {
-        writer: WriterId::derive(&[1; 32]),
-        landed: 1,
+    let dir = TempDir::new().unwrap();
+    let read = ingest_path(
+        &home(&dir),
+        &transcript(&dir, "x\n"),
+        &redactor(),
+        &mut OsEntropy,
+    );
+    let report = Box::new(read.unwrap());
+    let partial = |follow_failures| IngestError::Partial {
+        report: report.clone(),
         lines: 2,
-        source: moved(),
+        source: Box::new(IngestError::Store(moved())),
+        follow_failures,
     };
+    let lost = IngestError::Empty(std::path::PathBuf::new());
 
     assert!(IngestError::Store(moved()).position_moved());
-    assert!(partial.position_moved());
+    assert!(partial(Vec::new()).position_moved());
+    assert!(
+        !partial(vec![lost]).position_moved(),
+        "a failure of its own"
+    );
+    assert!(IngestError::Store(store::StoreError::Overtaken).position_moved());
     assert!(!IngestError::Empty(std::path::PathBuf::new()).position_moved());
 }
 
