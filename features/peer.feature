@@ -163,11 +163,11 @@ Feature: Peer network (PEER)
     And the room view says "bob" keeps what his node already holds
 
   @PEER-14 @P2 @I1 @I9 @I10 @pending
-  Scenario: nodes on a simulated network converge after generated faults, and a failing run names its seed
+  Scenario: nodes on a simulated network converge after generated faults, and a failing test names its seed
     Given an isolated ParleyInn home for each of three nodes in one process, on a simulated network, clock and randomness driven by one seed
-    When generated runs partition the nodes, lose, repeat, delay and reorder network messages, stop and start a node, and record room acts, a revocation and a purge on both sides of a partition
+    When generated histories partition the nodes, lose, repeat, delay and reorder network messages, stop and start a node, and record room acts, a revocation and a purge on both sides of a partition
     And every partition heals and the nodes exchange holdings with no loss
     Then each node holds every sealed range PEER-02 lets it get but those it refused, a range it purged held as its tombstone
     And nodes holding the same segments derive room state and a search index identical in content, compared as PEER-03 says
     And the peer component opened no real connection and read no real clock or randomness
-    And a run made to fail prints its seed, and running that seed again fails the same way
+    And a test made to fail prints its seed, and running that seed again fails the same way
