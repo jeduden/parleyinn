@@ -9,9 +9,9 @@ summary: >-
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                             |
 | **Document**                | Software Requirements Specification (SRS)                                                                                     |
-| **Version**                 | 3.4-draft                                                                                                                     |
+| **Version**                 | 4.0-draft                                                                                                                     |
 | **Status**                  | Draft; the invariants (§1.3) are approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md) (ENG-29) |
-| **Date**                    | 2026-12-23                                                                                                                    |
+| **Date**                    | 2026-12-25                                                                                                                    |
 | **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                        |
 | **Stakeholder**             | @jeduden, also the security reviewer                                                                                          |
 
@@ -460,15 +460,17 @@ summary: >-
 - **3.3-draft**, 2026-12-23: ENG-48, ENG-49
   ([ADR-2612231100](../adr/ADR-2612231100-watch-program-in-the-repository.md))
 - **3.4-draft**, 2026-12-23: SEC-05: 8 MiB
+- **4.0-draft**, 2026-12-25: I1, I3 to I10
+  ([ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md),
+  [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md))
 
 ## How to read this document
 
-- §1–§3 explain **why** ParleyInn exists and **what** it promises. Read these
-first.
-- §4 is a **non-normative** reference architecture with key design decisions.
-- §5–§7 are the **normative** requirements, and §8–§10 define normative
-  **data**, **interfaces**, and **engineering quality** requirements.
-- §11–§13 cover **verification**, **delivery**, and **open issues**.
+- Read §1–§3 first: **why** ParleyInn exists, **what** it promises.
+- §4 is a **non-normative** reference architecture.
+- §5–§7 are the **normative** requirements; §8–§10 define normative **data**,
+  **interfaces**, and **engineering quality**.
+- §11–§13 cover **verification**, **delivery**, **open issues**.
 - Appendices A–C trace requirements to concerns, invariants and personas.
 
 ## Conventions
