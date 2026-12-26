@@ -289,13 +289,13 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
   `equivocated` once both events are sealed), PEER-13, PEER-14, PIN-11, OWN-17, RCL-10,
   RCL-11, LANE-09, LANE-10, LANE-12, OWN-08, SEC-24, SEC-25, SEC-30 and sync for
   token-key-only nodes; REC-18 rises to P0
-- Exit criteria: PEER-14's generated runs pass on a simulated network before two
-  real nodes sync; two partitioned peers keep working and converge to room state
-  and a search index identical in content, apart from each event's trust level
-  and origin (PEER-03), concurrent branch links naming one branch included; an
-  ephemeral token-key-only node with a shallow clone, started while its issuing
-  peer is offline, keeps the repository identity, certifies its seat keys
-  through its token key and delivers to another peer; when such a node is
+- Exit criteria: PEER-14's generated histories pass on a simulated network
+  before two real nodes sync; two partitioned peers keep working and converge to
+  room state and a search index identical in content, apart from each event's
+  trust level and origin (PEER-03), concurrent branch links naming one branch
+  included; an ephemeral token-key-only node with a shallow clone, started while
+  its issuing peer is offline, keeps the repository identity, certifies its seat
+  keys through its token key and delivers to another peer; when such a node is
   removed before delivering, its undelivered tail is shown as a missing range
   after the last received seq; a refused segment is audited and recorded as
   REC-21 says; another principal's pin reaching the restore block of the room

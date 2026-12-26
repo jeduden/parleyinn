@@ -62,6 +62,8 @@ This replaces PRV-10's sentence that starts "Once a node holds a revocation":
 > recall.
 > A key or certificate the revoked key issued MUST count only when an accepted
 > event records it.
+> A revocation MUST keep the class OWN-11 gives it, and MUST be widening when
+> naming a writer's last `seq` removes a pin from a restore block.
 > Before it is confirmed, a revocation MUST show which pins and acts this node
 > holds that it stops counting.
 
@@ -70,7 +72,7 @@ This replaces PRV-10's sentence that starts "Once a node holds a revocation":
 - Honest events the revoking node had not received count nowhere. An agent on a
   laptop that was offline loses the effect of its last pins and acts.
 - A pin past the line stops restoring on nodes that had it, so a revocation can
-  loosen a constraint. PRV-10 would have to class it, as OWN-11 does.
+  loosen a constraint. The wording makes such a revocation a widening act.
 - Whoever may sign a revocation can set the line too low and cut honest
   history. The review must say who may, and whether the act shows what it cuts
   before it is confirmed.
@@ -88,6 +90,6 @@ This replaces PRV-10's sentence that starts "Once a node holds a revocation":
 ## Consequences
 
 - Once the wording is approved, PRV-10, PEER-07 and their scenarios change with
-  it, and PEER-14's generated runs can require equal room state after a
+  it, and PEER-14's generated histories can require equal room state after a
   revocation too.
 - Until then PEER-07 marks the rule as open, and M7 does not build PRV-10.
