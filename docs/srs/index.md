@@ -460,7 +460,7 @@ summary: >-
 - **3.3-draft**, 2026-12-23: ENG-48, ENG-49
   ([ADR-2612231100](../adr/ADR-2612231100-watch-program-in-the-repository.md))
 - **3.4-draft**, 2026-12-23: SEC-05: 8 MiB
-- **4.0-draft**, 2026-12-25: I1, I2, I4, I6, I8
+- **4.0-draft**, 2026-12-25: I1 to I6, I8, I9
   ([ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md),
   [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md))
 

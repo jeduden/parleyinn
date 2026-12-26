@@ -46,8 +46,8 @@ each can be looked up. The only exceptions are:
 - secrets removed by redaction before storage or on import;
 - data the node's principal explicitly purges, or removes under a retention
   policy that principal or managed policy sets;
-- what the node's agents see or produce while a recorded principal act of the
-  node's principal keeps capture off or paused, unless ingest records it later.
+- what the node's agents see or produce while the node's principal has turned
+  capture off or paused it, unless ingest records it later.
 
 #### I2
 
