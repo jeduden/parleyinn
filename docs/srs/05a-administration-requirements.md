@@ -48,16 +48,16 @@ log (OPS-07): an act before a node identity change, or in a restored copy, turns
 nothing off until the principal takes it on the node again (ADM-06).
 While capture is off, however ParleyInn was installed, this node's hook handlers
 and MCP servers, those already running included, MUST record none of its runs'
-events, whatever REC-13, REC-19 and PRV-08 ask.
+events and leave no ingest marker, whatever REC-13, REC-19 and PRV-08 ask.
 A hook handler MUST still return its restore block, and an MCP server MUST still
 serve tool calls under no run, as PRV-14 allows, recording each recall (RCL-07)
 and each pin candidate (PIN-02) in the device seat.
-Turning capture off removes no event from any writer (I1). What an agent sees or
-produces meanwhile becomes events later, from the transcripts the harness kept:
-once capture is on again, live ingest MUST record each from its ingest position
-on; `parinn ingest` MUST record those of any harness session, also while it is
-off (REC-22). Hook observations and prompt commitments, which no agent sees, are
-not made, so no prompt typed then counts as matched (PRV-08).
+Turning capture off removes no event from any writer. What the node's agents see
+or produce meanwhile is an I1 exception until ingest records it from the
+transcripts: once capture is on again, live ingest MUST record each from its
+ingest position on; `parinn ingest` MUST record those of any harness session,
+also while it is off (REC-22). No hook observation or prompt commitment, which
+no agent sees, is made, so no prompt typed then counts as matched (PRV-08).
 Recording that does not start is no operation that is dropped or fails (OPS-01):
 the act's audit entry shows it, and `parinn install`, and `parinn status` even
 when it fails, MUST say that capture is off and what turns it on, or that
