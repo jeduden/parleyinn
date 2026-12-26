@@ -11,7 +11,13 @@ use record::id::Address;
 use serde_json::{Map, Value, json};
 
 use crate::AuditError;
-use crate::log;
+
+mod cases;
+mod unfinished;
+
+pub use cases::Cases;
+pub use unfinished::UnfinishedEntry;
+use unfinished::unfinished_fields;
 
 /// The fields of an entry, the hash included; `counter` only on an
 /// entry that feeds one, `act` only on one that notes a principal act or
@@ -472,37 +478,6 @@ impl Counter {
     }
 }
 
-/// What a file of the audit log keeps of an entry whose append was cut
-/// short: every byte after its last line break, which no entry holds
-/// (OPS-02).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UnfinishedEntry {
-    /// The number of the file.
-    pub file: u32,
-    /// How many bytes it keeps, and their SHA-256.
-    pub length: u64,
-    pub hash: Digest,
-}
-
-impl UnfinishedEntry {
-    /// The unfinished entry `bytes` at the end of file `file`; none when
-    /// the file ends in a line break or is empty.
-    #[must_use]
-    pub fn of(file: u32, bytes: &[u8]) -> Option<Self> {
-        (!bytes.is_empty()).then(|| Self {
-            file,
-            length: bytes.len() as u64,
-            hash: Digest::of(&[bytes]),
-        })
-    }
-
-    /// The name of the file that keeps it.
-    #[must_use]
-    pub fn file_name(&self) -> String {
-        log::name(self.file)
-    }
-}
-
 /// What one entry reports. Every field is text ParleyInn ships, a
 /// settings key's name or a backup's path, so no record content or
 /// secret can reach the log.
@@ -694,31 +669,6 @@ fn backup_fields(
     (BACKUP, None, operation, format!("{said}{shown}"))
 }
 
-/// The kind, the counter, the operation and the detail of an entry that
-/// notes the unfinished `entries` before it.
-fn unfinished_fields(
-    entries: &[UnfinishedEntry],
-) -> (&'static str, Option<&'static str>, &'static str, String) {
-    let kept: Vec<String> = entries
-        .iter()
-        .map(|e| {
-            format!(
-                "{} keeps {} bytes of an unfinished entry, SHA-256 {}",
-                e.file_name(),
-                e.length,
-                e.hash.to_hex()
-            )
-        })
-        .collect();
-
-    (
-        Kind::Failed.as_str(),
-        Some(Counter::AuditEntryUnfinished.as_str()),
-        "audit log",
-        kept.join("; "),
-    )
-}
-
 /// The kind, no counter, the operation and the detail of an entry that
 /// notes a principal act.
 fn act_fields<'a>(
@@ -770,35 +720,6 @@ fn fixed(text: &str) -> &str {
         text
     } else {
         "a text no principal act is noted with"
-    }
-}
-
-/// The like cases one entry stands for: how many, and when the first and
-/// the last one happened, in seconds since the Unix epoch (OPS-01, I6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Cases {
-    pub number: u64,
-    pub first: u64,
-    pub last: u64,
-}
-
-impl Cases {
-    /// The cases `object` gives: `Some(None)` when it holds none of their
-    /// fields, and none at all unless it holds all three, a number above
-    /// zero and a first time no later than the last.
-    fn of(object: &Map<String, Value>) -> Option<Option<Self>> {
-        let fields = ["cases", "first_time", "last_time"].map(|k| object.get(k));
-        if fields.iter().all(Option::is_none) {
-            return Some(None);
-        }
-        let [number, first, last] = fields.map(|f| f.and_then(Value::as_u64));
-        let cases = Self {
-            number: number?,
-            first: first?,
-            last: last?,
-        };
-
-        (cases.number > 0 && cases.first <= cases.last).then_some(Some(cases))
     }
 }
 
