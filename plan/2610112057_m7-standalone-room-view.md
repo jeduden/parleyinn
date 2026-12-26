@@ -65,7 +65,8 @@ Scope, by requirement family:
 4. The room model: LANE rows, PRV-10, overlaps and range links
    including LANE-02's branch-link and room-state effects and its complete
    rebinding scenario, whose repository-identity and local-worktree-bind part
-   M1 proved
+   M1 proved. OQ-61 is ruled on before PRV-10 is built, and generated room
+   histories prove LANE-31's merge
 5. Seals, head receipts and integrity: REC-18, SEC-27, VIEW-10; the key
    event logs' rest: PRV-12, PRV-16 to PRV-18
 6. Quotas, budgets and the B1 boundary: ADM-15, ADM-16, NFR rows,

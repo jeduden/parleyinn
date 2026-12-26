@@ -432,8 +432,9 @@ B2 traffic MUST be encrypted and mutually authenticated with each peer's or
 paired phone's device key, or a token-key-only node's token key.
 The peer listener MUST bind only to the network addresses its configuration
 names, none by default, and MUST refuse a wildcard network address.
-B2 MUST carry only sealed ranges (PEER-03), in both directions whichever side
-dialled, and the ephemeral, signed presence hints of PEER-09.
+B2 MUST carry only sealed ranges, in both directions whichever side dialled, the
+holdings and the asks for sealed ranges of PEER-03, and the ephemeral, signed
+presence hints of PEER-09.
 Local discovery MUST advertise only a random per-boot instance id and a port,
 never a principal, host or room name.
 

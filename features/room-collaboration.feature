@@ -289,6 +289,7 @@ Feature: Room collaboration (LANE)
     And every resolved conflict is recorded and shown with both acts
     And an act a seat key signs at a principal surface merges as a room act, and only an act of a kind OWN-11 classes, signed by a device key once PRV-10 ships, as a principal act
     And only a later explicit act restores what a winning act removed
+    And over generated room histories, every node holding the same acts derives the same room state, whether it recorded an act itself or received its sealed range, in any order, again or in parts
 
   @LANE-32 @P1 @I2 @I3 @I10 @pending
   Scenario: a principal's stamp makes one version of an agent's pin restore to that principal's own agents only

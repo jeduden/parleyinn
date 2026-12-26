@@ -37,7 +37,11 @@ the rest of SEC-26; SEC-28.
    SEC-26
 4. Read-only publishing and the forge, CI and notification bridges:
    SEC-26, SEC-28
-5. M9's initial targets (§12.3): freeze each with its evidence,
+5. Try sharing a room's bundle, exported as a git ref, through Freenet's
+   own git tool, run by the person outside ParleyInn, and report whether
+   SEC-26, REC-23 or the boundary register needs a change
+   (ADR-2612261500)
+6. M9's initial targets (§12.3): freeze each with its evidence,
    removing its † and its §12.3 row
 
 ## Acceptance Criteria
