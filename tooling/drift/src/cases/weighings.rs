@@ -13,7 +13,9 @@
 //! prose, read or not, so the review approves over it; and a generalist
 //! never asked to write such a line in form, one that writes it as a
 //! lesser finding taken at its word, and a question its pull request's
-//! cost cap does not count.
+//! cost cap does not count; and a generalist never asked to weigh the
+//! places it skipped, and one whose answer to that question withdraws a
+//! finding that stands.
 
 use super::*;
 
@@ -52,10 +54,21 @@ fn restated() -> Check {
     )
 }
 
+/// The ENG-41 check of what the review does once a generalist weighed no
+/// finding at a place its specialist reported.
+fn skipped() -> Check {
+    cargo_lib_test(
+        "engineering",
+        "review_skipped::tests::\
+         the_checkout_s_review_run_asks_a_generalist_once_more_for_the_places_it_skipped",
+    )
+}
+
 pub(super) fn cases() -> Vec<Case> {
     let mut cases = weighing_cases();
     cases.extend(severity_first_cases());
     cases.extend(restated_cases());
+    cases.extend(skipped_cases());
 
     cases
 }
@@ -208,6 +221,35 @@ fn restated_cases() -> Vec<Case> {
             ),
             restated(),
             "the question is not counted in it",
+        ),
+    ]
+}
+
+/// The drifts of the one question a generalist is asked about the
+/// places it skipped.
+fn skipped_cases() -> Vec<Case> {
+    vec![
+        case(
+            "review-run not asking a generalist once more for the places it skipped",
+            "ENG-41",
+            Injection::replace(
+                "tooling/review-run/src/skipped.rs",
+                "    if places.is_empty() || ",
+                "    if !places.is_empty() || ",
+            ),
+            skipped(),
+            "a skipped place weighed when asked once more is not read",
+        ),
+        case(
+            "review-run letting the question on skipped places withdraw a finding that stands",
+            "ENG-41",
+            Injection::replace(
+                "tooling/review-run/src/skipped.rs",
+                "            let at = format!(\"{path}:{number} — {NIT} — here\");",
+                "            let at = format!(\"{path}:{number} — {NIT} — {line}\");",
+            ),
+            skipped(),
+            "is withdrawn by the question on src/a.rs:1",
         ),
     ]
 }

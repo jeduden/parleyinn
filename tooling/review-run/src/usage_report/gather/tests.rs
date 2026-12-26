@@ -51,6 +51,10 @@ fn a_log_s_name_says_its_agent_part_and_attempt() {
         stem("review-code.asked.jsonl"),
         want("review-code", None, "asked")
     );
+    assert_eq!(
+        stem("review-code.skipped.jsonl"),
+        want("review-code", None, "skipped")
+    );
     assert_eq!(stem("lang-rust.stderr"), None);
     assert_eq!(stem(".jsonl"), None);
 }

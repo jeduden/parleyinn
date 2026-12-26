@@ -591,7 +591,8 @@ fn a_generalist_whose_weighing_is_partial_is_never_stored_and_runs_again() {
 
     let second = reviewed(dir.path(), &store, crate::parts::LIMIT, partial);
 
-    assert_eq!(second.started, ["review-code"]);
+    // Its weighing, then the question on the place it skipped.
+    assert_eq!(second.started, ["review-code", "review-code"]);
 }
 
 #[test]
@@ -618,6 +619,24 @@ fn a_weighing_with_a_line_written_again_in_form_is_never_stored() {
 }
 
 #[test]
+fn a_weighing_made_whole_by_the_question_on_its_skipped_places_is_never_stored() {
+    let dir = workdir();
+    let store = store_in(dir.path());
+
+    let ran = reviewed(dir.path(), &store, crate::parts::LIMIT, |c| {
+        let log = c.stdout_to.as_ref().unwrap().to_string_lossy();
+        if log.ends_with(".skipped.jsonl") {
+            return fake::generalist(c);
+        }
+        partial(c)
+    });
+
+    let run = ran.run("review-code");
+    assert_eq!(run.weighed_late, 1);
+    assert_eq!(store.get(run.answer_key.as_ref().unwrap()), Ok(None));
+}
+
+#[test]
 fn a_stored_generalist_whose_weighing_is_partial_is_not_replayed() {
     let dir = workdir();
     let store = store_in(dir.path());
@@ -631,7 +650,8 @@ fn a_stored_generalist_whose_weighing_is_partial_is_not_replayed() {
 
     let second = reviewed(dir.path(), &store, crate::parts::LIMIT, partial);
 
-    assert_eq!(second.started, ["review-code"]);
+    // Its weighing, then the question on the place it skipped.
+    assert_eq!(second.started, ["review-code", "review-code"]);
     assert!(
         second.lines.iter().any(|l| l.starts_with(&format!(
             "review-code (generalist): its stored answer {key} is not taken, so it runs: its \
@@ -693,7 +713,7 @@ fn a_generalist_is_held_to_the_report_of_a_specialist_cut_off_as_to_any() {
         first.lines
     );
     let second = reviewed(dir.path(), &store, crate::parts::LIMIT, cut_off);
-    assert_eq!(second.started, ["lang-rust", "review-code"]);
+    assert_eq!(second.started, ["lang-rust", "review-code", "review-code"]);
 }
 
 /// Answers as the agents would, lang-rust also stating a line that

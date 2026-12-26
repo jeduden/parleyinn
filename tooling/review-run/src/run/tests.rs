@@ -716,7 +716,12 @@ fn a_specialist_whose_diff_is_past_the_split_runs_in_parts_and_its_reports_merge
 
     let (runs, lines, host) = split_run(dir.path(), part_specialist);
 
-    assert_eq!(host.agents(), ["lang-rust", "lang-rust", "review-code"]);
+    // The generalist weighs only what both parts state, so it is asked
+    // once more for the place of each part's own finding.
+    assert_eq!(
+        host.agents(),
+        ["lang-rust", "lang-rust", "review-code", "review-code"]
+    );
     let calls = host.calls.lock().unwrap().clone();
     let mut prompts: Vec<String> = calls[..2].iter().map(prompt_of).collect();
     prompts.sort();
@@ -802,7 +807,8 @@ fn a_part_cut_off_after_reading_its_whole_diff_is_read_as_it_stands() {
 
     let (runs, lines, host) = split_run(dir.path(), |c| cut_part(c, &fake::reads(c)));
 
-    assert_eq!(host.agents().len(), 3);
+    // Two parts, the weighing and the question on what it skipped.
+    assert_eq!(host.agents().len(), 4);
     let rust = &runs[0];
     assert_eq!(rust.failure, None);
     assert_eq!(

@@ -122,16 +122,16 @@ is short, because a finding found late costs a whole round.
   result, killed at its deadline, crashed or cancelled, is charged the whole cap
   it was passed, and one whose result reported no cost is charged nothing. A
   review the cap stopped lists every agent it did not run, `over budget:`, in
-  `review/not-reviewed.md` and requests changes. A run cut off by its
-  turn budget or deadline is not a failure and never runs again: its
-  log is read as its report, and the `Read` calls in it decide whether
-  it read its whole diff, each unread range a `partial:` gap. A run
-  that ended on an error, a usage limit or a call the model's API
-  refused, holds no answer: the harness's text is kept apart from what
-  the agent stated, and the finding on a generalist so ended quotes it. A
-  generalist whose finished answer holds a finding line the review cannot read
-  is asked once, for 0.30 USD at most, to rewrite it in form (ENG-41). Deleting
-  the pull request's `review-spend-pr-<N>` artifacts resets its budget, and
+  `review/not-reviewed.md` and requests changes. A run cut off by its turn
+  budget or deadline is not a failure and never runs again: its log is read as
+  its report, and the `Read` calls in it decide whether it read its whole diff,
+  each unread range a `partial:` gap. A run that ended on an error, a usage
+  limit or a call the model's API refused, holds no answer: the harness's text
+  is kept apart from what the agent stated, and the finding on a generalist so
+  ended quotes it. A generalist whose answer holds a line the review cannot read
+  is asked once, for at most 0.30 USD, to rewrite it, and one that skipped
+  reported places once, for at most 0.75, to weigh them (ENG-41). Deleting the
+  pull request's `review-spend-pr-<N>` artifacts resets its budget, and
   `--max-cost-usd` overrides the cap. The gate decides no review that left an
   agent out. The `review-gate` check it fails then sums up each agent that did
   not run, why, and for a cost cap the reviews' cost, the cap and this reset.

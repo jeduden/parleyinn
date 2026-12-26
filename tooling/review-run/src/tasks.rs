@@ -30,6 +30,7 @@ use crate::restate;
 use crate::resume::Reuse;
 use crate::retry::run_one;
 use crate::run::{AgentRun, Review, Unit, describe, not_started, reused, specialist_units};
+use crate::skipped;
 
 /// A task's result: its run, and a specialist's report.
 pub(crate) type Done = (AgentRun, Option<String>);
@@ -318,20 +319,22 @@ fn one(r: &Review, c: &Controls, unit: &Unit, heard: &Answers) -> Done {
         (r.progress)(&describe(&run));
         return (run, Some(read.report));
     }
-    // Its specialists' reports are read once, for the lookup and the
-    // keeping both.
+    // Its specialists' reports are read once, for the lookup, the
+    // question on what it skipped and the keeping.
     let stored = r.store.zip(key.as_deref());
-    let held = stored.map(|_| memo::HeldTo::of(r, unit, heard));
-    if let (Some((store, key)), Some(held)) = (stored, &held)
-        && let Some(done) = memo::recall(r, store, unit, key, held)
+    let held = memo::HeldTo::of(r, unit, heard);
+    if let Some((store, key)) = stored
+        && let Some(done) = memo::recall(r, store, unit, key, &held)
     {
         (r.progress)(&describe(&done.0));
         return done;
     }
     let (run, report) = run_one(r, c, unit);
-    let mut done = (restate::ask(r, c, unit, run), report);
-    if let (Some((store, key)), Some(held)) = (stored, &held) {
-        done.0.store_failed = memo::keep(r, store, (unit, key), &done, held);
+    let run = restate::ask(r, c, unit, run);
+    let run = skipped::ask(r, c, unit, run, &held.reports(r, unit));
+    let mut done = (run, report);
+    if let Some((store, key)) = stored {
+        done.0.store_failed = memo::keep(r, store, (unit, key), &done, &held);
     }
     done.0.answer_key = key;
     (r.progress)(&describe(&done.0));
