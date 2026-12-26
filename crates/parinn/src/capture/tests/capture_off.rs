@@ -7,6 +7,7 @@ use administration::node::Node;
 use administration::node_identity::IdentitySource;
 use record::event::{EventKind, Provenance};
 
+use super::run_ends::{bound_report, held};
 use super::*;
 use crate::tests::{DEV, Process, log_with, logged_lines, store_sql};
 
@@ -411,4 +412,21 @@ fn an_mcp_server_started_after_an_uninstall_records_no_run_and_still_recalls() {
         held.len()
     };
     assert_eq!(seats.iter().map(recalls).sum::<usize>(), 1);
+}
+
+/// LMK-01: a run end that the last round before capture turned off left
+/// waiting is recorded neither by a later round nor as the server stops.
+#[test]
+fn once_capture_is_off_a_server_records_no_run_end_in_a_round_or_at_stop() {
+    let (f, node, mut running) = started();
+    bound_report(&f);
+    running.look();
+    assert!(running.ends.ready(), "the next round would record it");
+    take(&f, &node, &Act::CaptureOff);
+
+    running.look();
+    assert_eq!(held(&f).ends, []);
+    running.stop();
+
+    assert_eq!(held(&f).ends, []);
 }

@@ -1,19 +1,7 @@
-//! When a round of live ingest takes no session binding, and the part of
-//! one that takes them, for the tests that run it on its own.
+//! When a round of live ingest takes no session binding.
 
 use super::capture_off::sql;
 use super::*;
-
-impl Running {
-    /// Takes the session bindings its harness process holds, in the store
-    /// as a round opens it.
-    pub(super) fn bind(&mut self) {
-        let harness = self.capture.harness.unwrap();
-        let (store, _) = self.read_state();
-
-        self.take_bindings(&mut store.unwrap(), harness);
-    }
-}
 
 #[test]
 fn without_a_harness_process_nothing_is_taken() {

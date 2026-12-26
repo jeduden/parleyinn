@@ -32,7 +32,7 @@ use crate::survey::Survey;
 
 use self::appending::{Appending, Planning};
 use self::plan::{Plan, Planner, Read};
-use crate::{IngestError, Ingested, Inputs, RunReport};
+use crate::{IngestError, Ingested, Inputs, RunReport, in_time};
 
 /// Who records what an ingest reads, and in which seats.
 pub(crate) enum Recorder<'r> {
@@ -47,7 +47,8 @@ pub(crate) enum Recorder<'r> {
 /// Ingests the transcript `survey` surveyed, as [`crate::ingest_with`]
 /// describes, `recorder` recording it: a window of its lines at a time,
 /// each planned and appended before the next is read, then what the lines
-/// say of the whole in the device seat.
+/// say of the whole in the device seat. Once the deadline has `passed` it
+/// fails while nothing is planned, and stops after a window from then on.
 pub(crate) fn ingest(
     home: &Home,
     survey: &Survey,
@@ -55,6 +56,7 @@ pub(crate) fn ingest(
     inputs: &Inputs,
     recorder: &mut Recorder<'_>,
     entropy: &mut dyn Entropy,
+    passed: &dyn Fn() -> bool,
 ) -> Result<Ingested, IngestError> {
     let path = survey.path();
     let redactor = redactor
@@ -69,7 +71,7 @@ pub(crate) fn ingest(
     let live = matches!(recorder, Recorder::Live(_));
     let spools = &home.store().with_file_name("");
     let long = (spools.as_path(), inputs.longest());
-    let resume = Resume::find(&mut store, &named, survey, &redactor, live, long)?;
+    let resume = Resume::find(&mut store, &named, survey, &redactor, live, long, passed)?;
     let defaults = Defaults::of(path);
     let mut runs = Runs::load(&store, &named.path, recorder)?;
     let own = runs.ensure(&mut store, &node, home, &defaults.own(), entropy)?;
@@ -81,9 +83,11 @@ pub(crate) fn ingest(
         home,
         defaults: &defaults,
         redactor: &redactor,
+        generation: resume.source.generation,
         last_of_run: &survey.last_of_run,
         path,
         spools,
+        passed,
     };
     let mut appending = Appending::new(&resume, survey);
     let into = (&mut runs, &mut appending);
@@ -122,6 +126,7 @@ pub(crate) fn ingest(
         generation: resume.source.generation,
         new_generation: resume.new_generation,
         held: plan.hold,
+        cut: appending.cut,
         hold_started,
         released: plan.released,
         references: plan.references,
@@ -305,6 +310,7 @@ impl Resume {
         redactor: &Redactor,
         live: bool,
         spools: (&Path, usize),
+        passed: &dyn Fn() -> bool,
     ) -> Result<Self, IngestError> {
         let Some(source) = store.source(&named.path)? else {
             let source = store.start_generation(&named.path, &named.directory)?;
@@ -314,7 +320,7 @@ impl Resume {
                 new_generation: false,
             });
         };
-        if continues(&source, survey)? {
+        if continues(&source, survey, passed)? {
             let position = source.position.clone();
             return Ok(Self {
                 source,
@@ -324,7 +330,7 @@ impl Resume {
         }
         // Bytes read before another ingest moved the position past their
         // end are no rewrite: the source only grew since (REC-06).
-        if behind(&source, survey.len, survey.path())? {
+        if behind(&source, survey.len, survey.path(), passed)? {
             return Err(IngestError::Store(store::StoreError::PositionMoved {
                 source: source.id,
             }));
@@ -334,7 +340,7 @@ impl Resume {
                 name: named.name.clone(),
             });
         }
-        let position = same_as_before(store, named, survey, redactor, spools)?;
+        let position = same_as_before(store, named, survey, redactor, spools, passed)?;
         let source = store.start_generation(&named.path, &named.directory)?;
 
         Ok(Self {
@@ -353,13 +359,18 @@ fn as_index(offset: u64) -> usize {
 /// Whether the bytes `survey` read still begin with the prefix `source`'s
 /// position consumed, the bytes of each purged line zeroed (SEC-31,
 /// REC-07).
-fn continues(source: &Source, survey: &Survey) -> Result<bool, IngestError> {
+fn continues(
+    source: &Source,
+    survey: &Survey,
+    passed: &dyn Fn() -> bool,
+) -> Result<bool, IngestError> {
     let offset = source.position.offset;
     if survey.len < offset {
         return Ok(false);
     }
     let mut hash = Zeroed::new(&source.purged);
     for chunk in survey.windows()? {
+        in_time(passed)?;
         let chunk = chunk?;
         if chunk.base >= offset {
             break;
@@ -377,16 +388,17 @@ fn continues(source: &Source, survey: &Survey) -> Result<bool, IngestError> {
 /// read again is neither, and fails the ingest: a live one as
 /// [`IngestError::Gone`] when the source disappeared, which capture
 /// audits and counts (REC-08, I6).
-fn behind(source: &Source, len: u64, path: &Path) -> Result<bool, IngestError> {
+fn behind(
+    source: &Source,
+    len: u64,
+    path: &Path,
+    passed: &dyn Fn() -> bool,
+) -> Result<bool, IngestError> {
     let offset = source.position.offset;
     if len >= offset {
         return Ok(false);
     }
-    let digest =
-        read::prefix_digest(path, offset, &source.purged).map_err(|e| IngestError::Read {
-            path: path.to_path_buf(),
-            source: e,
-        })?;
+    let digest = read::prefix_digest(path, offset, &source.purged, passed)?;
 
     Ok(digest == Some(source.position.prefix))
 }
@@ -400,11 +412,13 @@ fn same_as_before(
     survey: &Survey,
     redactor: &Redactor,
     (spools, longest): (&Path, usize),
+    passed: &dyn Fn() -> bool,
 ) -> Result<Position, IngestError> {
     let mut earlier = earlier_places(store, &named.path)?.into_iter();
     let mut hash = Zeroed::new(&[]);
     let mut position = Position::start();
     for chunk in survey.windows()? {
+        in_time(passed)?;
         let chunk = chunk?;
         for line in chunk.lines() {
             let Some(placed) = earlier.next() else {
