@@ -1,7 +1,7 @@
 ---
 id: ADR-2612251038
 title: "I1 names capture off as an exception, and I6 lets one audit entry count many like cases"
-status: proposed
+status: accepted
 summary: >-
   ENG-29's record of a change to I1 and I6. I1's closed list of
   exceptions gains what a node's agents see or produce while a recorded
@@ -11,8 +11,10 @@ summary: >-
 ---
 # ADR-2612251038: capture off in I1, counted audit entries in I6
 
-Proposed on 25 December 2026. It changes the words of two invariants,
-so ENG-29 asks for a named human security reviewer's approval.
+Accepted on 26 December 2026 by Jan-Eric (GitHub `jeduden`), the named
+security reviewer. Asked "Approve this invariants text as security reviewer, and
+merge it?", with old and new text side by side, they chose "Approve and merge".
+It changes the words of two invariants, so ENG-29 asks for that approval.
 
 ## Context
 

@@ -1,7 +1,7 @@
 ---
 id: ADR-2612251200
 title: "Each invariant is a rule, then its lists"
-status: proposed
+status: accepted
 summary: >-
   ENG-29's record of a change to the invariants' form and words. I1, I4 and I8
   become a short rule with lists. I5 covers purge beside quarantine, I6 keeps
@@ -10,8 +10,10 @@ summary: >-
 ---
 # ADR-2612251200: each invariant is a rule, then its lists
 
-Proposed on 25 December 2026. It changes the words of nine invariants, so
-ENG-29 asks for a named human security reviewer's approval.
+Accepted on 26 December 2026 by Jan-Eric (GitHub `jeduden`), the named
+security reviewer. Asked "Approve this invariants text as security reviewer, and
+merge it?", with old and new text side by side, they chose "Approve and merge".
+It changes the words of nine invariants, so ENG-29 asks for that approval.
 
 ## Context
 
