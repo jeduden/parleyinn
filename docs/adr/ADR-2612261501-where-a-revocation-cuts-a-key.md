@@ -5,13 +5,14 @@ status: proposed
 summary: >-
   Under PRV-10, two nodes can disagree for good about a revoked key's
   events, because each keeps what it already held. Proposes that the
-  revocation names where each writer ends. Not decided: it needs the
-  stakeholder's ruling and PRV-10's I2 security review (OQ-61).
+  revocation names where each writer ends. The stakeholder chose this
+  direction; PRV-10's text still needs its I2 security review (OQ-61).
 ---
 # ADR-2612261501: where a revocation cuts a key
 
-Proposed on 26 December 2026. PRV-10 keeps its text until the stakeholder rules
-and a named security reviewer approves (ENG-29).
+Proposed on 26 December 2026. The stakeholder chose this direction the same
+day. PRV-10 keeps its text until a named security reviewer approves the wording
+below (ENG-29).
 
 ## Context
 
@@ -31,7 +32,7 @@ settle it.
 
 ## Decision
 
-Proposed, not decided:
+The direction is chosen; the wording is proposed:
 
 1. A revocation names, for each writer whose seat key the revoked key is or
    certified, the last seq it accepts and the chain head there. A writer it does
@@ -44,6 +45,25 @@ Proposed, not decided:
    and recallable, and stops counting. Nothing is erased (I1).
 
 A writer's retirement already names its last accepted seq (PEER-05).
+
+### Wording for PRV-10
+
+This replaces PRV-10's sentence that starts "Once a node holds a revocation":
+
+> A revocation MUST name, for each writer whose seat key the revoked key is or
+> certified, itself or through a token key, the last `seq` it accepts and the
+> chain head there; a writer it does not name has no accepted event.
+> Every node MUST refuse each event past that `seq`, and every event of a writer
+> whose chain head there differs, whatever arrived first.
+> Of several revocations of one key, the lowest `seq` MUST count for each
+> writer, none being lowest.
+> An event so refused that the node already held MUST stay in its record,
+> untrusted, shown as past the revocation, and count in no derived artifact but
+> recall.
+> A key or certificate the revoked key issued MUST count only when an accepted
+> event records it.
+> Before it is confirmed, a revocation MUST show which pins and acts this node
+> holds that it stops counting.
 
 ### Costs
 
@@ -67,6 +87,7 @@ A writer's retirement already names its last accepted seq (PEER-05).
 
 ## Consequences
 
-- If accepted, PRV-10, PEER-07 and their scenarios change with it, and PEER-14's
-  generated runs can require equal room state after a revocation too.
+- Once the wording is approved, PRV-10, PEER-07 and their scenarios change with
+  it, and PEER-14's generated runs can require equal room state after a
+  revocation too.
 - Until then PEER-07 marks the rule as open, and M7 does not build PRV-10.

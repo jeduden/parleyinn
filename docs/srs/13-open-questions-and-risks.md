@@ -548,7 +548,8 @@ summary: >-
   - Resolution path: Closed: ADR-2612050835.
 - **OQ-61**: Which of a revoked key's events count, so all nodes agree?
   Under PRV-10 it depends on what each node held when the revocation arrived.
-  - Resolution path: Stakeholder; security review, before M7:
+  Direction ruled (stakeholder, 26 December 2026): the revocation names it.
+  - Resolution path: Security review of the wording, before M7:
     [ADR-2612261501](../adr/ADR-2612261501-where-a-revocation-cuts-a-key.md).
 
 ## 13.2 Risks
