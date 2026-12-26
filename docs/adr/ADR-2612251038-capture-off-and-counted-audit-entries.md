@@ -32,12 +32,13 @@ each, and a large transcript can hold very many.
 [docs/srs/invariants.md](../srs/invariants.md) changes in two places.
 
 1. **I1's exceptions** gain: "what the node's agents see or produce while
-   the node's principal has turned capture off or paused it, unless ingest
-   records it later". I1 then says why each exception is recorded: "so
-   each can be looked up".
-2. **I6** gains: "So that repeats bury no failure, one audit entry may
-   stand for many like cases if it names the operation, the rule or cause,
-   and the number of cases, and if every case is still counted."
+   the node's principal has turned capture off or paused capture, unless
+   ingest later records what those agents saw or produced". I1 then says why
+   each exception is recorded: "so each exception can be looked up".
+2. **I6** gains: "One audit entry may stand for many like cases, so that
+   repeats bury no failure. That entry must name the operation, the rule or
+   cause, the number of cases, and when the first and the last one
+   happened. ParleyInn must still count every case."
 
 What the words mean:
 
@@ -67,7 +68,7 @@ What the words mean:
   exception. Its own words change in a change of their own.
 - No requirement changes here. OPS-01 still asks for an audit entry for
   each operation. A change that groups entries changes OPS-01, its
-  scenario and the domain model's Counter with the code.
+  scenario and the code. The domain model's Counter allows it from now.
 - A counter counts audit entries today, the one for omitted pins among
   them. That change must make a counter rise by the number an entry
   gives.

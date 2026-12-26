@@ -28,8 +28,9 @@ last line says what it binds them to.
   step. Where something is missing, finds why: redacted, purged, removed under a
   retention policy, capture was off, or this node does not hold it.
 - **Binds ParleyInn's code and the facilitator:** Sync, backup and export keep
-  each event's address. Redaction and purge record what they remove. A room
-  summary never replaces the events it covers.
+  each event's address. Redaction and purge record that something was removed
+  and why, never the content. A room summary never replaces the events it
+  covers.
 
 ## I2: No automatic path from untrusted content to the model
 
@@ -50,22 +51,22 @@ last line says what it binds them to.
 - **Agent:** Relies on a restored constraint being word for word what was
   written, and knows the id of one that was left out.
 - **Its principal:** Writes a constraint once as a pin. After each compaction it
-  comes back word for word, or is named when the budget or run ambiguity leaves
-  it out.
+  comes back word for word, or is named when the pin budget is too small or
+  ParleyInn cannot tell which run it is.
 - **Whoever audits a node or sets its managed policy:** Compares what the agent
   did with the exact rule it was given, and sees whether that rule had been left
   out.
-- **Binds ParleyInn's code and the facilitator:** Nothing rewrites a pin
-  version. The restore block copies it as stored.
+- **Binds ParleyInn's code and the facilitator:** Nothing rewrites a qualifying
+  pin. The restore block copies it as stored.
 
 ## I4: One network boundary per component
 
-- **Agent:** Recalls and restores without waiting on a network.
+- **Agent:** Recalls, and gets its pins back, without waiting on a network.
 - **Its principal:** Knows ParleyInn sends nothing out except what the harness
   gives its model, or through a component they turned on (test: `@SEC-15`).
 - **Another principal and their agents:** Receives data over a network only
-  through a B2 or B3 component that a node's principal turned on, and as a peer
-  only from nodes enrolled by key.
+  through a B2 or B3 component that a node's principal turned on, and from peers
+  only when they are enrolled by key.
 - **Whoever audits a node or sets its managed policy:** Reviews four declared
   boundaries instead of every feature, and can switch off the outer three by
   managed policy.
@@ -73,14 +74,16 @@ last line says what it binds them to.
   data stays inside its one boundary. Only the core builds what reaches the
   model.
 
-## I5: Bad data leaves circulation, not the record
+## I5: Bad data can be quarantined, or purged for good
 
 - **Agent:** Stops getting wrong or poisoned content back in recall once its
   node has quarantined it.
-- **Its principal:** Takes bad content out of circulation at once on their own
-  node, and decides later whether to purge it.
-- **Another principal and their agents:** Gets a quarantine only as a quarantine
-  request they can apply, never as an effect forced on their node.
+- **Its principal:** Keeps bad content away from agents at once on their own
+  node, except a pin or a landmark already in a restore block, which only a
+  widening quarantine takes out. Purges for good what must not be kept at all.
+- **Another principal and their agents:** Gets a quarantine or a purge only as a
+  quarantine request or an erasure request, and decides whether to apply it on
+  their node.
 - **Whoever audits a node or sets its managed policy:** Studies the content
   intact to learn what it caused, while no agent on that node can recall it.
 - **Binds ParleyInn's code and the facilitator:** Sync passes on a quarantine
@@ -109,8 +112,9 @@ last line says what it binds them to.
 
 - **Agent:** Works from a record that attributes each piece of content to a seat
   key.
-- **Its principal:** Holds content another principal wrote without their own
-  agents trusting it, until they stamp it or record a trust grant.
+- **Its principal:** Keeps content another principal wrote on their node without
+  their own agents trusting it, until I2 trusts it, such as through their stamp
+  or trust grant.
 - **Another principal and their agents:** Keeps the credit for what they wrote:
   it stays attributed to the seat key that wrote it wherever it is held.
 - **Whoever audits a node or sets its managed policy:** Keeps several
@@ -125,7 +129,8 @@ last line says what it binds them to.
 - **Agent:** Keeps working when ParleyInn breaks, except where going on would
   break I2, I4 or I8.
 - **Its principal:** Can try ParleyInn on real work: a fault costs history
-  features and at most the delay its budgets allow, with the same exception.
+  features and at most the delay its defined budgets allow, with the same
+  exception.
 - **Whoever audits a node or sets its managed policy:** Checks ParleyInn's cost
   to each agent against defined budgets.
 - **Binds ParleyInn's code and the facilitator:** Hook handlers stop at the hook
@@ -138,8 +143,8 @@ last line says what it binds them to.
   long as the writer logs and the node's key set are intact.
 - **Another principal and their agents:** Two nodes with the same writer logs
   and key set derive the same room state.
-- **Whoever audits a node or sets its managed policy:** Rebuilds the derived
-  artifacts from the writer logs and key set and compares, so a bug or tampering
-  in one shows up.
+- **Whoever audits a node or sets its managed policy:** Knows which events have
+  an order and which have none. Rebuilds the derived artifacts from the writer
+  logs and key set and compares, so a bug or tampering in one shows up.
 - **Binds ParleyInn's code and the facilitator:** Code that builds derived
   artifacts gives the same content whatever order the logs arrived in.

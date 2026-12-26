@@ -72,7 +72,7 @@ Your skill `test-pyramid` states its layers and floors.
 file: ../../docs/srs/invariants.md
 extract: i10
 ?>
-Everything derived is rebuildable. All derived artifacts (the search index, landmarks, active pins, quarantine set, room state, origins, trust levels, run and integrity statuses, queues, evidence and proof classes, stats) are a deterministic function of the set of writer logs a node holds and the node's own key set, independent of the order in which logs arrived. Rebuilding reproduces their content exactly, whatever their storage layout.
+Everything derived is rebuildable. Every derived artifact is a deterministic function of the set of writer logs that a node holds and that node's own key set: the same logs and keys always give the same result. Within one writer's log, events have a strict order. Across logs, an event comes after another only if its writer had seen that other event, directly or through another event, when writing it. Otherwise the two have no order, and where one must be chosen, a fixed rule chooses. Nothing else may influence the result: no clock, no randomness, and not the order in which logs or events arrived. Whatever should count must first be in a writer log or the key set. This rule applies to all derived artifacts (the search index, landmarks, active pins, quarantine set, room state, origins, trust levels, run and integrity statuses, queues, evidence and proof classes, and stats). Rebuilding reproduces the content of every derived artifact exactly, whatever its storage layout.
 <?/include?>
 
 ## How you report
