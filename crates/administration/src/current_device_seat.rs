@@ -102,9 +102,9 @@ fn replaced(seat: &Personal, personal: &[Personal]) -> bool {
 }
 
 /// The device seat of `writer`, certified by `cert`, when its log holds the
-/// inception of the key that certified it. A key event or node identity
-/// change that does not read fails, as does a seat key: it may be the one
-/// that decides.
+/// inception of the key that certified it. A key event, node identity
+/// change or arrival event that does not read fails, as does a seat key: it
+/// may be the one that decides.
 fn personal_seat(
     keys: &dyn KeyStore,
     store: &Store,
@@ -124,7 +124,12 @@ fn personal_seat(
         .first()
         .map(|(_, content)| NodeIdentityChange::from_value(content))
         .transpose()?;
-    let arrivals = store.contents(writer, EventKind::Arrival)?;
+    let arrived = store
+        .contents(writer, EventKind::Arrival)?
+        .iter()
+        .map(|(_, content)| content["writer"].as_str().map(str::to_owned))
+        .collect::<Option<_>>()
+        .ok_or(AdminError::Node("an arrival event names no writer"))?;
     let held = match SeatKey::fetch(keys, &Entry::seat(cert.seat_id())) {
         Ok(_) => true,
         Err(e) if e.is_missing() => false,
@@ -137,10 +142,7 @@ fn personal_seat(
         key: key.fingerprint(),
         held,
         replaces: change.map(|c| c.replaces),
-        arrived: arrivals
-            .iter()
-            .filter_map(|(_, content)| content["writer"].as_str().map(str::to_owned))
-            .collect(),
+        arrived,
     }))
 }
 

@@ -181,20 +181,19 @@ pub fn acts_in_log(
 /// `held`, the principal acts read in `writer`'s log, with what the
 /// tombstones of `devices` keep of its purged ones, in seq order. The
 /// tombstones are read after `held`, so an act purged in between is in
-/// one of the two.
-fn with_purged(
+/// both, and what its tombstone keeps of it is what is given.
+pub(super) fn with_purged(
     store: &Store,
     devices: &[WriterId],
     writer: WriterId,
     held: Vec<(Seq, Value)>,
 ) -> Result<Vec<(Seq, Value)>, AdminError> {
-    let mut acts = BTreeMap::new();
+    let mut acts: BTreeMap<Seq, Value> = held.into_iter().collect();
     for (address, fields) in kept_acts(store, devices)? {
         if address.writer == writer && is_principal_act(store, address)? {
             acts.insert(address.seq, fields);
         }
     }
-    acts.extend(held);
 
     Ok(acts.into_iter().collect())
 }

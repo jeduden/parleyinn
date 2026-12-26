@@ -348,12 +348,27 @@ fn the_lost_content_of_a_large_act_does_not_hide_whether_capture_is_on() {
 /// ADM-06: a device seat's acts decide for it alone, so the ones before
 /// a node identity change leave the new seat's capture on.
 #[test]
-fn capture_off_in_one_device_seat_says_nothing_of_another() {
+fn capture_off_before_a_node_identity_change_leaves_the_new_device_seat_s_on() {
     let mut s = started();
+    let earlier = s.node.device_writer();
     record(&mut s.store, &s.node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
-    let another = WriterId::parse(&"0".repeat(64)).unwrap();
+    std::fs::write(s.dir.path().join("machine-id"), "second").unwrap();
+    s.node = Node::open(&s.home, &mut s.store, &mut OsEntropy).unwrap();
+    assert_ne!(s.node.device_writer(), earlier);
 
-    assert!(capture_is_on_in(&s.store, another).unwrap());
+    assert!(capture_is_on_in(&s.store, s.node.device_writer()).unwrap());
+    assert!(!capture_is_on_in(&s.store, earlier).unwrap());
+}
+
+#[test]
+fn a_content_that_names_no_act_is_none() {
+    let writer = WriterId::parse(&"0".repeat(64)).unwrap();
+    let held = [json!({}), json!({"act": 1}), Act::CaptureOff.content()];
+
+    let read = recorded(writer, held.map(|content| (Seq::FIRST, content)).into());
+
+    let named: Vec<_> = read.iter().map(|act| act.name.as_str()).collect();
+    assert_eq!(named, ["capture_off"]);
 }
 
 #[test]

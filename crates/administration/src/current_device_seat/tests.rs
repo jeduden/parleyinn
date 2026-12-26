@@ -250,6 +250,42 @@ fn an_unread_key_event_or_node_identity_change_fails_the_lookup() {
     }
 }
 
+/// PRV-13: whose log arrived decides which node identity change counts.
+#[test]
+fn an_arrival_event_that_names_no_writer_fails_the_lookup() {
+    let (_dir, home, mut store, node) = started("first");
+    let event = NewEvent {
+        kind: EventKind::Arrival,
+        provenance: Provenance::Structural,
+        content: json!({"first": 1, "last": 3}),
+        commitment_key: CommitmentKey::from_bytes([3; 32]),
+        transcript_timestamp: None,
+    };
+    store.append(node.device_writer(), &[event]).unwrap();
+    remove_device_key(&home);
+
+    let why = refused(&home, &store);
+    assert!(why.contains("an arrival event names no writer"), "{why}");
+}
+
+/// I6: a store that fails is said, never read as a home without a seat.
+#[test]
+fn a_store_whose_seats_or_events_do_not_read_fails_the_lookup() {
+    for table in ["seats", "events"] {
+        let (_dir, home, store, _) = started("first");
+        remove_device_key(&home);
+        let conn = rusqlite::Connection::open(home.store()).unwrap();
+        conn.execute_batch(&format!("ALTER TABLE {table} RENAME TO gone"))
+            .unwrap();
+
+        let read = current_device_writer(&home, &store);
+        assert!(
+            matches!(read, Err(AdminError::Store(_))),
+            "{table}: {read:?}"
+        );
+    }
+}
+
 /// One whose certificate does not read may be the current one.
 #[test]
 fn an_unread_certificate_fails_the_lookup_without_the_device_key() {

@@ -939,6 +939,24 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
     assert_eq!(acts[1].1["text"], "keep it small");
 }
 
+/// REC-17: a read that a purge overtakes gives none of what it erased.
+#[test]
+fn an_act_purged_after_it_was_read_gives_only_what_its_tombstone_keeps() {
+    let mut f = fixture();
+    let device = f.node.device_writer();
+    let pin = take(&mut f, &pin_add("r"));
+    let held = f.store.contents(device, EventKind::PrincipalAct).unwrap();
+    assert_eq!(held.last().unwrap().1["text"], "keep it small");
+    let got = selected(&f, &Scope::Room(f.node.personal_room()));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+
+    let acts = kept::with_purged(&f.store, &[device], device, held).unwrap();
+
+    let (seq, content) = acts.last().unwrap();
+    assert_eq!((*seq, content.get("text")), (pin.seq, None));
+    assert_eq!(content["act"], "pin_add");
+}
+
 #[test]
 fn a_scope_takes_a_range_only_where_it_would_erase_something_of_it() {
     let mut f = fixture();
