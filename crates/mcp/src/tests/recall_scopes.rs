@@ -3,6 +3,7 @@
 //! counts a scope bounds, the cursor of one event and the labels a
 //! server assigns.
 
+use super::joined::{Joining, RUN};
 use super::recall_calls::*;
 use super::unread_calls::unread_by;
 use super::*;
@@ -186,6 +187,44 @@ fn a_search_scoped_to_a_run_with_no_writer_returns_nothing_not_everything() {
 
     assert_eq!(envelope_of(&result)["items"], json!([]));
     assert_eq!(envelope_of(&narrowed)["items"], json!([]));
+}
+
+/// I6: the recall scope `run` reaches the writers of the seats a run
+/// joined with, so a join that cannot be read refuses each recall in fixed
+/// text and is noted with its cause.
+#[test]
+fn a_recall_whose_scope_cannot_be_read_is_a_noted_failure() {
+    let mut j = Joining::new();
+    let joined = j.joined().writer;
+    j.sql(&format!(
+        "UPDATE events SET content = '{{' WHERE writer = '{joined}' AND seq = 1"
+    ));
+    let mut server = j.server(RUN);
+    let calls = [
+        (
+            "event_get",
+            json!({"address": format!("{}:1", j.run.writer)}),
+        ),
+        ("event_search", json!({"query": "x"})),
+        ("landmark_list", json!({})),
+        ("pin_list", json!({})),
+        ("stat_list", json!({})),
+    ];
+    for (called, arguments) in calls {
+        let result = bound(&mut server, called, arguments);
+
+        assert_eq!(
+            refusal(&result),
+            "the record cannot be read: run parinn verify"
+        );
+        match server.take_notes().as_slice() {
+            [Note::Unread { tool, what, cause }] => {
+                assert_eq!((*tool, *what), (called, Unread::Record));
+                assert!(cause.contains(&format!("{joined}:1")), "{cause}");
+            }
+            notes => panic!("{called}: {notes:?}"),
+        }
+    }
 }
 
 /// Which writers are the run's is asked for every scope of a bound call.

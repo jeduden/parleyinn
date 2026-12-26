@@ -10,12 +10,12 @@ use administration::pin;
 use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
 use configuration::Sources;
-use hook::Hook;
+use hook::{Hook, HookInput};
 use key::KeyError;
 use key::key_store::Entry;
 use key::signing::DeviceKey;
 use record::id::{Address, Seq};
-use restore_block::{PinBudget, PinLines, TrustedText, block, over_limit, pin_lines, pins_block};
+use restore_block::{PinLines, TrustedText, block, over_limit, pin_lines, pins_block};
 use std::fmt;
 use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
@@ -24,6 +24,9 @@ use store::{Store, StoreError};
 use administration::AdminError;
 
 use crate::settings::{self, InForce};
+use run_rooms::run_rooms;
+
+mod run_rooms;
 
 /// Where a restore block is returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +76,7 @@ pub(crate) enum RestoreError {
     Store(StoreError),
     Node(AdminError),
     Acts(AdminError),
+    Rooms(AdminError),
 }
 
 impl RestoreError {
@@ -82,6 +86,7 @@ impl RestoreError {
             Self::Store(_) => "store not read",
             Self::Node(_) => "node not found",
             Self::Acts(_) => "acts not read",
+            Self::Rooms(_) => "the run's rooms not read",
         }
     }
 }
@@ -96,7 +101,7 @@ impl RestoreError {
     fn source_text(&self) -> String {
         match self {
             Self::Store(e) => e.to_string(),
-            Self::Node(e) | Self::Acts(e) => e.to_string(),
+            Self::Node(e) | Self::Acts(e) | Self::Rooms(e) => e.to_string(),
         }
     }
 }
@@ -105,32 +110,43 @@ impl std::error::Error for RestoreError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Store(e) => Some(e),
-            Self::Node(e) | Self::Acts(e) => Some(e),
+            Self::Node(e) | Self::Acts(e) | Self::Rooms(e) => Some(e),
         }
     }
 }
 
 /// What a restore block's build gives: the hook answer carrying the
 /// block, how many pins it left out for the pin bounds, how many the
-/// pin budget omitted and it names, and whether the block is over the
-/// restore block limit.
+/// pin budget omitted and how many qualify for only some candidate runs,
+/// both named in it, how many joins could not be read back or name no ask,
+/// whose rooms' pins it may lack, whether subagents could not be listed,
+/// how many quarantines did not read whole, and whether the block is over the restore block limit.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Built {
     pub answer: String,
     pub refused: usize,
     pub omitted: usize,
+    pub ambiguous: usize,
+    pub joins_left_out: usize,
+    /// Whether a harness session's subagents could not be listed.
+    pub subagents_unlisted: bool,
+    /// How many quarantines, or releases of one, did not read whole.
+    pub unreadable_quarantine_acts: usize,
     pub over_limit: bool,
 }
 
 /// What a restore notes in the audit log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Note {
-    /// The block was not built, for this reason.
+    /// The block was not built, or may lack a room's pins, for this
+    /// reason.
     Failed(&'static str),
     /// A pin's text no longer passes the pin bounds.
     Refused,
     /// The pin budget omitted this many pins (PIN-08).
     Omitted(usize),
+    /// This many pins qualify for only some candidate runs (INJ-05).
+    Ambiguous(usize),
     /// The block is over the restore block limit (INJ-07).
     OverLimit,
 }
@@ -138,6 +154,13 @@ enum Note {
 impl Note {
     /// Its audit entry under `operation`.
     fn occurrence(self, operation: &'static str) -> Occurrence<'static> {
+        let named = |counter, count, detail| Occurrence::Counted {
+            kind: Kind::Dropped,
+            counter,
+            operation,
+            count,
+            detail,
+        };
         let (kind, counter, detail) = match self {
             Self::Failed(detail) => (Kind::Failed, Counter::RestoreFailed, detail),
             Self::Refused => (
@@ -151,13 +174,13 @@ impl Note {
                 "restore block over its total limit",
             ),
             Self::Omitted(count) => {
-                return Occurrence::Counted {
-                    kind: Kind::Dropped,
-                    counter: Counter::RestorePinOmitted,
-                    operation,
-                    count,
-                    detail: "pins omitted over the pin budget",
-                };
+                let detail = "pins omitted over the pin budget";
+                return named(Counter::RestorePinOmitted, count, detail);
+            }
+            Self::Ambiguous(count) => {
+                let detail =
+                    "pins omitted as they qualify for only some of the runs the block may be for";
+                return named(Counter::RestoreRunAmbiguous, count, detail);
             }
         };
 
@@ -186,29 +209,32 @@ fn tokens(value: Option<&configuration::Value>) -> u64 {
     }
 }
 
-/// The answer at `at`: a restore block of the node's qualifying pins,
-/// each by its newest version no quarantine excludes (PIN-10), within the
-/// pin budget `sources` and the acts set, and the recall hint, measured
+/// The answer at `at`, for a hook of `harness_session`: a restore block
+/// of the qualifying pins of the rooms its run has had a seat in, each by
+/// its newest version no quarantine excludes (PIN-10), within the pin
+/// budget `sources` and the acts set, and the recall hint, measured
 /// against the restore block limit (INJ-07). After a compaction the hint
 /// stands even without any pin (INJ-01); at a start or on a prompt only
-/// once the personal room has history, and with neither there is no block
-/// (INJ-02). A record that does not read is an error naming what failed.
+/// once a room the run has had a seat in has history, and with neither
+/// there is no block (INJ-02). A record that does not read is an error
+/// naming what failed.
 pub(crate) fn build(
     store: &Store,
     node: &Node,
     sources: &Sources,
     at: At,
+    harness_session: Option<&str>,
 ) -> Result<Built, RestoreError> {
-    let acts = act::acts(store, node).map_err(RestoreError::Acts)?;
-    // Until room joins ship, a run has a seat in its personal room alone.
-    let seated = [node.personal_room()];
+    let mut acts = act::acts(store, node).map_err(RestoreError::Acts)?;
     let in_force = settings::in_force_from(sources, &acts);
-    let budget = PinBudget {
-        seated: &seated,
-        max_model_tokens: limit(&in_force, "pin_budget.max_model_tokens"),
-    };
+    let found = run_rooms(store, node.this(), at, harness_session).map_err(RestoreError::Rooms)?;
+    let rooms = found.rooms;
+    acts.extend(pin::acts_of(store, node, &rooms.others()).map_err(RestoreError::Acts)?);
     let qualifying = pin::qualifying(store, node, &acts).map_err(RestoreError::Acts)?;
-    let pins = pin_lines(&qualifying, &budget);
+    let unreadable = pin::unreadable_quarantine_acts(store, node, &acts);
+    let unreadable = unreadable.map_err(RestoreError::Acts)?;
+    let budget = limit(&in_force, "pin_budget.max_model_tokens");
+    let pins = pin_lines(&qualifying, &rooms, budget);
     let hint = at == At::Compaction || has_history(store, node).map_err(RestoreError::Store)?;
 
     let block = block_of(&pins, hint);
@@ -219,13 +245,17 @@ pub(crate) fn build(
         answer: block.map_or_else(String::new, |b| answer(at, &b)),
         refused: pins.refused,
         omitted: pins.omitted_count,
+        ambiguous: pins.ambiguous_count,
+        joins_left_out: found.joins_left_out,
+        subagents_unlisted: found.subagents_unlisted,
+        unreadable_quarantine_acts: unreadable,
     })
 }
 
 /// The block of `pins`, with the recall hint when `hint`; none with
 /// neither a pin, held or omitted, nor the hint.
 fn block_of(pins: &PinLines, hint: bool) -> Option<TrustedText> {
-    let none = pins.lines.is_empty() && pins.omitted.is_empty();
+    let none = pins.held == 0 && pins.omitted.is_empty();
     match (hint, none) {
         (true, _) => Some(block(&pins.lines, &pins.omitted)),
         (false, false) => Some(pins_block(&pins.lines, &pins.omitted)),
@@ -234,8 +264,9 @@ fn block_of(pins: &PinLines, hint: bool) -> Option<TrustedText> {
 }
 
 /// Whether the personal room holds an event of a run seat: something an
-/// agent run saw or produced, for recall to reach. The personal room is
-/// the only room a run has a seat in until room joins ship (INJ-02).
+/// agent run saw or produced, for recall to reach (INJ-02). It tells for
+/// every room of a run: one that joined another room recorded its join
+/// request in the personal room first.
 fn has_history(store: &Store, node: &Node) -> Result<bool, StoreError> {
     for writer in store.run_seat_writers(node.personal_room())? {
         if store.event(Address::new(writer, Seq::FIRST))?.is_some() {
@@ -246,18 +277,21 @@ fn has_history(store: &Store, node: &Node) -> Result<bool, StoreError> {
     Ok(false)
 }
 
-/// The restore block `hook` returns, for a `SessionStart` that began as
-/// `source`, empty when it returns none.
+/// The restore block `hook` returns for `input`, empty when it returns
+/// none.
 pub(crate) fn returned(
     home: &Home,
     sources: &Sources,
     hook: Hook,
-    source: Option<&str>,
+    input: &HookInput,
     now: u64,
 ) -> String {
     let on_prompt = hook == Hook::UserPromptSubmit && on_prompt(sources);
+    let harness_session = input.session_id.as_deref();
 
-    at_of(hook, source, on_prompt).map_or_else(String::new, |at| of(home, sources, at, now))
+    at_of(hook, input.source.as_deref(), on_prompt).map_or_else(String::new, |at| {
+        of(home, sources, at, harness_session, now)
+    })
 }
 
 /// Where `hook` returns a restore block, for a `SessionStart` that began
@@ -319,17 +353,23 @@ pub(crate) fn emit(
     }
 }
 
-/// The answer of the hook at `at` in `home`, empty when there is no
-/// block. The hook fails open (I9), and each failure and each pin left
-/// out is audited and counted (I6).
-pub(crate) fn of(home: &Home, sources: &Sources, at: At, now: u64) -> String {
+/// The answer at `at`, for a hook of `harness_session` in `home`, empty
+/// when there is no block. The hook fails open (I9), and each failure
+/// and each pin left out is audited and counted (I6).
+pub(crate) fn of(
+    home: &Home,
+    sources: &Sources,
+    at: At,
+    harness_session: Option<&str>,
+    now: u64,
+) -> String {
     let log = Log::new(home.audit());
     let note = |note: Note| {
         let audited = log.append(&note.occurrence(at.operation()), now);
         let _ = audited.map_err(|e| tracing::warn!(error = %e, "audit a restore refusal"));
     };
     let built = match open(home, at) {
-        Ok(Some((store, node))) => build(&store, &node, sources, at),
+        Ok(Some((store, node))) => build(&store, &node, sources, at, harness_session),
         Ok(None) => return String::new(),
         Err(error) => Err(error),
     };
@@ -337,8 +377,20 @@ pub(crate) fn of(home: &Home, sources: &Sources, at: At, now: u64) -> String {
     report(built, &note)
 }
 
+/// What the audit log holds for a block built without a join.
+const JOIN_LEFT_OUT: &str = "a run's join not read, on no ask or of a seat not certified here, so the restore block holds no pin of its room";
+
+/// What the audit log says when a harness session's subagents cannot be
+/// listed.
+const SUBAGENTS_UNLISTED: &str =
+    "a harness session's subagents not listed, so the restore block may name pins it could hold";
+
+/// What the audit log says when a quarantine of the record does not read.
+const QUARANTINE_UNREAD: &str =
+    "a quarantine or release not read whole, so the restore block may hold or lack a pin wrongly";
+
 /// The answer `built` gives, each failure, each pin left out, the pins
-/// omitted and a block over its limit noted.
+/// it omits and a block over its limit noted.
 fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
     match built {
         Ok(built) => {
@@ -347,6 +399,18 @@ fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
             }
             if built.omitted > 0 {
                 note(Note::Omitted(built.omitted));
+            }
+            if built.ambiguous > 0 {
+                note(Note::Ambiguous(built.ambiguous));
+            }
+            if built.joins_left_out > 0 {
+                note(Note::Failed(JOIN_LEFT_OUT));
+            }
+            if built.subagents_unlisted {
+                note(Note::Failed(SUBAGENTS_UNLISTED));
+            }
+            if built.unreadable_quarantine_acts > 0 {
+                note(Note::Failed(QUARANTINE_UNREAD));
             }
             if built.over_limit {
                 note(Note::OverLimit);

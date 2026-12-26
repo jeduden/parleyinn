@@ -1,7 +1,7 @@
 //! Principal acts at the CLI (OWN-02, OWN-11, OWN-12, OWN-22): each an
 //! `operator` event naming its class and its principal surface, in the
 //! writer of this node's device seat in its personal room or, for a
-//! pin's acts, in the pin's room.
+//! pin's acts and an ask for a run's join, in the room it acts on.
 //!
 //! - Every verb that writes one refuses unless its standard input and
 //!   output are a terminal, before any other check (OWN-12).
@@ -24,14 +24,15 @@ use key::random::{Entropy, draw};
 use record::commitment::CommitmentKey;
 use record::digest::Digest;
 use record::event::{EventKind, Provenance};
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Map, Value, json};
 use store::{NewEvent, Owing, Store};
 
-use crate::AdminError;
 use crate::node::Node;
-use crate::purge::{self, kept};
+use crate::purge::{self, kept::KeptActs};
 use crate::quarantine::{self, Selector};
+use crate::role::Role;
+use crate::{AdminError, join};
 
 /// The principal surface every act here is taken at: the CLI at a
 /// terminal (OWN-02).
@@ -185,11 +186,16 @@ pub enum Act {
     RepositoryBind { identity: Value },
     /// Quarantine what `selector` selects, for `reason` (SEC-12): an act
     /// of class `class`, widening when it removes a pin, a pin version or
-    /// a landmark from a restore block, else cut.
+    /// a landmark from a restore block, else cut. A cut one names in
+    /// `seen`, for each other room with a pin it matches a version of, the
+    /// newest version of those pins when it was recorded: no event cites
+    /// the chain head of a writer in another room, so nothing else tells
+    /// which versions came after it.
     QuarantineAdd {
         selector: Selector,
         reason: String,
         class: Class,
+        seen: Vec<Address>,
     },
     /// Release the quarantine `selector` added (SEC-12); widening.
     QuarantineRelease { selector: Selector },
@@ -228,6 +234,15 @@ pub enum Act {
     /// Unpin the verdict pin whose creating event is at `pin`. Neutral
     /// (OWN-11, OWN-12).
     VerdictUnpin { pin: Address },
+    /// Ask for a run to join the room `room` (LANE-23): the run whose
+    /// run seat in the personal room is `personal_room_seat`, that seat
+    /// alone. Widening, and it says it covers the branches the room names
+    /// later. It assigns the seat the run joins with the contributor role
+    /// (LANE-16).
+    JoinAsk {
+        room: RoomId,
+        personal_room_seat: SeatId,
+    },
     /// Turn capture off on this node (ADM-02): `parinn uninstall` records
     /// it before it removes the hook registrations. It stops this node
     /// recording its own runs' events, so it is widening whatever verb
@@ -254,6 +269,7 @@ impl Act {
             Self::PinEdit { .. } => crate::pin::EDIT,
             Self::PinUnpin { .. } => crate::pin::UNPIN,
             Self::VerdictUnpin { .. } => crate::pin::UNPIN_VERDICT,
+            Self::JoinAsk { .. } => join::ASK,
             Self::CaptureOff => "capture_off",
         }
     }
@@ -293,15 +309,17 @@ impl Act {
             }
             Self::RiskAcceptanceWithdraw | Self::CaptureOff => {}
             Self::RepositoryBind { identity } => {
-                if let Value::Object(fields) = identity {
-                    content.extend(fields.clone());
-                }
+                content.extend(identity.as_object().cloned().unwrap_or_default());
             }
             Self::QuarantineAdd {
-                selector, reason, ..
+                selector,
+                reason,
+                class,
+                seen,
             } => {
                 content.insert("selector".into(), selector.to_value());
                 content.insert("reason".into(), json!(reason));
+                content.extend(seen_field(*class, seen));
             }
             Self::QuarantineRelease { selector } => {
                 content.insert("selector".into(), selector.to_value());
@@ -343,10 +361,34 @@ impl Act {
             Self::PinUnpin { pin } | Self::VerdictUnpin { pin } => {
                 content.insert("pin".into(), json!(pin.to_string()));
             }
+            Self::JoinAsk {
+                room,
+                personal_room_seat,
+            } => content.extend(ask_fields(*room, *personal_room_seat)),
         }
 
         Value::Object(content)
     }
+}
+
+/// What an ask for the run of `seat`, its run seat in the personal room,
+/// to join `room` names.
+fn ask_fields(room: RoomId, seat: SeatId) -> [(String, Value); 4] {
+    [
+        ("room".to_owned(), json!(room.to_string())),
+        (join::PERSONAL_ROOM_SEAT.to_owned(), json!(seat.to_string())),
+        ("role".to_owned(), json!(Role::Contributor.as_str())),
+        ("covers".to_owned(), json!(join::COVERS)),
+    ]
+}
+
+/// The field that names `seen`, the last versions a cut quarantine had
+/// seen in other rooms. It is there when it had seen none too, so that one
+/// lost is told; a widening one spares no version, so it has none.
+fn seen_field(class: Class, seen: &[Address]) -> Option<(String, Value)> {
+    let named: Vec<String> = seen.iter().map(ToString::to_string).collect();
+
+    (class == Class::Cut).then(|| (quarantine::SEEN.to_owned(), json!(named)))
 }
 
 /// A principal act as the record holds it.
@@ -369,21 +411,26 @@ pub struct Recorded {
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
     let devices = quarantine::device_writers(store, node.personal_room())?;
 
-    acts_in(store, &devices, node.device_writer())
+    acts_in(
+        store,
+        &KeptActs::read(store, &devices)?,
+        node.device_writer(),
+    )
 }
 
 /// The principal acts in `writer`, in seq order, a purged one holding
-/// what the tombstones of `devices` keep of it (ADM-07).
+/// what `kept` holds of it (ADM-07).
 ///
 /// # Errors
 ///
 /// Fails when the store does.
 pub fn acts_in(
     store: &Store,
-    devices: &[WriterId],
+    kept: &KeptActs,
     writer: WriterId,
 ) -> Result<Vec<Recorded>, AdminError> {
-    Ok(kept::acts(store, devices, writer)?
+    Ok(kept
+        .acts(store, writer)?
         .into_iter()
         .filter_map(|(seq, content)| {
             let name = content.get("act")?.as_str()?.to_owned();
@@ -451,30 +498,45 @@ pub fn standing_risk_acceptance(acts: &[Recorded]) -> Option<BTreeSet<ResidualRi
 pub struct OpenRisks {
     pub risks: BTreeSet<ResidualRisk>,
     pub runs: Vec<WriterId>,
+    /// How many joins cannot be read back. The seat of each counts as a
+    /// run's own, for the caller to tell (I6).
+    pub unreadable_joins: usize,
 }
 
 /// The residual risks open on the node. No run records a sandbox state
 /// yet (OQ-40), so each run counts as unsandboxed and leaves every risk
-/// open (OWN-22); a run is recorded by its run seat, an ingest seat
-/// included.
+/// open (OWN-22); a run is recorded by its run seat in the personal room,
+/// an ingest seat included. A seat it joined another room with adds no
+/// run, once its join reads as one of a run counted here; any other seat
+/// counts as a run's, so no join closes a risk.
 ///
 /// # Errors
 ///
 /// Fails when the store does or a seat's certificate does not read.
 pub fn open_residual_risks(store: &Store) -> Result<OpenRisks, AdminError> {
-    let mut runs = Vec::new();
+    let mut seats = Vec::new();
     for seat in store.seats()? {
         if SeatCertificate::from_value(&seat.certificate)?.seat_kind == SeatKind::Run {
-            runs.push(seat.writer);
+            seats.push(seat);
         }
     }
+    let (joined, unreadable_joins) = join::joined_by_runs_among(store, &seats)?;
+    let runs: Vec<WriterId> = seats
+        .iter()
+        .map(|s| s.writer)
+        .filter(|writer| !joined.contains(writer))
+        .collect();
     let risks = if runs.is_empty() {
         BTreeSet::new()
     } else {
         RESIDUAL_RISKS.into_iter().collect()
     };
 
-    Ok(OpenRisks { risks, runs })
+    Ok(OpenRisks {
+        risks,
+        runs,
+        unreadable_joins,
+    })
 }
 
 /// What decides whether an act is permitted.
@@ -624,23 +686,31 @@ pub fn record(
     owed: &[Owing],
     entropy: &mut dyn Entropy,
 ) -> Result<Address, AdminError> {
-    record_in(store, node.device_writer(), act, owed, entropy)
+    record_in(store, node, node.device_writer(), act, owed, entropy)
 }
 
-/// Records `act` in `writer`, the writer of this node's device seat in
-/// the room the act acts on (OWN-02), with each audit entry of `owed` it
-/// owes the audit log, in one transaction (OPS-07).
+/// Records `act` in `writer`, the writer of `node`'s device seat in the
+/// room the act acts on (OWN-02), with each audit entry of `owed` it owes
+/// the audit log, in one transaction (OPS-07).
 ///
 /// # Errors
 ///
-/// As [`record`].
+/// As [`record`], and when `writer` is the writer of no device seat of
+/// `node`: no other seat holds an act of its principal (I8).
 pub fn record_in(
     store: &mut Store,
+    node: &Node,
     writer: WriterId,
     act: &Act,
     owed: &[Owing],
     entropy: &mut dyn Entropy,
 ) -> Result<Address, AdminError> {
+    let seat = store.seat(writer)?;
+    if !seat.is_some_and(|s| node.this().certified(&s, SeatKind::Device)) {
+        return Err(AdminError::Node(
+            "a principal act is recorded only in the writer of one of this node's device seats",
+        ));
+    }
     let event = event(act, entropy)?;
 
     store

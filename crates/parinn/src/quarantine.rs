@@ -16,7 +16,7 @@ use std::io::Write;
 use administration::AdminError;
 use administration::act::{Act, Class};
 use administration::pin::{self, Pin};
-use administration::quarantine::{QuarantineSet, Selector, WriterFacts, device_writers};
+use administration::quarantine::{QuarantineSet, Selector, device_writers};
 use record::id::{Address, RoomId, SeatId};
 use serde_json::json;
 
@@ -196,25 +196,27 @@ fn changed(
     if !add && !holds(&taking, &selector).map_err(plain)? {
         return Err(plain("no quarantine holds that selector"));
     }
-    let writer = WriterFacts::of_device_seat(&taking.node);
-    let before = Pins::of(&taking).map_err(plain)?;
+    let before = Pins::of_every_room(&taking).map_err(plain)?;
     // A release removes nothing from a restore block.
     let removed = if add {
-        pin::removed_from_restore_block(&before.qualifying, &selector, &writer)
+        pin::removed_from_restore_block(&before.qualifying, &selector, &before.writers)
     } else {
         Vec::new()
     };
     let chosen = selector.clone();
     let act = if add {
-        let class = if removed.is_empty() {
-            Class::Cut
+        let own = taking.node.device_writer();
+        let (class, seen) = if removed.is_empty() {
+            let seen = pin::seen_elsewhere(&before.listed, &selector, &before.writers, own);
+            (Class::Cut, seen)
         } else {
-            Class::Widening
+            (Class::Widening, Vec::new())
         };
         Act::QuarantineAdd {
             selector: chosen,
             reason,
             class,
+            seen,
         }
     } else {
         Act::QuarantineRelease { selector: chosen }
@@ -228,10 +230,11 @@ fn changed(
     let address = taking
         .record(ctx, op, &act, stderr)
         .map_err(Failure::Code)?;
-    let now = Pins::of(&taking).map_err(|e| recorded_but("the pins cannot be read", e))?;
+    let now =
+        Pins::of_every_room(&taking).map_err(|e| recorded_but("the pins cannot be read", e))?;
     let said = if add { "quarantined" } else { "released" };
     let mut lines = vec![format!("{said} {}; act {address}", selector.describe())];
-    lines.extend(effects(&before, &now, &selector, &writer));
+    lines.extend(effects(&before, &now, &selector));
     let code = taking.all_noted().err().unwrap_or(EXIT_OK);
 
     Ok((lines.join("\n"), code))
@@ -241,7 +244,7 @@ fn changed(
 /// version `selector` matches: by which version it restores `now`, with the
 /// address of that version's act, that it no longer restores, or that it
 /// still does not, as another quarantine covers it too.
-fn effects(before: &Pins, now: &Pins, selector: &Selector, writer: &WriterFacts) -> Vec<String> {
+fn effects(before: &Pins, now: &Pins, selector: &Selector) -> Vec<String> {
     let line = |listed: &Pin| {
         let address = Address::new(listed.writer, listed.seq);
         let said = match (now.restoring(listed), before.restoring(listed)) {
@@ -259,7 +262,7 @@ fn effects(before: &Pins, now: &Pins, selector: &Selector, writer: &WriterFacts)
     now.listed
         .iter()
         .filter(|p| pin::restores(&p.pin_type))
-        .filter(|p| p.seqs().any(|v| selector.matches_act(writer, v)))
+        .filter(|p| p.seqs().any(|v| now.writers.matches(selector, p, v)))
         .map(line)
         .collect()
 }

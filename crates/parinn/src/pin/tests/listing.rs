@@ -188,3 +188,18 @@ fn off_a_terminal_a_quarantined_pin_and_candidate_are_listed_as_a_marker_without
         assert!(!out.contains("force push") && !out.contains("the tests"));
     }
 }
+
+#[test]
+fn one_pin_recorded_before_a_node_identity_change_is_counted_in_the_singular() {
+    let mut listed = unquarantined(Vec::new(), Vec::new(), Vec::new());
+    listed.under_replaced_keys = 1;
+    let mut out = Vec::new();
+
+    listed.write(false, &mut out).unwrap();
+
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "not listed: 1 pin recorded under a device key a node identity change replaced, \
+         which does not restore on this node\n"
+    );
+}

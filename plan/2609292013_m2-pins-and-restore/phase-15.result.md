@@ -29,16 +29,17 @@ summary: >-
 - The own-principal join, as the phase lists.
 - A node identity change leaves the new device key no device seat in a
   room created before it, so `pin add --room` refuses that room, and
-  `pin list` leaves its pins out, until the join without admission of
+  `pin list` only counts its pins, until the join without admission of
   OWN-02 ships.
 - Room acts are not signed with the seat key yet, as no event is signed
-  before seals.
+  before seals. A join that another node is to count needs that first.
 - Adding a pin of a type that does not restore is still a principal act,
   not the room act §9.5 makes it.
 - `parinn purge --room` and `parinn quarantine add --room` still record
   their act, and a purge its tombstones, in this node's device seat in its
-  personal room, where OWN-02 and LANE-01 name the room acted on. What
-  reads them reads the personal room alone, so both sides change together.
+  personal room, where OWN-02 and LANE-01 name the room acted on: an open
+  gap of OWN-02. What reads them reads the personal room alone, so both
+  sides change together.
 - No milestone lists the rest of LANE-35: branch identity, branch links and
   an agent's `room_create`.
 - The domain model makes setting a title a room act of its own, and neither

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use record::digest::Digest;
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
 
 use super::*;
@@ -13,6 +13,7 @@ fn every_act() -> Vec<Act> {
     let writer = WriterId::parse(&"0".repeat(64)).unwrap();
     let pin = Address::new(writer, Seq::FIRST);
     let selector = Selector::Writer(writer);
+    let room = RoomId::derive(&[1; 32], &[0; 16]);
 
     vec![
         Act::CounterAck {
@@ -34,6 +35,7 @@ fn every_act() -> Vec<Act> {
             selector: selector.clone(),
             reason: "secret words".to_owned(),
             class: Class::Cut,
+            seen: vec![pin],
         },
         Act::QuarantineRelease { selector },
         Act::Purge {
@@ -60,6 +62,10 @@ fn every_act() -> Vec<Act> {
         Act::PinUnpin { pin },
         Act::VerdictUnpin { pin },
         Act::CaptureOff,
+        Act::JoinAsk {
+            room,
+            personal_room_seat: SeatId::derive(&room, &[2; 32]),
+        },
     ]
 }
 

@@ -40,10 +40,9 @@ use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
 use store::{Store, Stored, StoredSeat};
 
-use crate::AdminError;
-use crate::node::Node;
 use crate::origin::{identity_change, is_device_seat};
-use crate::purge::kept;
+use crate::purge::kept::KeptActs;
+use crate::{AdminError, join};
 
 /// The longest run name, flag or time a selector holds.
 const LONGEST: usize = 200;
@@ -225,22 +224,9 @@ pub struct WriterFacts {
 }
 
 impl WriterFacts {
-    /// What a selector reads of the writer of `node`'s device seat in its
-    /// personal room, which records no run.
+    /// What a selector reads of the writer of `seat`, which records `run`.
     #[must_use]
-    pub fn of_device_seat(node: &Node) -> Self {
-        Self {
-            writer: node.device_writer(),
-            room: node.personal_room(),
-            seat: node.device_seat(),
-            run: None,
-        }
-    }
-
-    /// What a selector reads of the writer of `seat`, which records
-    /// `run`.
-    #[must_use]
-    pub(crate) fn of_seat(seat: &StoredSeat, run: Option<String>) -> Self {
+    pub fn of_seat(seat: &StoredSeat, run: Option<String>) -> Self {
         Self {
             writer: seat.writer,
             room: seat.room,
@@ -417,6 +403,10 @@ pub struct QuarantineSet {
 /// The act names of a quarantine and its release.
 pub const ADD: &str = "quarantine_add";
 pub const RELEASE: &str = "quarantine_release";
+/// The field of a cut quarantine that names, for each other room with a
+/// pin it matches a version of, the newest version of those pins it had
+/// seen.
+pub const SEEN: &str = "seen";
 
 /// The writers of the device seats in `room`, the node's personal room:
 /// that of the node's first device seat, then each other one after that
@@ -481,9 +471,10 @@ impl QuarantineSet {
     ///
     /// Fails when the store does.
     pub fn load(store: &Store, devices: &[WriterId]) -> Result<Self, AdminError> {
+        let kept = KeptActs::read(store, devices)?;
         let mut active: Vec<Active> = Vec::new();
         for device in devices {
-            for (seq, act) in kept::acts(store, devices, *device)? {
+            for (seq, act) in kept.acts(store, *device)? {
                 let Some(selector) = Selector::from_value(&act["selector"]) else {
                     continue;
                 };
@@ -543,7 +534,8 @@ impl QuarantineSet {
 pub struct Quarantine<'s> {
     store: &'s Store,
     set: QuarantineSet,
-    /// The run each ingested writer records.
+    /// The run each writer records, one of a seat it joined a room with
+    /// included, where a quarantine names a run.
     runs: BTreeMap<WriterId, String>,
     /// What each writer asked about so far lies in.
     writers: RefCell<BTreeMap<WriterId, Option<WriterFacts>>>,
@@ -557,14 +549,11 @@ impl<'s> Quarantine<'s> {
     /// Fails when the store does.
     pub fn load(store: &'s Store, room: RoomId) -> Result<Self, AdminError> {
         let set = QuarantineSet::load(store, &device_writers(store, room)?)?;
-        let runs = if set.is_empty() {
-            BTreeMap::new()
+        let mut selectors = set.active().iter().map(|a| &a.selector);
+        let runs = if selectors.any(|s| matches!(s, Selector::Run(_))) {
+            join::run_names(store)?
         } else {
-            store
-                .ingested_runs()?
-                .into_iter()
-                .map(|r| (r.writer, r.run_name()))
-                .collect()
+            BTreeMap::new()
         };
 
         Ok(Self {

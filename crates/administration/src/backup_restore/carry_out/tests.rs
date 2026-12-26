@@ -175,6 +175,7 @@ fn a_reinstated_writer_reads_peer_and_none_of_its_acts_takes_effect_here() {
         selector: selector.clone(),
         reason: "suspect content".to_owned(),
         class: Class::Cut,
+        seen: Vec::new(),
     };
     a.act(&quarantine);
     b.act(&quarantine);
@@ -450,6 +451,7 @@ fn a_purge_or_a_quarantine_taken_since_the_plan_stops_it() {
             selector: Selector::run("session-9").unwrap(),
             reason: "a bad run".to_owned(),
             class: Class::Cut,
+            seen: Vec::new(),
         })
     };
     let acts: [&dyn Fn(&mut Fixture) -> Address; 2] = [&purged, &quarantined];

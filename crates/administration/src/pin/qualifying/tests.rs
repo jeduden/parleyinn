@@ -5,11 +5,11 @@ use store::Store;
 use testkit::TempDir;
 
 use super::*;
-use crate::act::{Act, Class, acts, record};
+use crate::act::{Act, Class, acts, record, record_in};
 use crate::home::Home;
 use crate::node_identity::IdentitySource;
 use crate::pin::tests::{add, edit_of, intent_in, recorded, unpin_of};
-use crate::pin::{ADD, pins};
+use crate::pin::{self, ADD, pins};
 use crate::purge::{Scope, Selected, carry_out, select};
 use crate::quarantine;
 use crate::tests::{CountingFrom, STARTS};
@@ -57,10 +57,20 @@ fn release(seq: u64, selector: &Selector) -> Recorded {
     recorded(seq, quarantine::RELEASE, content)
 }
 
+/// The one writer of these tests, among those that hold pins.
+fn writers() -> PinWriters {
+    PinWriters([(writer().writer, writer())].into())
+}
+
+/// The pins that qualify by `acts`, of one writer.
+fn restoring_by(acts: &[Recorded]) -> Vec<Pin> {
+    by_acts(acts.iter(), pins(acts), &writers())
+}
+
 /// The pins that qualify by `acts`, each as the seq of its adding act
 /// and the seq of the version it restores by.
 fn qualify(acts: &[Recorded]) -> Vec<(u64, u64)> {
-    by_acts(acts.iter(), &writer())
+    restoring_by(acts)
         .iter()
         .map(|p| (p.seq.get(), p.current.get()))
         .collect()
@@ -104,7 +114,7 @@ fn a_pin_restores_as_it_stood_at_the_version_it_restores_by() {
     let under = |selector: Selector| {
         let act = quarantine(4, Class::Widening, &selector);
 
-        by_acts(edited.iter().chain([&act]), &writer())
+        restoring_by(&[&edited[..], &[act]].concat())
     };
 
     assert_eq!(under(range(3, 3)), pins(&edited[..2]));
@@ -287,9 +297,9 @@ fn a_quarantine_removes_from_a_restore_block_the_pins_that_restore_by_a_version_
         add(3, "preference"),
         add(4, "fact"),
     ];
-    let restoring = by_acts(acts.iter(), &writer());
+    let restoring = restoring_by(&acts);
     let removed_by = |selector: Selector| {
-        let pins = removed_from_restore_block(&restoring, &selector, &writer());
+        let pins = removed_from_restore_block(&restoring, &selector, &writers());
 
         pins.iter().map(|p| p.seq.get()).collect::<Vec<_>>()
     };
@@ -352,6 +362,7 @@ impl Fixture {
             selector,
             reason: String::new(),
             class,
+            seen: Vec::new(),
         });
     }
 
@@ -494,4 +505,261 @@ fn a_cut_quarantine_from_a_device_seat_since_replaced_excludes_no_later_pin() {
     f.pin("Run the tests first");
 
     assert_eq!(f.texts(), ["Run the tests first"]);
+}
+
+/// A node, a room its principal created and the writer of this node's
+/// device seat there.
+struct InRoom {
+    f: Fixture,
+    room: RoomId,
+    writer: WriterId,
+}
+
+fn in_room() -> InRoom {
+    let mut f = fixture();
+    let created = f
+        .node
+        .create_room(&f.home, &mut f.store, "release", &mut OsEntropy)
+        .unwrap();
+
+    InRoom {
+        room: created.room,
+        writer: created.writer,
+        f,
+    }
+}
+
+impl InRoom {
+    fn act(&mut self, act: &Act) -> Address {
+        record_in(
+            &mut self.f.store,
+            &self.f.node,
+            self.writer,
+            act,
+            &[],
+            &mut OsEntropy,
+        )
+        .unwrap()
+    }
+
+    /// Adds a pin of `text` to the created room.
+    fn pin(&mut self, text: &str) -> Address {
+        self.act(&Act::PinAdd {
+            room: self.room.to_string(),
+            pin_type: "constraint".to_owned(),
+            priority: 1,
+            text: text.to_owned(),
+        })
+    }
+
+    fn edit(&mut self, pin: Address, text: &str) -> Address {
+        let text = text.to_owned();
+
+        self.act(&Act::PinEdit { pin, text })
+    }
+
+    /// Quarantines what `selector` matches, as an act of `class`, in the
+    /// personal room.
+    fn quarantine(&mut self, class: Class, selector: Selector) {
+        let (store, node) = (&self.f.store, &self.f.node);
+        let acts = pin::acts(store, node).unwrap();
+        let (listed, writers) = (pins(&acts), PinWriters::of(store, &acts).unwrap());
+        let seen = seen_elsewhere(&listed, &selector, &writers, node.device_writer());
+
+        self.f.act(&Act::QuarantineAdd {
+            selector,
+            reason: String::new(),
+            class,
+            seen,
+        });
+    }
+
+    /// The texts of the pins of every room that qualify now, which a copy
+    /// of the store tells too.
+    fn texts(&self) -> Vec<String> {
+        let (store, node) = (&self.f.store, &self.f.node);
+        let acts = pin::acts(store, node).unwrap();
+        let found = qualifying(store, node, &acts).unwrap();
+        let seat = store.seat(node.device_writer()).unwrap().unwrap();
+        assert_eq!(qualifying_in_copy(store, &seat).unwrap(), found.to_vec());
+
+        found.iter().map(|p| p.text.clone()).collect()
+    }
+}
+
+/// The one act at `address`.
+fn only(address: Address) -> Selector {
+    Selector::Range {
+        writer: address.writer,
+        first: address.seq,
+        last: address.seq,
+    }
+}
+
+/// PIN-10: a quarantine, which the personal room holds whatever it names,
+/// reaches the pins of every other room too.
+#[test]
+fn a_pin_of_another_room_restores_by_its_newest_version_no_quarantine_excludes() {
+    let mut r = in_room();
+    r.f.pin("Never push to main");
+    let pin = r.pin("one");
+    let second = r.edit(pin, "two");
+    assert_eq!(r.texts(), ["Never push to main", "two"]);
+
+    r.quarantine(Class::Widening, only(second));
+    assert_eq!(r.texts(), ["Never push to main", "one"]);
+
+    r.quarantine(Class::Widening, Selector::Room(r.room));
+    r.pin("recorded after it");
+    assert_eq!(r.texts(), ["Never push to main"]);
+}
+
+/// SEC-12: a cut quarantine removes no version that restores, whichever
+/// room holds the pin, and none recorded after it.
+#[test]
+fn a_cut_quarantine_spares_what_restores_in_another_room_and_what_is_recorded_later() {
+    let mut r = in_room();
+    let pin = r.pin("one");
+    let second = r.edit(pin, "two");
+    r.quarantine(Class::Cut, Selector::Room(r.room));
+    assert_eq!(r.texts(), ["two"]);
+
+    let third = r.edit(pin, "three");
+    r.pin("recorded after it");
+    assert_eq!(r.texts(), ["three", "recorded after it"]);
+
+    r.quarantine(Class::Widening, only(third));
+    assert_eq!(r.texts(), ["two", "recorded after it"]);
+    r.quarantine(Class::Widening, only(second));
+    assert_eq!(r.texts(), ["recorded after it"], "one is excluded as well");
+}
+
+/// A version the quarantine had not seen in another room, as it was
+/// recorded in the same moment, counts as recorded after it, and so does
+/// each one of a room it names none of.
+#[test]
+fn a_cut_quarantine_covers_no_version_of_another_room_it_had_not_seen() {
+    let held = [add(1, "constraint"), edit_of(2, 1, "two")];
+    let elsewhere = WriterId::derive(&[9; 32]);
+    let under = |seen: serde_json::Value| {
+        let mut cut = quarantine(1, Class::Cut, &every_act());
+        if !seen.is_null() {
+            cut.content["seen"] = seen;
+        }
+        let mut acts = [cut, quarantine(2, Class::Widening, &range(2, 2))];
+        for act in &mut acts {
+            act.writer = elsewhere;
+        }
+        let found = by_acts(acts.iter(), pins(&held), &writers());
+
+        found.iter().map(|p| p.current.get()).collect::<Vec<_>>()
+    };
+    let at =
+        |writer: WriterId, seq| json!([Address::new(writer, Seq::new(seq).unwrap()).to_string()]);
+    let holder = writer().writer;
+
+    assert!(under(at(holder, 2)).is_empty(), "it had seen both");
+    for seen in [at(holder, 1), at(elsewhere, 2), json!([])] {
+        assert_eq!(under(seen.clone()), [1], "{seen}");
+    }
+    // It may have seen any version where what it names does not read (I5).
+    // and where it names nothing at all, as each cut one says what it saw.
+    for damaged in [json!(["x", 1]), json!([1]), json!(2), json!(null)] {
+        assert!(under(damaged.clone()).is_empty(), "{damaged}");
+    }
+}
+
+/// I6: a quarantine, or a release of one, that does not read whole is
+/// counted, as it may exclude less or more than its principal asked.
+#[test]
+fn a_quarantine_that_does_not_read_whole_is_counted() {
+    let mut r = in_room();
+    let device = r.f.node.device_writer();
+    let add = Act::QuarantineAdd {
+        selector: every_act(),
+        reason: String::new(),
+        class: Class::Cut,
+        seen: Vec::new(),
+    };
+    let whole = crate::act::event(&add, &mut OsEntropy).unwrap().content;
+    let (mut seen, mut selector) = (whole.clone(), whole.clone());
+    let mut without = whole.clone();
+    without.as_object_mut().unwrap().remove("seen").unwrap();
+    seen["seen"] = json!(["x"]);
+    selector["selector"] = json!("x");
+    let mut release = selector.clone();
+    release["act"] = json!(quarantine::RELEASE);
+    let count = |r: &InRoom| {
+        let acts = pin::acts(&r.f.store, &r.f.node).unwrap();
+        unreadable_quarantine_acts(&r.f.store, &r.f.node, &acts).unwrap()
+    };
+    r.f.pin("no quarantine");
+    record_content(&mut r, device, whole);
+    assert_eq!(count(&r), 0);
+
+    for damaged in [seen, selector, release, without] {
+        record_content(&mut r, device, damaged);
+    }
+    assert_eq!(count(&r), 4);
+
+    r.f.change_node_identity();
+    assert_eq!(count(&r), 4, "those of a replaced seat still take effect");
+}
+
+#[test]
+fn a_cut_quarantine_names_the_newest_version_of_the_pins_it_matches_in_each_other_room() {
+    let mut r = in_room();
+    let (first, second) = (r.pin("one"), r.pin("two"));
+    let edited = r.edit(first, "one again");
+    r.f.pin("the personal room's");
+    let acts = pin::acts(&r.f.store, &r.f.node).unwrap();
+    let writers = PinWriters::of(&r.f.store, &acts).unwrap();
+    let own = r.f.node.device_writer();
+    let seen = |selector: Selector| seen_elsewhere(&pins(&acts), &selector, &writers, own);
+
+    assert_eq!(seen(Selector::Room(r.room)), [edited]);
+    assert_eq!(seen(only(second)), [second]);
+    assert_eq!(seen(only(first)), [edited], "a version it matches or not");
+    assert!(seen(Selector::Room(r.f.node.personal_room())).is_empty());
+}
+
+/// A version whose writer no seat tells is one no selector is known to
+/// miss.
+#[test]
+fn a_version_of_a_writer_no_seat_tells_is_matched_by_every_selector() {
+    let pin = &pins(&[add(1, "constraint")])[0];
+    let other = Selector::Flag("other".to_owned());
+
+    assert!(PinWriters::default().matches(&other, pin, pin.current));
+    assert!(!writers().matches(&other, pin, pin.current));
+}
+
+/// REC-24: each device key a node identity change replaced leaves its pins
+/// in whichever room, and the device key in use has none of them.
+#[test]
+fn the_pins_under_replaced_device_keys_are_counted_in_every_room() {
+    let mut r = in_room();
+    let left = |r: &InRoom| pin::under_replaced_keys(&r.f.store, &r.f.node).unwrap();
+    r.pin("of the created room");
+    let unpinned = r.pin("unpinned since");
+    r.act(&Act::PinUnpin { pin: unpinned });
+    r.f.pin("of the personal room");
+    assert_eq!(left(&r), 0, "each is a pin of the device key in use");
+
+    r.f.change_node_identity();
+    r.f.pin("under the second device key");
+    assert_eq!(left(&r), 2);
+
+    r.f.change_node_identity();
+    assert_eq!(left(&r), 3);
+}
+
+/// Records the principal act that says `content` in the log of `writer`.
+fn record_content(r: &mut InRoom, writer: WriterId, content: serde_json::Value) {
+    let act = Act::QuarantineRelease {
+        selector: Selector::Writer(writer),
+    };
+    let mut event = crate::act::event(&act, &mut OsEntropy).unwrap();
+    event.content = content;
+    r.f.store.append(writer, &[event]).unwrap();
 }

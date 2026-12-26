@@ -15,7 +15,7 @@ use std::io::Write;
 
 use administration::AdminError;
 use administration::act::{self, Act, Recorded};
-use administration::pin::{self, Candidate, Pin};
+use administration::pin::{self, Candidate, Pin, PinWriters};
 use administration::quarantine::Quarantine;
 use audit::entry::{Counter, Kind, Occurrence};
 use record::id::{Address, RoomId, Seq, WriterId};
@@ -33,6 +33,8 @@ pub(crate) struct Pins {
     pub(crate) listed: Vec<Pin>,
     /// The pins that qualify, each at the version it restores by.
     pub(crate) qualifying: Vec<Pin>,
+    /// The writers of their acts.
+    pub(crate) writers: PinWriters,
 }
 
 impl Pins {
@@ -41,9 +43,9 @@ impl Pins {
         Self::by(taking, &act::acts(&taking.store, &taking.node)?)
     }
 
-    /// Those, then the pins in each room its principal created here. None
-    /// of these qualifies: no run has a seat in such a room yet (PIN-10).
-    fn of_every_room(taking: &Taking) -> Result<Self, AdminError> {
+    /// Those, then the pins in each other room this node has a device seat
+    /// in, which restore to each run that has had a seat there (PIN-10).
+    pub(crate) fn of_every_room(taking: &Taking) -> Result<Self, AdminError> {
         Self::by(taking, &pin::acts(&taking.store, &taking.node)?)
     }
 
@@ -52,6 +54,7 @@ impl Pins {
         Ok(Self {
             listed: pin::pins(acts),
             qualifying: pin::qualifying(&taking.store, &taking.node, acts)?.to_vec(),
+            writers: PinWriters::of(&taking.store, acts)?,
         })
     }
 
@@ -183,9 +186,9 @@ fn checked(
         ));
     }
     check_pin_text(taking, ctx, operation, &parsed.text, stderr)?;
-    // Until joins ship, the principal has a device seat of this node, and
-    // so the pin capability, in the personal room and in each room they
-    // created here (LANE-23, LANE-26).
+    // Until a device seat can join a room, the principal has a device seat
+    // of this node, and so the pin capability, in the personal room and in
+    // each room they created here (LANE-23, LANE-26).
     let seats = taking
         .node
         .device_seats(&taking.store)
@@ -412,9 +415,8 @@ pub(crate) fn place(
 /// Says when a quarantine in force excludes the pin version just recorded
 /// at `address` from a restore block (SEC-12); pins that cannot be read
 /// are said so, audited and counted (I6). The act stands whatever is
-/// said, so no exit code changes. Of a pin outside the personal room it
-/// says nothing: that pin restores nowhere yet, which no quarantine causes
-/// (PIN-10). A second intent is on no pin list, and `place_intent` says so.
+/// said, so no exit code changes. A second intent is on no pin list, and
+/// `place_intent` says so.
 fn say_if_excluded(
     taking: &Taking,
     ctx: &Context,
@@ -422,7 +424,7 @@ fn say_if_excluded(
     address: Address,
     stderr: &mut dyn Write,
 ) {
-    let pins = match Pins::of(taking) {
+    let pins = match Pins::of_every_room(taking) {
         Ok(pins) => pins,
         Err(e) => {
             let also = also_unaudited(ctx.audit(&Occurrence::Degraded {
@@ -676,6 +678,9 @@ struct Listed {
     pins: Pins,
     candidates: Vec<Candidate>,
     quarantined: BTreeSet<Address>,
+    /// How many pins were recorded under a device key a node identity
+    /// change replaced, which are not among `pins`.
+    under_replaced_keys: usize,
 }
 
 impl Listed {
@@ -699,6 +704,7 @@ impl Listed {
             pins,
             candidates,
             quarantined,
+            under_replaced_keys: pin::under_replaced_keys(&taking.store, &taking.node)?,
         })
     }
 
@@ -716,20 +722,36 @@ impl Listed {
     /// Writes the pins, then the pin candidates, one a line, or as one
     /// JSON object. JSON holds every version of a pin (PIN-04). A
     /// candidate is shown with provenance `assistant`, marked untrusted
-    /// (PIN-02).
+    /// (PIN-02). It then counts the pins it leaves out (I6).
     fn write(&self, as_json: bool, out: &mut dyn Write) -> std::io::Result<()> {
         let (pins, candidates) = (self.pins.listed.iter(), self.candidates.iter());
         if as_json {
             let pins: Vec<_> = pins.map(|p| self.pin_value(p)).collect();
             let candidates: Vec<_> = candidates.map(|c| self.candidate_value(c)).collect();
-            return writeln!(out, "{}", json!({"pins": pins, "candidates": candidates}));
+            let listed = json!({
+                "pins": pins,
+                "candidates": candidates,
+                "pins_before_node_identity_change": self.under_replaced_keys,
+            });
+
+            return writeln!(out, "{listed}");
         }
         let lines = pins.map(|p| self.pin_line(p));
         for line in lines.chain(candidates.map(|c| self.candidate_line(c))) {
             writeln!(out, "{line}")?;
         }
+        let left = self.under_replaced_keys;
+        let (pins, do_not) = match left {
+            0 => return Ok(()),
+            1 => ("pin", "does not"),
+            _ => ("pins", "do not"),
+        };
 
-        Ok(())
+        writeln!(
+            out,
+            "not listed: {left} {pins} recorded under a device key a node identity change \
+             replaced, which {do_not} restore on this node"
+        )
     }
 
     /// The line of `pin`: its address, its newest version, pin type and

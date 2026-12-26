@@ -426,10 +426,10 @@ fn the_pins_of_another_node_that_qualify_are_named() {
     assert_eq!(named(&second), named(&first), "held here, and no pin here");
 }
 
-/// PIN-10: no run has a seat in a created room yet, so its pins restore
-/// nowhere, on the copy's node neither.
+/// PIN-10: the pins of a created room restore to the runs that joined it on
+/// the node that created it, and nowhere here.
 #[test]
-fn a_pin_of_a_room_the_copy_s_node_created_is_not_named() {
+fn a_pin_of_a_room_the_copy_s_node_created_is_named_unless_it_restores_here() {
     let (a, mut b) = (fixture("a"), fixture("b"));
     let personal = b.pin("constraint", "never push");
     let seat = b.room("release");
@@ -439,11 +439,21 @@ fn a_pin_of_a_room_the_copy_s_node_created_is_not_named() {
         priority: 1,
         text: "of the created room".to_owned(),
     };
-    record_in(&mut b.store, seat.writer, &pin, &[], &mut OsEntropy).unwrap();
+    let (store, node) = (&mut b.store, &b.node);
+    let of_room = record_in(store, node, seat.writer, &pin, &[], &mut OsEntropy).unwrap();
     let copy = b.copy();
 
-    assert_eq!(named(&ready(a.plan(&copy))), [(personal, "never push")]);
+    let restore_nowhere = [(personal, "never push"), (of_room, "of the created room")];
+    assert_eq!(named(&ready(a.plan(&copy))), restore_nowhere);
     assert_eq!(named(&ready(b.plan(&copy))), []);
+
+    b.act(&Act::QuarantineAdd {
+        selector: Selector::Room(seat.room),
+        reason: "poisoned page".to_owned(),
+        class: Class::Widening,
+        seen: Vec::new(),
+    });
+    assert_eq!(named(&ready(b.plan(&copy))), restore_nowhere[1..]);
 }
 
 #[test]
@@ -481,6 +491,7 @@ fn a_pin_of_this_node_that_it_quarantined_since_is_named() {
         },
         reason: String::new(),
         class: Class::Widening,
+        seen: Vec::new(),
     });
 
     assert_eq!(named(&ready(a.plan(&copy))), [(pin, "never push to main")]);
@@ -505,6 +516,7 @@ fn a_pin_the_copy_s_node_quarantined_is_named_by_the_version_that_restored_there
         },
         reason: String::new(),
         class: Class::Widening,
+        seen: Vec::new(),
     };
     let edited = pin.seq.next().unwrap();
     a.act(&quarantine(edited, edited));

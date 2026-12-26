@@ -62,6 +62,7 @@ pub(super) fn quarantine_what(f: &Fixture, selector: Selector) {
         selector,
         reason: "suspect".to_owned(),
         class: Class::Cut,
+        seen: Vec::new(),
     };
     act::record(&mut store, &node, &add, &[], &mut OsEntropy).unwrap();
 }
@@ -165,6 +166,7 @@ fn a_quarantine_holds_back_events_recorded_after_it_and_its_release_gives_them_b
             selector: selector.clone(),
             reason: "the whole writer".to_owned(),
             class: Class::Cut,
+            seen: Vec::new(),
         };
         act::record(&mut store, &node, &add, &[], &mut OsEntropy).unwrap();
     }

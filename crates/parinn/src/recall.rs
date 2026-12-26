@@ -4,8 +4,8 @@
 //! recall event with its arguments redacted, and the audit entries for a
 //! call cut at its cap, one whose scope extends past its run, one
 //! refused for its scope, a gap, or what could not be read (OPS-01),
-//! and one that went unrecorded. A verb at a terminal leaves an entry
-//! of a failure alone.
+//! and one that went unrecorded; and those for a refused pin candidate or
+//! join request. A verb at a terminal leaves an entry of a failure alone.
 
 use std::io::Write;
 
@@ -84,11 +84,11 @@ pub(crate) fn verb_server(
     server.with_recall_writer(recall_writer(node.device_writer(), redactor))
 }
 
-/// Audits what the recall tools came to (RCL-03, RCL-05, RCL-07, SEC-08,
-/// OPS-01, I6): a call cut at its cap, one whose scope extends past its
-/// run, one whose recall event went unwritten, one that could not read
-/// what it needed, and each secret redacted from the arguments it
-/// recorded.
+/// Audits what the MCP tools came to (RCL-03, RCL-05, RCL-07, SEC-08,
+/// PIN-02, LANE-23, OPS-01, I6): a recall cut at its cap, one whose scope
+/// extends past its run, one whose recall event went unwritten, one that
+/// could not read what it needed, each secret redacted from the arguments
+/// it recorded, and a refused pin candidate or join request.
 pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
     for note in notes {
         let occurrence = match note {
@@ -115,41 +115,39 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
                 operation: tool,
                 detail: "a recall was served but its recall event could not be written",
             },
-            mcp::Note::ScopeRefused(tool) => Occurrence::Degraded {
-                kind: Kind::Rejected,
-                counter: Counter::RecallRefused,
-                operation: tool,
-                detail: "a call was refused: its scope is not one this server serves",
-            },
-            mcp::Note::RecordGap(tool) => Occurrence::Degraded {
-                kind: Kind::Failed,
-                counter: Counter::RecallRefused,
-                operation: tool,
-                detail: "a call was refused: the record has a gap inside the range asked for",
-            },
+            mcp::Note::ScopeRefused(tool) => refused_recall(
+                Kind::Rejected,
+                tool,
+                "a call was refused: its scope is not one this server serves",
+            ),
+            mcp::Note::RecordGap(tool) => refused_recall(
+                Kind::Failed,
+                tool,
+                "a call was refused: the record has a gap inside the range asked for",
+            ),
             mcp::Note::LabelsFailed { tool, cause } => {
                 tracing::warn!(tool = *tool, cause = cause.as_str(), "writer labels failed");
-                Occurrence::Degraded {
-                    kind: Kind::Failed,
-                    counter: Counter::RecallRefused,
-                    operation: tool,
-                    detail: "a call was refused: the writer labels could not be read or assigned",
-                }
+                refused_recall(
+                    Kind::Failed,
+                    tool,
+                    "a call was refused: the writer labels could not be read or assigned",
+                )
             }
             mcp::Note::Unread { tool, what, cause } => unread(tool, *what, cause),
             mcp::Note::HitLeftOut { tool, cause } => hit_left_out(tool, cause),
-            mcp::Note::PinCandidateRefused(detail) => Occurrence::Degraded {
-                kind: Kind::Rejected,
-                counter: Counter::PinCandidateRefused,
-                operation: "pin_candidate_propose",
-                detail,
-            },
-            mcp::Note::PinCandidateNotRecorded => Occurrence::Degraded {
-                kind: Kind::Failed,
-                counter: Counter::PinCandidateRefused,
-                operation: "pin_candidate_propose",
-                detail: "a pin candidate could not be recorded",
-            },
+            mcp::Note::PinCandidateRefused(detail) => refused_pin_candidate(Kind::Rejected, detail),
+            mcp::Note::PinCandidateNotRecorded => {
+                refused_pin_candidate(Kind::Failed, "a pin candidate could not be recorded")
+            }
+            mcp::Note::JoinRefused(detail) => refused_join(Kind::Rejected, detail),
+            mcp::Note::JoinNotYet => refused_join(
+                Kind::TimedOut,
+                "the join its principal asked for had not taken effect within 2 s",
+            ),
+            mcp::Note::JoinUnread(cause) => {
+                tracing::warn!(cause = cause.as_str(), "read the record for a join request");
+                refused_join(Kind::Failed, "the record could not be read")
+            }
             mcp::Note::RedactionLimited => crate::scan_limited_occurrence("mcp"),
             mcp::Note::Redacted(rule) => Occurrence::Keyed {
                 kind: Kind::Redacted,
@@ -160,6 +158,36 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
             },
         };
         let _ = ctx.audit(&occurrence);
+    }
+}
+
+/// A call of the recall tool `tool` refused for `detail` (RCL-04, I6).
+fn refused_recall(kind: Kind, tool: &'static str, detail: &'static str) -> Occurrence<'static> {
+    Occurrence::Degraded {
+        kind,
+        counter: Counter::RecallRefused,
+        operation: tool,
+        detail,
+    }
+}
+
+/// A pin candidate not recorded, for `detail` (PIN-02).
+fn refused_pin_candidate(kind: Kind, detail: &'static str) -> Occurrence<'static> {
+    Occurrence::Degraded {
+        kind,
+        counter: Counter::PinCandidateRefused,
+        operation: "pin_candidate_propose",
+        detail,
+    }
+}
+
+/// A run's join request that got no seat, for `detail` (LANE-23).
+fn refused_join(kind: Kind, detail: &'static str) -> Occurrence<'static> {
+    Occurrence::Degraded {
+        kind,
+        counter: Counter::JoinRefused,
+        operation: "room_join_request",
+        detail,
     }
 }
 
@@ -182,20 +210,15 @@ pub(crate) fn audit_verb_notes(ctx: &Context, mut notes: Vec<mcp::Note>) {
 fn unread(tool: &'static str, what: mcp::Unread, cause: &str) -> Occurrence<'static> {
     tracing::warn!(tool, cause, "recall read failed");
 
-    Occurrence::Degraded {
-        kind: Kind::Failed,
-        counter: Counter::RecallRefused,
-        operation: tool,
-        detail: match what {
-            mcp::Unread::SearchIndex => "a call was refused: the search index could not be read",
-            mcp::Unread::QuarantineSet => {
-                "a call was refused: the quarantine set could not be read"
-            }
-            mcp::Unread::Record | mcp::Unread::RecordAtAddress => {
-                "a call was refused: the record could not be read"
-            }
-        },
-    }
+    let detail = match what {
+        mcp::Unread::SearchIndex => "a call was refused: the search index could not be read",
+        mcp::Unread::QuarantineSet => "a call was refused: the quarantine set could not be read",
+        mcp::Unread::Record | mcp::Unread::RecordAtAddress => {
+            "a call was refused: the record could not be read"
+        }
+    };
+
+    refused_recall(Kind::Failed, tool, detail)
 }
 
 /// The occurrence of a search of `tool` served without a hit, logged with

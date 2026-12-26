@@ -283,12 +283,11 @@ impl Job {
             Recording::new(&self, home, sources).record(&decoded, call.as_ref());
         }
 
-        let source = decoded.input.source.as_deref();
         Ok(self
             .home
             .as_ref()
             .map_or_else(String::new, |(home, sources)| {
-                crate::restore::returned(home, sources, self.hook, source, self.now)
+                crate::restore::returned(home, sources, self.hook, &decoded.input, self.now)
             }))
     }
 }

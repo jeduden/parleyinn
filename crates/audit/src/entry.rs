@@ -3,6 +3,8 @@
 //! encoding of its fields (§8.3); its hash is SHA-256 over the encoding
 //! of every field but the hash, the previous entry's hash among them.
 
+mod detail;
+
 use record::canonical;
 use record::digest::Digest;
 use record::id::Address;
@@ -10,6 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::AuditError;
 use crate::log;
+use detail::{act_of, fixed, purged, shown};
 
 /// The fields of an entry, the hash included; `counter` only on an
 /// entry that feeds one, `act` only on one that notes a principal act or
@@ -74,12 +77,20 @@ pub enum Counter {
     /// Managed policy is writable by the principal, or does not parse
     /// or validate (ADM-04).
     ManagedPolicyInvalid,
-    /// A principal act was refused: no terminal (OWN-12), or a widening
-    /// act OWN-22 or managed policy does not permit (SEC-22).
+    /// A principal act was refused: no terminal (OWN-12), a widening act
+    /// OWN-22 or managed policy does not permit (SEC-22), or an ask that
+    /// names no run or room a join could be recorded for (LANE-23).
     PrincipalActRefused,
     /// A room act was refused: no terminal (OWN-12), or a room title the
-    /// text bounds or redaction refuse.
+    /// text bounds or redaction refuse. A run's refused join is counted in
+    /// [`JoinRefused`](Self::JoinRefused) alone, and a refused ask for one
+    /// in [`PrincipalActRefused`](Self::PrincipalActRefused).
     RoomActRefused,
+    /// A run's join was refused, as its principal asked for none, could
+    /// not be recorded, or had not taken effect while the ask or the run's
+    /// join request waited; or an act that may ask for one could not be
+    /// read (LANE-23, I6).
+    JoinRefused,
     /// A secret or harness account identifier was redacted before it
     /// was written, once per redaction (SEC-08).
     Redacted,
@@ -170,9 +181,10 @@ pub enum Counter {
     HookBudgetExceeded,
     /// A hook handler failed to record its hook observation (I6).
     HookFailed,
-    /// A hook answered no restore block it should have: the record
-    /// could not be read, the injection could not be audited, or the
-    /// answer could not be written (I6, INJ-01, INJ-02, INJ-04).
+    /// A hook answered no restore block it should have, or one that may
+    /// lack a room's pins: the record or a run's join could not be read,
+    /// the injection could not be audited, or the answer could not be
+    /// written (I6, INJ-01, INJ-02, INJ-04).
     RestoreFailed,
     /// A pin that restores was left out of a restore block because its
     /// text no longer passes the pin bounds (I3, I6).
@@ -180,6 +192,10 @@ pub enum Counter {
     /// The pin budget left pins out of a restore block, which names
     /// them; once per block (PIN-08, I6).
     RestorePinOmitted,
+    /// A restore block after an ambiguous compaction names the pins that
+    /// qualify for only some of its candidate runs, restoring none of
+    /// them; once per block (INJ-05, I6).
+    RestoreRunAmbiguous,
     /// A restore block was over its total limit with nothing left that
     /// the limit may remove, and was kept whole; once per block (INJ-07,
     /// I6).
@@ -218,6 +234,9 @@ pub enum Counter {
     /// The MCP server failed to ingest a transcript of its harness
     /// session; the next read tries again (REC-13, I6).
     LiveIngestFailed,
+    /// The MCP server could not write its start marker, so no ask names a
+    /// run seat it holds; its next poll tries again (LANE-23, I6).
+    StartMarkerUnwritten,
     /// A search ran past its deadline and was cancelled (SEC-04).
     QueryCancelled,
     /// The search index leaves out the events of a writer whose slot a
@@ -378,6 +397,7 @@ impl Counter {
             Self::ManagedPolicyInvalid => "managed_policy_invalid",
             Self::PrincipalActRefused => "principal_act_refused",
             Self::RoomActRefused => "room_act_refused",
+            Self::JoinRefused => "join_refused",
             Self::Redacted => "redactions",
             Self::RedactionPatternRefused => "redaction_pattern_refused",
             Self::RedactionScanLimited => "redaction_scan_limited",
@@ -410,6 +430,7 @@ impl Counter {
             Self::RestoreFailed => "restore_failed",
             Self::RestorePinRefused => "restore_pin_refused",
             Self::RestorePinOmitted => "restore_pin_omitted",
+            Self::RestoreRunAmbiguous => "restore_run_ambiguous",
             Self::RestoreOverLimit => "restore_over_limit",
             Self::HookUnfinished => "hook_unfinished",
             Self::SessionBindingNotTaken => "session_binding_not_taken",
@@ -422,6 +443,7 @@ impl Counter {
             Self::ToolCallRunNotFound => "tool_call_run_not_found",
             Self::ToolCallRunAmbiguous => "tool_call_run_ambiguous",
             Self::LiveIngestFailed => "live_ingest_failed",
+            Self::StartMarkerUnwritten => "start_marker_unwritten",
             Self::QueryCancelled => "query_cancelled",
             Self::SearchIndexWriterUnindexed => "search_index_writer_unindexed",
             Self::SearchIndexSeqBeyondLimit => "search_index_seq_beyond_limit",
@@ -622,34 +644,6 @@ const BACKUP_RESTORE: (&str, &str) = ("backup restore", "backup restore started 
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
 
-/// What chose a purge's ranges, as an entry says it: never text a
-/// selector cannot spell.
-fn selecting(scope: &str) -> String {
-    let plain = !scope.is_empty()
-        && scope.len() <= 220
-        && scope
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || " _.:*-/+".contains(c));
-    let scope = if plain {
-        scope
-    } else {
-        "a scope no selector spells"
-    };
-
-    format!(", selected by {scope}")
-}
-
-/// The detail of a purge's entry: the range `scope`, erased for `reason`
-/// by what stands behind it, and what `selected` it.
-fn purged(scope: &str, reason: &str, (by, behind): (&str, &str), selected: Option<&str>) -> String {
-    format!(
-        "purge of {} ({reason}) by {by} {}{}",
-        shown(scope),
-        shown(behind),
-        selected.map(selecting).unwrap_or_default()
-    )
-}
-
 /// Whether a backup entry holds `path` as it is: a line of at most 4096
 /// bytes. An entry shows a fixed phrase in place of any other, which
 /// names no backup a person could find.
@@ -710,46 +704,6 @@ fn act_fields<'a>(
         fixed(operation),
         fixed(detail).to_owned(),
     )
-}
-
-/// `key` as an entry may hold it: as it is when it holds only the
-/// characters a settings key or a provenance class can, else a fixed
-/// phrase. The audit log owns this filter, so it trusts no caller to
-/// have checked the key (T5).
-fn shown(key: &str) -> &str {
-    let plain = !key.is_empty()
-        && key.len() <= 160
-        && key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_.:*-".contains(c));
-    if plain {
-        key
-    } else {
-        "a key no settings key spells"
-    }
-}
-
-/// The act `text` names, in the one form an entry writes an address in.
-fn act_of(text: &str) -> Option<Address> {
-    let (act, _) = Address::parse(text).ok()?;
-
-    (act.to_string() == text).then_some(act)
-}
-
-/// `text` as it is when it can be one ParleyInn ships for a principal act,
-/// else a fixed phrase: letters, spaces and hyphens, as an operation and
-/// what an act did are written.
-fn fixed(text: &str) -> &str {
-    let plain = !text.is_empty()
-        && text.len() <= 80
-        && text
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || " -".contains(c));
-    if plain {
-        text
-    } else {
-        "a text no principal act is noted with"
-    }
 }
 
 /// One entry of the audit log.

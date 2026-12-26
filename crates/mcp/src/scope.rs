@@ -17,6 +17,9 @@
 
 use std::collections::BTreeSet;
 
+use administration::AdminError;
+use administration::join;
+use administration::node::ThisNode;
 use record::id::{RoomId, WriterId};
 use serde_json::Value;
 use store::{RecallReach, Store};
@@ -78,7 +81,7 @@ pub struct Scope {
 /// Where a call is served from.
 pub struct Call<'a> {
     pub store: &'a Store,
-    pub personal_room: RoomId,
+    pub node: ThisNode,
     /// The calling run's name, once the server serves runs.
     pub run: Option<&'a str>,
     /// Whether a call with no run may read any room this node holds, as
@@ -87,15 +90,15 @@ pub struct Call<'a> {
 }
 
 impl Call<'_> {
-    /// The writers of the run `name` ingest recorded (REC-02).
-    fn run_writers(&self, name: &str) -> Result<BTreeSet<WriterId>, store::StoreError> {
-        Ok(self
-            .store
-            .ingested_runs()?
-            .into_iter()
-            .filter(|r| r.run_name() == name)
-            .map(|r| r.writer)
-            .collect())
+    /// The writers of the run `name`'s seats: those in the personal room,
+    /// and those it joined a room with (LANE-23).
+    fn run_writers(&self, name: &str) -> Result<BTreeSet<WriterId>, AdminError> {
+        let mut writers = personal_room_writers(self.store, name)?;
+        let own = join::personal_room_seats(self.store, self.node, &writers)?;
+        let joined = join::joined_seats(self.store, self.node, &own)?;
+        writers.extend(joined.iter().map(|j| j.writer));
+
+        Ok(writers.into_iter().collect())
     }
 
     /// The rooms the run has a seat in: its personal room from its first
@@ -104,7 +107,7 @@ impl Call<'_> {
         &self,
         writers: &BTreeSet<WriterId>,
     ) -> Result<BTreeSet<RoomId>, store::StoreError> {
-        let mut rooms = BTreeSet::from([self.personal_room]);
+        let mut rooms = BTreeSet::from([self.node.personal_room]);
         for writer in writers {
             rooms.extend(self.store.seat(*writer)?.map(|s| s.room));
         }
@@ -116,6 +119,21 @@ impl Call<'_> {
     fn holds(&self, room: RoomId) -> Result<bool, store::StoreError> {
         Ok(self.store.seats()?.iter().any(|seat| seat.room == room))
     }
+}
+
+/// The writers of the run `name`'s seats in the personal room, in the
+/// order ingest kept them: a run seat for each MCP server that recorded
+/// the run (REC-02), and the seat ingest starts (REC-19).
+pub(crate) fn personal_room_writers(
+    store: &Store,
+    name: &str,
+) -> Result<Vec<WriterId>, store::StoreError> {
+    let runs = store.ingested_runs()?.into_iter();
+
+    Ok(runs
+        .filter(|r| r.run_name() == name)
+        .map(|r| r.writer)
+        .collect())
 }
 
 /// Why a scope cannot be served.
@@ -135,6 +153,12 @@ impl From<&'static str> for Refused {
 
 impl From<store::StoreError> for Refused {
     fn from(e: store::StoreError) -> Self {
+        Self::Unreadable(e.to_string())
+    }
+}
+
+impl From<AdminError> for Refused {
+    fn from(e: AdminError) -> Self {
         Self::Unreadable(e.to_string())
     }
 }
@@ -162,7 +186,8 @@ pub fn resolve(
     if argued.zip(named).is_some_and(|(a, n)| a != n) {
         return Err(ROOM_CONFLICT.into());
     }
-    let room = argued.or(named).unwrap_or(call.personal_room);
+    let personal_room = call.node.personal_room;
+    let room = argued.or(named).unwrap_or(personal_room);
     let current = match call.run {
         Some(run) => call.run_writers(run)?,
         None => BTreeSet::new(),
@@ -170,7 +195,7 @@ pub fn resolve(
     let rooms = match (name, call.run) {
         (RecallScope::Run, None) => return Err(no_run.into()),
         (RecallScope::Run, Some(_)) => BTreeSet::new(),
-        (RecallScope::Room, None) if room == call.personal_room => BTreeSet::from([room]),
+        (RecallScope::Room, None) if room == personal_room => BTreeSet::from([room]),
         (RecallScope::Room, None) if call.any_held_room => call
             .holds(room)?
             .then_some(BTreeSet::from([room]))

@@ -3,6 +3,33 @@
 use super::*;
 use record::digest::RecordDigest;
 
+/// A seat's row as SQLite returns it: its writer, seat, room and
+/// certificate.
+pub(crate) struct SeatRow([String; 4]);
+
+/// The seat's row the first four columns of `r` hold.
+pub(crate) fn seat_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SeatRow> {
+    Ok(SeatRow([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]))
+}
+
+impl SeatRow {
+    /// The seat the row holds.
+    pub(crate) fn parse(self) -> Result<StoredSeat, StoreError> {
+        let Self([writer, seat, room, certificate]) = self;
+        let corrupt = |what: &str| StoreError::Corrupt {
+            address: None,
+            what: format!("seat {what}"),
+        };
+
+        Ok(StoredSeat {
+            writer: WriterId::parse(&writer).map_err(|_| corrupt("writer"))?,
+            seat: SeatId::parse(&seat).map_err(|_| corrupt("seat"))?,
+            room: RoomId::parse(&room).map_err(|_| corrupt("room"))?,
+            certificate: serde_json::from_str(&certificate).map_err(|_| corrupt("certificate"))?,
+        })
+    }
+}
+
 impl Store {
     /// Derives the search index again from the record alone, in one
     /// transaction, and returns how many events it read (I10).
@@ -127,12 +154,27 @@ impl Store {
         writer: WriterId,
         kind: EventKind,
     ) -> Result<Vec<(Seq, Value)>, StoreError> {
-        let held = recall::contents(self, writer, kind)?;
+        let found = self.contents_and_erased(writer, kind)?;
 
-        Ok(held
+        Ok(found
             .into_iter()
             .filter_map(|(seq, content)| Some((seq, content?)))
             .collect())
+    }
+
+    /// As [`Self::contents`], an event whose content was erased by a
+    /// purge kept in its place with none: one read tells which events of
+    /// the kind were purged.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::contents`].
+    pub fn contents_and_erased(
+        &self,
+        writer: WriterId,
+        kind: EventKind,
+    ) -> Result<Vec<(Seq, Option<Value>)>, StoreError> {
+        recall::contents(self, writer, kind)
     }
 
     /// The events of `writer` from `first` to `last`, in seq order, as
@@ -535,29 +577,8 @@ impl Store {
         let mut statement = self.conn.prepare(&format!(
             "SELECT writer, seat, room, certificate FROM seats {filter} ORDER BY writer"
         ))?;
-        let rows = statement.query_map([arg], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-            ))
-        })?;
-        rows.map(|row| {
-            let (writer, seat, room, certificate) = row?;
-            let corrupt = |what: &str| StoreError::Corrupt {
-                address: None,
-                what: format!("seat {what}"),
-            };
-            Ok(StoredSeat {
-                writer: WriterId::parse(&writer).map_err(|_| corrupt("writer"))?,
-                seat: SeatId::parse(&seat).map_err(|_| corrupt("seat"))?,
-                room: RoomId::parse(&room).map_err(|_| corrupt("room"))?,
-                certificate: serde_json::from_str(&certificate)
-                    .map_err(|_| corrupt("certificate"))?,
-            })
-        })
-        .collect()
+        let rows = statement.query_map([arg], seat_row)?;
+        rows.map(|row| row?.parse()).collect()
     }
 
     /// The device seats, by writer id: each seat whose certificate names

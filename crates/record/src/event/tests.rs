@@ -22,6 +22,8 @@ fn every_event_kind_round_trips_through_its_name() {
         (EventKind::CompletionEvent, "completion_event"),
         (EventKind::PinCandidate, "pin_candidate"),
         (EventKind::SegmentRefusal, "segment_refusal"),
+        (EventKind::JoinRequest, "join_request"),
+        (EventKind::Join, "join"),
         (EventKind::Arrival, "arrival"),
         (EventKind::Backup, "backup"),
     ] {

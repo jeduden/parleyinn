@@ -31,7 +31,7 @@ use record::event::EventKind;
 use record::id::{Address, RoomId, Seq, WriterId};
 use store::{Store, StoreError, Stored, StoredSeat};
 
-use crate::node::{begins_genesis, holds_inception};
+use crate::node::{begins_genesis, first_events, holds_inception};
 
 /// Where an event came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -290,9 +290,7 @@ fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
         else {
             continue;
         };
-        let first = store.event(Address::new(seat.writer, Seq::FIRST))?;
-        let second_seq = Seq::FIRST.next().unwrap_or(Seq::FIRST);
-        let second = store.event(Address::new(seat.writer, second_seq))?;
+        let [first, second] = first_events(store, seat.writer)?;
         if !holds_inception(first.as_ref(), second.as_ref(), &cert.certifying_key) {
             continue;
         }

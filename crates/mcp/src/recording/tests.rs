@@ -48,8 +48,12 @@ fn a_note_tells_of_a_failure_when_what_was_asked_for_could_not_be_had() {
             tool,
             cause: cause.clone(),
         },
-        Note::LabelsFailed { tool, cause },
+        Note::LabelsFailed {
+            tool,
+            cause: cause.clone(),
+        },
         Note::RecordGap(tool),
+        Note::JoinUnread(cause),
     ];
     let other = [
         Note::Truncated(tool),
@@ -61,6 +65,8 @@ fn a_note_tells_of_a_failure_when_what_was_asked_for_could_not_be_had() {
         Note::ScopeRefused(tool),
         Note::PinCandidateRefused("text too long"),
         Note::PinCandidateNotRecorded,
+        Note::JoinRefused("no ask"),
+        Note::JoinNotYet,
         Note::Redacted("rule".to_owned()),
         Note::RedactionLimited,
     ];

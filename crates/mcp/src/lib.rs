@@ -4,7 +4,9 @@
 //! `tools/list` and `tools/call`, and serves the recall tools of §9.2
 //! ([`tools`]): `event_search`, `event_expand`, `event_get`,
 //! `landmark_list`, `pin_list` and `stat_list`, each inside the
-//! envelope (§9.3), and `mcp_server_get`, which is no recall tool.
+//! envelope (§9.3). Three more are no recall tools: `mcp_server_get`,
+//! `pin_candidate_propose` ([`candidate`]) and `room_join_request`
+//! ([`join_request`]).
 //!
 //! Recall is pull-only: the server answers what the agent asks and
 //! writes nothing to it unasked (I2). A call is served in the recall
@@ -39,6 +41,7 @@ pub mod cursor;
 mod event_search;
 pub mod expand;
 mod item;
+mod join_request;
 pub mod recording;
 mod refusal;
 pub mod scope;
@@ -54,6 +57,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
+use administration::node::ThisNode;
 use administration::origin::{KeySet, Origin as Derived};
 use administration::quarantine::Quarantine;
 use administration::trust_policy::{self, TrustLevel as Level};
@@ -82,7 +86,7 @@ const METHOD_NOT_FOUND: i64 = -32601;
 
 /// The refusals the recall tools answer with, each fixed text.
 pub(crate) const BAD_ADDRESS: &str = "the address is neither a writer label or id with a seq, such as A1:7 or <writer id>:<seq>, nor parinn:room/<room id>/w/<writer id>/<seq>";
-const NO_TOOL: &str = "no such tool: this server offers event_search, event_expand, event_get, landmark_list, pin_list, stat_list, pin_candidate_propose and mcp_server_get";
+const NO_TOOL: &str = "no such tool: this server offers event_search, event_expand, event_get, landmark_list, pin_list, stat_list, pin_candidate_propose, room_join_request and mcp_server_get";
 const CANCELLED: &str = "the search ran past its deadline of 2 s and was cancelled";
 const NO_LABELS: &str = "the writer labels cannot be read or assigned: run parinn verify";
 
@@ -97,8 +101,7 @@ pub(crate) struct Served {
 pub struct Server {
     store: Store,
     version: String,
-    device_key: PublicKey,
-    personal_room: RoomId,
+    node: ThisNode,
     /// What finds the run of each tool call: the server's live ingest.
     runs: Option<Box<dyn tool_call::Runs>>,
     /// What finding each call's run came to since `take_found`.
@@ -139,8 +142,10 @@ impl Server {
         Self {
             store,
             version: version.to_owned(),
-            device_key,
-            personal_room,
+            node: ThisNode {
+                device_key,
+                personal_room,
+            },
             runs: None,
             found: RefCell::new(Vec::new()),
             deadline: event_search::DEADLINE,
@@ -290,6 +295,10 @@ impl Server {
             let (text, is_error) = self.pin_candidate_propose(&params["arguments"], run.as_deref());
             return text_result(&text, is_error);
         }
+        if params["name"].as_str() == Some("room_join_request") {
+            let (text, is_error) = self.room_join_request(&params["arguments"], run.as_deref());
+            return text_result(&text, is_error);
+        }
         let Some(tool) = tools::recall_tool(params["name"].as_str()) else {
             return text_result(NO_TOOL, true);
         };
@@ -388,8 +397,9 @@ impl Server {
                 scope: Some(scope.name),
             });
         };
-        let keys = KeySet::load(&self.store, &self.device_key).map_err(unread(Unread::Record))?;
-        let quarantine = Quarantine::load(&self.store, self.personal_room)
+        let keys =
+            KeySet::load(&self.store, &self.node.device_key).map_err(unread(Unread::Record))?;
+        let quarantine = Quarantine::load(&self.store, self.node.personal_room)
             .map_err(unread(Unread::QuarantineSet))?;
         let seats = RefCell::new(BTreeMap::new());
         let left_out = RefCell::new(None);
@@ -443,7 +453,7 @@ impl Server {
     fn calling<'a>(&'a self, run: Option<&'a str>) -> scope::Call<'a> {
         scope::Call {
             store: &self.store,
-            personal_room: self.personal_room,
+            node: self.node,
             run,
             any_held_room: self.any_held_room,
         }

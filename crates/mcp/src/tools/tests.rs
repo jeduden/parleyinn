@@ -13,6 +13,7 @@ fn a_recall_tool_is_one_of_the_six() {
         assert_eq!(recall_tool(Some(name)), Some(name));
     }
     assert_eq!(recall_tool(Some("mcp_server_get")), None);
+    assert_eq!(recall_tool(Some("room_join_request")), None);
     assert_eq!(recall_tool(Some("kernel_exec")), None);
     assert_eq!(recall_tool(None), None);
 }
@@ -42,6 +43,7 @@ fn each_tool_declares_the_parameters_section_9_2_specifies() {
     assert_eq!(params("landmark_list"), ["room", "scope", "tier"]);
     assert_eq!(params("pin_list"), ["room", "scope"]);
     assert_eq!(params("stat_list"), ["room", "scope"]);
+    assert_eq!(params("room_join_request"), ["room"]);
     assert!(params("mcp_server_get").is_empty());
     assert_eq!(
         params("event_search"),

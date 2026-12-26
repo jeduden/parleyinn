@@ -211,6 +211,7 @@ fn a_quarantine_of_this_node_holds_back_what_a_held_room_holds() {
         selector: Selector::Room(held.room),
         reason: "suspect".to_owned(),
         class: Class::Cut,
+        seen: Vec::new(),
     };
     act::record(&mut store, &node, &add, &[], &mut OsEntropy).unwrap();
 

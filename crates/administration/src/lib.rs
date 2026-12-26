@@ -10,6 +10,7 @@ pub mod act;
 pub mod backup;
 pub mod backup_restore;
 pub mod home;
+pub mod join;
 pub mod label;
 pub mod node;
 pub mod node_identity;

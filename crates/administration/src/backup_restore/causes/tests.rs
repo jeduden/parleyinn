@@ -14,6 +14,7 @@ fn added(selector: &Selector) -> Act {
         selector: selector.clone(),
         reason: "suspect content".to_owned(),
         class: Class::Cut,
+        seen: Vec::new(),
     }
 }
 

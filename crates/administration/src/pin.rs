@@ -8,18 +8,26 @@
 
 mod qualifying;
 
+use std::collections::BTreeSet;
+
+use key::certificate::SeatCertificate;
 use record::event::EventKind;
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::Value;
-use store::Store;
+use store::{Store, StoredSeat};
 
 use crate::AdminError;
 use crate::act::{self, Recorded};
-use crate::node::Node;
+use crate::node::{Node, ThisNode};
+use crate::origin::DeviceKeys;
+use crate::purge::kept::KeptActs;
 use crate::quarantine;
 
 pub(crate) use qualifying::qualifying_in_copy;
-pub use qualifying::{QualifyingPins, qualifying, removed_from_restore_block};
+pub use qualifying::{
+    PinWriters, QualifyingPins, qualifying, removed_from_restore_block, seen_elsewhere,
+    unreadable_quarantine_acts,
+};
 
 /// The act's name in the record.
 pub const ADD: &str = "pin_add";
@@ -214,7 +222,7 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
     let Some(map) = settings.as_object() else {
         return Vec::new();
     };
-    let slots: std::collections::BTreeSet<&str> = map
+    let slots: BTreeSet<&str> = map
         .keys()
         .filter_map(|k| k.strip_prefix("configuration_pin.")?.split('.').next())
         .collect();
@@ -246,12 +254,83 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
 ///
 /// Fails when the store does.
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
+    acts_where(store, node.this(), node.device_writer(), |_| true)
+}
+
+/// Of [`acts`], those of this node's device seats in `rooms`.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn acts_of(
+    store: &Store,
+    node: &Node,
+    rooms: &BTreeSet<RoomId>,
+) -> Result<Vec<Recorded>, AdminError> {
+    // With no room there is no seat to look for.
+    if rooms.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let wanted = |room| rooms.contains(&room);
+
+    acts_where(store, node.this(), node.device_writer(), wanted)
+}
+
+/// [`acts`], as `copy`, a backup's store, holds them of the node whose
+/// device seat in its personal room `seat` is.
+fn acts_in_copy(copy: &Store, seat: &StoredSeat) -> Result<Vec<Recorded>, AdminError> {
+    let node = ThisNode {
+        device_key: SeatCertificate::from_value(&seat.certificate)?.certifying_key,
+        personal_room: seat.room,
+    };
+
+    acts_where(copy, node, seat.writer, |_| true)
+}
+
+/// Of the principal acts of the device seats of `node`, whose writer in
+/// its personal room is `own`, those in each room `wanted` takes.
+fn acts_where(
+    store: &Store,
+    node: ThisNode,
+    own: WriterId,
+    wanted: impl Fn(RoomId) -> bool,
+) -> Result<Vec<Recorded>, AdminError> {
     // A purge records its tombstones in this node's device seat in its
     // personal room, whatever room it purges.
-    let devices = quarantine::device_writers(store, node.personal_room())?;
+    let devices = quarantine::device_writers(store, node.personal_room)?;
+    let kept = KeptActs::read(store, &devices)?;
     let mut found = Vec::new();
-    for (_, writer) in node.device_seats(store)? {
-        found.extend(act::acts_in(store, &devices, writer)?);
+    for (room, writer) in node.device_seats(store, own)? {
+        if wanted(room) {
+            found.extend(act::acts_in(store, &kept, writer)?);
+        }
+    }
+
+    Ok(found)
+}
+
+/// How many pins were written from the device seats that each device key a
+/// node identity change replaced on this node certified, in whichever room.
+/// This node's device key certified none of those seats, so the pins do not
+/// restore on this node (REC-24, PIN-10).
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn under_replaced_keys(store: &Store, node: &Node) -> Result<usize, AdminError> {
+    let keys = DeviceKeys::load(store, &node.device().public())?;
+    let personal = keys.replaced_key_device_writers();
+    if personal.is_empty() {
+        return Ok(0);
+    }
+    let devices = quarantine::device_writers(store, node.personal_room())?;
+    let kept = KeptActs::read(store, &devices)?;
+    let mut found = 0;
+    for seat in store.device_seats()? {
+        if personal.contains(&seat.writer) || keys.certified_by_replaced_key(&seat) {
+            found += pins(&act::acts_in(store, &kept, seat.writer)?).len();
+        }
     }
 
     Ok(found)

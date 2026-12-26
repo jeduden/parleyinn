@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use administration::act::Act;
 use administration::quarantine::Selector;
 use record::digest::Digest;
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 
 use super::*;
 use crate::audit_outbox::what_it_did;
@@ -192,6 +192,7 @@ fn what_each_act_did_is_said_in_fixed_text() {
                 selector: selector.clone(),
                 reason: "secret".into(),
                 class: administration::act::Class::Cut,
+                seen: Vec::new(),
             },
             "quarantine added",
         ),
@@ -240,4 +241,15 @@ fn what_each_act_did_is_said_in_fixed_text() {
     for (act, text) in kinds {
         assert_eq!(what_it_did(&act), text);
     }
+}
+
+#[test]
+fn an_ask_for_a_run_s_join_is_said_in_fixed_text() {
+    let room = RoomId::derive(&[1; 32], &[0; 16]);
+    let ask = Act::JoinAsk {
+        room,
+        personal_room_seat: SeatId::derive(&room, &[2; 32]),
+    };
+
+    assert_eq!(what_it_did(&ask), "join of a run asked for");
 }

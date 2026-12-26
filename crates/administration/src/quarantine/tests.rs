@@ -382,11 +382,13 @@ fn an_added_selector_holds_its_events_and_those_recorded_later() {
         selector: Selector::Provenance(Provenance::Web),
         reason: "suspect content".to_owned(),
         class: Class::Cut,
+        seen: Vec::new(),
     });
     f.act(&Act::QuarantineAdd {
         selector: Selector::run("session-9").unwrap(),
         reason: "a bad run".to_owned(),
         class: Class::Cut,
+        seen: Vec::new(),
     });
     let q = f.quarantine();
     assert_eq!(q.set().active().len(), 2);
@@ -431,16 +433,19 @@ fn a_range_or_writer_selector_holds_an_event_of_a_writer_with_no_seat() {
         },
         reason: "a range".to_owned(),
         class: Class::Cut,
+        seen: Vec::new(),
     });
     f.act(&Act::QuarantineAdd {
         selector: Selector::Writer(writer(8)),
         reason: "a writer".to_owned(),
         class: Class::Cut,
+        seen: Vec::new(),
     });
     f.act(&Act::QuarantineAdd {
         selector: Selector::Author(seat(1)),
         reason: "an author, which needs the seat".to_owned(),
         class: Class::Cut,
+        seen: Vec::new(),
     });
     let q = f.quarantine();
     let at = |w: WriterId, n| Address::new(w, seq(n));
@@ -490,6 +495,7 @@ fn a_quarantine_changes_no_origin() {
         selector: Selector::Writer(f.ingest.writer),
         reason: "forensics".to_owned(),
         class: Class::Cut,
+        seen: Vec::new(),
     });
 
     assert_eq!(
@@ -546,12 +552,19 @@ fn an_act_is_matched_as_an_operator_event_with_no_transcript_timestamp_and_no_fl
     }
 }
 
+/// What a selector reads of the node's device seat in its personal room.
+fn device(f: &Fixture) -> WriterFacts {
+    let stored = f.store.seat(f.node.device_writer()).unwrap().unwrap();
+
+    WriterFacts::of_seat(&stored, None)
+}
+
 /// What a selector matches of the principal's acts is one question, whether
 /// recall asks it of the record or a restore block of the acts it read.
 #[test]
 fn a_selector_matches_an_act_exactly_when_recall_finds_it_quarantined() {
     let mut f = fixture();
-    let device = WriterFacts::of_device_seat(&f.node);
+    let device = device(&f);
     let act = record(&mut f.store, &f.node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
 
     for selector in selectors_for_an_act(&device, act.seq).concat() {
@@ -559,6 +572,7 @@ fn a_selector_matches_an_act_exactly_when_recall_finds_it_quarantined() {
             selector: selector.clone(),
             reason: String::new(),
             class: Class::Cut,
+            seen: Vec::new(),
         });
 
         let quarantined = f.quarantine().holds(act).unwrap();
@@ -573,19 +587,21 @@ fn a_selector_matches_an_act_exactly_when_recall_finds_it_quarantined() {
 }
 
 #[test]
-fn a_device_seat_s_facts_are_its_writer_room_and_seat_and_no_run() {
+fn what_a_selector_reads_of_a_seat_s_writer_is_its_id_room_seat_and_run() {
     let f = fixture();
     let stored = f.store.seat(f.node.device_writer()).unwrap().unwrap();
 
-    let device = WriterFacts::of_device_seat(&f.node);
+    let facts = WriterFacts::of_seat(&stored, Some("s1".to_owned()));
 
+    let run = Some("s1".to_owned());
+    let (writer, room, seat) = (stored.writer, stored.room, stored.seat);
     assert_eq!(
-        device,
+        facts,
         WriterFacts {
-            writer: f.node.device_writer(),
-            room: f.node.personal_room(),
-            seat: stored.seat,
-            run: None,
+            writer,
+            room,
+            seat,
+            run
         }
     );
 }
@@ -599,6 +615,7 @@ fn a_node_identity_change_keeps_the_acts_of_the_device_seat_it_replaced() {
         selector: selector.clone(),
         reason: "before".to_owned(),
         class: Class::Cut,
+        seen: Vec::new(),
     });
     f.change_node_identity(1);
     assert_ne!(f.node.device_writer(), old);
@@ -688,6 +705,7 @@ fn a_quarantine_a_later_device_seat_added_again_is_in_force() {
         selector: selector.clone(),
         reason: String::new(),
         class: Class::Cut,
+        seen: Vec::new(),
     };
     f.act(&add);
     f.change_node_identity(1);

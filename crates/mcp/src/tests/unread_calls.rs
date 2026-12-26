@@ -89,9 +89,9 @@ fn a_key_set_that_cannot_be_read_is_the_record_not_the_index_nor_one_address() {
 #[test]
 fn a_quarantine_set_that_cannot_be_read_is_named_as_what_it_is() {
     let f = fixture_of(&lines(2, 5));
-    quarantine(&f, 1, 1);
+    quarantine_what(&f, Selector::run("another-run").unwrap());
     let mut server = f.server();
-    // The set in force is read against the run each writer records.
+    // One that names a run is read against the run each writer records.
     f.sql("ALTER TABLE ingested_runs RENAME TO moved");
 
     let search = unread_in_room(&mut server, "event_search", json!({"query": "line"}));
@@ -167,7 +167,7 @@ fn labels_that_cannot_be_read_are_the_labels_failure_and_no_other_note() {
 fn a_seat_lost_after_the_key_set_was_read_is_the_record() {
     let f = fixture_of(&lines(1, 5));
     let server = f.server();
-    let keys = KeySet::load(&server.store, &server.device_key).unwrap();
+    let keys = KeySet::load(&server.store, &server.node.device_key).unwrap();
     let mut seats = BTreeMap::new();
     spoil_seat(&f);
 
@@ -184,8 +184,8 @@ fn a_seat_lost_after_the_key_set_was_read_is_the_record() {
 fn a_hit_whose_event_the_record_lacks_is_a_failed_read_that_names_it() {
     let f = fixture_of(&lines(2, 5));
     let server = f.server();
-    let keys = KeySet::load(&server.store, &server.device_key).unwrap();
-    let quarantine = Quarantine::load(&server.store, server.personal_room).unwrap();
+    let keys = KeySet::load(&server.store, &server.node.device_key).unwrap();
+    let quarantine = Quarantine::load(&server.store, server.node.personal_room).unwrap();
     let room = json!({"scope": "room"});
     let scope = server.scope_of(&room, None, "event_search").unwrap();
     let mut seats = BTreeMap::new();

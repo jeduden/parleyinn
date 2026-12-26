@@ -26,6 +26,7 @@ pub mod hook;
 mod index_and_seats;
 mod insert;
 mod integrity;
+mod joins;
 mod long_line;
 mod merge;
 mod origin;
@@ -65,6 +66,7 @@ pub use hook::{
     Held, Observation, PromptCommitment, Side, WorktreeDigest, WorktreeMatch, WorktreeMatchState,
 };
 use insert::{Body, Inserts};
+pub use joins::{AddressedContent, RecordedTo};
 pub use long_line::{HeldContent, HeldLine, LongText};
 pub use outbox::{Owed, Owing};
 pub use payload::{Disk, OsDisk, PayloadReference, Payloads};

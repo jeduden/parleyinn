@@ -52,9 +52,14 @@ fn candidate() -> Candidate {
 fn unquarantined(listed: Vec<Pin>, qualifying: Vec<Pin>, candidates: Vec<Candidate>) -> Listed {
     Listed {
         personal: personal(),
-        pins: Pins { listed, qualifying },
+        pins: Pins {
+            listed,
+            qualifying,
+            writers: PinWriters::default(),
+        },
         candidates,
         quarantined: BTreeSet::new(),
+        under_replaced_keys: 0,
     }
 }
 

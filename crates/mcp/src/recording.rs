@@ -81,6 +81,15 @@ pub enum Note {
     PinCandidateRefused(&'static str),
     /// A pin candidate's event could not be appended (PIN-02, I6).
     PinCandidateNotRecorded,
+    /// A run's join request was refused for the reason given (LANE-23,
+    /// I6).
+    JoinRefused(&'static str),
+    /// A join its principal asked for had not taken effect while the
+    /// run's join request waited (LANE-23, I6).
+    JoinNotYet,
+    /// The record could not be read for a run's join request (LANE-23,
+    /// I6). The cause is kept for the log.
+    JoinUnread(String),
     /// A secret was redacted from the call's arguments before they were
     /// recorded, by the rule named (SEC-08).
     Redacted(String),
@@ -96,8 +105,8 @@ impl Note {
     /// missing range or a hit left out. The node failed whoever asked, so
     /// a failure is audited for the principal's own reading at a terminal
     /// too (OPS-01, I6). Every other note is about an agent's recall
-    /// alone: its cap, its scope, its recall event, its redactions or a
-    /// pin candidate.
+    /// alone, its cap, its scope, its recall event or its redactions, or
+    /// about its pin candidate or its join request.
     #[must_use]
     pub fn is_failure(&self) -> bool {
         matches!(
@@ -106,6 +115,7 @@ impl Note {
                 | Self::HitLeftOut { .. }
                 | Self::LabelsFailed { .. }
                 | Self::RecordGap(_)
+                | Self::JoinUnread(_)
         )
     }
 }

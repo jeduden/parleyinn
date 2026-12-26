@@ -307,7 +307,7 @@ const EDITED: &str = "Never push directly to main; open a pull request and wait 
 /// Fails unless the restore block after a compaction is the text
 /// ParleyInn ships around `pins`, byte for byte.
 fn restore_block_holds(w: &mut World, pins: &[&str]) -> Result<(), String> {
-    let (block, wanted) = (restore_block_of(w, "compact")?, expected(pins));
+    let (block, wanted) = (restore_block_of(w, "compact")?, expected(w, pins)?);
     if block == wanted {
         return Ok(());
     }
@@ -350,6 +350,49 @@ fn removes_a_pin_only_as_a_widening_act(w: &mut World) -> Result<(), String> {
     restore_block_holds(w, &[PIN])
 }
 
+#[then(
+    regex = r"^a pin version or landmark recorded after a cut quarantine, in whichever room, leaves a restore block only through a widening one$"
+)]
+fn leaves_after_a_cut_only_through_a_widening_one(w: &mut World) -> Result<(), String> {
+    // The step before proves it of the personal room's pins.
+    no_landmark(w)?;
+    let room = succeeds(w, &["room", "create", "release"])?;
+    let room = room.trim();
+    let add = ["quarantine", "add", "--room", room];
+    let added = succeeds(w, &["pin", "add", "--room", room, PIN])?;
+    let first = added.trim().strip_prefix("pinned at ");
+    let first = first.ok_or_else(|| format!("no address in {added:?}"))?;
+    succeeds(w, &["quarantine", "add", "--range", first])?;
+    restores_by(w, first, None)?;
+
+    // Nothing of the room restores now, so one of the room is a cut act.
+    succeeds(w, &add)?;
+    last_quarantine_is(w, "cut")?;
+    succeeds(w, &["pin", "edit", first, EDITED])?;
+    restores_by(w, first, Some(2))?;
+
+    succeeds(w, &add)?;
+    last_quarantine_is(w, "widening")?;
+    restores_by(w, first, None)
+}
+
+/// Fails unless the pin list has the pin at `address` restore by its
+/// `version`th version, or by none. The list shows no text a quarantine
+/// matches, one that still restores included (VIEW-11).
+fn restores_by(w: &mut World, address: &str, version: Option<u64>) -> Result<(), String> {
+    let shown = succeeds(w, &["pin", "list", "--json"])?;
+    let listed: Value = serde_json::from_str(&shown).map_err(|e| e.to_string())?;
+    let mut pins = listed["pins"].as_array().into_iter().flatten();
+    let pin = pins
+        .find(|p| p["address"] == address)
+        .ok_or_else(|| format!("the pin list holds no pin at {address}: {shown}"))?;
+    if pin["restoring_version"] == json!(version) {
+        return Ok(());
+    }
+
+    Err(format!("{pin} does not restore by version {version:?}"))
+}
+
 /// Withdraws the risk acceptance and fails unless the quarantine `add`
 /// is then refused as a widening act is: it names each open residual risk
 /// and each run that leaves them open (OWN-12), and is not recorded.
@@ -363,7 +406,8 @@ fn refused_while_risks_are_open(w: &mut World, add: &[&str]) -> Result<(), Strin
     if out.status.success() {
         return Err(format!("parinn {add:?} needed no risk acceptance: {shown}"));
     }
-    let OpenRisks { risks, runs } = open_residual_risks(&open(w)?).map_err(|e| e.to_string())?;
+    let OpenRisks { risks, runs, .. } =
+        open_residual_risks(&open(w)?).map_err(|e| e.to_string())?;
     if risks.is_empty() || runs.is_empty() {
         return Err("no run leaves a residual risk open for the refusal to name".to_owned());
     }

@@ -4,9 +4,11 @@
 //! envelope marked structural: counts derived from the record within
 //! the recall scope, no content.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use administration::{AdminError, join};
 use envelope::Envelope;
 use serde_json::Value;
-use store::StoreError;
 
 use crate::refusal::{Refusal, unread};
 use crate::scope::{self, RecallScope};
@@ -112,16 +114,26 @@ impl Server {
         })
     }
 
-    /// How many runs ingest recorded in the writers `scope` reaches.
-    fn count_runs(&self, scope: &scope::Scope) -> Result<u64, StoreError> {
-        let mut names = std::collections::BTreeSet::new();
+    /// How many runs have a seat `scope` reaches: one ingest recorded
+    /// them in, or one they joined a room with (LANE-23).
+    fn count_runs(&self, scope: &scope::Scope) -> Result<u64, AdminError> {
+        let mut found = BTreeSet::new();
+        let mut names = BTreeMap::new();
         for run in self.store.ingested_runs()? {
-            let seat = self.store.seat(run.writer)?;
-            if seat.is_some_and(|s| scope.covers(run.writer, s.room)) {
-                names.insert(run.run_name());
+            if let Some(seat) = self.store.seat(run.writer)? {
+                if scope.covers(run.writer, seat.room) {
+                    found.insert(run.run_name());
+                }
+                names.insert(seat.seat, run.run_name());
+            }
+        }
+        let seats = names.keys().copied().collect();
+        for joined in join::joined_seats(&self.store, self.node, &seats)? {
+            if scope.covers(joined.writer, joined.room) {
+                found.extend(names.get(&joined.personal_room_seat).cloned());
             }
         }
 
-        Ok(names.len() as u64)
+        Ok(found.len() as u64)
     }
 }

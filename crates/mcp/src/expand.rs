@@ -413,9 +413,9 @@ impl<'a> Reading<'a> {
         Ok(Self {
             scope,
             seat,
-            keys: administration::origin::KeySet::load(&server.store, &server.device_key)
+            keys: administration::origin::KeySet::load(&server.store, &server.node.device_key)
                 .map_err(unread(Unread::Record))?,
-            quarantine: Quarantine::load(&server.store, server.personal_room)
+            quarantine: Quarantine::load(&server.store, server.node.personal_room)
                 .map_err(unread(Unread::QuarantineSet))?,
             purged: None,
             budget: Budget::new(),
@@ -491,7 +491,7 @@ fn tombstones(
     server: &Server,
     seat: &StoredSeat,
 ) -> Result<Vec<Recorded>, administration::AdminError> {
-    let writers = TombstoneWriters::load(&server.store, &server.device_key)?;
+    let writers = TombstoneWriters::load(&server.store, &server.node.device_key)?;
 
     recorded(&server.store, writers.of(seat))
 }
