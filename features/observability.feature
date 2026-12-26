@@ -11,15 +11,17 @@ Feature: Observability (OPS)
     And an agent run with a Claude Code transcript "run-a"
     When <operation>
     Then an audit entry records "<expected>"
-    And the counter "<counter>" increases by 1
+    And the entry that feeds "<counter>" stands for <cases>, with the times of the first and the last when they are many
+    And the counter "<counter>" increases by <rise>
 
     Examples:
-      | operation                                                                                   | expected  | counter              |
-      | the hook "UserPromptSubmit" runs with a malformed JSON object                               | rejected  | hook_rejected        |
-      | the transcript contains an AWS secret key and is ingested                                   | redacted  | redactions           |
-      | the hook "SessionStart" runs past its 150 ms hook budget                                    | timed-out | hook_budget_exceeded |
-      | the agent calls the MCP tool "event_expand" with a range above 8,000 estimated model tokens | truncated | recall_truncated     |
-      | the hook "SessionStart" runs with an unreadable transcript path                             | failed    | hook_failed          |
+      | operation                                                                                   | expected  | counter              | cases   | rise |
+      | the hook "UserPromptSubmit" runs with a malformed JSON object                               | rejected  | hook_rejected        | 1 case  | 1    |
+      | the transcript contains an AWS secret key and is ingested                                   | redacted  | redactions           | 1 case  | 1    |
+      | the hook "SessionStart" runs past its 150 ms hook budget                                    | timed-out | hook_budget_exceeded | 1 case  | 1    |
+      | the agent calls the MCP tool "event_expand" with a range above 8,000 estimated model tokens | truncated | recall_truncated     | 1 case  | 1    |
+      | the hook "SessionStart" runs with an unreadable transcript path                             | failed    | hook_failed          | 1 case  | 1    |
+      | the hook "SessionStart" runs with source "compact" and 2 pins over the pin budget           | dropped   | restore_pin_omitted  | 2 cases | 2    |
 
   @OPS-02 @P0 @I6
   Scenario: the audit log is an append-only hash-chained JSONL file that rotates with chain continuation

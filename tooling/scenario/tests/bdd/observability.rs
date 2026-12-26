@@ -17,12 +17,15 @@ use cucumber::{given, then, when};
 use serde_json::Value;
 
 use crate::World;
+use crate::administration::configure;
+use crate::pins::{pinned, succeeds};
 use crate::record::{
     HOOK_BUDGET, first_start, home, last_run, person_command, run_core, run_core_at_terminal,
     set_env,
 };
 use crate::record_hooks::{session_path, session_start};
 use crate::record_transcript::{ingest, remember_counters};
+use crate::restore::restore_block_of;
 use crate::security_redaction::{append, transcript};
 
 /// A recorded Claude Code 2.1.296 `SessionStart` hook input.
@@ -347,6 +350,48 @@ fn hook_runs_unreadable(w: &mut World) -> Result<(), String> {
         &["hook", "SessionStart"],
         Some(input.to_string().as_bytes()),
     )
+}
+
+/// The least pin budget the settings key takes holds neither pin, so one
+/// restore block omits both.
+#[when(
+    regex = r#"^the hook "SessionStart" runs with source "compact" and 2 pins over the pin budget$"#
+)]
+fn hook_runs_over_the_pin_budget(w: &mut World) -> Result<(), String> {
+    for text in ["Never push directly to main.", "Use the staging database."] {
+        pinned(w, text)?;
+    }
+    configure(w, "[pin_budget]\nmax_model_tokens = 1\n")?;
+    succeeds(w, &["configuration", "accept"])?;
+    remember_counters(w)?;
+    restore_block_of(w, "compact").map(drop)
+}
+
+#[then(
+    regex = r#"^the entry that feeds "([a-z_]+)" stands for (\d+) cases?, with the times of the first and the last when they are many$"#
+)]
+fn entry_stands_for(w: &mut World, counter: String, cases: u64) -> Result<(), String> {
+    let entries = Log::new(home(w)?.audit())
+        .entries()
+        .map_err(|e| e.to_string())?;
+    let feeding: Vec<&Entry> = entries
+        .iter()
+        .filter(|e| e.counter.as_deref() == Some(counter.as_str()))
+        .collect();
+    let [entry] = feeding[..] else {
+        return Err(format!("{} entries feed {counter}, not 1", feeding.len()));
+    };
+    let as_said = match entry.cases {
+        None => cases == 1,
+        Some(c) => c.number == cases && c.first <= c.last && c.last <= entry.time,
+    };
+    if as_said {
+        return Ok(());
+    }
+    Err(format!(
+        "the entry stands for {:?}, not {cases} cases",
+        entry.cases
+    ))
 }
 
 /// An AWS access key, as AWS documents an example one.
