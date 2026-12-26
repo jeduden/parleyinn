@@ -19,12 +19,16 @@ fn the_directory_s_other_transcripts_give_their_uuids() {
         &dir.path().to_string_lossy(),
         &own.to_string_lossy(),
         &served,
-    );
+        &|| false,
+    )
+    .unwrap();
     let unserved = sibling_uuids(
         &dir.path().to_string_lossy(),
         &own.to_string_lossy(),
         &BTreeSet::new(),
-    );
+        &|| false,
+    )
+    .unwrap();
 
     assert_eq!(found.all, BTreeSet::from(["u1".to_owned()]));
     assert_eq!(found.served, found.all, "a transcript a server serves");
@@ -33,7 +37,9 @@ fn the_directory_s_other_transcripts_give_their_uuids() {
         &dir.path().join("none").to_string_lossy(),
         "",
         &BTreeSet::new(),
-    );
+        &|| false,
+    )
+    .unwrap();
     assert!(none.all.is_empty());
 }
 
@@ -44,8 +50,11 @@ fn a_transcript_or_directory_that_cannot_be_read_is_kept_unread_with_why() {
     std::fs::create_dir(dir.path().join("sub.jsonl")).unwrap();
     let directory = dir.path().to_string_lossy().into_owned();
 
-    let found = sibling_uuids(&directory, "", &BTreeSet::new());
-    let missing = sibling_uuids(&format!("{directory}/none"), "", &BTreeSet::new());
+    let found = sibling_uuids(&directory, "", &BTreeSet::new(), &|| false).unwrap();
+    let missing = sibling_uuids(&format!("{directory}/none"), "", &BTreeSet::new(), &|| {
+        false
+    })
+    .unwrap();
 
     assert_eq!(found.all, BTreeSet::from(["u1".to_owned()]));
     assert_eq!(found.unread.len(), 1);
@@ -66,7 +75,14 @@ fn an_entry_of_the_listing_that_failed_is_kept_unread_beside_the_ones_that_read(
     std::fs::write(&later, "{\"uuid\":\"u1\"}\n").unwrap();
     let listing = vec![Err(std::io::Error::other("entry failed")), Ok(later)];
 
-    let found = sibling_uuids_of(Ok(listing.into_iter()), "/nowhere", "", &BTreeSet::new());
+    let found = sibling_uuids_of(
+        Ok(listing.into_iter()),
+        "/nowhere",
+        "",
+        &BTreeSet::new(),
+        &|| false,
+    )
+    .unwrap();
 
     assert_eq!(
         found.unread,
@@ -191,6 +207,7 @@ fn a_witnessed_line_repeating_an_event_whose_content_was_erased_is_refused() {
         &mut crate::live::RunSeats::default(),
         None,
         &mut key::random::OsEntropy,
+        &|| false,
     )
     .unwrap()
     .unwrap();

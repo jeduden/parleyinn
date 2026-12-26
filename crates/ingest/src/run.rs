@@ -11,6 +11,7 @@
 
 use std::path::Path;
 
+use provenance::structural_field::{DEFAULT_LIMIT, sanitize};
 use serde_json::Value;
 
 /// The run a line belongs to, within its transcript source.
@@ -19,6 +20,33 @@ pub struct RunKey {
     /// The harness's agent id; none for a harness session's main run.
     pub agent_id: Option<String>,
     pub harness_session: String,
+}
+
+impl RunKey {
+    /// The run's name: its harness session, and the harness's agent id
+    /// for a subagent's run.
+    #[must_use]
+    pub fn name(&self) -> String {
+        match &self.agent_id {
+            Some(agent) => format!("{}/{agent}", self.harness_session),
+            None => self.harness_session.clone(),
+        }
+    }
+
+    /// The name as a view shows it: a transcript sets it, so it is
+    /// sanitized as a structural field (LMK-03).
+    #[must_use]
+    pub fn shown(&self) -> String {
+        sanitize(&self.name(), DEFAULT_LIMIT).as_str().to_owned()
+    }
+
+    /// The name as a view shows it beside quarantined events, which
+    /// contribute no text: the hash that replaces a structural field
+    /// (LMK-03, LMK-04).
+    #[must_use]
+    pub fn shown_as_hash(&self) -> String {
+        sanitize(&self.name(), 0).as_str().to_owned()
+    }
 }
 
 /// The run a transcript's lines belong to unless they name another.

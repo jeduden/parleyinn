@@ -98,10 +98,12 @@ summary: >-
   range, a digest of the range's chained headers, never of its content, and how
   it arrived. A **witnessed run** is one this node's
   capture recorded live. Every event but one from a peer or a bundle also
-  records its **recorder**, the part that recorded it: the hook handlers, CLI,
-  TUI, MCP server, launcher, room-view component or bridge component.
+  records its **recorder**: the hook handlers, CLI, TUI, MCP server, launcher,
+  room-view component or bridge component.
 - **Span**: A contiguous range of one run's events in one writer, bounded as
-  LMK-01 says.
+  LMK-01 says. Its **span start**, why it starts there, is `user_turn`,
+  `tool_turn`, `turn`, `compaction`, `subagent_start`, `subagent_end`,
+  `transcript_generation`, `after_run_end` or `writer_start`.
 - **Landmark**: A structural headline over one span, bound to its address range
   (LMK-02). A **natural-language headline** is one LMK-06 may add to a span
   whose every event is trusted; it is no structural field and never reaches a
@@ -116,8 +118,7 @@ from
 - **Structural event**: An event of provenance `structural`, whose meaning lies
   only in structural fields. A hook observation keeps only a hook's structural
   fields; content a hook carries is recorded under its own class. An act's
-  own are structural fields too, never the text it carries; the act keeps its
-  own class.
+  own fields are structural too, never its text; it keeps its own class.
 - **Capture**: This node's MCP servers and hook handlers recording its runs'
   events; turning it off is widening (OWN-11, ADM-02).
 - **Ingest marker**: What ingest leaves when it stops short of a transcript's
@@ -142,7 +143,7 @@ from
 - **Worktree checkpoint**: An event recording a worktree's commit, branch and
   redacted diff since the previous worktree checkpoint (REC-20).
 - **Derived artifact**: Anything computed from the record and the node's key
-  set, such as those I10 lists, the **search index** over event text among them.
+  set, such as the **search index** over event text (I10).
   A derived artifact is its content, never its storage layout: two copies are
   the same when their **canonical digest**, a digest of their content, schema
   and the stored settings that decide what a read returns, that no storage
@@ -198,7 +199,7 @@ from
   principal key**, carried as a file or a git ref.
 - **Trusted-only export**: The JSONL of the events trusted for the principal's
   agents, with full provenance, that downstream memory systems read (ADM-12,
-  MEM-02); an export like a bundle (SEC-26).
+  MEM-02).
 - **Export**: Writing a bundle, a rendering or a trusted-only export (`parinn
   export`), a widening principal act under SEC-26. To **publish** is to serve a
   room's bundle read-only through the publish component, only as the room's

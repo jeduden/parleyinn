@@ -49,4 +49,4 @@ pub(crate) fn set_to_stderr(home: &Home, settings: &LogSettings) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

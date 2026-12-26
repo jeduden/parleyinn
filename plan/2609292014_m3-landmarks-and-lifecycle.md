@@ -20,7 +20,7 @@ phases:
     status: "🔲"
   - n: 4
     title: "Spans"
-    status: "🔲"
+    status: "🔳"
   - n: 5
     title: "Sanitized landmarks"
     status: "🔲"
@@ -172,6 +172,47 @@ are phase 11's.
 
 Split each run into spans and record the run's end. `parinn landmark
 list`. LMK-01.
+
+Landed: spans, run ends and the list. `@LMK-01` stays `@pending`: its
+join step needs M2's `parinn run join`. The gate refuses steps no running
+row uses, so none is bound yet; `e2e_landmark` and unit tests in the
+`ingest` and `parinn` crates check what the other steps say until then.
+The envelope and limits of `landmark_list` come with phase 5.
+
+LMK-01 says how spans and run ends are decided. Beyond it:
+
+- A run end is recorded once two passes over the transcripts in a row
+  find the very same one, so a subagent's last lines are in even when
+  read after its report. The first pass that fails to read a transcript
+  does not count.
+- A line's event past its source's first transcript generation says which
+  it is of (§8.2), so a run's lines keep their order (REC-07).
+
+Left for later phases:
+
+- The list derives its spans on every call and asks the store about each
+  event while anything is quarantined, so phase 5's `landmark_list` needs
+  them kept. No requirement sets it a budget yet.
+- Each line's marks are parsed on every read; the ingest benchmark does
+  not measure it yet (NFR-04).
+- The first look for run ends of a resumed harness session reads its
+  runs' logs whole, and each look reads the list of every ingested run.
+  The looks an MCP server makes as it stops share one deadline; past it,
+  a run end still due is counted and not recorded.
+- A writer whose lines name no harness session holds no span.
+- A subagent that ends while its parent is in the middle of a turn gets no
+  background-end line: the harness tells the parent in an attachment line,
+  from which REC-28 records no completion event. Its run ends only with
+  its harness session, as does one that held a call run in the background
+  and stopped in the middle of a turn.
+- A run end recorded before the final background-end line is written
+  names an earlier one, and keeps naming it unless the run gains an event.
+- A transcript that goes on failing to read holds no run end back; lines
+  read later are closed only by a later end.
+- A purged line says nothing of other lines either: a span that starts by
+  one is missing, or starts at an earlier background-end line.
+- When the last span of a run closes whose end no MCP server recorded is
+  open (OQ-50).
 
 ## Phase 5: Sanitized landmarks
 

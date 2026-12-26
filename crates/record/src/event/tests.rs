@@ -21,6 +21,7 @@ fn every_event_kind_round_trips_through_its_name() {
         (EventKind::TimeMark, "time_mark"),
         (EventKind::CompletionEvent, "completion_event"),
         (EventKind::PinCandidate, "pin_candidate"),
+        (EventKind::RunEnd, "run_end"),
         (EventKind::SegmentRefusal, "segment_refusal"),
         (EventKind::Arrival, "arrival"),
         (EventKind::Backup, "backup"),

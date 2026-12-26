@@ -76,7 +76,12 @@ fn a_source_continues_while_its_consumed_prefix_stands_its_purged_lines_zeroed()
     let holds = |source: &Source, text: &str| {
         let path = dir.path().join("a.jsonl");
         std::fs::write(&path, text).unwrap();
-        continues(source, &Survey::of(&path, 2, u64::MAX).unwrap()).unwrap()
+        continues(
+            source,
+            &Survey::of(&path, 2, u64::MAX, &|| false).unwrap(),
+            &|| false,
+        )
+        .unwrap()
     };
     let mut source = Source {
         id: 1,
@@ -445,10 +450,10 @@ fn a_source_that_cannot_be_read_again_is_an_error_not_a_rewrite() {
     let mut source = store.start_generation("t", "d").unwrap();
     source.position.offset = 10;
 
-    let gone = behind(&source, 5, &dir.path().join("none"));
+    let gone = behind(&source, 5, &dir.path().join("none"), &|| false);
 
     assert!(matches!(gone, Err(IngestError::Read { .. })), "{gone:?}");
-    assert!(!behind(&source, 10, &dir.path().join("none")).unwrap());
+    assert!(!behind(&source, 10, &dir.path().join("none"), &|| false).unwrap());
 }
 
 #[test]

@@ -80,6 +80,7 @@ fn the_mcp_server_and_parinn_ingest_together_record_every_line_once() {
                     &mut seats,
                     None,
                     &mut OsEntropy,
+                    &|| false,
                 );
                 if let Err(e) = read {
                     assert!(e.position_moved(), "{e}");

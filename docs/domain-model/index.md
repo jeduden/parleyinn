@@ -66,8 +66,8 @@ row: "- [{title}]({filename}) — {summary}"
 - Ingest splits one transcript by run.
 - Every seat belongs to one principal and one room; every writer to one seat.
 - Each event goes to exactly one seat's writer: a run's to one of its run seats,
-  any other to a seat of the device that signs or records it, as LANE-01, OWN-02
-  and REC-19 route each (open: OQ-41).
+  any other, run ends too, to a seat of its signing or recording device, as
+  LANE-01, OWN-02 and REC-19 route each (open: OQ-41).
 - A run's history spans its seats' writers, tied together by the run; a room
   contains only the events routed to its seats and shows others by address
   (LANE-01; feed copies, LANE-40).

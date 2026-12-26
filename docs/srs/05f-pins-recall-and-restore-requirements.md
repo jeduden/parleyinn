@@ -299,18 +299,51 @@ to the room's owner and the principal of the post's author.
 
 - Pri: P0
 - Ver: T
-- Traces: I10
+- Traces: I2, I5, I6, I10
 
-ParleyInn MUST split each run into spans, starting one at every user turn, every
-turn whose input a run's tool call supplied (PRV-15), compaction, subagent start
-or end, each new transcript generation (REC-07), and whenever the run's events
-move to another seat's writer; a run's last span MUST close at its end, which
-the MCP server records as a structural event when a subagent's report
-(`subagent_result`) reaches its parent's transcript, when the background-end
-line naming it does while neither it nor any run below it holds a call run in
-the background, so an interim one ends nothing (REC-29), or when the harness
-session ends.
-Span boundaries MUST be a deterministic function of the record.
+ParleyInn MUST split each run into spans, starting one at every turn of typed
+input or of a run's tool call (PRV-15), every compaction, every subagent start
+or end the runs' lines alone show, each new transcript generation (REC-07), the
+first event after a run end, and where its events move to another seat's writer.
+A span's start MUST be named by what its first line starts, its turn,
+`compaction`, `subagent_start` or `subagent_end`, else `transcript_generation`,
+`after_run_end` or `writer_start`. A turn's start MUST be `user_turn` only where
+the record, never the line's own marks, classifies its typed line `user`
+(PRV-15); else `tool_turn` only where the harness marks the line as a message a
+run's tool call sent (ASM-24); else `turn`.
+A run's last span MUST, but for the exceptions below, close at its end, which
+the MCP server records as a structural event: when a subagent's report
+(`subagent_result`), only ever an `Agent` tool call's result (REC-02), reaches
+its parent's transcript; when the background-end line of the call that started
+or continued it reaches the transcript of the run that made the call; or when
+the harness session ends, its latest end observation following each start
+observation in hook order, none lacking one (REC-28).
+That run end MUST be recorded in the node's device seat in its personal room, as
+an event of no run (LANE-01), and MUST name the run's last event, where its last
+span closes, why (`subagent_result`, `background_end` or `harness_session_end`)
+and, except for a harness session's end, the line that ended the run.
+One that fails to be recorded MUST be counted, audited and tried again while the
+MCP server runs. A recorded one that does not read closes no span, and an MCP
+server stopping with its last read of the transcripts cut short or newly failing
+MUST record no run end: each MUST be counted and audited.
+A background-end line naming a run can be interim (ASM-25) where the run, or a
+run below it that no other run continued since, holds a call run in the
+background or was continued (REC-29): it MUST then end nothing until each such
+call has its completion event (REC-28) and the last turn of each of these runs
+is over, no transcript timestamp ordering anything (REC-12).
+Where several tool results name a run's agent id (REC-02), only the last, or the
+last background-end line naming its call, MAY end the run before its harness
+session does: one that continues the run, reopening it, follows the one that
+reported or started it (ASM-24), and those in one run's transcript that continue
+it follow in transcript order (REC-12). Where the record does not tell the last,
+or two calls each reported or started the run and none continued it, none MAY; a
+run end recorded before stands, and each report still starts a span.
+`parinn landmark list` MUST show the spans of every run recorded under this
+node's device key or one it replaced (REC-24), each run's id sanitized (LMK-03),
+how many quarantined events each span contains, and where any, its run only as
+`<field:HASH8>` (SEC-12, LMK-03), and how many transcript lines a purge erased.
+Span boundaries MUST be a deterministic function of the record: a purged line
+starts none, and no quarantine MAY move one.
 
 ### LMK-02
 

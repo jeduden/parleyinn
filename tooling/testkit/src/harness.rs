@@ -45,6 +45,15 @@ done
 if [ -n "$mcp" ]; then wait "$mcp"; fi
 "#;
 
+/// A harness script that runs the stand-in harness beside it as its
+/// child, so that one runs nested under another: it ends in no `exec`, so
+/// both stay in the ancestry.
+const OUTER: &str = r#"#!/bin/sh
+"$(dirname "$0")/nested/claude" "$@"
+status=$?
+exit $status
+"#;
+
 /// How long a test waits for the harness or its MCP server.
 pub const PATIENCE: Duration = Duration::from_secs(60);
 
@@ -83,6 +92,24 @@ impl Harness {
         Self::start_within(PATIENCE, SCRIPT, home, core, mcp, env)
     }
 
+    /// [`Harness::start`] of a harness that itself runs under another
+    /// stand-in harness, so its session is nested wherever the test runs
+    /// (PRV-15).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the harness does not start, or its MCP server does not
+    /// answer.
+    pub fn start_nested(
+        home: &Path,
+        core: &Path,
+        mcp: bool,
+        env: &[(&str, &str)],
+    ) -> Result<Self, String> {
+        let scripts = [("claude", OUTER), ("nested/claude", SCRIPT)];
+        Self::start_scripts(PATIENCE, &scripts, home, core, mcp, env)
+    }
+
     /// [`Harness::start`] with `script_body` as the harness script, each
     /// wait it or its later calls make lasting at most `patience`.
     fn start_within(
@@ -93,13 +120,32 @@ impl Harness {
         mcp: bool,
         env: &[(&str, &str)],
     ) -> Result<Self, String> {
+        let scripts = [("claude", script_body)];
+        Self::start_scripts(patience, &scripts, home, core, mcp, env)
+    }
+
+    /// Writes `scripts` into a new directory of the harness's and starts
+    /// the first of them.
+    fn start_scripts(
+        patience: Duration,
+        scripts: &[(&str, &str)],
+        home: &Path,
+        core: &Path,
+        mcp: bool,
+        env: &[(&str, &str)],
+    ) -> Result<Self, String> {
         let base = home.join("harnesses");
         fs::create_dir_all(&base).map_err(|e| e.to_string())?;
         let n = fs::read_dir(&base).map_err(|e| e.to_string())?.count();
         let dir = base.join(format!("h{n}"));
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        for (name, body) in scripts {
+            let path = dir.join(name);
+            let parent = path.parent().unwrap_or(&dir);
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            write_executable(&path, body)?;
+        }
         let script = dir.join("claude");
-        write_executable(&script, script_body)?;
         if mcp {
             fs::write(dir.join("mcp"), "").map_err(|e| e.to_string())?;
         }

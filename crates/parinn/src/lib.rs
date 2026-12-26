@@ -2,12 +2,12 @@
 //! handlers, the MCP server and the CLI so far.
 //!
 //! It runs `version`, `ingest`, `mcp`, `verify`, `hook`,
-//! `status`, `doctor`, `purge`, `quarantine`, `room create`, the first
-//! cut of `result-receipt`, `backup create`, the first cut of `backup
-//! restore` and the principal acts `counter ack`, `configuration accept`
-//! and `risk-acceptance`. Every other command in the SRS's §9.5 is a
-//! pending scenario under features/, and lands with the plan that makes
-//! its scenario pass.
+//! `status`, `doctor`, `purge`, `quarantine`, `room create`, `landmark
+//! list`, the first cut of `result-receipt`, `backup create`, the first
+//! cut of `backup restore` and the principal acts `counter ack`,
+//! `configuration accept` and `risk-acceptance`. Every other command in
+//! the SRS's §9.5 is a pending scenario under features/, and lands with
+//! the plan that makes its scenario pass.
 
 // A lint the core's code would quiet says so with an expectation and a
 // reason, which fails once nothing trips it; a bare allow does not
@@ -99,6 +99,7 @@ commands:
   hook <hook>                            run the hook handler on the hook input on stdin
   ingest --all | --path P [--json]       record every transcript under the roots, or the one at P
   intent set ROOM TEXT [--json]          set a room's intent, its lead pin (widening)
+  landmark list [--json]                 list each run's spans by address range
   licenses                               print the third-party license texts built in
   mcp                                    serve the MCP tools over stdio
   pin add [--room ID] [--type T] [--priority N] TEXT  add a pin (widening)
@@ -392,6 +393,7 @@ pub fn run(
         Some("install") => install::install(args, ctx, stdout, stderr),
         Some("uninstall") => install::uninstall(args, ctx, stdout, stderr),
         Some("intent") => intent::intent(args, ctx, stdout, stderr),
+        Some("landmark") => landmark::landmark(args, ctx, stdout, stderr),
         Some("licenses") => licenses::licenses(args, stdout, stderr),
         Some("mcp") => mcp(args, ctx, stdout, stderr),
         Some("pin") => pin::pin(args, ctx, stdout, stderr),
@@ -600,7 +602,9 @@ fn mcp(
 }
 
 /// How long `parinn mcp` waits for live ingest to stop once its input
-/// closes.
+/// closes. A poll then ends with the window of lines it is at; its look for
+/// run ends and the stop's reads and looks have shorter deadlines, which
+/// leaves time for the rest of the stop.
 const CAPTURE_STOP: Duration = Duration::from_secs(5);
 
 /// The MCP server's live ingest in `home` (REC-13): its own harness
@@ -653,13 +657,14 @@ fn now_instant() -> Instant {
     Instant::now()
 }
 
-/// Runs `capture` on a thread of its own; what it sends tells it ended.
+/// Runs `capture` on a thread of its own, logging where this one does;
+/// what it sends tells it ended.
 fn spawn_capture(capture: capture::Running) -> Receiver<()> {
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    std::thread::spawn(log_destination::carried(move || {
         capture.run();
         let _ = tx.send(());
-    });
+    }));
 
     rx
 }
@@ -905,6 +910,7 @@ mod ingest_report;
 mod install;
 mod installed;
 mod intent;
+mod landmark;
 mod licenses;
 mod log_destination;
 pub use log_destination::command_structured_log;

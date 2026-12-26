@@ -166,6 +166,8 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::RetentionFailed, "retention_failed"),
         (Counter::SegmentMergeFailed, "segment_merge_failed"),
         (Counter::VerifyTimedOut, "verify_timed_out"),
+        (Counter::LandmarkListTimedOut, "landmark_list_timed_out"),
+        (Counter::LandmarkListFailed, "landmark_list_failed"),
         (Counter::DigestRefused, "digest_refused"),
         (Counter::StoreFormatRefused, "store_format_refused"),
         (Counter::SegmentRefused, "segment_refused"),
@@ -233,6 +235,7 @@ fn each_counter_of_the_result_receipt_check_has_its_name() {
         Counter::ResultReceiptRecordUnread.as_str(),
         "result_receipt_record_unread"
     );
+    assert_eq!(Counter::RunEndUnread.as_str(), "run_end_unread");
 }
 
 #[test]
