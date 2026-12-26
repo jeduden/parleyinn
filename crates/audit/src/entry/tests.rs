@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use record::canonical;
 use record::digest::Digest;
 use record::id::{Address, RoomId, Seq, WriterId};
@@ -10,6 +12,15 @@ const REJECTED: Occurrence = Occurrence::Degraded {
     counter: Counter::HookRejected,
     operation: "hook UserPromptSubmit",
     detail: "not a JSON object",
+};
+
+/// Two pins the pin budget omitted from one restore block.
+const OMITTED: Occurrence = Occurrence::Counted {
+    kind: Kind::Dropped,
+    counter: Counter::RestorePinOmitted,
+    operation: "hook SessionStart",
+    count: NonZeroUsize::new(2).unwrap(),
+    detail: "pins omitted over the pin budget",
 };
 
 #[test]
@@ -639,21 +650,50 @@ fn an_injection_entry_feeds_no_counter() {
 }
 
 #[test]
-fn a_counted_entry_names_its_count_before_the_detail_and_feeds_its_counter() {
-    let counted = Occurrence::Counted {
-        kind: Kind::Dropped,
-        counter: Counter::RestorePinOmitted,
-        operation: "hook SessionStart",
-        count: 2,
-        detail: "pins omitted over the pin budget",
-    };
-    let e = Entry::next(&counted, 1, 5, Digest::ZERO).unwrap();
+fn a_counted_entry_gives_its_cases_and_when_the_first_and_the_last_happened() {
+    let e = Entry::next(&OMITTED, 1, 5, Digest::ZERO).unwrap();
 
     assert_eq!(e.kind, "dropped");
     assert_eq!(e.counter.as_deref(), Some("restore_pin_omitted"));
     assert_eq!(e.operation, "hook SessionStart");
     assert_eq!(e.detail, "2 pins omitted over the pin budget");
+    let cases = Cases {
+        number: 2,
+        first: 5,
+        last: 5,
+    };
+    assert_eq!(e.cases, Some(cases));
     assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
+}
+
+#[test]
+fn an_entry_of_one_case_gives_no_number_or_times_of_cases() {
+    let e = Entry::next(&REJECTED, 1, 5, Digest::ZERO).unwrap();
+    let line = e.line().unwrap();
+
+    assert_eq!(e.cases, None);
+    for field in ["\"cases\"", "\"first_time\"", "\"last_time\""] {
+        assert!(!line.contains(field), "{line}");
+    }
+}
+
+#[test]
+fn an_entry_of_many_cases_takes_only_a_number_above_zero_with_ordered_times_and_a_counter() {
+    let e = Entry::next(&OMITTED, 1, 5, Digest::ZERO).unwrap();
+    let whole: Value = serde_json::from_str(&e.line().unwrap()).unwrap();
+    let refused = |change: &dyn Fn(&mut Map<String, Value>)| {
+        let mut value = whole.clone();
+        change(value.as_object_mut().unwrap());
+        let line = canonical::encode(&value).unwrap();
+        assert_eq!(Entry::parse(&line), Err("not an entry"), "{line}");
+    };
+
+    for field in ["cases", "first_time", "last_time", "counter"] {
+        refused(&|o| drop(o.remove(field)));
+    }
+    refused(&|o| drop(o.insert("cases".to_owned(), json!(0))));
+    refused(&|o| drop(o.insert("cases".to_owned(), json!("2"))));
+    refused(&|o| drop(o.insert("first_time".to_owned(), json!(6))));
 }
 
 #[test]

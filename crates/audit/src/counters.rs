@@ -1,6 +1,6 @@
 //! The counters derived from the audit log (OPS-01, OPS-03): each
-//! named counter counts the entries that name it, and its rise counts
-//! those after the entry the last acknowledgement covered, which the
+//! named counter counts the cases the entries that name it stand for, one
+//! each unless an entry gives their number, and its rise counts those after the entry the last acknowledgement covered, which the
 //! counter acknowledgement act records in the device seat (OWN-11). Every counter ParleyInn names
 //! so far is a failure counter (OQ-50 (i)). Counting reads no clock: the
 //! same entries always give the same counts (I10).
@@ -40,9 +40,10 @@ pub fn counts(entries: &[Entry], acknowledged: Option<(u64, Digest)>) -> Counts 
     let mut out = Counts::default();
     for e in entries {
         if let Some(counter) = &e.counter {
-            *out.total.entry(counter.clone()).or_default() += 1;
+            let cases = e.cases.map_or(1, |c| c.number);
+            *out.total.entry(counter.clone()).or_default() += cases;
             if e.number > through {
-                *out.since_ack.entry(counter.clone()).or_default() += 1;
+                *out.since_ack.entry(counter.clone()).or_default() += cases;
             }
         }
     }

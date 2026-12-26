@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use record::digest::Digest;
 
 use super::*;
@@ -45,6 +47,31 @@ fn each_counter_counts_the_entries_that_name_it() {
     assert_eq!(c.total, want);
     assert_eq!(c.since_ack, want);
     assert!(c.risen());
+}
+
+#[test]
+fn a_counter_rises_by_the_number_of_cases_an_entry_stands_for() {
+    let omitted = |count| Occurrence::Counted {
+        kind: Kind::Dropped,
+        counter: Counter::RestorePinOmitted,
+        operation: "hook SessionStart",
+        count: NonZeroUsize::new(count).unwrap(),
+        detail: "pins omitted over the pin budget",
+    };
+    let all = entries(&[omitted(3), degraded(Counter::HookRejected), omitted(2)]);
+
+    let c = counts(&all, Some((1, all[0].hash)));
+
+    let total = [
+        ("hook_rejected".into(), 1),
+        ("restore_pin_omitted".into(), 5),
+    ];
+    assert_eq!(c.total, total.into());
+    let since_ack = [
+        ("hook_rejected".into(), 1),
+        ("restore_pin_omitted".into(), 2),
+    ];
+    assert_eq!(c.since_ack, since_ack.into());
 }
 
 #[test]

@@ -53,19 +53,16 @@ fn steps(w: &mut World) -> &mut TranscriptSteps {
     w.section::<TranscriptSteps>()
 }
 
-/// The counts of every counter the audit log holds now.
+/// The counts of every counter the audit log holds now, as `parinn
+/// status` and `parinn doctor` derive them.
 fn counts(w: &World) -> Result<BTreeMap<String, u64>, String> {
     let audit = home(w)?.audit();
-    let mut out = BTreeMap::new();
     if !audit.exists() {
-        return Ok(out);
+        return Ok(BTreeMap::new());
     }
-    for entry in Log::new(audit).entries().map_err(|e| e.to_string())? {
-        if let Some(counter) = entry.counter {
-            *out.entry(counter).or_insert(0) += 1;
-        }
-    }
-    Ok(out)
+    let entries = Log::new(audit).entries().map_err(|e| e.to_string())?;
+
+    Ok(audit::counters::counts(&entries, None).total)
 }
 
 /// Keeps the counters as they stand before the scenario's first

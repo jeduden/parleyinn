@@ -18,6 +18,7 @@ use record::id::{Address, Seq};
 use restore_block::{PinBudget, PinLines, TrustedText, block, over_limit, pin_lines, pins_block};
 use std::fmt;
 use std::io::Write;
+use std::num::NonZeroUsize;
 use std::panic::{self, AssertUnwindSafe};
 use store::{Store, StoreError};
 
@@ -130,7 +131,7 @@ enum Note {
     /// A pin's text no longer passes the pin bounds.
     Refused,
     /// The pin budget omitted this many pins (PIN-08).
-    Omitted(usize),
+    Omitted(NonZeroUsize),
     /// The block is over the restore block limit (INJ-07).
     OverLimit,
 }
@@ -345,8 +346,8 @@ fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
             for _ in 0..built.refused {
                 note(Note::Refused);
             }
-            if built.omitted > 0 {
-                note(Note::Omitted(built.omitted));
+            if let Some(omitted) = NonZeroUsize::new(built.omitted) {
+                note(Note::Omitted(omitted));
             }
             if built.over_limit {
                 note(Note::OverLimit);
