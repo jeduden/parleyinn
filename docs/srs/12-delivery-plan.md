@@ -286,10 +286,11 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
 
 - Scope: PRV-09's refusal of a peer's events, PRV-02's rows that need another
   node's key, PEER-01..07, PEER-09..11 (PEER-10 between peers, marking
-  `equivocated` once both events are sealed), PEER-13, PIN-11, OWN-17, RCL-10,
+  `equivocated` once both events are sealed), PEER-13, PEER-14, PIN-11, OWN-17, RCL-10,
   RCL-11, LANE-09, LANE-10, LANE-12, OWN-08, SEC-24, SEC-25, SEC-30 and sync for
   token-key-only nodes; REC-18 rises to P0
-- Exit criteria: Two partitioned peers keep working and converge to room state
+- Exit criteria: PEER-14's generated runs pass on a simulated network before two
+  real nodes sync; two partitioned peers keep working and converge to room state
   and a search index identical in content, apart from each event's trust level
   and origin (PEER-03), concurrent branch links naming one branch included; an
   ephemeral token-key-only node with a shallow clone, started while its issuing
@@ -346,5 +347,5 @@ removes its row and its †.
 | NFR-09's footprint (256 MiB, 5% of one core idle) of the room-view, launcher, peer, publish and bridge components | M7, M8 and M9, each for the components it builds; the last of them removes the shared † |
 | NFR-09's 10 ms the launcher adds to keystroke-to-echo latency                                                     | M7                                                                                      |
 | NFR-15's targets                                                                                                  | M7                                                                                      |
-| PEER-04's 5 s and PEER-05's 30 s; LANE-10's 3 s                                                                   | M8                                                                                      |
+| PEER-03's 60 s, PEER-04's 5 s, PEER-05's 30 s; LANE-10's 3 s                                                      | M8                                                                                      |
 | LANE-11's 7 days                                                                                                  | M9                                                                                      |

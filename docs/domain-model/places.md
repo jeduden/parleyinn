@@ -74,8 +74,13 @@ summary: >-
 - **Peer**: Another node this node's principal enrolled by key and exchanges
   sealed ranges with through the peer component (B2). Being a peer never makes
   content trusted (PRV-02). PEER-02 says which sealed ranges a node serves to
-  which peer (open: OQ-41). Exchanging the sealed ranges each may receive is
-  **sync**.
+  which peer (open: OQ-41). Exchanging holdings, then the sealed ranges each
+  may receive and lacks, is **sync**.
+- **Holdings**: What a node tells a peer it holds of the writers whose segments
+  that peer may get: writer ids, sealed seq ranges, a purged one among them,
+  and, unless either is a blind peer, the chain head at each range's end
+  (PEER-03). They carry no content, are the sender's claim, are never recorded
+  and are no receipt (Receipt).
 - **Blind peer**: A peer that holds a room's segments without any key they are
   encrypted to, so it stores and serves them encrypted and reads none of them
   (PEER-12).

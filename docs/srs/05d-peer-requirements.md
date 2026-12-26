@@ -1,9 +1,8 @@
 ---
 title: "5. Functional requirements: peer network"
 summary: >-
-  Normative functional requirements for the peer network (PEER):
-  enrollment, sync, ephemeral nodes, blind peers and what peers
-  exchange. Part of §5.
+  Normative requirements for the peer network (PEER): enrollment, sync,
+  ephemeral nodes and blind peers. Part of §5.
 ---
 # 5. Functional requirements: peer network
 
@@ -60,6 +59,19 @@ service for enrollment, discovery or relay (CON-06).
 
 Peers MUST exchange sealed ranges of writers: closed segments and the sealed
 prefix of an open one.
+When two peers connect, and at least every 60 s† while they stay connected, each
+MUST send the other its holdings: for each writer whose segments PEER-02 lets
+the other get and no bar stops (PEER-13), the writer id, the sealed `seq` ranges
+it holds, a purged range among them with no mark, and, unless either is a blind
+peer (PEER-12), the chain head at each range's end.
+Each MUST then ask only for the sealed ranges it lacks and those whose chain
+head differs from its own at that `seq` (PEER-10), never for one it purged, nor
+for one it refused while the reason still stands, so what is lost on the way
+heals at the next exchange and sync brings no purged content back.
+A node MUST treat a peer's holdings as that peer's claim, never store them in
+the record and derive nothing from them, and MUST count holdings that name a
+writer it may not get, asking for nothing of it, and each ask still unanswered
+at the next exchange.
 Two peers holding the same segments MUST derive room state and a search index
 identical in content, by a canonical digest over every value but each event's
 trust level and origin and what derives from them, such as taint (PRV-06), which
@@ -151,7 +163,7 @@ as `enrolled, never synced`.
 
 A peer MUST accept a relayed segment whose writer's seat key chains to a
 principal key in its key set (PRV-10), and MUST refuse events by a revoked key
-under PRV-10's rule.
+under PRV-10's rule (open: OQ-61).
 
 ### PEER-09
 
@@ -246,3 +258,23 @@ A node MUST show every missing range in a writer it holds that can carry room
 acts beside the room's membership, never as a quiet end.
 A bar MUST stop only future content, and the room view MUST say that a barred
 seat keeps what its node already holds.
+
+### PEER-14
+
+- Pri: P2
+- Ver: T
+- Traces: I1, I9, I10
+
+The peer component MUST reach the network, a clock and randomness only through
+interfaces a test can replace, so that one process can run several nodes on a
+simulated network driven by one seed.
+Generated runs of at least three nodes on it MUST include partitions, lost,
+repeated, delayed and reordered network messages, a node stopped and started
+again, and room acts, a revocation and a purge recorded on both sides of a
+partition.
+Once every partition has healed and the nodes have exchanged holdings with no
+loss (PEER-03), each node MUST hold every sealed range PEER-02 lets it get but
+those it refused, a range it purged held as its tombstone, and nodes holding the
+same segments MUST derive room state and a search index identical in content, as
+PEER-03 compares them.
+A failing run MUST print the seed that repeats it.
