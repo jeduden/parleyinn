@@ -11,7 +11,7 @@ Feature: Observability (OPS)
     And an agent run with a Claude Code transcript "run-a"
     When <operation>
     Then an audit entry records "<expected>"
-    And the entry that feeds "<counter>" names its operation and cause and stands for <cases> like cases, with the times of the first and the last when they are many
+    And the entry that feeds "<counter>" names its operation and cause and stands for <cases> like cases, all of the second it gives
     And the counter "<counter>" increases by <cases>
 
     Examples:

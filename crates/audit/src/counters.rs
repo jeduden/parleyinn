@@ -40,7 +40,7 @@ pub fn counts(entries: &[Entry], acknowledged: Option<(u64, Digest)>) -> Counts 
     let mut out = Counts::default();
     for e in entries {
         if let Some(counter) = &e.counter {
-            let cases = e.cases.map_or(1, |c| c.number);
+            let cases = e.cases.unwrap_or(1);
             *out.total.entry(counter.clone()).or_default() += cases;
             if e.number > through {
                 *out.since_ack.entry(counter.clone()).or_default() += cases;

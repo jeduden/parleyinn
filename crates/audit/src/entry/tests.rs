@@ -650,40 +650,39 @@ fn an_injection_entry_feeds_no_counter() {
 }
 
 #[test]
-fn a_counted_entry_gives_its_cases_and_when_the_first_and_the_last_happened() {
+fn a_counted_entry_gives_its_cases_and_the_one_time_they_share() {
     let e = Entry::next(&OMITTED, 1, 5, Digest::ZERO).unwrap();
 
     assert_eq!(e.kind, "dropped");
     assert_eq!(e.counter.as_deref(), Some("restore_pin_omitted"));
     assert_eq!(e.operation, "hook SessionStart");
     assert_eq!(e.detail, "2 pins omitted over the pin budget");
-    let cases = Cases {
-        number: 2,
-        first: 5,
-        last: 5,
-    };
-    assert_eq!(e.cases, Some(cases));
+    assert_eq!((e.cases, e.time), (Some(2), 5));
     assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
 }
 
 #[test]
-fn an_entry_of_one_case_gives_no_number_or_times_of_cases() {
+fn an_entry_of_one_case_gives_no_number_of_cases() {
     let e = Entry::next(&REJECTED, 1, 5, Digest::ZERO).unwrap();
     let line = e.line().unwrap();
 
     assert_eq!(e.cases, None);
-    for field in ["\"cases\"", "\"first_time\"", "\"last_time\""] {
-        assert!(!line.contains(field), "{line}");
-    }
+    assert!(!line.contains("\"cases\""), "{line}");
 }
 
 #[test]
-fn an_entry_whose_cases_are_malformed_or_feed_no_counter_is_refused() {
+fn an_entry_whose_cases_are_no_number_above_zero_or_feed_no_counter_is_refused() {
     let e = Entry::next(&OMITTED, 1, 5, Digest::ZERO).unwrap();
     let whole: Value = serde_json::from_str(&e.line().unwrap()).unwrap();
-    for field in ["last_time", "counter"] {
+    let mut uncounted = whole.clone();
+    uncounted.as_object_mut().unwrap().remove("counter");
+    let with = |cases: Value| {
         let mut value = whole.clone();
-        value.as_object_mut().unwrap().remove(field);
+        value["cases"] = cases;
+        value
+    };
+
+    for value in [uncounted, with(json!(0)), with(json!("2"))] {
         let line = canonical::encode(&value).unwrap();
         assert_eq!(Entry::parse(&line), Err("not an entry"), "{line}");
     }

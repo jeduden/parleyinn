@@ -368,7 +368,7 @@ fn hook_runs_over_the_pin_budget(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r#"^the entry that feeds "([a-z_]+)" names its operation and cause and stands for (\d+) like cases, with the times of the first and the last when they are many$"#
+    regex = r#"^the entry that feeds "([a-z_]+)" names its operation and cause and stands for (\d+) like cases, all of the second it gives$"#
 )]
 fn entry_stands_for(w: &mut World, counter: String, cases: u64) -> Result<(), String> {
     let entries = Log::new(home(w)?.audit())
@@ -386,16 +386,12 @@ fn entry_stands_for(w: &mut World, counter: String, cases: u64) -> Result<(), St
             "the entry names no operation or no cause: {entry:?}"
         ));
     }
-    let as_said = match entry.cases {
-        None => cases == 1,
-        Some(c) => c.number == cases && c.first <= c.last && c.last <= entry.time,
-    };
-    if as_said {
+    // One case gives no number; many give theirs beside the one time.
+    if (entry.cases.unwrap_or(1), entry.time > 0) == (cases, true) {
         return Ok(());
     }
     Err(format!(
-        "the entry stands for {:?}, not {cases} cases",
-        entry.cases
+        "the entry does not stand for {cases} cases: {entry:?}"
     ))
 }
 
