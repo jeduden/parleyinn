@@ -386,8 +386,13 @@ fn entry_stands_for(w: &mut World, counter: String, cases: u64) -> Result<(), St
             "the entry names no operation or no cause: {entry:?}"
         ));
     }
-    // One case gives no number; many give theirs beside the one time.
-    if (entry.cases.unwrap_or(1), entry.time > 0) == (cases, true) {
+    // The cases happened while this scenario ran.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_secs();
+    let of_this_run = entry.time <= now && now - entry.time <= 300;
+    if entry.cases.unwrap_or(1) == cases && of_this_run {
         return Ok(());
     }
     Err(format!(

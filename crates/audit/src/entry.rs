@@ -186,7 +186,8 @@ pub enum Counter {
     /// text no longer passes the pin bounds (I3, I6).
     RestorePinRefused,
     /// The pin budget left pins out of a restore block, which names
-    /// them; once per pin, one entry per block (PIN-08, I6).
+    /// them; once per pin, in one entry as a block omits them
+    /// together (PIN-08, I6).
     RestorePinOmitted,
     /// A restore block was over its total limit with nothing left that
     /// the limit may remove, and was kept whole; once per block (INJ-07,
