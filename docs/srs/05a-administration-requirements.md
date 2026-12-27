@@ -397,8 +397,8 @@ operation MUST be recorded by an entry of the audit log and increment a named
 counter derived from it.
 One entry MAY stand for many like cases only when they are one operation, degraded
 by one rule or cause in the same second. It MUST then name both, and give the
-number of cases and that second, the time of the first, the last and every other
-case, so that grouping loses no case's time. The counter MUST rise by that number,
+number of cases and that one second, which is the time of them all, so that
+grouping loses no case's time. The counter MUST rise by that number,
 and by one for an entry that gives none.
 
 ### OPS-02
