@@ -69,9 +69,9 @@ head differs from its own at that `seq` (PEER-10), never for one it purged, nor
 for one it refused while the reason still stands, so what is lost on the way
 heals at the next exchange and sync brings no purged content back.
 A node MUST treat a peer's holdings as that peer's claim, never store them in
-the record and derive nothing from them, and MUST count holdings that name a
-writer it may not get, asking for nothing of it, and each ask still unanswered
-at the next exchange.
+the record and build no derived artifact from them, and MUST count holdings that
+name a writer it may not get, asking for nothing of it, and each ask still
+unanswered at the next exchange.
 Two peers holding the same segments MUST derive room state and a search index
 identical in content, by a canonical digest over every value but each event's
 trust level and origin and what derives from them, such as taint (PRV-06), which
@@ -268,7 +268,7 @@ seat keeps what its node already holds.
 The peer component MUST reach the network, a clock and randomness only through
 interfaces a test can replace, so that one process can run several nodes on a
 simulated network driven by one seed.
-Generated runs of at least three nodes on it MUST include partitions, lost,
+Generated histories of at least three nodes on it MUST include partitions, lost,
 repeated, delayed and reordered network messages, a node stopped and started
 again, and room acts, a revocation and a purge recorded on both sides of a
 partition.
@@ -277,4 +277,4 @@ loss (PEER-03), each node MUST hold every sealed range PEER-02 lets it get but
 those it refused, a range it purged held as its tombstone, and nodes holding the
 same segments MUST derive room state and a search index identical in content, as
 PEER-03 compares them.
-A failing run MUST print the seed that repeats it.
+A failing test MUST print the seed that repeats it.

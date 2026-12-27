@@ -62,7 +62,9 @@ proposes an answer.
   writers that peer may receive (PEER-02). They are a claim, never recorded.
 - A purged range counts as held, so sync brings no purged content back.
 - Sharing a room's bundle through Freenet's own git tool stays possible, since
-  SEC-26 lets a bundle be a git ref. M9 tries it. Nothing here depends on it.
+  SEC-26 lets a bundle be a git ref. The principal would run that tool outside
+  ParleyInn, and no ParleyInn component reaches Freenet. An M9 task looks at
+  whether this works. Nothing here depends on it.
 - Freenet's delegates keep a signing key on the device and sign for a screen
   that never holds it. That is one working example of OQ-40's recommended
   option. OQ-40 stays open.
