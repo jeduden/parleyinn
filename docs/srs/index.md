@@ -5,15 +5,14 @@ summary: >-
 ---
 # ParleyInn — Software Requirements Specification
 
-|                             |                                                                                                                               |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                             |
-| **Document**                | Software Requirements Specification (SRS)                                                                                     |
-| **Version**                 | 4.1-draft                                                                                                                     |
-| **Status**                  | Draft; the invariants (§1.3) are approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md) (ENG-29) |
-| **Date**                    | 2026-12-26                                                                                                                    |
-| **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                        |
-| **Stakeholder**             | @jeduden, also the security reviewer                                                                                          |
+|                             |                                                                                                                                                                                                                                                                                   |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                                                                                                                                                                                 |
+| **Version**                 | 4.2-draft                                                                                                                                                                                                                                                                         |
+| **Status**                  | Draft; §1.3 approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md), [ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md) and [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md) (ENG-29) |
+| **Date**                    | 2026-12-26                                                                                                                                                                                                                                                                        |
+| **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                                                                                                                                                                            |
+| **Stakeholder**             | @jeduden, also the security reviewer                                                                                                                                                                                                                                              |
 
 ## Change log
 
@@ -464,6 +463,7 @@ summary: >-
   ([ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md),
   [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md))
 - **4.1-draft**, 2026-12-26: ADR-2612261500
+- **4.2-draft**, 2026-12-26: OPS-01, REC-11
 
 ## How to read this document
 

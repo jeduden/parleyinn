@@ -110,8 +110,9 @@ change stays verifiable **(N)**.
 The [canonical digest](../domain-model/record.md) of a derived artifact
 (ADM-08) MUST be a digest (REC-31) over the canonical encoding of its content:
 every value any read of it can return, row by row in key order, together with its
-schema and every stored setting that decides what a read returns, such as the
-search index's tokenizer and ranking configuration. Its field set and version
+schema and every value it stores or a requirement fixes that decides what a read
+returns, such as the search index's tokenizer and indexing cap (REC-11) and its
+ranking configuration. Its field set and version
 are recorded in `meta` **(N)**.
 
 ## 8.4 Model-token estimation

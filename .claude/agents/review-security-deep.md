@@ -47,8 +47,9 @@ You also weigh every finding another specialist traced to
   connection, a program start or an outbound send beyond its boundary?
 - **[I6](../../docs/srs/invariants.md#i6):** is every new drop, rejection,
   redaction, timeout or failure counted, logged and visible?
-- **[I8](../../docs/srs/invariants.md#i8):** is content another principal wrote
-  kept as theirs and untrusted unless a stamp or trust grant covers it?
+- **[I8](../../docs/srs/invariants.md#i8):** is content another principal or
+  another node wrote attributed to its seat key, and untrusted except where I2
+  trusts it?
 - Does a weakened gate, lint, ban or check hide behind the change?
 
 <?include

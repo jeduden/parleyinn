@@ -236,7 +236,7 @@ fn tool_result_is_a_hit(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r#"^a search for "([^"]+)" returns no hit, because indexing stops at the default 1 MiB cap$"#
+    regex = r#"^a search for "([^"]+)" returns no hit, because indexing stops at the 1 MiB indexing cap$"#
 )]
 fn no_hit_past_the_cap(w: &mut World, word: String) -> Result<(), String> {
     let held = crate::record_transcript::transcript_events(w)?
@@ -250,6 +250,33 @@ fn no_hit_past_the_cap(w: &mut World, word: String) -> Result<(), String> {
         return Ok(());
     }
     Err(format!("a search for {word} answered: {}", answer.text))
+}
+
+#[then(
+    regex = r#"^the search index keeps the tokenizer "([^"]+)" and the indexing cap (\d+), and no settings key changes either$"#
+)]
+fn index_values_are_fixed(w: &mut World, tokenizer: String, cap: usize) -> Result<(), String> {
+    use store::search_index::{INDEXING_CAP, TOKENIZER};
+
+    if (TOKENIZER, INDEXING_CAP) != (tokenizer.as_str(), cap) {
+        return Err(format!(
+            "the index is built with {TOKENIZER:?} up to {INDEXING_CAP} bytes"
+        ));
+    }
+    // `parinn status` shows every settings key with the value in force.
+    run_core(w, &["status", "--json"], None)?;
+    let status: Value = serde_json::from_slice(&last_run(w)?.stdout).map_err(|e| e.to_string())?;
+    let settings = status["settings"].to_string();
+    if !settings.contains("pin_budget.max_model_tokens") {
+        return Err(format!("status shows no settings keys: {settings}"));
+    }
+    match ["search_index", "tokenizer", "indexing"]
+        .iter()
+        .find(|name| settings.contains(*name))
+    {
+        None => Ok(()),
+        Some(name) => Err(format!("a settings key names {name:?}: {settings}")),
+    }
 }
 
 /// The text an event's content holds.

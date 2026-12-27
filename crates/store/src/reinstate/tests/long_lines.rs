@@ -1,7 +1,7 @@
 use std::io::Cursor;
 
 use super::*;
-use crate::search_index::DEFAULT_CAP;
+use crate::search_index::INDEXING_CAP;
 use crate::{Place, Position};
 
 /// The text of a transcript line streamed into the payload store
@@ -28,7 +28,7 @@ fn copy_of_a_long_line(dir: &TempDir, text: &str) -> Store {
         lines: 1,
         ..Position::start()
     };
-    let head = &text[..text.ceil_char_boundary(DEFAULT_CAP)];
+    let head = &text[..text.ceil_char_boundary(INDEXING_CAP)];
     assert!(head.len() < text.len());
     source
         .append_long_line(

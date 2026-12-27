@@ -393,8 +393,13 @@ Downstream memory systems SHOULD consume ParleyInn only through ADM-12.
 - Traces: I6
 
 Every failed, dropped, rejected, redacted, timed-out, truncated or coalesced
-operation MUST append an entry to the audit log and increment a named counter
-derived from it.
+operation MUST be recorded by an entry of the audit log and increment a named
+counter derived from it.
+One entry MAY stand for many like cases only when they are one operation,
+degraded by one rule or cause in the same second. It MUST then name both, and
+give the number of cases and that one second, which is when the first, the last
+and so all of them happened (I6): grouping loses no case's time. The counter
+MUST rise by that number, and by one for an entry that gives none.
 
 ### OPS-02
 

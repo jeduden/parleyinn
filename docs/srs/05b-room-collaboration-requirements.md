@@ -566,8 +566,8 @@ cut known to that home has ended, and one whose number is not higher than the
 last imported for that subscription. Import MUST verify the signature of the
 work room principal's device key and the seals and chains across every withheld
 or redacted event, apply the importing principal's SEC-08 rules before storing,
-counting and auditing each redaction, and record both verifications; the events
-MUST be kept as the work room's, untrusted, whosever that room is (I8).
+counting and auditing each redaction (OPS-01), and record both verifications; the
+events MUST be kept as the work room's, untrusted, whosever that room is (I8).
 A purge (ADM-07) or quarantine (I5) of a fed event MUST erase or quarantine at
 once every copy the purging node holds (SEC-31), and the copy of each fed event
 in a review room home of the same principal that it can write, each counted and

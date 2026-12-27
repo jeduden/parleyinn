@@ -3,19 +3,27 @@
 //! encoding of its fields (§8.3); its hash is SHA-256 over the encoding
 //! of every field but the hash, the previous entry's hash among them.
 
+use std::num::NonZeroUsize;
+
 use record::canonical;
 use record::digest::Digest;
 use record::id::Address;
 use serde_json::{Map, Value, json};
 
 use crate::AuditError;
-use crate::log;
+
+mod unfinished;
+
+pub use unfinished::UnfinishedEntry;
+use unfinished::unfinished_fields;
 
 /// The fields of an entry, the hash included; `counter` only on an
 /// entry that feeds one, `act` only on one that notes a principal act or
-/// a purge.
-const FIELDS: [&str; 9] = [
+/// a purge, and `cases` only on one that stands for many like cases of one
+/// second.
+const FIELDS: [&str; 10] = [
     "act",
+    "cases",
     "counter",
     "detail",
     "entry",
@@ -178,7 +186,8 @@ pub enum Counter {
     /// text no longer passes the pin bounds (I3, I6).
     RestorePinRefused,
     /// The pin budget left pins out of a restore block, which names
-    /// them; once per block (PIN-08, I6).
+    /// them; once per pin, in one entry as a block omits them
+    /// together (PIN-08, I6).
     RestorePinOmitted,
     /// A restore block was over its total limit with nothing left that
     /// the limit may remove, and was kept whole; once per block (INJ-07,
@@ -466,37 +475,6 @@ impl Counter {
     }
 }
 
-/// What a file of the audit log keeps of an entry whose append was cut
-/// short: every byte after its last line break, which no entry holds
-/// (OPS-02).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UnfinishedEntry {
-    /// The number of the file.
-    pub file: u32,
-    /// How many bytes it keeps, and their SHA-256.
-    pub length: u64,
-    pub hash: Digest,
-}
-
-impl UnfinishedEntry {
-    /// The unfinished entry `bytes` at the end of file `file`; none when
-    /// the file ends in a line break or is empty.
-    #[must_use]
-    pub fn of(file: u32, bytes: &[u8]) -> Option<Self> {
-        (!bytes.is_empty()).then(|| Self {
-            file,
-            length: bytes.len() as u64,
-            hash: Digest::of(&[bytes]),
-        })
-    }
-
-    /// The name of the file that keeps it.
-    #[must_use]
-    pub fn file_name(&self) -> String {
-        log::name(self.file)
-    }
-}
-
 /// What one entry reports. Every field is text ParleyInn ships, a
 /// settings key's name or a backup's path, so no record content or
 /// secret can reach the log.
@@ -519,13 +497,16 @@ pub enum Occurrence<'a> {
         detail: &'static str,
         key: &'a str,
     },
-    /// An operation degraded over a number of items: its detail is
-    /// `count` followed by `detail`.
+    /// Many like cases of one operation degraded in the same second, such
+    /// as the pins one restore block omits: its detail is `count` followed
+    /// by `detail`, and the entry's one time is the time of every case.
+    /// Cases of different seconds take an entry each second, so that no
+    /// case's time is lost (OPS-01, I6).
     Counted {
         kind: Kind,
         counter: Counter,
         operation: &'static str,
-        count: usize,
+        count: NonZeroUsize,
         detail: &'static str,
     },
     /// The principal act recorded at `act` was taken, such as
@@ -594,6 +575,14 @@ impl Occurrence<'_> {
         match *self {
             Self::PrincipalAct { act, .. } => Some(act),
             Self::Purged { act, .. } => act,
+            _ => None,
+        }
+    }
+
+    /// How many like cases it stands for; none for an occurrence of one.
+    fn cases(&self) -> Option<u64> {
+        match *self {
+            Self::Counted { count, .. } => Some(count.get() as u64),
             _ => None,
         }
     }
@@ -673,31 +662,6 @@ fn backup_fields(
     (BACKUP, None, operation, format!("{said}{shown}"))
 }
 
-/// The kind, the counter, the operation and the detail of an entry that
-/// notes the unfinished `entries` before it.
-fn unfinished_fields(
-    entries: &[UnfinishedEntry],
-) -> (&'static str, Option<&'static str>, &'static str, String) {
-    let kept: Vec<String> = entries
-        .iter()
-        .map(|e| {
-            format!(
-                "{} keeps {} bytes of an unfinished entry, SHA-256 {}",
-                e.file_name(),
-                e.length,
-                e.hash.to_hex()
-            )
-        })
-        .collect();
-
-    (
-        Kind::Failed.as_str(),
-        Some(Counter::AuditEntryUnfinished.as_str()),
-        "audit log",
-        kept.join("; "),
-    )
-}
-
 /// The kind, no counter, the operation and the detail of an entry that
 /// notes a principal act.
 fn act_fields<'a>(
@@ -759,6 +723,9 @@ pub struct Entry {
     pub time: u64,
     pub kind: String,
     pub counter: Option<String>,
+    /// How many like cases it stands for, all of them at `time`; none on an
+    /// entry of one case.
+    pub cases: Option<u64>,
     /// The principal act it notes (OPS-07, ADM-07).
     pub act: Option<Address>,
     pub operation: String,
@@ -850,6 +817,7 @@ impl Entry {
             time,
             kind: kind.to_owned(),
             counter: counter.map(str::to_owned),
+            cases: occurrence.cases(),
             act: occurrence.act(),
             operation: operation.to_owned(),
             detail,
@@ -946,15 +914,21 @@ impl Entry {
             None => None,
             Some(a) => Some(act_of(a.as_str()?)?),
         };
+        let cases = match object.get("cases") {
+            None => None,
+            Some(n) => Some(n.as_u64().filter(|n| *n > 0)?),
+        };
         let number = object.get("entry")?.as_u64().filter(|n| *n > 0)?;
         let kind = text("kind")?;
         let names_an_act = act.is_none() || [PRINCIPAL_ACT, PURGE].contains(&kind.as_str());
+        let counts = cases.is_none() || counter.is_some();
 
-        (fields && names_an_act).then_some(Self {
+        (fields && names_an_act && counts).then_some(Self {
             number,
             time: object.get("time")?.as_u64()?,
             kind,
             counter,
+            cases,
             act,
             operation: text("operation")?,
             detail: text("detail")?,
@@ -971,6 +945,9 @@ impl Entry {
         body.insert("kind".to_owned(), json!(self.kind));
         if let Some(counter) = &self.counter {
             body.insert("counter".to_owned(), json!(counter));
+        }
+        if let Some(cases) = &self.cases {
+            body.insert("cases".to_owned(), json!(cases));
         }
         if let Some(act) = &self.act {
             body.insert("act".to_owned(), json!(act.to_string()));
