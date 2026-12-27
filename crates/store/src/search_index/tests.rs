@@ -155,7 +155,7 @@ fn a_new_store_has_its_index_and_records_how_it_is_built() {
     assert_eq!(setting("search_tokenizer").as_deref(), Some(TOKENIZER));
     assert_eq!(
         setting("search_index.indexing_cap"),
-        Some(DEFAULT_CAP.to_string())
+        Some(INDEXING_CAP.to_string())
     );
 }
 
@@ -200,7 +200,7 @@ fn operators_in_caller_text_run_nothing() {
 #[test]
 fn text_beyond_the_indexing_cap_is_not_indexed() {
     let dir = TempDir::new().unwrap();
-    let long = format!("quokka-early {} quokka-late", "x".repeat(DEFAULT_CAP));
+    let long = format!("quokka-early {} quokka-late", "x".repeat(INDEXING_CAP));
     let store = with(&dir, &texts(&[&long]));
 
     assert_eq!(seqs(&find(&store, "quokka-early")), [1]);

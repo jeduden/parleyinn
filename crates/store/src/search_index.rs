@@ -10,7 +10,7 @@
 //!
 //! - It keeps no text of its own (contentless): the record stays the one
 //!   place content lives. An event's text is its content's `text`, in the
-//!   payload store too, up to the indexing cap of [`DEFAULT_CAP`] bytes.
+//!   payload store too, up to the indexing cap of [`INDEXING_CAP`] bytes.
 //! - A row's id derives from the event's address, never from arrival
 //!   (S12): its seq in the high bits, a slot taken from its writer id in
 //!   the low ones. Newer events of a writer so have the larger ids.
@@ -47,7 +47,7 @@ pub const FILE: &str = "search_index";
 pub(crate) const SCHEMA_NAME: &str = "idx";
 
 /// REC-11's indexing cap: the most bytes of one event's text indexed.
-pub const DEFAULT_CAP: usize = 1 << 20;
+pub const INDEXING_CAP: usize = 1 << 20;
 
 /// How many of the newest matches a search ranks (S2).
 pub const RANKED_MATCHES: usize = 2_000;
@@ -119,7 +119,7 @@ const POSTINGS: &str =
 pub(crate) fn settings() -> [(&'static str, String); 2] {
     [
         ("search_tokenizer", TOKENIZER.to_owned()),
-        ("search_index.indexing_cap", DEFAULT_CAP.to_string()),
+        ("search_index.indexing_cap", INDEXING_CAP.to_string()),
     ]
 }
 
@@ -352,7 +352,7 @@ impl<'t> Indexing<'t> {
 
     /// Indexes the event at `seq` whose content is `content`.
     pub(crate) fn add(&mut self, seq: Seq, content: &Value) -> Result<(), StoreError> {
-        let (Some(insert), Some(text)) = (self.insert.as_mut(), text_of(content, DEFAULT_CAP))
+        let (Some(insert), Some(text)) = (self.insert.as_mut(), text_of(content, INDEXING_CAP))
         else {
             return Ok(());
         };

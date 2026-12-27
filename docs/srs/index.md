@@ -464,7 +464,7 @@ summary: >-
   ([ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md),
   [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md))
 - **4.1-draft**, 2026-12-26: ADR-2612261500
-- **4.2-draft**, 2026-12-26: OPS-01: counted audit entries
+- **4.2-draft**, 2026-12-26: OPS-01, REC-11
 
 ## How to read this document
 
