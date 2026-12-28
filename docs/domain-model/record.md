@@ -146,7 +146,7 @@ from
   set, such as the **search index** over event text (I10).
   A derived artifact is its content, never its storage layout: two copies are
   the same when their **canonical digest**, a digest of their content, schema
-  and the stored settings that decide what a read returns, that no storage
+  and the values that decide what a read returns, that no storage
   layout, insertion history or arrival order affects (§8.3), matches
   (ADM-08). Unqualified, "content" is an event's content. The **quarantine
   set** is what a node holds quarantined.

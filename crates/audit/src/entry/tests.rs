@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use record::canonical;
 use record::digest::Digest;
 use record::id::{Address, RoomId, Seq, WriterId};
@@ -10,6 +12,15 @@ const REJECTED: Occurrence = Occurrence::Degraded {
     counter: Counter::HookRejected,
     operation: "hook UserPromptSubmit",
     detail: "not a JSON object",
+};
+
+/// Two pins the pin budget omitted from one restore block.
+const OMITTED: Occurrence = Occurrence::Counted {
+    kind: Kind::Dropped,
+    counter: Counter::RestorePinOmitted,
+    operation: "hook SessionStart",
+    count: NonZeroUsize::new(2).unwrap(),
+    detail: "pins omitted over the pin budget",
 };
 
 #[test]
@@ -643,21 +654,42 @@ fn an_injection_entry_feeds_no_counter() {
 }
 
 #[test]
-fn a_counted_entry_names_its_count_before_the_detail_and_feeds_its_counter() {
-    let counted = Occurrence::Counted {
-        kind: Kind::Dropped,
-        counter: Counter::RestorePinOmitted,
-        operation: "hook SessionStart",
-        count: 2,
-        detail: "pins omitted over the pin budget",
-    };
-    let e = Entry::next(&counted, 1, 5, Digest::ZERO).unwrap();
+fn a_counted_entry_gives_its_cases_and_the_one_time_they_share() {
+    let e = Entry::next(&OMITTED, 1, 5, Digest::ZERO).unwrap();
 
     assert_eq!(e.kind, "dropped");
     assert_eq!(e.counter.as_deref(), Some("restore_pin_omitted"));
     assert_eq!(e.operation, "hook SessionStart");
     assert_eq!(e.detail, "2 pins omitted over the pin budget");
+    assert_eq!((e.cases, e.time), (Some(2), 5));
     assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
+}
+
+#[test]
+fn an_entry_of_one_case_gives_no_number_of_cases() {
+    let e = Entry::next(&REJECTED, 1, 5, Digest::ZERO).unwrap();
+    let line = e.line().unwrap();
+
+    assert_eq!(e.cases, None);
+    assert!(!line.contains("\"cases\""), "{line}");
+}
+
+#[test]
+fn an_entry_whose_cases_are_no_number_above_zero_or_feed_no_counter_is_refused() {
+    let e = Entry::next(&OMITTED, 1, 5, Digest::ZERO).unwrap();
+    let whole: Value = serde_json::from_str(&e.line().unwrap()).unwrap();
+    let mut uncounted = whole.clone();
+    uncounted.as_object_mut().unwrap().remove("counter");
+    let with = |cases: Value| {
+        let mut value = whole.clone();
+        value["cases"] = cases;
+        value
+    };
+
+    for value in [uncounted, with(json!(0)), with(json!("2"))] {
+        let line = canonical::encode(&value).unwrap();
+        assert_eq!(Entry::parse(&line), Err("not an entry"), "{line}");
+    }
 }
 
 #[test]
