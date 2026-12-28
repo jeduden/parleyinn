@@ -24,7 +24,7 @@ use record::event::EventKind;
 use record::id::{Address, WriterId};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
-use crate::{LongText, NewEvent, Out, Store, StoreError, purge, seq_of, sql};
+use crate::{Along, LongText, NewEvent, Out, Store, StoreError, purge, seq_of, sql};
 
 pub(crate) mod purged;
 pub use purged::Transcripts;
@@ -677,15 +677,16 @@ impl Store {
         purged_lines(&self.conn, directory)
     }
 
-    /// Appends transcript lines and atomically keeps the positions of
-    /// refused copies of purged lines which the new position crosses.
-    /// The copies' bytes are zeroed in the position's hash (REC-04,
+    /// Appends transcript lines and, in the same transaction, what goes
+    /// `along` with them: what follows from them in the device seat, and the
+    /// positions of the refused copies of purged lines the new position
+    /// crosses. The copies' bytes are zeroed in the position's hash (REC-04,
     /// SEC-31). [`StoreError::Overtaken`], appending nothing, once
     /// another command purged and this store refuses after that
     /// ([`refusing_after_a_purge`](Store::refusing_after_a_purge)).
     #[expect(
         clippy::too_many_arguments,
-        reason = "the appended lines and refused copies share one source position transaction"
+        reason = "the appended lines and what goes beside them share one source position transaction"
     )]
     pub fn append_lines_refusing(
         &mut self,
@@ -695,10 +696,10 @@ impl Store {
         closes: &[bool],
         id: i64,
         position: &Position,
-        refused: &[Place],
+        along: Along<'_>,
     ) -> Result<Vec<Address>, StoreError> {
         self.append_source_lines(
-            writer, new_events, None, places, closes, id, position, refused,
+            writer, new_events, None, places, closes, id, position, along,
         )
     }
 
@@ -706,7 +707,7 @@ impl Store {
     /// `new_events` read from `long` when it is given.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the appended lines and refused copies share one source position transaction"
+        reason = "the appended lines and what goes beside them share one source position transaction"
     )]
     pub(crate) fn append_source_lines(
         &mut self,
@@ -717,7 +718,7 @@ impl Store {
         closes: &[bool],
         id: i64,
         position: &Position,
-        refused: &[Place],
+        along: Along<'_>,
     ) -> Result<Vec<Address>, StoreError> {
         let to = Out {
             payloads: &self.payloads,
@@ -730,7 +731,7 @@ impl Store {
         let first = places
             .first()
             .into_iter()
-            .chain(refused.first())
+            .chain(along.refused.first())
             .map(|p| p.offset)
             .min()
             .unwrap_or(position.offset);
@@ -747,7 +748,10 @@ impl Store {
                 start = i + 1;
             }
         }
-        refuse_copies(&tx, id, refused)?;
+        if let Some(follows) = along.follows {
+            follows.append(&to, &tx, &out)?;
+        }
+        refuse_copies(&tx, id, along.refused)?;
         place(&tx, id, &out, places)?;
         advance(&tx, id, position, self.marker_time)?;
         tx.commit()?;

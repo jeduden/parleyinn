@@ -434,7 +434,10 @@ fn an_append_that_refuses_a_copy_records_its_lines_and_keeps_only_the_copy_s_pla
             &[true, false, true],
             source.id,
             &position(40, 4),
-            &refused,
+            Along {
+                refused: &refused,
+                follows: None,
+            },
         )
         .unwrap();
 
@@ -476,7 +479,10 @@ fn an_append_that_refuses_a_copy_behind_a_position_another_ingest_moved_is_refus
             &[true],
             source.id,
             &position(20, 2),
-            &[place(1, Some("u1"))],
+            Along {
+                refused: &[place(1, Some("u1"))],
+                follows: None,
+            },
         )
         .unwrap_err();
 

@@ -22,6 +22,7 @@
 //!   transaction and searched under a deadline (REC-11, RCL-02).
 
 mod copy;
+mod following;
 pub mod hook;
 mod index_and_seats;
 mod insert;
@@ -62,6 +63,7 @@ use rusqlite::{
 };
 use serde_json::Value;
 
+pub use following::{Along, Following, Follows};
 pub use hook::{
     Held, Observation, PromptCommitment, PromptState, Side, WorktreeDigest, WorktreeMatch,
     WorktreeMatchState,

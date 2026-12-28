@@ -637,7 +637,7 @@ fn the_worktree_match_of_a_purged_tool_call_goes_with_it() {
     for (n, call) in (2..).zip(&calls) {
         let id = store.hold_observation(call, None).unwrap().0;
         store
-            .append_observed(writer(1), &[], &[(observed(call, n), id)], &[])
+            .append_observed(writer(1), &[(observed(call, n), id)])
             .unwrap();
     }
     // A hook observation event with no tool call's fields, beside them.
@@ -682,7 +682,7 @@ fn the_agent_id_of_a_purged_subagents_worktree_match_goes_with_it() {
     for (n, call) in (2..).zip(&calls) {
         let id = store.hold_observation(call, None).unwrap().0;
         store
-            .append_observed(writer(1), &[], &[(observed(call, n), id)], &[])
+            .append_observed(writer(1), &[(observed(call, n), id)])
             .unwrap();
     }
     let agent_ids = |store: &Store| -> Vec<String> {
@@ -712,7 +712,7 @@ fn a_repeated_tool_call_outside_the_purged_range_keeps_its_worktree_match() {
     for n in [2, 3] {
         let id = store.hold_observation(&call, None).unwrap().0;
         store
-            .append_observed(writer(1), &[], &[(observed(&call, n), id)], &[])
+            .append_observed(writer(1), &[(observed(&call, n), id)])
             .unwrap();
     }
 
@@ -744,7 +744,7 @@ fn a_damaged_hook_observation_event_s_worktree_match_goes_by_its_address() {
     let call = tool_call("s", crate::Side::Before);
     let id = store.hold_observation(&call, None).unwrap().0;
     store
-        .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
+        .append_observed(writer(1), &[(observed(&call, 2), id)])
         .unwrap();
     store
         .conn
@@ -784,7 +784,7 @@ fn a_purged_start_or_end_observation_forgets_its_worktree_digest_and_hook_order(
     for (n, o) in (2..).zip(&held) {
         let id = store.hold_observation(o, None).unwrap().0;
         store
-            .append_observed(writer(1), &[], &[(observed(o, n), id)], &[])
+            .append_observed(writer(1), &[(observed(o, n), id)])
             .unwrap();
     }
     let kept = |store: &Store| -> Vec<(Option<i64>, Option<String>)> {
@@ -825,7 +825,7 @@ fn a_purge_of_a_store_holding_no_fields_table_forgets_its_matches() {
     let call = tool_call("s", crate::Side::Before);
     let id = store.hold_observation(&call, None).unwrap().0;
     store
-        .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
+        .append_observed(writer(1), &[(observed(&call, 2), id)])
         .unwrap();
     store
         .conn
@@ -844,7 +844,7 @@ fn a_hook_order_a_purge_erased_is_never_reused() {
     let call = tool_call("s", crate::Side::Before);
     let id = store.hold_observation(&call, None).unwrap().0;
     store
-        .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
+        .append_observed(writer(1), &[(observed(&call, 2), id)])
         .unwrap();
     store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
     assert_eq!(matches_kept(&store), []);
@@ -883,7 +883,15 @@ fn a_store_that_refuses_after_a_purge_records_no_line_planned_before_one() {
     };
     let append = |store: &mut Store, n: u64| {
         let (events, places) = ([line(n, "a copy")], [place(n)]);
-        store.append_lines_refusing(writer(3), &events, &places, &[true], source.id, &to(n), &[])
+        store.append_lines_refusing(
+            writer(3),
+            &events,
+            &places,
+            &[true],
+            source.id,
+            &to(n),
+            crate::Along::default(),
+        )
     };
     append(&mut early, 1).unwrap();
     other.purge(writer(2), &[], &[range(1, 1)]).unwrap();

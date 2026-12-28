@@ -485,7 +485,7 @@ fn a_held_observation_reads_back_with_its_fields_not_appended() {
 }
 
 #[test]
-fn a_prompt_commitment_is_kept_once_and_used_up_with_the_events_it_names() {
+fn a_prompt_commitment_is_kept_once_and_its_observation_marked_appended() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
     let mut prompt = observed("UserPromptSubmit", "s1", 1);
@@ -511,9 +511,7 @@ fn a_prompt_commitment_is_kept_once_and_used_up_with_the_events_it_names() {
         commitment_key: CommitmentKey::from_bytes([2; 32]),
         transcript_timestamp: None,
     };
-    let appended = store
-        .append_observed(writer, &[], &[(event, id)], &[("s1".into(), "p1".into())])
-        .unwrap();
+    let appended = store.append_observed(writer, &[(event, id)]).unwrap();
 
     assert_eq!(appended.len(), 1);
     assert_eq!(store.log(writer).unwrap().len(), 1);
@@ -521,13 +519,6 @@ fn a_prompt_commitment_is_kept_once_and_used_up_with_the_events_it_names() {
     assert_eq!(
         held.iter().map(|h| h.appended).collect::<Vec<_>>(),
         [true, false]
-    );
-    assert_eq!(
-        store.prompt_commitment("s1", "p1").unwrap(),
-        Some(PromptState::Held(PromptCommitment {
-            used: true,
-            ..committed("s1", "p1", "first")
-        }))
     );
     let addressed: bool = store
         .conn
@@ -541,10 +532,7 @@ fn a_prompt_commitment_is_kept_once_and_used_up_with_the_events_it_names() {
         !addressed,
         "a store with no worktree match keeps no address"
     );
-    assert_eq!(
-        store.append_observed(writer, &[], &[], &[]).unwrap(),
-        Vec::new()
-    );
+    assert_eq!(store.append_observed(writer, &[]).unwrap(), Vec::new());
 }
 
 #[test]

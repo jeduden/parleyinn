@@ -253,3 +253,40 @@ fn a_repeated_line_that_names_a_purged_event_is_reported_once_for_the_event_that
     assert_eq!((second.events, second.references), (2, 2));
     assert_eq!(second.possible_copies, []);
 }
+
+/// REC-07, REC-04: nothing of a refused line is kept to compare it by, so
+/// it ends the prefix a rewritten transcript shares with what was
+/// ingested; the rest is read again, and the line refused again. Left out
+/// of the rewritten transcript, it ends nothing: the prefix is that of the
+/// ingested lines.
+#[test]
+fn a_refused_line_ends_the_prefix_a_rewritten_transcript_shares() {
+    let dir = TempDir::new().unwrap();
+    let (home, owner) = recorded(&dir);
+    purged(&home, owner.writer, 1);
+    let plain = |n: u64| format!("{}\n", json!({"line": n}));
+    let result = called(RECALL, 1, &envelope(&owner, &[1]));
+    let refused = result.lines().last().unwrap().to_owned() + "\n";
+    let call = result.trim_end_matches(&refused).to_owned();
+    let lines = |with: bool, last: u64| {
+        let refused = with.then(|| refused.clone());
+        let head = [plain(1), call.clone()].into_iter().chain(refused);
+        head.chain([plain(3), plain(last)]).collect::<Vec<_>>()
+    };
+    for (kept_in, again, appended) in [(true, 1, 2), (false, 0, 1)] {
+        let name = format!("{kept_in}.jsonl");
+        let first = ingested(&dir, &home, &name, &lines(true, 4));
+        assert_eq!((first.recall_results_refused, first.events), (1, 4));
+
+        let second = ingested(&dir, &home, &name, &lines(kept_in, 5));
+
+        assert_eq!(
+            (second.generation, second.recall_results_refused),
+            (2, again)
+        );
+        assert_eq!(second.events, appended, "{kept_in}");
+        let held = kept(&home, &second);
+        assert_eq!(held.len(), 4 + appended, "the first generation stays");
+        assert!(held.iter().all(|t| !t.contains("parinn_envelope")));
+    }
+}

@@ -221,8 +221,7 @@ impl Ingested {
 
 /// What came of an ingest that recorded what `report` counts of the
 /// `lines` lines it read: that report, or, beside it, the first of
-/// `failures` as what stopped it, and each other as what failed of what
-/// follows from the recorded lines (I6).
+/// `failures` as what stopped it, and each other beside it (I6).
 pub(crate) fn ended(
     report: Ingested,
     lines: usize,
@@ -235,7 +234,7 @@ pub(crate) fn ended(
             report: Box::new(report),
             lines,
             source: Box::new(source),
-            follow_failures: failures.collect(),
+            other_failures: failures.collect(),
         }),
     }
 }
@@ -298,20 +297,20 @@ pub(crate) fn joined(
             report,
             lines: rest,
             source,
-            follow_failures,
+            other_failures,
         }) => Err(IngestError::Partial {
             // The later read took up the lines the earlier one had not
             // passed, and none that it had.
             lines: earlier.passed() + rest,
             report: Box::new(report.after(*earlier)),
             source,
-            follow_failures,
+            other_failures,
         }),
         Err(source) => Err(IngestError::Partial {
             report: earlier,
             lines,
             source: Box::new(source),
-            follow_failures: Vec::new(),
+            other_failures: Vec::new(),
         }),
     }
 }

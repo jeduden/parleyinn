@@ -128,7 +128,8 @@ purge erased or ingest refused zeroed (SEC-31), no longer matches the stored
 hash, ParleyInn MUST start a new transcript generation, retain every previously
 ingested event, and write an audit entry.
 It MUST ingest the new generation past the longest prefix equal, by content, to
-the earlier generation's ingested lines, and refuse a line a purge erased by the
+the earlier generation's ingested lines, ending before a purged or refused line,
+of which nothing is kept to compare, and refuse a line a purge erased by the
 harness's own `uuid`, kept beside the tombstone (REC-04, SEC-31), keeping each
 refused line's byte offset and length and zeroing its byte span in its own
 source's hash the same way.

@@ -735,13 +735,10 @@ impl Store {
         .transpose()
     }
 
-    /// Appends `new_events`, then each event of `observed`, to
-    /// `writer`'s log in one transaction, as [`append`](Self::append)
-    /// does, marking the hook observation each event of `observed`
-    /// records, the id beside it, appended, and the prompt commitments
-    /// `used`, each a harness session and `prompt_id`, used up in the
-    /// same transaction. A worktree match keeps its event's address
-    /// (REC-27, ADM-07).
+    /// Appends each event of `observed` to `writer`'s log in one
+    /// transaction, as [`append`](Self::append) does, marking the hook
+    /// observation it records, the id beside it, appended. A worktree
+    /// match keeps its event's address (REC-27, ADM-07).
     ///
     /// # Errors
     ///
@@ -749,9 +746,7 @@ impl Store {
     pub fn append_observed(
         &mut self,
         writer: WriterId,
-        new_events: &[NewEvent],
         observed: &[(NewEvent, i64)],
-        used: &[(String, String)],
     ) -> Result<Vec<Address>, StoreError> {
         let to = Out {
             payloads: &self.payloads,
@@ -760,11 +755,7 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let events: Vec<NewEvent> = new_events
-            .iter()
-            .chain(observed.iter().map(|(event, _)| event))
-            .cloned()
-            .collect();
+        let events: Vec<NewEvent> = observed.iter().map(|(event, _)| event.clone()).collect();
         let out = if events.is_empty() {
             Vec::new()
         } else {
@@ -775,7 +766,7 @@ impl Store {
         if matched || fielded {
             tx.execute_batch(WORKTREE_MATCH_ADDRESSES)?;
         }
-        for ((_, id), address) in observed.iter().zip(out.iter().skip(new_events.len())) {
+        for ((_, id), address) in observed.iter().zip(&out) {
             tx.execute(
                 "UPDATE hook_observations SET appended = 1 WHERE id = ?1",
                 [id],
@@ -787,13 +778,6 @@ impl Store {
             if fielded {
                 tx.execute(ADDRESS_FIELDS, at)?;
             }
-        }
-        for (session, prompt_id) in used {
-            tx.execute(
-                "UPDATE prompt_commitments SET used = 1
-                 WHERE harness_session = ?1 AND prompt_id = ?2",
-                params![session, prompt_id],
-            )?;
         }
         tx.commit()?;
 

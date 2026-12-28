@@ -5,7 +5,6 @@ use testkit::TempDir;
 
 use super::*;
 use crate::observed::Observed;
-use crate::prompt::Outcome;
 use crate::reading::found::Found;
 use crate::reading::started;
 use crate::run::Defaults;
@@ -38,36 +37,6 @@ fn begun(store: &mut Store, dir: &TempDir, held: Option<u64>) -> (Resume, Survey
     (resume, Survey::of(&path, 2, u64::MAX, &|| false).unwrap())
 }
 
-#[test]
-fn a_line_that_did_not_land_says_nothing_and_the_rest_by_their_address() {
-    let dir = TempDir::new().unwrap();
-    let mut store = Store::open(&dir.path().join("store.db")).unwrap();
-    let (resume, survey) = begun(&mut store, &dir, None);
-    let mut appending = Appending::new(&resume, &survey);
-    let landed = landed(3);
-    let prompt = |i: usize| (i, format!("p{i}"), Outcome::Matched);
-    let end = |i: usize| (i, format!("toolu_{i}"));
-    // The events 0 to 2 landed, 3 and 4 did not.
-    let mut plan = Plan {
-        prompts: vec![prompt(1), prompt(3)],
-        completions: vec![end(2), end(4)],
-        ..Plan::default()
-    };
-
-    appending.keep(&mut plan, &landed, false);
-
-    let said = appending.said;
-    assert_eq!(
-        said.prompts,
-        [(landed[1], "p1".to_owned(), Outcome::Matched)]
-    );
-    assert_eq!(said.completions, [(landed[2], "toolu_2".to_owned())]);
-    assert!(
-        plan.prompts.is_empty() && plan.completions.is_empty(),
-        "the next window says none of them again"
-    );
-}
-
 /// I6: a window cut short counts what it found of the lines that landed,
 /// and the read that goes on from there the rest: each once.
 #[test]
@@ -77,13 +46,11 @@ fn a_window_cut_short_counts_what_was_found_of_the_lines_that_landed() {
     let (resume, survey) = begun(&mut store, &dir, None);
     let mut appending = Appending::new(&resume, &survey);
     let (two, three) = (landed(2), landed(3));
-    // A copy and a repeat of each owner's line, then a line refused.
+    // Three possible copies, then a line refused.
     let window = || {
         let mut plan = Plan::default();
         for before in 0..3 {
             plan.found.add(before, Found::PossibleCopy);
-            let owner = writer(u8::try_from(before).unwrap());
-            plan.found.add(before, Found::Chosen(owner, writer(9)));
         }
         plan.found.add(3, Found::Refused);
         plan
@@ -91,9 +58,7 @@ fn a_window_cut_short_counts_what_was_found_of_the_lines_that_landed() {
 
     appending.keep(&mut window(), &two, false);
 
-    let chosen = |n: u8| (writer(n), writer(9));
     assert_eq!(appending.possible_copies, two);
-    assert_eq!(appending.tally.chosen, [chosen(0), chosen(1)].into());
     assert_eq!(appending.tally.refused, 0, "the next read refuses it");
 
     let mut whole = window();
@@ -133,7 +98,7 @@ fn a_hold_begins_or_ends_only_once_every_window_was_appended() {
         };
 
         let (mut followed, with) = (Followed::default(), (&seen, &inputs));
-        let said = appending.say(
+        let ended = appending.end(
             &mut store,
             &node,
             with,
@@ -141,7 +106,7 @@ fn a_hold_begins_or_ends_only_once_every_window_was_appended() {
             &mut followed,
             &mut OsEntropy,
         );
-        said.unwrap();
+        ended.unwrap();
 
         let source = store.source(&resume.source.path).unwrap().unwrap();
         assert_eq!(

@@ -13,15 +13,14 @@ use key::random::{Entropy, draw};
 use provenance::Classifier;
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
-use record::id::{Address, WriterId};
+use record::id::WriterId;
 use redaction::Redactor;
-use serde_json::{Value, json};
+use serde_json::Value;
 use store::{Held, IngestedRun, NewEvent, Place, Source, Store};
 use transcript::shape::Shapes;
 
 use crate::live::RunSeats;
 use crate::observed::{self, Observed};
-use crate::prompt::Outcome;
 use crate::run::{Defaults, RunKey};
 use crate::survey::Survey;
 
@@ -108,10 +107,10 @@ pub(crate) fn ingest(
         recall_results_refused: found.recall_results_refused,
         possible_copies: appending.possible_copies,
         unchecked: found.unchecked,
-        matched: followed.observed.matched,
-        prompt_conflicts: followed.observed.conflicts,
-        not_attended: followed.observed.not_attended,
-        observations: followed.observed.appended + recorded.observed_live,
+        matched: appending.said.matched,
+        prompt_conflicts: appending.said.conflicts,
+        not_attended: appending.said.not_attended,
+        observations: followed.observations + recorded.observed_live,
         writer: own,
         seat,
         room: node.personal_room(),
@@ -129,7 +128,7 @@ pub(crate) fn ingest(
         released: found.released,
         references: found.references,
         conflicts: found.conflicts,
-        owners_chosen: followed.owners_chosen,
+        owners_chosen: appending.said.owners.len(),
         redactions: found.redactions,
         scan_limited: found.scan_limited,
         unparsed: found.unparsed,
@@ -154,8 +153,8 @@ struct Recording {
     failures: Vec<IngestError>,
 }
 
-/// Plans and appends every window of `survey`, then records in the device
-/// seat what the appended lines say. It fails when nothing was recorded;
+/// Plans and appends every window of `survey`, each line with what
+/// follows from it, then records what goes with the whole source. It fails when nothing was recorded;
 /// what failed after that, it returns with what was.
 fn record(
     store: &mut Store,
@@ -182,7 +181,7 @@ fn record(
             runs,
             plan: &mut plan,
         },
-        &mut observing,
+        (seen, &mut observing),
         entropy,
     );
     let appended = match appended {
@@ -190,17 +189,18 @@ fn record(
         Err(e) if !appending.begun => return Err(e),
         appended => appended,
     };
-    // What the recorded lines say goes with them, though a later window
-    // failed: no ingest reads them again.
     let mut followed = Followed::default();
     let with = (seen, inputs);
-    let said = appending.say(store, read.node, with, &plan, &mut followed, entropy);
+    let ended = appending.end(store, read.node, with, &plan, &mut followed, entropy);
 
     Ok(Recording {
         plan,
         followed,
         observed_live: observing.appended,
-        failures: [appended.err(), said.err()].into_iter().flatten().collect(),
+        failures: [appended.err(), ended.err()]
+            .into_iter()
+            .flatten()
+            .collect(),
     })
 }
 
@@ -470,7 +470,7 @@ impl<'s> Observing<'s> {
                 ))
             })
             .collect::<Result<Vec<_>, IngestError>>()?;
-        store.append_observed(*run, &[], &observed, &[])?;
+        store.append_observed(*run, &observed)?;
         self.appended += observed.len();
 
         Ok(())
@@ -545,96 +545,39 @@ fn live_observations<'o>(
     live.then_some(pending)
 }
 
-/// What [`record_observed`] recorded.
-#[derive(Debug, Default)]
-struct Recorded {
-    appended: usize,
-    matched: usize,
-    conflicts: usize,
-    not_attended: usize,
-}
-
-/// What the appended lines say in the device seat, each by the line's
-/// address.
-#[derive(Debug, Default)]
-struct Said {
-    /// Each prompt line's `prompt_id` and outcome.
-    prompts: Vec<(Address, String, Outcome)>,
-    /// Each background-end line's tool-use id.
-    completions: Vec<(Address, String)>,
-}
-
-/// Records, in the device seat, a prompt match event for each prompt
-/// `said` holds, a completion event for each background-end line in it
-/// (REC-28), and, once the `whole` source was read, a hook observation
-/// event for each hook observation the transcript's main run still held,
-/// using up the prompt commitments and marking the observations appended
-/// in the same transaction (REC-19, PRV-08). After an append another
-/// ingest got ahead of, that ingest may have recorded the hook
-/// observations too: the next read takes those still held.
+/// Records, in the device seat, once the whole source was read, a hook
+/// observation event for each hook observation the transcript's main run
+/// still held, marking them appended in the same transaction (REC-19).
+/// How many it recorded. After an append another ingest got ahead of,
+/// that ingest may have recorded them too: the next read takes those
+/// still held.
 fn record_observed(
     store: &mut Store,
     node: &Node,
     seen: &Seen<'_>,
-    said: &Said,
-    whole: bool,
     entropy: &mut dyn Entropy,
-) -> Result<Recorded, IngestError> {
-    let mut recorded = Recorded::default();
-    let mut contents = Vec::new();
-    let mut used = Vec::new();
-    for (address, prompt_id, outcome) in &said.prompts {
-        let attended = seen.observed.attended(seen.session, prompt_id);
-        recorded.matched += usize::from(*outcome == Outcome::Matched);
-        recorded.conflicts += usize::from(*outcome == Outcome::Conflict);
-        recorded.not_attended +=
-            usize::from(seen.interactive && *outcome == Outcome::Matched && !attended);
-        used.push((seen.session.to_owned(), prompt_id.clone()));
-        contents.push((
-            EventKind::PromptMatch,
-            json!({
-                "event": address.to_string(),
-                "prompt_id": prompt_id,
-                "result": outcome.as_str(),
-                "attended": attended,
-            }),
-        ));
-    }
-    for (address, tool_use_id) in &said.completions {
-        contents.push((
-            EventKind::CompletionEvent,
-            json!({"event": address.to_string(), "tool_use_id": tool_use_id}),
-        ));
-    }
+) -> Result<usize, IngestError> {
     // Live, the main run's run seat took them (REC-19).
-    let pending = seen
-        .main
-        .filter(|_| whole && seen.live.is_none())
-        .map(|run| (run, seen.observed.pending(seen.session)));
-    let held: Vec<(Value, i64)> = pending
+    let Some(run) = seen.main.filter(|_| seen.live.is_none()) else {
+        return Ok(0);
+    };
+    let observed = seen
+        .observed
+        .pending(seen.session)
         .iter()
-        .flat_map(|(r, h)| h.iter().map(move |h| (observed::content(h, *r), h.id)))
-        .collect();
-    recorded.appended = held.len();
-    if contents.is_empty() && held.is_empty() {
-        return Ok(recorded);
-    }
-    let events = contents
-        .into_iter()
-        .map(|(kind, content)| structural(kind, content, entropy))
-        .collect::<Result<Vec<_>, IngestError>>()?;
-    let observed = held
-        .into_iter()
-        .map(|(content, id)| {
+        .map(|held| {
+            let content = observed::content(held, run);
             Ok((
                 structural(EventKind::HookObservation, content, entropy)?,
-                id,
+                held.id,
             ))
         })
         .collect::<Result<Vec<_>, IngestError>>()?;
-    store.append_observed(node.device_writer(), &events, &observed, &used)?;
+    if !observed.is_empty() {
+        store.append_observed(node.device_writer(), &observed)?;
+    }
 
-    Ok(recorded)
+    Ok(observed.len())
 }
 
 /// The ranges of `ends` each append transaction takes: consecutive
@@ -667,33 +610,6 @@ fn hold(store: &mut Store, source: &Source, held: bool, now: u64) -> Result<bool
     }
 
     Ok(held)
-}
-
-/// Records, in the device seat, a repeat owner event for each pair of
-/// writers in `chosen`: the owner of repeated lines no fork observation
-/// chose, and the run that repeats them (REC-04).
-fn choose_owners(
-    store: &mut Store,
-    node: &Node,
-    chosen: &BTreeSet<(WriterId, WriterId)>,
-    entropy: &mut dyn Entropy,
-) -> Result<usize, IngestError> {
-    for (owner, repeating) in chosen {
-        let event = NewEvent {
-            kind: EventKind::RepeatOwner,
-            provenance: Provenance::Structural,
-            content: json!({
-                "owner": owner.to_string(),
-                "repeating": repeating.to_string(),
-                "reason": "first recorded on this node",
-            }),
-            commitment_key: CommitmentKey::from_bytes(draw(entropy).map_err(IngestError::Key)?),
-            transcript_timestamp: None,
-        };
-        store.append(node.device_writer(), &[event])?;
-    }
-
-    Ok(chosen.len())
 }
 
 /// The seat of `writer`.
@@ -748,6 +664,7 @@ mod appending;
 mod found;
 mod plan;
 mod resume;
+mod saying;
 
 #[cfg(test)]
 mod tests;

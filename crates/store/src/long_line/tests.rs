@@ -50,7 +50,7 @@ fn appended(text: &str, head: Option<usize>, threshold: usize) -> (TempDir, Stor
                 &[true],
                 source.id,
                 &position,
-                &[],
+                Along::default(),
             )
             .unwrap(),
         Some(head) => store
@@ -62,7 +62,7 @@ fn appended(text: &str, head: Option<usize>, threshold: usize) -> (TempDir, Stor
                 true,
                 source.id,
                 &position,
-                &[],
+                Along::default(),
             )
             .unwrap(),
     };
@@ -230,7 +230,7 @@ fn a_long_line_whose_text_cannot_be_read_appends_nothing() {
             true,
             source.id,
             &source.position,
-            &[],
+            Along::default(),
         )
         .unwrap_err();
 
@@ -260,7 +260,7 @@ fn a_long_text_is_the_first_event_s_alone() {
                 &closes,
                 source.id,
                 &Position::start(),
-                &[],
+                Along::default(),
             )
             .unwrap();
 

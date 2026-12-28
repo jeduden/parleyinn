@@ -80,8 +80,7 @@ pub(super) struct Plan {
 
 impl Plan {
     /// Takes out the lines it planned, once they are appended or refused.
-    /// What it counted, and the repeat owners it chose, are the whole
-    /// source's and stay.
+    /// What it could not read, and a hold, are the whole source's and stay.
     pub(super) fn clear(&mut self) {
         self.events.clear();
         self.places.clear();
@@ -89,6 +88,8 @@ impl Plan {
         self.refused_places.clear();
         self.refused_to = None;
         self.long.clear();
+        self.prompts.clear();
+        self.completions.clear();
     }
 
     /// Notes what the parsed line `parsed`, just added as its own event,
@@ -501,9 +502,9 @@ enum Copied {
 ///
 /// A long line is one that does not fit in a window of
 /// [`read::WINDOW_BYTES`], 8 MiB, not one past the payload threshold: a
-/// recall result, which holds 8,000 tokens at most (RCL-03), is told
-/// here in full and never comes as `long`. What does possibly holds a
-/// copy, whatever its class.
+/// recall result, capped at 8,000 tokens by default (RCL-03), is far
+/// shorter, so it is told here in full. What does come as `long` possibly
+/// holds a copy, whatever its class.
 fn copied(
     store: &Store,
     class: &Provenance,

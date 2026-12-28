@@ -5,6 +5,7 @@
 //! window (SEC-05), whose findings are added up before the next.
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use record::id::WriterId;
 use redaction::rule_names::RuleNames;
@@ -56,7 +57,6 @@ pub(super) struct Tally {
     pub(super) witnessed_repeats: usize,
     pub(super) released: usize,
     pub(super) references: usize,
-    pub(super) chosen: BTreeSet<(WriterId, WriterId)>,
     pub(super) conflicts: usize,
     pub(super) redactions: RuleNames,
     pub(super) scan_limited: usize,
@@ -75,9 +75,8 @@ impl Tally {
             Found::WitnessedRepeat => self.witnessed_repeats += 1,
             Found::Released => self.released += 1,
             Found::Reference => self.references += 1,
-            Found::Chosen(owner, repeating) => {
-                self.chosen.insert((owner, repeating));
-            }
+            // Counted as its event is recorded, with the line.
+            Found::Chosen(..) => {}
             Found::Conflict => self.conflicts += 1,
             Found::Redactions(rules) => self.redactions.append(rules),
             Found::ScanLimited => self.scan_limited += 1,
@@ -96,6 +95,19 @@ impl Findings {
     /// Adds `found` of a line planned after `before` events.
     pub(super) fn add(&mut self, before: usize, found: Found) {
         self.0.push((before, found));
+    }
+
+    /// The repeat owners chosen for the lines of the planned `events`, each
+    /// with the run that repeats its line.
+    pub(super) fn chosen(&self, events: &Range<usize>) -> BTreeSet<(WriterId, WriterId)> {
+        self.0
+            .iter()
+            .filter(|(before, _)| events.contains(before))
+            .filter_map(|(_, found)| match found {
+                Found::Chosen(owner, repeating) => Some((*owner, *repeating)),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Adds to `tally` what was found of the lines the ingest passed:

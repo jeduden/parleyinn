@@ -60,7 +60,7 @@ struct Stopped {
     report: Box<Ingested>,
     lines: usize,
     source: Box<IngestError>,
-    follow_failures: Vec<IngestError>,
+    other_failures: Vec<IngestError>,
 }
 
 fn stopped(read: Result<Ingested, IngestError>) -> Stopped {
@@ -69,12 +69,12 @@ fn stopped(read: Result<Ingested, IngestError>) -> Stopped {
             report,
             lines,
             source,
-            follow_failures,
+            other_failures,
         }) => Stopped {
             report,
             lines,
             source,
-            follow_failures,
+            other_failures,
         },
         other => panic!("{other:?}"),
     }
@@ -167,11 +167,11 @@ fn a_failure_part_way_reports_what_was_recorded_with_its_prompt_match() {
     let Stopped {
         report,
         lines,
-        follow_failures,
+        other_failures,
         ..
     } = stopped(read);
     assert_eq!((report.events, lines, report.matched), (100, 150, 1));
-    assert!(follow_failures.is_empty(), "{follow_failures:?}");
+    assert!(other_failures.is_empty(), "{other_failures:?}");
     assert_eq!(report.redactions.len(), 1, "the last line is not recorded");
     assert_eq!(report.runs[0].events, 100);
     // The hook observations wait for the ingest that records the rest.
@@ -184,51 +184,60 @@ fn a_failure_once_every_line_is_recorded_still_reports_them() {
     let dir = TempDir::new().unwrap();
     let home = home(&dir);
     let path = observed_session(&dir, &home);
-    refusing(&home, "NEW.kind = 'prompt_match'");
+    refusing(&home, "NEW.kind = 'hook_observation'");
 
     let read = ingest_path(&home, &path, &redactor(), &mut OsEntropy);
 
     let Stopped { report, source, .. } = stopped(read);
-    assert_eq!((report.events, report.matched), (150, 0));
+    assert_eq!((report.events, report.matched), (150, 1));
     assert_eq!(report.redactions.len(), 2);
     assert!(source.to_string().contains("refused"), "{source}");
 }
 
-/// The next read goes on past the lines recorded, so a prompt match that
-/// failed is never tried again: its failure is said beside what stopped
-/// the ingest, and the ingest ends there (I6).
+/// PRV-08, REC-28, REC-04: a line and what follows from it in the device
+/// seat are recorded together or not at all, so the ingest after a
+/// failure records both, once each.
 #[test]
-fn a_prompt_match_that_fails_once_an_ingest_is_cut_short_is_said_beside_what_cut_it() {
-    let refused = "NEW.kind = 'prompt_match'";
-    for (counted, refused, moved) in [
-        (Some("WHEN NEW.seq = 50"), refused.to_owned(), true),
-        (None, format!("NEW.seq = 120 OR {refused}"), false),
-    ] {
+fn a_line_is_recorded_only_with_what_follows_from_it() {
+    let follows = [
+        (EventKind::PromptMatch, "prompt_match"),
+        (EventKind::CompletionEvent, "completion_event"),
+        (EventKind::RepeatOwner, "repeat_owner"),
+    ];
+    for (kind, name) in follows {
         let dir = TempDir::new().unwrap();
         let home = home(&dir);
-        let path = observed_session(&dir, &home);
-        if let Some(when) = counted {
-            counting_a_purge(&home, "events", when);
-        }
-        refusing(&home, &refused);
+        let parent = transcript(&dir, &numbered("p", 1, 1));
+        ingest_path(&home, &parent, &redactor(), &mut OsEntropy).unwrap();
+        observe_start(&home, "f", false);
+        observe_prompt(&home, "f", "p1", "hello", true);
+        let path = dir.path().join("f.jsonl");
+        let lines = [
+            numbered("f", 1, 1),
+            typed("hello", "p1", "typed").replace("s1", "f"),
+            background_end("toolu_1", true),
+        ];
+        std::fs::write(&path, lines.concat()).unwrap();
+        let before = held(&home, &LINES);
+        refusing(&home, &format!("NEW.kind = '{name}'"));
 
-        let failed = ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap_err();
+        let failed = ingest_path(&home, &path, &redactor(), &mut OsEntropy);
 
-        let said = failed.to_string();
-        assert!(!failed.position_moved(), "{said}");
-        let stopped = stopped(Err(failed));
-        let [follow_failure] = &stopped.follow_failures[..] else {
-            panic!("{said}");
-        };
-        assert_eq!((stopped.report.events, stopped.report.matched), (100, 0));
-        assert_eq!(stopped.source.position_moved(), moved, "{said}");
-        for cause in [&*stopped.source, follow_failure] {
-            assert!(said.contains(&cause.to_string()), "{said}: {cause}");
-        }
-        assert!(
-            follow_failure.to_string().contains("refused"),
-            "{follow_failure}"
-        );
+        let Stopped { report, source, .. } = stopped(failed);
+        assert_eq!((report.events, report.matched), (0, 0), "{name}");
+        assert_eq!(report.owners_chosen, 0, "{name}");
+        assert!(source.to_string().contains("refused"), "{source}");
+        assert_eq!(held(&home, &LINES), before, "{name}");
+        rusqlite::Connection::open(home.store())
+            .unwrap()
+            .execute_batch("DROP TRIGGER refusing")
+            .unwrap();
+
+        let read = ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap();
+
+        assert_eq!((read.events, read.matched, read.owners_chosen), (3, 1, 1));
+        assert_eq!(held(&home, &[kind]), 1, "{name}");
+        verifies(&home);
     }
 }
 

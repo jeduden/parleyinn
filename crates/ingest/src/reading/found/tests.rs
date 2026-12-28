@@ -37,7 +37,6 @@ fn counted(before: &[usize]) -> Tally {
         witnessed_repeats: times,
         released: times,
         references: times,
-        chosen: BTreeSet::from([(writer(1), writer(2))]),
         conflicts: times,
         redactions: vec!["a_key"; times].iter().collect(),
         scan_limited: times,
@@ -88,4 +87,20 @@ fn one_cut_short_counts_what_it_found_up_to_the_last_line_it_recorded() {
     // The second line comes after two events: it waits for a third.
     assert_eq!(tally(found(), Some(2)), counted(&[0]));
     assert_eq!(tally(found(), Some(3)), counted(&[0, 2]));
+}
+
+#[test]
+fn the_repeat_owners_of_a_transaction_are_those_of_its_own_lines() {
+    let mut found = Findings::default();
+    all_of(0, &mut found);
+    all_of(2, &mut found);
+
+    let chosen = BTreeSet::from([(writer(1), writer(2))]);
+    for (events, owners) in [
+        (0..1, chosen.clone()),
+        (1..2, BTreeSet::new()),
+        (1..3, chosen),
+    ] {
+        assert_eq!(found.chosen(&events), owners, "{events:?}");
+    }
 }

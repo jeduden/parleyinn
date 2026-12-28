@@ -77,8 +77,14 @@ fn prompted(store: &mut Store, session: &str, id: &str, at: u64, used: bool) {
         .hold_observation(&observation, Some(&commitment))
         .unwrap();
     if used {
-        let named = [name(session, id)];
-        store.append_observed(writer(1), &[], &[], &named).unwrap();
+        store
+            .conn
+            .execute(
+                "UPDATE prompt_commitments SET used = 1
+                 WHERE harness_session = ?1 AND prompt_id = ?2",
+                [session, id],
+            )
+            .unwrap();
     }
 }
 

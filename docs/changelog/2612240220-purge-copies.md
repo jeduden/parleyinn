@@ -39,3 +39,8 @@ summary: >-
 - `parinn ingest` no longer fails on a line that carries the `prompt_id`
   of an erased prompt commitment: the line matches no prompt, and is a
   conflict when an earlier line had used that commitment up (PRV-08).
+- An ingest records a line together with its prompt match, its completion
+  event or its repeat owner, or records neither and tries again (PRV-08,
+  REC-28, REC-04). Before, a failure or a crash between the two lost them.
+- The audit log says why a purge is pending: a step failed, another
+  connection held the store, or an earlier command was cut short.

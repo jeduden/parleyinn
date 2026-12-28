@@ -130,7 +130,7 @@ fn an_ingest_that_failed_reports_what_it_recorded_beside_its_failures() {
             report,
             lines,
             source,
-            follow_failures,
+            other_failures,
         } = ended(recorded(), 5, failures).unwrap_err()
         else {
             panic!("{beside:?}");
@@ -139,7 +139,7 @@ fn an_ingest_that_failed_reports_what_it_recorded_beside_its_failures() {
         assert_eq!((*report, lines), (recorded(), 5));
         assert_eq!(source.to_string(), failed("first").to_string());
         let beside: Vec<String> = beside.iter().map(|b| failed(b).to_string()).collect();
-        let said: Vec<String> = follow_failures.iter().map(ToString::to_string).collect();
+        let said: Vec<String> = other_failures.iter().map(ToString::to_string).collect();
         assert_eq!(said, beside);
     }
     assert_eq!(ended(recorded(), 5, Vec::new()).unwrap(), recorded());
@@ -151,7 +151,7 @@ fn cut_short(report: Ingested, lines: usize) -> IngestError {
         report: Box::new(report),
         lines,
         source: Box::new(IngestError::Store(store::StoreError::Overtaken)),
-        follow_failures: Vec::new(),
+        other_failures: Vec::new(),
     }
 }
 

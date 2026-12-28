@@ -117,14 +117,14 @@ pub enum IngestError {
     /// The ingest stopped once it had begun to record the `lines` lines
     /// it read: what `report` counts stays, and the ingest position
     /// stands after it. The caller audits that report as any other (I6).
-    /// `follow_failures` is each reason why what follows from the recorded
-    /// lines, such as a prompt match, failed beside `source`: no later
-    /// ingest records it.
+    /// `other_failures` is what failed beside `source` as the report was
+    /// made, such as reading back the runs it appended to. No line is
+    /// recorded without what follows from it, a prompt match included.
     Partial {
         report: Box<Ingested>,
         lines: usize,
         source: Box<IngestError>,
-        follow_failures: Vec<IngestError>,
+        other_failures: Vec<IngestError>,
     },
     /// A live ingest left the rewritten transcript source shown as
     /// `name` waiting for `parinn ingest`: a purge erased a line of it
@@ -167,15 +167,15 @@ impl fmt::Display for IngestError {
                 report,
                 lines,
                 source,
-                follow_failures,
+                other_failures,
             } => {
-                let follow_failures: String = follow_failures
+                let other_failures: String = other_failures
                     .iter()
-                    .map(|why| format!("; what follows from them was not recorded: {why}"))
+                    .map(|why| format!("; also failed: {why}"))
                     .collect();
                 write!(
                     f,
-                    "writer {} recorded {} of {lines} lines before the ingest stopped: {source}{follow_failures}",
+                    "writer {} recorded {} of {lines} lines before the ingest stopped: {source}{other_failures}",
                     report.writer, report.events
                 )
             }
@@ -339,9 +339,9 @@ impl IngestError {
             Self::Store(source) => source.moved(),
             Self::Partial {
                 source,
-                follow_failures,
+                other_failures,
                 ..
-            } => follow_failures.is_empty() && source.position_moved(),
+            } => other_failures.is_empty() && source.position_moved(),
             _ => false,
         }
     }
@@ -356,12 +356,12 @@ impl IngestError {
                 report,
                 lines,
                 source,
-                follow_failures,
+                other_failures,
             } => Self::Partial {
                 report,
                 lines,
                 source: Box::new(source.once_found()),
-                follow_failures,
+                other_failures,
             },
             Self::Read { path, source } if source.kind() == std::io::ErrorKind::NotFound => {
                 Self::Gone { path, source }
