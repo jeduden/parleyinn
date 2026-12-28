@@ -181,10 +181,13 @@ Order across writers is causal, never wall-clock.
 
 - Pri: P0
 - Ver: T
-- Traces: —
+- Traces: I10
 
-Event text, including payload text up to an indexing cap (default 1 MiB per
-event), MUST be full-text indexed with ranked search.
+Event text, including payload text, MUST be full-text indexed with ranked search,
+up to an indexing cap of 1 MiB per event, by SQLite FTS5's `unicode61` tokenizer
+with `remove_diacritics 2`.
+This specification fixes both values: no settings key and no state of a node MAY
+change either, so the same writer logs always give the same search index.
 
 ### REC-12
 

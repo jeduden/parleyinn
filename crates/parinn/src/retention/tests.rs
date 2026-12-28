@@ -484,7 +484,7 @@ fn a_prompt_commitment_no_policy_can_date_is_audited_and_counted() {
     assert_eq!(
         counted(&p, "purge_refused"),
         [
-            "kept: events or prompt commitments with no recorded time, which cannot be dated against retention_policy"
+            "2 events or prompt commitments kept: with no recorded time, no time window or retention policy dates them"
         ]
     );
     assert_eq!(audited(&p)[0].operation, "retention");

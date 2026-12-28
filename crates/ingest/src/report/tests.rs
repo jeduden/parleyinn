@@ -49,6 +49,7 @@ fn report(n: usize, named: &str, runs: Vec<RunReport>) -> Ingested {
         new_generation: false,
         held: false,
         hold_started: false,
+        cut: false,
         released: n,
         references: n,
         conflicts: n,

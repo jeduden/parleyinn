@@ -242,7 +242,16 @@ fn a_live_ingest_cut_short_reports_the_hook_observations_it_recorded() {
     let mut read = || {
         let inputs = Inputs::default();
         let (redactor, entropy) = (redactor(), &mut OsEntropy);
-        live::ingest_live(&home, &path, &redactor, &inputs, &mut seats, None, entropy)
+        live::ingest_live(
+            &home,
+            &path,
+            &redactor,
+            &inputs,
+            &mut seats,
+            None,
+            entropy,
+            &|| false,
+        )
     };
 
     let Stopped {

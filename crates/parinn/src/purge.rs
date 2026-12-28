@@ -238,7 +238,7 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
         Failure::Plain(unnoted(&act_at, e))
     })?;
     audit_refusals(ctx, &selection.kept);
-    audit_undated(ctx, OP, "before", selection.undated);
+    audit_undated(ctx, OP, selection.undated);
     audit_unconfirmed(ctx, store);
     if !done.finished.vacuumed {
         if let Some(kept) = erased::possible_said(&done) {
@@ -387,19 +387,19 @@ pub(crate) fn audit_refusals(ctx: &Context, refusals: &[Refusal]) {
     }
 }
 
-/// Audits and counts that `operation` left `undated` events and prompt
-/// commitments that `key`, a time window or a retention policy, could not
-/// date (ADM-07, SEC-31, I6).
-pub(crate) fn audit_undated(ctx: &Context, operation: &'static str, key: &str, undated: u64) {
-    if undated == 0 {
+/// Audits and counts each of the `undated` events and prompt commitments
+/// that `operation` left as its time window or retention policy could not
+/// date them (ADM-07, SEC-31, I6).
+pub(crate) fn audit_undated(ctx: &Context, operation: &'static str, undated: u64) {
+    let Some(count) = erased::cases(undated) else {
         return;
-    }
-    let occurrence = Occurrence::Keyed {
+    };
+    let occurrence = Occurrence::Counted {
         kind: Kind::Rejected,
         counter: Counter::PurgeRefused,
         operation,
-        detail: "kept: events or prompt commitments with no recorded time, which cannot be dated against",
-        key,
+        count,
+        detail: "events or prompt commitments kept: with no recorded time, no time window or retention policy dates them",
     };
     crate::logged("audit what a purge could not date", ctx.audit(&occurrence));
 }

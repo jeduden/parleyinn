@@ -56,6 +56,13 @@ impl<'a> HeldTo<'a> {
         };
         Self { answers, reports }
     }
+
+    /// The reports `unit`'s weighing in the review `r` must weigh every
+    /// place of, by the outcome's own rule ([`outcome::held_to`]); none
+    /// for a specialist.
+    pub(crate) fn reports(&self, r: &Review, unit: &Unit) -> Vec<&str> {
+        outcome::held_to(r.plan, &unit.name, self.answers, &self.reports, r.known)
+    }
 }
 
 /// `unit`'s answer key in the review `r`: a specialist's or its part's
@@ -234,9 +241,8 @@ fn partial(r: &Review, unit: &Unit, log: &RunLog, held: &HeldTo) -> Result<(), S
     if unit.kind != Kind::Generalist {
         return Ok(());
     }
-    let reports = outcome::held_to(r.plan, &unit.name, held.answers, &held.reports, r.known);
     let weighing = report::weighing(&log.texts, &log.answer);
-    let missed = outcome::missed(reports, &weighing);
+    let missed = outcome::missed(held.reports(r, unit), &weighing);
     if missed.is_empty() {
         return Ok(());
     }

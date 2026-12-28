@@ -42,12 +42,14 @@ pub mod pipeline;
 pub mod plan;
 pub mod previous;
 pub mod reading;
+pub mod restate;
 pub mod resume;
 pub mod retry;
 pub mod round;
 pub mod rulings;
 pub mod run;
 pub mod run_id;
+pub mod skipped;
 pub mod spend;
 pub mod stall;
 pub mod store;
@@ -71,7 +73,9 @@ pub const REVIEW: &str = review_eval::world::REVIEW;
 pub const REPORTS: &str = review_eval::world::REPORTS;
 /// Each run's stream-json log, `<name>.jsonl`, and its errors,
 /// `<name>.stderr`; a first attempt's that did not run as
-/// `<name>.first.jsonl` and `<name>.first.stderr`.
+/// `<name>.first.jsonl` and `<name>.first.stderr`, and the question a
+/// generalist is asked again as `<name>.asked.jsonl` ([`restate`]) and
+/// the one on the places it skipped as `<name>.skipped.jsonl` ([`skipped`]).
 pub const LOGS: &str = "review/logs";
 /// The review outcome, in the shape the review gate reads.
 pub const OUTCOME: &str = "review/outcome.json";

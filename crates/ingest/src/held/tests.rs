@@ -58,6 +58,20 @@ fn a_held_line_past_a_window_is_what_it_is_compared_by() {
 }
 
 #[test]
+fn a_held_line_past_a_window_reads_whatever_its_content_says_of_it() {
+    let (line, encoded) = line();
+    let most = record::canonical::MAX_SAFE;
+    let redactions = usize::try_from(most).unwrap();
+    let content = crate::content(crate::place_of(most, most), &line, redactions);
+    let full = record::canonical::encode(&content).unwrap();
+
+    let read = |encoded: &str| read(payload(encoded), 0).unwrap().unwrap();
+
+    assert_eq!(content.as_object().unwrap().len(), 4);
+    assert_eq!(read(&full), read(&encoded));
+}
+
+#[test]
 fn a_held_line_as_long_as_a_window_is_whole_and_one_a_byte_longer_is_not() {
     let (_, encoded) = line();
     let skeletal = |longest| read(payload(&encoded), longest).unwrap().unwrap().skeletal;

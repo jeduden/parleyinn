@@ -4,6 +4,8 @@
 //! hold a copy and stay, and how many events it could not read, never
 //! content.
 
+use std::num::NonZeroUsize;
+
 use administration::act::Act;
 use administration::purge::{Done, Plan};
 use audit::entry::{Chosen, Counter, Erased, Kind, Occurrence};
@@ -136,17 +138,22 @@ pub(crate) fn audit_left(ctx: &Context, done: &Done) {
     audit_unread(ctx, done.unread);
 }
 
+/// `count` like cases, as an audit entry counts them; none for none.
+pub(super) fn cases(count: u64) -> Option<NonZeroUsize> {
+    NonZeroUsize::new(usize::try_from(count).unwrap_or(usize::MAX))
+}
+
 /// Audits and counts that a purge could not read `unread` events to look
 /// for a copy of what it purged, or for their prompt ids (SEC-31, I6).
 fn audit_unread(ctx: &Context, unread: u64) {
-    if unread == 0 {
+    let Some(count) = cases(unread) else {
         return;
-    }
+    };
     let occurrence = Occurrence::Counted {
         kind: Kind::Failed,
         counter: Counter::PurgeEventUnread,
         operation: OP,
-        count: usize::try_from(unread).unwrap_or(usize::MAX),
+        count,
         detail: "events a purge could not read to look for a recall result or a prompt id",
     };
     crate::logged("audit a purge's unread events", ctx.audit(&occurrence));

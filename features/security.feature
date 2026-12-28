@@ -316,13 +316,13 @@ Feature: Security (SEC)
     And running that command shows the diff before it applies the change
 
   @SEC-24 @P2 @I4 @I8 @pending
-  Scenario: peer traffic is mutually authenticated and carries only sealed ranges and presence hints
+  Scenario: peer traffic is mutually authenticated and carries only sealed ranges, asks for them, holdings and presence hints
     Given an isolated ParleyInn home
     And the peer component configured to listen on "127.0.0.1:7400" with an enrolled peer
     When the peer component starts and the peers exchange data
     Then it listens only on "127.0.0.1:7400", it listens on nothing when no network address is configured, and it refuses a wildcard network address
     And every connection is encrypted and mutually authenticated with each peer's device key, or a token-key-only node's token key
-    And the traffic carries only sealed ranges, in both directions whichever side dialled, and ephemeral signed presence hints
+    And the traffic carries only sealed ranges, in both directions whichever side dialled, the holdings and the asks for sealed ranges of PEER-03, and ephemeral signed presence hints
     And local discovery advertises only a random per-boot instance id and a port, never a principal, host or room name
 
   @SEC-25 @P2 @I2 @I6 @I8 @pending

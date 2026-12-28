@@ -177,7 +177,7 @@ Feature: Record (REC)
     And the header contains only the address, kind, provenance class, prev_hash, the heads of the other writers' logs the writer had seen, and the commitment
     And events of the two writers are ordered by the heads each cites, never by wall-clock time
 
-  @REC-11 @P0
+  @REC-11 @P0 @I10
   Scenario: event and payload text is full-text indexed up to the indexing cap, with ranked search
     Given an isolated ParleyInn home
     And an agent run with a Claude Code transcript "main-run"
@@ -186,9 +186,10 @@ Feature: Record (REC)
     When the person runs "parinn ingest --all"
     And the agent calls the MCP tool "event_search" with query "quokka-early"
     Then the tool result event is a hit
-    And a search for "quokka-late" returns no hit, because indexing stops at the default 1 MiB cap
+    And a search for "quokka-late" returns no hit, because indexing stops at the 1 MiB indexing cap
     When the agent calls the MCP tool "event_search" with query "wombat"
     Then the hits are ranked by score, the "user" event naming "wombat" five times above the one naming it once
+    And the search index keeps the tokenizer "unicode61 remove_diacritics 2" and the indexing cap 1048576, and no settings key changes either
 
   @REC-12 @P0 @I10
   Scenario: events are appended in transcript order and seq alone defines order

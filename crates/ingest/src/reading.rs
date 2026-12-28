@@ -45,7 +45,9 @@ pub(crate) enum Recorder<'r> {
 /// each planned and appended before the next is read, then what the lines
 /// say of the whole in the device seat. Cut short part way, by a purge or
 /// a failure, it reports what it did record beside the error: the next
-/// read goes on past those lines, so nothing else would (REC-03, I6).
+/// read goes on past those lines, so nothing else would (REC-03, I6). Once
+/// the deadline has `passed` it fails while nothing is planned, and stops
+/// after a window from then on.
 pub(crate) fn ingest(
     home: &Home,
     survey: &Survey,
@@ -53,6 +55,7 @@ pub(crate) fn ingest(
     inputs: &Inputs,
     recorder: &mut Recorder<'_>,
     entropy: &mut dyn Entropy,
+    passed: &dyn Fn() -> bool,
 ) -> Result<Ingested, IngestError> {
     let path = survey.path();
     let redactor = redactor
@@ -67,7 +70,7 @@ pub(crate) fn ingest(
     let live = matches!(recorder, Recorder::Live(_));
     let spools = &home.store().with_file_name("");
     let long = (spools.as_path(), inputs.longest());
-    let resume = Resume::find(&mut store, &named, survey, &redactor, live, long)?;
+    let resume = Resume::find(&mut store, &named, survey, &redactor, live, long, passed)?;
     let defaults = Defaults::of(path);
     let mut runs = Runs::load(&store, &named.path, recorder)?;
     let own = runs.ensure(&mut store, &node, home, &defaults.own(), entropy)?;
@@ -80,9 +83,11 @@ pub(crate) fn ingest(
         home,
         defaults: &defaults,
         redactor: &redactor,
+        generation: resume.source.generation,
         last_of_run: &survey.last_of_run,
         path,
         spools,
+        passed,
     };
     let mut appending = Appending::new(&resume, survey);
     let (with, into) = ((&seen, inputs), (&mut runs, &mut appending));
@@ -119,6 +124,7 @@ pub(crate) fn ingest(
             true => recorded.plan.hold,
             false => resume.source.held_since.is_some(),
         },
+        cut: appending.cut,
         hold_started: followed.hold_started,
         released: found.released,
         references: found.references,

@@ -6,6 +6,11 @@ use crate::node::Node;
 use crate::node_identity::IdentitySource;
 use key::random::OsEntropy;
 use key::signing::SeatKey;
+use record::commitment::CommitmentKey;
+use record::event::Provenance;
+use record::id::RoomId;
+use serde_json::json;
+use store::NewEvent;
 use testkit::TempDir;
 
 fn home(dir: &TempDir) -> Home {
@@ -208,7 +213,7 @@ fn a_node_identity_change_replaces_this_node_s_key_in_its_personal_room_alone() 
     let keys = DeviceKeys::load(&store, &key).unwrap();
     assert_eq!(keys.device_writer(), Some(node.device_writer()));
     assert!(keys.certified(&ingest));
-    assert!(keys.replaced_key_device_writers().is_empty());
+    assert!(keys.device_writers().eq([node.device_writer()]));
 
     change_naming(&mut store, node.personal_room(), &key);
 
@@ -236,10 +241,8 @@ fn the_device_keys_reach_each_replaced_key_while_origin_reads_peer() {
     let keys = DeviceKeys::load(&store, &third.device().public()).unwrap();
 
     assert_eq!(keys.device_writer(), Some(third.device_writer()));
-    assert_eq!(
-        keys.replaced_key_device_writers(),
-        [second.device_writer(), first.device_writer()]
-    );
+    let devices = [third, second, first].map(Node::device_writer);
+    assert_eq!(keys.device_writers().collect::<Vec<_>>(), devices);
     assert!(keys.certified(&seats[2]) && !keys.certified_by_replaced_key(&seats[2]));
     for seat in &seats[..2] {
         assert!(!keys.certified(seat) && keys.certified_by_replaced_key(seat));
@@ -323,7 +326,7 @@ fn another_nodes_key_captured_nothing_here() {
     );
 
     assert_eq!(keys.device_writer(), None);
-    assert!(keys.replaced_key_device_writers().is_empty());
+    assert_eq!(keys.device_writers().next(), None);
     assert!(!keys.certified(&ingest) && !keys.certified_by_replaced_key(&ingest));
 }
 
@@ -421,6 +424,90 @@ fn a_forged_device_seat_is_no_device_key_s() {
     let keys = DeviceKeys::load(&store, &node.device().public()).unwrap();
 
     assert_eq!(keys.device_writer(), None);
+}
+
+/// Appends to the device seat of `node` a run end that does not read, so
+/// whoever reads more of it than it needs fails.
+fn spoil(home: &Home, store: &mut Store, node: &Node) {
+    let run_end = NewEvent {
+        kind: EventKind::RunEnd,
+        provenance: Provenance::Structural,
+        content: json!({}),
+        commitment_key: CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    store.append(node.device_writer(), &[run_end]).unwrap();
+    rusqlite::Connection::open(home.store())
+        .unwrap()
+        .execute("UPDATE events SET content = 'x' WHERE kind = 'run_end'", [])
+        .unwrap();
+    assert!(store.log(node.device_writer()).is_err());
+}
+
+#[test]
+fn the_device_keys_read_of_each_device_seat_only_its_certificate_records() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let started = |store: &mut Store| {
+        let node = Node::open(&home, store, &mut OsEntropy).unwrap();
+        let ingest = node
+            .certify_ingest_seat(&home, store, &mut OsEntropy)
+            .unwrap();
+        (node, ingest)
+    };
+
+    let (first, replaced) = started(&mut store);
+    fs::write(dir.path().join("machine-id"), "second\n").unwrap();
+    let (second, ingest) = started(&mut store);
+    spoil(&home, &mut store, &first);
+    spoil(&home, &mut store, &second);
+
+    let keys = DeviceKeys::load(&store, &second.device().public()).unwrap();
+    assert!(keys.certified(&ingest));
+    assert!(keys.certified_by_replaced_key(&replaced));
+}
+
+#[test]
+fn the_key_set_reads_of_the_device_seat_only_its_certificate_records() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let ingest = node
+        .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
+        .unwrap();
+    spoil(&home, &mut store, &node);
+
+    assert_eq!(origin(&store, &node, ingest.writer), Origin::Ingested);
+}
+
+#[test]
+fn a_certificate_record_that_does_not_read_fails_each_read_of_the_device_keys() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    node.certify_ingest_seat(&home, &mut store, &mut OsEntropy)
+        .unwrap();
+    rusqlite::Connection::open(home.store())
+        .unwrap()
+        .execute(
+            "UPDATE events SET content = 'x' WHERE kind = 'certificate_record'",
+            [],
+        )
+        .unwrap();
+
+    let key = node.device().public();
+    let device_keys = DeviceKeys::load(&store, &key).err();
+    let origins = derive(&store, &key).err();
+
+    for failed in [device_keys, origins] {
+        assert!(
+            matches!(failed, Some(StoreError::Corrupt { .. })),
+            "{failed:?}"
+        );
+    }
 }
 
 #[test]

@@ -12,7 +12,7 @@ use record::id::Address;
 use record::recall_result::Pieces;
 use redaction::stream::{Chunking, StreamError};
 use redaction::{Redacted, Redactor};
-use store::search_index::DEFAULT_CAP;
+use store::search_index::INDEXING_CAP;
 
 use crate::IngestError;
 use crate::read::{self, Long};
@@ -22,7 +22,7 @@ use crate::stable::Stable;
 /// The bytes of the redacted text an event carries beside its spool: the
 /// indexing cap, and a character past it, so the index cuts it where it
 /// would cut the whole.
-const HEAD: usize = DEFAULT_CAP + 4;
+const HEAD: usize = INDEXING_CAP + 4;
 
 /// How many bytes of the spool one read asks for.
 const READ: usize = 64 << 10;

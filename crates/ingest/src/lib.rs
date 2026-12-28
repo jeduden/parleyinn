@@ -41,6 +41,7 @@
 //! redacted a chunk at a time and appended from a spool.
 
 pub mod completion;
+pub mod event_marks;
 mod held;
 pub mod live;
 mod long_text;
@@ -51,7 +52,10 @@ mod reading;
 pub mod repeat;
 mod report;
 pub mod run;
+pub mod run_end;
+mod run_graph;
 mod skeleton;
+pub mod spans;
 mod stable;
 mod survey;
 
@@ -127,6 +131,10 @@ pub enum IngestError {
     /// that kept no `uuid`, which a new transcript generation cannot
     /// refuse (REC-07).
     Waits { name: String },
+    /// The caller's deadline passed, or it was told to stop, before all of
+    /// what was asked for was read (ENG-03). What the store took by then
+    /// stays, and the next call goes on from there.
+    DeadlinePassed,
 }
 
 impl fmt::Display for IngestError {
@@ -175,6 +183,7 @@ impl fmt::Display for IngestError {
                 f,
                 "the rewritten transcript {name} waits for `parinn ingest`: a purged line of it keeps no `uuid`"
             ),
+            Self::DeadlinePassed => f.write_str("the deadline passed before all of it was read"),
         }
     }
 }
@@ -191,7 +200,11 @@ impl std::error::Error for IngestError {
             Self::Admin(e) => Some(e),
             Self::Store(e) => Some(e),
             Self::Partial { source, .. } => Some(&**source),
-            Self::NotUtf8(_) | Self::Empty(_) | Self::Changed { .. } | Self::Waits { .. } => None,
+            Self::NotUtf8(_)
+            | Self::Empty(_)
+            | Self::Changed { .. }
+            | Self::Waits { .. }
+            | Self::DeadlinePassed => None,
         }
     }
 }
@@ -366,7 +379,7 @@ fn ingest_once(
     inputs: &Inputs,
     entropy: &mut dyn Entropy,
 ) -> Result<Ingested, IngestError> {
-    let survey = survey::Survey::of(path, inputs.window(), u64::MAX)?;
+    let survey = survey::Survey::of(path, inputs.window(), u64::MAX, &|| false)?;
     if survey.len == 0 {
         return Err(IngestError::Empty(path.to_path_buf()));
     }
@@ -378,6 +391,7 @@ fn ingest_once(
         inputs,
         &mut reading::Recorder::Cli,
         entropy,
+        &|| false,
     )
 }
 
@@ -417,6 +431,15 @@ fn walk(dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), IngestError> {
         } else if path.extension().is_some_and(|e| e == "jsonl") {
             found.push(path);
         }
+    }
+
+    Ok(())
+}
+
+/// Fails once the caller's deadline has `passed` (ENG-03).
+fn in_time(passed: &dyn Fn() -> bool) -> Result<(), IngestError> {
+    if passed() {
+        return Err(IngestError::DeadlinePassed);
     }
 
     Ok(())
@@ -469,10 +492,22 @@ fn well_formed(text: &str) -> bool {
     date_time && zone
 }
 
-/// A line's content: its number and redacted text, and how many
+/// What the content of a line's event says of its place: its number, and
+/// its transcript generation past the first (REC-07).
+fn place_of(generation: u64, line: u64) -> Value {
+    let mut content = json!({"line": line});
+    if generation > 1 {
+        content["generation"] = json!(generation);
+    }
+
+    content
+}
+
+/// A line's content: its `place`, its redacted text, and how many
 /// redactions the text holds when it holds any.
-fn content(line: u64, text: &str, redactions: usize) -> Value {
-    let mut content = json!({"line": line, "text": text});
+fn content(place: Value, text: &str, redactions: usize) -> Value {
+    let mut content = place;
+    content["text"] = json!(text);
     if redactions > 0 {
         content["redactions"] = json!(redactions);
     }

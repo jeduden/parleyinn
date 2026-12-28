@@ -16,7 +16,7 @@ summary: >-
 - A purge removes each payload file no event references, which a crash can
   leave. `--json` counts them in `unreferenced_payloads`.
 - `--json` counts the events a purge could not read in `unread`, and the
-  new counter `purge_event_unread` rises once for each such purge.
+  new counter `purge_event_unread` rises for each.
 - The audit log names a copy's range as one, and counts what lies in no
   range. It names the ranges of a purge whose last step failed too.
 - Ingest refuses, audits and counts a recall result that names a purged

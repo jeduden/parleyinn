@@ -130,7 +130,7 @@ fn line_fields_of_a_transcript_no_longer_held_are_not_read() {
     let f = Fixture::new();
     let mut running = f.running(Some(HARNESS), None);
 
-    running.read_line_fields(&f.main());
+    running.read_line_fields(&f.main(), &|| false);
 
     assert!(running.transcripts.is_empty());
     assert!(f.counted().is_empty());

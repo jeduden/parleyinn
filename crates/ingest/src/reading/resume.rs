@@ -14,7 +14,7 @@ use super::Named;
 use crate::held::{self, Text};
 use crate::long_text::LongText;
 use crate::survey::Survey;
-use crate::{IngestError, read, repeat};
+use crate::{IngestError, in_time, read, repeat};
 
 /// Where an ingest resumes its transcript source.
 pub(super) struct Resume {
@@ -37,6 +37,7 @@ impl Resume {
         redactor: &Redactor,
         live: bool,
         spools: (&Path, usize),
+        passed: &dyn Fn() -> bool,
     ) -> Result<Self, IngestError> {
         let Some(source) = store.source(&named.path)? else {
             return Ok(Self {
@@ -44,7 +45,7 @@ impl Resume {
                 new_generation: false,
             });
         };
-        if continues(&source, survey)? {
+        if continues(&source, survey, passed)? {
             return Ok(Self {
                 source,
                 new_generation: false,
@@ -52,7 +53,7 @@ impl Resume {
         }
         // Bytes read before another ingest moved the position past their
         // end are no rewrite: the source only grew since (REC-06).
-        if behind(&source, survey.len, survey.path())? {
+        if behind(&source, survey.len, survey.path(), passed)? {
             return Err(IngestError::Store(store::StoreError::PositionMoved {
                 source: source.id,
             }));
@@ -64,7 +65,7 @@ impl Resume {
         }
         // From the start it stands past those lines, so a read cut short
         // before it appends one records none of them again.
-        let past = same_as_before(store, named, survey, redactor, spools)?;
+        let past = same_as_before(store, named, survey, redactor, spools, passed)?;
         let source = store.start_generation_at(&named.path, &named.directory, past)?;
 
         Ok(Self {
@@ -82,13 +83,18 @@ pub(super) fn as_index(offset: u64) -> usize {
 /// Whether the bytes `survey` read still begin with the prefix `source`'s
 /// position consumed, the bytes of each purged line zeroed (SEC-31,
 /// REC-07).
-pub(super) fn continues(source: &Source, survey: &Survey) -> Result<bool, IngestError> {
+pub(super) fn continues(
+    source: &Source,
+    survey: &Survey,
+    passed: &dyn Fn() -> bool,
+) -> Result<bool, IngestError> {
     let offset = source.position.offset;
     if survey.len < offset {
         return Ok(false);
     }
     let mut hash = Zeroed::new(&source.purged);
     for chunk in survey.windows()? {
+        in_time(passed)?;
         let chunk = chunk?;
         if chunk.base >= offset {
             break;
@@ -106,16 +112,17 @@ pub(super) fn continues(source: &Source, survey: &Survey) -> Result<bool, Ingest
 /// read again is neither, and fails the ingest: a live one as
 /// [`IngestError::Gone`] when the source disappeared, which capture
 /// audits and counts (REC-08, I6).
-fn behind(source: &Source, len: u64, path: &Path) -> Result<bool, IngestError> {
+fn behind(
+    source: &Source,
+    len: u64,
+    path: &Path,
+    passed: &dyn Fn() -> bool,
+) -> Result<bool, IngestError> {
     let offset = source.position.offset;
     if len >= offset {
         return Ok(false);
     }
-    let digest =
-        read::prefix_digest(path, offset, &source.purged).map_err(|e| IngestError::Read {
-            path: path.to_path_buf(),
-            source: e,
-        })?;
+    let digest = read::prefix_digest(path, offset, &source.purged, passed)?;
 
     Ok(digest == Some(source.position.prefix))
 }
@@ -129,11 +136,13 @@ fn same_as_before(
     survey: &Survey,
     redactor: &Redactor,
     (spools, longest): (&Path, usize),
+    passed: &dyn Fn() -> bool,
 ) -> Result<Position, IngestError> {
     let mut earlier = earlier_places(store, &named.path)?.into_iter();
     let mut hash = Zeroed::new(&[]);
     let mut position = Position::start();
     for chunk in survey.windows()? {
+        in_time(passed)?;
         let chunk = chunk?;
         for line in chunk.lines() {
             let Some(placed) = earlier.next() else {

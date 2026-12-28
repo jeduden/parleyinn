@@ -52,6 +52,9 @@ pub struct Ingested {
     pub held: bool,
     /// Whether that hold began with this ingest.
     pub hold_started: bool,
+    /// Whether it stopped with lines left to read, its caller's deadline
+    /// past: the next ingest goes on from there.
+    pub cut: bool,
     /// How many lines a hold released into their own run's writer.
     pub released: usize,
     /// How many repeat references it recorded.
@@ -135,8 +138,9 @@ impl Ingested {
     #[must_use]
     pub(crate) fn after(mut self, earlier: Self) -> Self {
         // Every field is named, so a new one says here how it joins. The
-        // later read knows the source, its hold and the search index as
-        // they stand now; a lookup the earlier one failed is counted.
+        // later read knows the source, its hold, what is left of it and
+        // the search index as they stand now; a lookup the earlier one
+        // failed is counted.
         let Self {
             writer: _,
             seat: _,
@@ -147,6 +151,7 @@ impl Ingested {
             new_generation,
             held: _,
             hold_started,
+            cut: _,
             released,
             references,
             conflicts,

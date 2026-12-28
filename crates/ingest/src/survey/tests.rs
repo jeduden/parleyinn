@@ -17,7 +17,7 @@ fn read_again(survey: &Survey) -> Result<Vec<(u64, String)>, IngestError> {
 fn surveyed(dir: &TempDir, text: &str, limit: usize) -> Survey {
     let path = dir.path().join("t.jsonl");
     std::fs::write(&path, text).unwrap();
-    Survey::of(&path, limit, u64::MAX).unwrap()
+    Survey::of(&path, limit, u64::MAX, &|| false).unwrap()
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn a_window_that_is_not_utf8_fails_the_survey() {
     std::fs::write(&path, [b'a', b'\n', 0xff, b'\n']).unwrap();
 
     assert!(matches!(
-        Survey::of(&path, 2, u64::MAX),
+        Survey::of(&path, 2, u64::MAX, &|| false),
         Err(IngestError::NotUtf8(_))
     ));
 }
@@ -185,7 +185,7 @@ fn a_long_line_that_is_not_utf8_fails_the_survey() {
     std::fs::write(&path, b"abcdefg\xff\n").unwrap();
 
     assert!(matches!(
-        Survey::of(&path, 2, u64::MAX),
+        Survey::of(&path, 2, u64::MAX, &|| false),
         Err(IngestError::NotUtf8(_))
     ));
 }
@@ -222,4 +222,18 @@ fn a_terminated_long_line_that_is_no_json_is_still_a_line() {
 
     assert_eq!(survey.lines, 1);
     assert_eq!(read_again(&survey).unwrap(), [(0, String::new())]);
+}
+
+#[test]
+fn a_survey_whose_deadline_passes_between_two_windows_fails() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t.jsonl");
+    std::fs::write(&path, "a\nb\nc\n").unwrap();
+    let asked = std::cell::Cell::new(0);
+    let passed = || asked.replace(asked.get() + 1) == 2;
+
+    let cut = Survey::of(&path, 2, u64::MAX, &passed);
+
+    assert!(matches!(cut, Err(IngestError::DeadlinePassed)));
+    assert_eq!(asked.get(), 3, "one look before each window");
 }

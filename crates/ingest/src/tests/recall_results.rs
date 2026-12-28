@@ -5,7 +5,7 @@
 use std::mem::MaybeUninit;
 
 use record::id::{Address, Seq};
-use store::search_index::DEFAULT_CAP;
+use store::search_index::INDEXING_CAP;
 use testkit::transcript::{self, mcp_pair, pair};
 
 use super::resume_and_forks::{observe_start, typed};
@@ -221,7 +221,7 @@ fn a_line_too_long_to_hold_that_names_a_purged_event_past_its_head_is_kept_and_r
     let dir = TempDir::new().unwrap();
     let (home, owner) = recorded(&dir);
     purged(&home, owner.writer, 1);
-    let mut far = "far ".repeat(DEFAULT_CAP / 4 + 1);
+    let mut far = "far ".repeat(INDEXING_CAP / 4 + 1);
     far.push_str(&envelope(&owner, &[1]));
     let path = dir.path().join("long.jsonl");
     std::fs::write(&path, called(RECALL, 1, &far)).unwrap();

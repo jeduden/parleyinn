@@ -84,6 +84,7 @@ pub struct WeighingHost {
     pub weighs: &'static str,
     pub in_answer: bool,
     stated: Option<&'static str>,
+    again: Option<&'static str>,
     runs: Mutex<Vec<(String, String)>>,
 }
 
@@ -95,6 +96,7 @@ impl WeighingHost {
             weighs,
             in_answer: false,
             stated: None,
+            again: None,
             runs: Mutex::default(),
         }
     }
@@ -105,6 +107,16 @@ impl WeighingHost {
     pub fn stating(self, line: &'static str) -> Self {
         Self {
             stated: Some(line),
+            ..self
+        }
+    }
+
+    /// The stand-in, its generalist answering `line` in place of its
+    /// weighing on every run after its first.
+    #[must_use]
+    pub fn asked_again(self, line: &'static str) -> Self {
+        Self {
+            again: Some(line),
             ..self
         }
     }
@@ -142,8 +154,11 @@ impl Host for WeighingHost {
             .push((agent_of(command), prompt_of(command)));
         let (texts, result) = if agent_of(command) == GENERALIST {
             let scope = format!("{GENERALIST} weighed its whole scope.");
-            let weighed: Vec<String> = self
-                .weighs
+            let weighs = match self.again {
+                Some(line) if self.prompts(GENERALIST).len() > 1 => line,
+                _ => self.weighs,
+            };
+            let weighed: Vec<String> = weighs
                 .lines()
                 .map(|line| format!("{line} — {SPECIALIST}"))
                 .collect();

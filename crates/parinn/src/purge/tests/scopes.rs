@@ -85,7 +85,7 @@ fn a_time_window_purges_what_is_dated_before_it_and_says_what_it_could_not_date(
     assert_eq!(
         counted(&p, "purge_refused"),
         [
-            "kept: events or prompt commitments with no recorded time, which cannot be dated against before"
+            "1 events or prompt commitments kept: with no recorded time, no time window or retention policy dates them"
         ]
     );
     let (code, out, err) = p.invoke(&["purge", "--before", "2027-01-01", "--json"], &DEV);

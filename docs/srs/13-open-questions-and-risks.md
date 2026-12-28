@@ -535,8 +535,7 @@ summary: >-
   without `uuid`, or whose `uuid` redaction changes (SEC-08), waits for
   `parinn ingest`, recorded unchecked (REC-07).
   Open: another directory's copy, neither refused nor counted; a source
-  repeating the line, or a later transcript generation that skipped it, keeps
-  its hash over its bytes.
+  repeating the line, or a later generation past it, hashes its bytes.
   Options: SEC-08's keyed hash, node-wide refusal, zeroing such sources.
   - Resolution path: M3 (SEC-31). By `uuid` for M1 (stakeholder, 15 November
     2026).
@@ -547,6 +546,11 @@ summary: >-
   - Resolution path: Closed: ADR-2612031005 (REC-02, REC-27 to REC-29).
 - **OQ-60**: How do REC-02 and REC-29 take continued subagents?
   - Resolution path: Closed: ADR-2612050835.
+- **OQ-61**: Which of a revoked key's events count, so all nodes agree?
+  Under PRV-10 it depends on what each node held when the revocation arrived.
+  Direction ruled (stakeholder, 26 December 2026): the revocation names it.
+  - Resolution path: Security review of the wording, before M7:
+    [ADR-2612261501](../adr/ADR-2612261501-where-a-revocation-cuts-a-key.md).
 
 ## 13.2 Risks
 

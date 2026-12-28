@@ -124,7 +124,7 @@ fn audit(ctx: &Context, applied: &Applied) {
     for (_, refusals) in &applied.refused {
         audit_refusals(ctx, refusals);
     }
-    audit_undated(ctx, "retention", "retention_policy", applied.undated);
+    audit_undated(ctx, "retention", applied.undated);
 }
 
 /// Audits what the purge under `policies`, their settings keys, erased,

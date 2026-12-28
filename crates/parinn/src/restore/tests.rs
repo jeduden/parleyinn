@@ -3,6 +3,7 @@ use serde_json::Value;
 use administration::home::Home;
 
 use std::error::Error;
+use std::num::NonZeroUsize;
 
 use super::*;
 use crate::tests::unread_acts::{counted, with_an_unread_act_of_a_replaced_seat};
@@ -215,7 +216,10 @@ fn pins_omitted_over_the_budget_are_noted_once_with_their_count() {
     let answer = report(Ok(built), &|note| seen.borrow_mut().push(note));
 
     assert_eq!(answer, "a");
-    assert_eq!(seen.into_inner(), [Note::Omitted(3)]);
+    assert_eq!(
+        seen.into_inner(),
+        [Note::Omitted(NonZeroUsize::new(3).unwrap())]
+    );
 }
 
 #[test]
@@ -480,12 +484,12 @@ fn each_hook_and_source_has_its_restore_point_or_none() {
 #[test]
 fn omitted_pins_are_counted_as_dropped() {
     assert_eq!(
-        Note::Omitted(2).occurrence("hook SessionStart"),
+        Note::Omitted(NonZeroUsize::new(2).unwrap()).occurrence("hook SessionStart"),
         Occurrence::Counted {
             kind: Kind::Dropped,
             counter: Counter::RestorePinOmitted,
             operation: "hook SessionStart",
-            count: 2,
+            count: NonZeroUsize::new(2).unwrap(),
             detail: "pins omitted over the pin budget",
         }
     );

@@ -35,7 +35,7 @@ fn a_long_line_is_redacted_into_a_spool_that_leaves_no_file() {
 
     let whole = redactor().redact_line(&line);
     assert_eq!(head.rules, whole.rules);
-    assert!(head.text.len() > DEFAULT_CAP && whole.text.starts_with(&head.text));
+    assert!(head.text.len() > INDEXING_CAP && whole.text.starts_with(&head.text));
     let mut spooled = String::new();
     text.file().seek(SeekFrom::Start(0)).unwrap();
     text.file().read_to_string(&mut spooled).unwrap();
@@ -102,7 +102,7 @@ fn a_head_that_would_cut_a_character_ends_before_it() {
 
         let (_, head) = LongText::redact(&path, dir.path(), &long(&line), &redactor()).unwrap();
 
-        assert!(line.starts_with(&head.text) && head.text.len() > DEFAULT_CAP);
+        assert!(line.starts_with(&head.text) && head.text.len() > INDEXING_CAP);
     }
 }
 

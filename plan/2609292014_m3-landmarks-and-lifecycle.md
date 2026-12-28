@@ -20,7 +20,7 @@ phases:
     status: "🔳"
   - n: 4
     title: "Spans"
-    status: "🔲"
+    status: "🔳"
   - n: 5
     title: "Sanitized landmarks"
     status: "🔲"
@@ -170,39 +170,65 @@ purge finished by the next command. SEC-31 in part; its backup clauses
 are phase 11's.
 
 Done so far: a purge takes each recall result that names a purged event,
-in any writer, and each payload file no event references. It erases the
-prompt commitments whose `prompt_id` its lines carry and those recorded in
-its scope or window, also when no event is left. A copy recorded while it
-plans makes it plan again, and ingest refuses one that comes later. Both
-take as a recall result only what ParleyInn's own MCP server returned: any
-other line naming a purged event in an envelope stays, and both name it, to
-be purged by its range.
-`a_purge_of_one_event_leaves_no_canary_token_in_any_file_of_the_home`
-passes. The next purge finishes a pending one before its own work, and one
-whose last step failed is audited with its ranges.
+in any writer, the payload files no event references, and the prompt
+commitments its lines carry or its scope or window holds. Ingest refuses
+such a copy; any other line naming a purged event stays, named by both.
+The next purge finishes a pending one first. Still open:
 
-Still open:
-
-- Naming the residue of a pending purge, `parinn doctor` failing while
-  one is pending, the audit entries a killed purge loses, and the
-  end-to-end test that kills one.
-- The copies recorded whole under one harness `uuid`: the lines a live
-  harness fork repeats, a held fork's once released, and a rewritten
-  transcript's. A purge of one leaves the others.
-- The harness's own lines that copy a prompt's text under another type,
-  which no address reaches.
-- OQ-57's source hash, and that of a rewritten transcript's later
-  generation, which covers the lines it skipped.
-- A prompt match that fails to be recorded after its line landed (PRV-08):
-  an ingest reports it, and its `user` event stays untrusted, but no later
-  ingest records the match. It was so before this phase.
-
-The signed purge receipt is SEC-33, which §12 names in no milestone.
+- The residue named, `parinn doctor` failing while a purge is pending, the
+  audit entries a killed purge loses, and the test that kills one.
+- Copies recorded whole under one harness `uuid` (a live fork's, a released
+  hold's, a rewritten transcript's), and the harness's own lines that copy
+  a prompt's text.
+- A prompt match whose recording fails once its line landed (PRV-08) is
+  reported and never recorded later, as before this phase.
+- OQ-57's source hash. SEC-33's signed receipt is in no milestone of §12.
 
 ## Phase 4: Spans
 
 Split each run into spans and record the run's end. `parinn landmark
 list`. LMK-01.
+
+Landed: spans, run ends and the list. `@LMK-01` stays `@pending`: its
+join step needs M2's `parinn run join`. The gate refuses steps no running
+row uses, so none is bound yet; `e2e_landmark` and unit tests in the
+`ingest` and `parinn` crates check what the other steps say until then.
+The envelope and limits of `landmark_list` come with phase 5.
+
+LMK-01 says how spans and run ends are decided. Beyond it:
+
+- A run end is recorded once two passes over the transcripts in a row
+  find the very same one, so a subagent's last lines are in even when
+  read after its report. The first pass that fails to read a transcript
+  does not count.
+- A line's event past its source's first transcript generation says which
+  it is of (§8.2), so a run's lines keep their order (REC-07).
+
+Left for later phases:
+
+- The list derives its spans on every call and asks the store about each
+  event while anything is quarantined, so phase 5's `landmark_list` needs
+  them kept. No requirement sets it a budget yet.
+- Each line's marks are parsed on every read; the ingest benchmark does
+  not measure it yet (NFR-04).
+- The first look for run ends of a resumed harness session reads its
+  runs' logs whole, and each look reads the list of every ingested run.
+  The looks an MCP server makes as it stops share one deadline; past it,
+  a run end still due is counted and not recorded.
+- A writer whose lines name no harness session holds no span.
+- A subagent that ends while its parent is in the middle of a turn gets no
+  background-end line: the harness tells the parent in an attachment line,
+  from which REC-28 records no completion event. Its run ends only with
+  its harness session, as does one that held a call run in the background
+  and stopped in the middle of a turn.
+- A run end recorded before the final background-end line is written
+  names an earlier one, and keeps naming it unless the run gains an event.
+- A transcript that goes on failing to read holds no run end back; lines
+  read later are closed only by a later end.
+- A purged line says nothing of other lines either: a span that starts by
+  one is missing, or starts at an earlier background-end line.
+- When the last span of a run closes whose end no MCP server recorded is
+  open (OQ-50).
 
 ## Phase 5: Sanitized landmarks
 
