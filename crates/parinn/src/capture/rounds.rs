@@ -125,8 +125,10 @@ impl Running {
     /// Binds the identity of the repositories the session bindings just
     /// taken showed, a hook event that fired after this server started
     /// included (LANE-02). An MCP server starts its node before its live
-    /// ingest, so where none reads, none is bound until one starts again,
-    /// which is audited and counted (I6).
+    /// ingest; where it no longer reads, none is bound, which is audited and
+    /// counted (I6). The next MCP server to start binds them: its
+    /// [`bind_observed`](repository_identity::bind_observed) looks at each
+    /// session binding already taken that no look has marked.
     fn bind_repositories(&self, store: &mut Store, taken: &[Held]) {
         if taken.is_empty() {
             return;
@@ -138,7 +140,7 @@ impl Running {
                     kind: Kind::Failed,
                     counter: Counter::RepositoryBindFailed,
                     operation: "repository bind",
-                    detail: "the node could not be read: tried again as an MCP server starts",
+                    detail: "the node could not be read: the next MCP server to start looks at the clone again",
                 });
                 // After the audit entry, which must not wait on the log.
                 tracing::warn!(%error, "bind the repositories of new session bindings");
