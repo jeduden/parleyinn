@@ -215,6 +215,12 @@ fn takes_asks(node: ThisNode, seat: &StoredSeat) -> bool {
 /// device seat in the room it names, so it is no principal act of this
 /// node's principal. An ask to join the personal room is none either.
 ///
+/// So is one in the personal room that names another. OWN-02 puts an act
+/// there when its principal has no member seat in the room it names, and
+/// until PRV-10 ships a run can join no such room (LANE-23): `parinn run
+/// join` refuses it, and an MCP server that finds such an ask refuses and
+/// counts it (I6).
+///
 /// # Errors
 ///
 /// Fails when the store does.
