@@ -286,7 +286,7 @@ fn status_shows_the_home_the_store_the_audit_log_and_the_counters() {
         (
             EXIT_OK,
             format!(
-                "home: {home} (none yet)\ndeployment mode: automation\nkeys: files only this OS user can read; an unsandboxed agent of the same OS user could read them\n{id}"
+                "home: {home} (none yet)\ndeployment mode: automation\ncapture: on\nkeys: files only this OS user can read; an unsandboxed agent of the same OS user could read them\n{id}"
             ),
             String::new()
         )
@@ -299,7 +299,7 @@ fn status_shows_the_home_the_store_the_audit_log_and_the_counters() {
         p.invoke(&["status"], &DEV).1,
         format!(
             "home: {home}\nstore: {home}/store.db (none yet)\naudit log: {home}/audit (0 entries)\n\
-             counters: none\ndeployment mode: automation\nkeys: files only this OS user can read; an unsandboxed agent of the same OS user could read them\n{id}"
+             counters: none\ndeployment mode: automation\ncapture: on\nkeys: files only this OS user can read; an unsandboxed agent of the same OS user could read them\n{id}"
         )
     );
     p.invoke(&["ingest", "--path", &p.transcript(CLEAN_LINE)], &DEV);
@@ -315,7 +315,7 @@ fn status_shows_the_home_the_store_the_audit_log_and_the_counters() {
         out,
         format!(
             "home: {home}\nstore: {home}/store.db ({bytes} bytes, schema version 1)\naudit log: {home}/audit (1 entries)\n\
-             counters: hook_rejected 1 (1 since acknowledged)\ndeployment mode: automation\nkeys: files only this OS user can read; an unsandboxed agent of the same OS user could read them\nrecovery key: kept, as the device key's key event commits to it\n{id}"
+             counters: hook_rejected 1 (1 since acknowledged)\ndeployment mode: automation\ncapture: on\nkeys: files only this OS user can read; an unsandboxed agent of the same OS user could read them\nrecovery key: kept, as the device key's key event commits to it\n{id}"
         )
     );
     let (code, out, _) = p.invoke(&["status", "--json"], &DEV);
@@ -329,6 +329,7 @@ fn status_shows_the_home_the_store_the_audit_log_and_the_counters() {
             "audit": {"path": format!("{home}/audit"), "entries": 1},
             "counters": {"hook_rejected": {"total": 1, "since_ack": 1}},
             "deployment_mode": "automation",
+            "capture": "on",
             "awaiting_acceptance": [],
             "settings": default_settings(),
             "managed_policy": {"refused": null},
@@ -359,6 +360,7 @@ fn status_of_a_home_not_made_yet_shows_no_store() {
             "audit": null,
             "counters": {},
             "deployment_mode": "automation",
+            "capture": "on",
             "awaiting_acceptance": [],
             "settings": default_settings(),
             "managed_policy": {"refused": null},
@@ -706,6 +708,11 @@ pub(crate) fn log_with(
     ));
     let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::new());
     let dispatch = tracing::Dispatch::from(log.clone());
+    // While tracing knows of one dispatcher alone, it switches a log line
+    // off for the whole process when a thread without that dispatcher, as
+    // of a test beside this one, reaches the line first. A second one, held
+    // while this logs, keeps every line on.
+    let _second = tracing::Dispatch::from(log.clone());
     tracing::dispatcher::with_default(&dispatch, logging);
     log
 }

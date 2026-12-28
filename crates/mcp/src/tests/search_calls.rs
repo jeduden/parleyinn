@@ -274,6 +274,36 @@ fn the_server_tells_its_own_state_in_closed_words_whether_or_not_a_run_is_found(
     assert!(bound.take_found().is_empty());
 }
 
+/// Runs whose server holds its session binding while capture is off.
+struct Paused;
+
+impl tool_call::Runs for Paused {
+    fn serving(&self) -> bool {
+        false
+    }
+
+    fn holds_session_binding(&self) -> bool {
+        true
+    }
+
+    fn find(&self, _id: &str, _wait: Duration) -> (Vec<String>, Duration) {
+        (Vec::new(), Duration::ZERO)
+    }
+}
+
+/// ADM-02: a server keeps its session binding while capture is off, though
+/// it serves each call under no run.
+#[test]
+fn a_server_that_serves_no_run_still_says_that_it_holds_its_session_binding() {
+    let f = fixture();
+    let address = format!("{}:1", f.ingested.writer);
+    let mut server = f.server().with_runs(Box::new(Paused));
+
+    assert_eq!(mcp_server_get(&mut server)["session_binding"], "held");
+    envelope_of(&tool_call(&mut server, Some("toolu_main"), &address));
+    assert_eq!(server.take_found()[0].run, Ok(None));
+}
+
 #[test]
 fn the_server_counts_the_searches_that_timed_out_and_the_index_it_cannot_read() {
     let dir = TempDir::new().unwrap();

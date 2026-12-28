@@ -1,9 +1,7 @@
 Feature: Provenance and trust (PRV)
 
-  The scenarios for SRS §5.2, one per requirement, tagged with its id,
-  priority and traced invariants. A scenario still tagged @pending is
-  declared but not yet written: its steps are bound when the plan that
-  implements the requirement lands.
+  The scenarios for SRS §5.2, one per requirement, tagged with its id, priority
+  and traced invariants. One tagged @pending waits for the plan implementing it.
 
   @PRV-01 @P0 @I2 @pending
   Scenario: every event carries its writer and exactly one provenance class from the closed set
@@ -334,6 +332,8 @@ Feature: Provenance and trust (PRV)
       | the subagent runs in the background                                                  | the call is served under the subagent's run                                                                | the subagent's run                     |
       | both runs call at the same moment                                                    | each call is served under its own run                                                                      | each call's own run                    |
       | the MCP server restarts after the line was written and before the call               | ingest resumes from its ingest marker and the call is served under the run that line belongs to            | that run                               |
+      | the MCP server restarts and holds no session binding yet                             | the call is served under no run: answered in scope "room", refused in "run", counted as "recall_refused"   | that it was served under no run        |
+      | capture is off                                                                       | the call is served under no run: answered in scope "room", refused in "run", counted as "recall_refused"   | that it was served under no run        |
 
     Examples:
       | case                                                                                 | outcome                                                                                                    | logged                                 |

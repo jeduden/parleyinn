@@ -221,22 +221,19 @@ impl Server {
         self.notes.take()
     }
 
-    /// The name of the run of the call whose params are `params`: none
-    /// while no session binding is held, before which a call is served
-    /// under no run.
+    /// The name of the run of the call whose params are `params`, noted
+    /// for the caller to log: none while no run is served, as before a
+    /// session binding is held, when a call is served under none.
     ///
     /// # Errors
     ///
     /// The refusal of a call whose run cannot be found.
     fn run_of(&self, params: &Value) -> Result<Option<String>, &'static str> {
-        let Some(runs) = self.runs.as_deref().filter(|r| r.serving()) else {
-            return Ok(None);
-        };
-        let found = tool_call::find(runs, params);
+        let found = tool_call::find(self.runs.as_deref(), params);
         let run = found.run.clone();
         self.found.borrow_mut().push(found);
 
-        run.map(Some).map_err(|cause| cause.refusal())
+        run.map_err(tool_call::Cause::refusal)
     }
 
     /// The reply to one message, as one line of JSON; none for a
@@ -325,7 +322,10 @@ impl Server {
     /// (REC-13), whether the search index reads, how many searches the
     /// deadline timed out since it started, and its version.
     fn mcp_server_get(&self) -> String {
-        let held = self.runs.as_deref().is_some_and(|r| r.serving());
+        let held = self
+            .runs
+            .as_deref()
+            .is_some_and(|r| r.holds_session_binding());
         let readable = self.store.search_index_unindexed_writers().is_ok();
 
         json!({

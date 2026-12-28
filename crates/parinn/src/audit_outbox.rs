@@ -40,6 +40,7 @@ pub(crate) fn what_it_did(act: &Act) -> &'static str {
         Act::PinEdit { .. } => "pin edited",
         Act::PinUnpin { .. } | Act::VerdictUnpin { .. } => "pin unpinned",
         Act::CaptureOff => "capture turned off",
+        Act::CaptureOn => "capture turned on",
     }
 }
 

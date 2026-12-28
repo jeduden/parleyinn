@@ -364,7 +364,7 @@ fn json_string_escapes_quotes_backslashes_and_control_characters() {
 }
 
 /// Refuses every write, standing in for a closed stdout.
-struct Closed;
+pub(crate) struct Closed;
 
 impl io::Write for Closed {
     fn write(&mut self, _: &[u8]) -> io::Result<usize> {
@@ -994,4 +994,6 @@ mod void_create_room_acts;
 
 pub(crate) use part2::{audited, junk_store, owner_only_dirs};
 pub(crate) use part3::{log_with, logged_lines, recorded};
-pub(crate) use part4::{audit_text, break_audit_chain, break_the_audit_log, mend_the_audit_log};
+pub(crate) use part4::{
+    audit_text, break_audit_chain, break_the_audit_log, mend_the_audit_log, store_sql,
+};
