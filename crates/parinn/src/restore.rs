@@ -119,18 +119,19 @@ impl std::error::Error for RestoreError {
 /// What a restore block's build gives: the hook answer carrying the
 /// block, how many pins it left out for the pin bounds, how many the
 /// pin budget omitted and how many qualify for only some candidate runs,
-/// both named in it, how many joins could not be read back or name no ask,
-/// whose rooms' pins it may lack, whether subagents could not be listed,
-/// how many quarantines did not read whole, and whether the block is over the restore block limit.
+/// and how many name no room id, all named in it, how many joins could not
+/// be read back or name no ask, whose rooms' pins it may lack, how many
+/// harness sessions' subagents could not be listed, how many quarantines did not read whole, and whether the block is over the restore block limit.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Built {
     pub answer: String,
     pub refused: usize,
     pub omitted: usize,
     pub ambiguous: usize,
+    pub unplaced: usize,
     pub joins_left_out: usize,
-    /// Whether a harness session's subagents could not be listed.
-    pub subagents_unlisted: bool,
+    /// How many harness sessions' subagents could not be listed.
+    pub subagents_unlisted: usize,
     /// How many quarantines, or releases of one, did not read whole.
     pub unreadable_quarantine_acts: usize,
     pub over_limit: bool,
@@ -150,6 +151,8 @@ enum Note {
     Omitted(NonZeroUsize),
     /// This many pins qualify for only some candidate runs (INJ-05).
     Ambiguous(NonZeroUsize),
+    /// This many pins name a room by what is no room id.
+    Unplaced(NonZeroUsize),
     /// The block is over the restore block limit (INJ-07).
     OverLimit,
 }
@@ -187,6 +190,10 @@ impl Note {
                 let detail =
                     "pins omitted as they qualify for only some of the runs the block may be for";
                 return counted(Kind::Dropped, Counter::RestoreRunAmbiguous, count, detail);
+            }
+            Self::Unplaced(count) => {
+                let detail = "pins omitted as their room id does not read";
+                return counted(Kind::Rejected, Counter::RestorePinRefused, count, detail);
             }
         };
 
@@ -252,6 +259,7 @@ pub(crate) fn build(
         refused: pins.refused,
         omitted: pins.omitted_count,
         ambiguous: pins.ambiguous_count,
+        unplaced: pins.unplaced_count,
         joins_left_out: found.joins_left_out,
         subagents_unlisted: found.subagents_unlisted,
         unreadable_quarantine_acts: unreadable,
@@ -387,15 +395,14 @@ pub(crate) fn of(
 /// without.
 const JOINS_LEFT_OUT: &str = "joins not read, on no ask or of a seat not certified here, so the restore block holds no pin of their rooms";
 
-/// What the audit log says when a harness session's subagents cannot be
-/// listed.
-const SUBAGENTS_UNLISTED: &str =
-    "a harness session's subagents not listed, so the restore block may name pins it could hold";
+/// What the audit log says after the number of harness sessions whose
+/// subagents cannot be listed.
+const SUBAGENTS_UNLISTED: &str = "harness sessions whose subagents were not listed, so the restore block may name pins it could hold";
 
 /// What the audit log says after the number of quarantines and releases
 /// that do not read.
 const QUARANTINES_UNREAD: &str =
-    "quarantines or releases not read whole, so the restore block may hold or lack a pin wrongly";
+    "quarantines or releases not read whole, so the restore block may lack a pin it could hold";
 
 /// The answer `built` gives, each failure, each pin left out, the pins
 /// it omits and a block over its limit noted.
@@ -411,11 +418,14 @@ fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
             if let Some(ambiguous) = NonZeroUsize::new(built.ambiguous) {
                 note(Note::Ambiguous(ambiguous));
             }
+            if let Some(unplaced) = NonZeroUsize::new(built.unplaced) {
+                note(Note::Unplaced(unplaced));
+            }
             if let Some(joins) = NonZeroUsize::new(built.joins_left_out) {
                 note(Note::LeftOut(joins, JOINS_LEFT_OUT));
             }
-            if built.subagents_unlisted {
-                note(Note::Failed(SUBAGENTS_UNLISTED));
+            if let Some(unlisted) = NonZeroUsize::new(built.subagents_unlisted) {
+                note(Note::LeftOut(unlisted, SUBAGENTS_UNLISTED));
             }
             if let Some(acts) = NonZeroUsize::new(built.unreadable_quarantine_acts) {
                 note(Note::LeftOut(acts, QUARANTINES_UNREAD));

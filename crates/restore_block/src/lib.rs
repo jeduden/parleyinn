@@ -21,6 +21,9 @@ const OMITTED_HEADING: &str = "Pins omitted over the pin budget, by id and room 
 /// Fixed text ahead of the count of the pins that qualify for only some
 /// candidate runs (INJ-05), which are named under it.
 const AMBIGUOUS_HEADING: &str = "Pins omitted as they qualify for only some of the runs this block may be for, by id and room id: ";
+/// Fixed text ahead of the count of the pins whose room id does not read,
+/// which are named under it (I3).
+const UNPLACED_HEADING: &str = "Pins omitted as their room id does not read, by id: ";
 /// Fixed text after the id of a room that has no pin in the block.
 const NO_PINS: &str = ": no pins restored";
 /// The recall hint (INJ-01), ahead of the closing delimiter.
@@ -226,23 +229,32 @@ impl Placed<'_> {
     /// The line that names it as omitted, by its id and its room id.
     fn omitted_line(&self) -> TrustedText {
         concat(&[
-            TrustedText::fixed("- "),
-            TrustedText::field(Field::Pin(Address::new(self.pin.writer, self.pin.seq))),
+            id_line(self.pin),
             TrustedText::fixed(" in room "),
             TrustedText::field(Field::Room(self.room)),
         ])
     }
 }
 
+/// The line that names `pin` by its id.
+fn id_line(pin: &Pin) -> TrustedText {
+    concat(&[
+        TrustedText::fixed("- "),
+        TrustedText::field(Field::Pin(Address::new(pin.writer, pin.seq))),
+    ])
+}
+
 /// The qualifying pins of `pins` whose room is one of `rooms`, in
 /// PIN-08's order: by what the room is to the run, then intents, then
-/// lower pin priority numbers, then creating addresses. Then how many name
-/// a room that is no room id, so none can say whether it is one of `rooms`.
-fn in_order<'a>(pins: &'a [Pin], rooms: &RunRooms) -> (Vec<Placed<'a>>, usize) {
-    let (mut placed, mut in_no_room) = (Vec::new(), 0);
+/// lower pin priority numbers, then creating addresses. Then a line for
+/// each that names a room that is no room id, by creating address: none can
+/// say whether it is one of `rooms`, and what it names is never repeated
+/// (I2).
+fn in_order<'a>(pins: &'a [Pin], rooms: &RunRooms) -> (Vec<Placed<'a>>, Vec<TrustedText>) {
+    let (mut placed, mut unplaced) = (Vec::new(), Vec::new());
     for pin in pins.iter().filter(|p| pin::restores(&p.pin_type)) {
         let Ok(room) = RoomId::parse(&pin.room) else {
-            in_no_room += 1;
+            unplaced.push(pin);
             continue;
         };
         let order = rooms.order(room);
@@ -258,7 +270,9 @@ fn in_order<'a>(pins: &'a [Pin], rooms: &RunRooms) -> (Vec<Placed<'a>>, usize) {
         )
     });
 
-    (placed, in_no_room)
+    unplaced.sort_by_key(|p| (p.writer, p.seq));
+
+    (placed, unplaced.into_iter().map(id_line).collect())
 }
 
 /// The restore block's lines for pins, and which restoring pins have
@@ -279,9 +293,10 @@ pub struct PinLines {
     /// How many pins it omits as they qualify for only some candidate
     /// runs (INJ-05).
     pub ambiguous_count: usize,
+    /// How many pins it omits as their room id does not read (I3).
+    pub unplaced_count: usize,
     /// The pins that restore but whose text fails the pin bounds as
-    /// they are read, or whose room is no room id; each is counted by the
-    /// caller (I3, I6).
+    /// they are read; each is counted by the caller (I3, I6).
     pub refused: usize,
 }
 
@@ -325,7 +340,8 @@ fn lines_within(pins: &[Pin], rooms: &RunRooms, max_model_tokens: u64) -> PinLin
     let mut left = max_model_tokens;
     let (mut held, mut over_budget) = (Vec::new(), Vec::new());
     let mut ambiguous = Vec::new();
-    let (placed, mut refused) = in_order(pins, rooms);
+    let mut refused = 0;
+    let (placed, unplaced) = in_order(pins, rooms);
     for placed in placed {
         let Some(line) = TrustedText::pin(placed.pin) else {
             refused += 1;
@@ -348,11 +364,13 @@ fn lines_within(pins: &[Pin], rooms: &RunRooms, max_model_tokens: u64) -> PinLin
         held: held.len(),
         omitted_count: over_budget.len(),
         ambiguous_count: ambiguous.len(),
+        unplaced_count: unplaced.len(),
         refused,
         lines: under_rooms(held, rooms),
         omitted: [
             counted(TrustedText::fixed(OMITTED_HEADING), over_budget),
             counted(TrustedText::fixed(AMBIGUOUS_HEADING), ambiguous),
+            counted(TrustedText::fixed(UNPLACED_HEADING), unplaced),
         ]
         .concat(),
     }

@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use ::record::chain;
 use ::record::commitment::commit;
 use ::record::event::{EventKind, Provenance};
-use ::record::id::WriterId;
+use ::record::id::{Address, WriterId};
 use ::record::range::Range;
 use administration::act::{OpenRisks, open_residual_risks};
 use cucumber::{given, then};
@@ -356,12 +356,8 @@ fn removes_a_pin_only_as_a_widening_act(w: &mut World) -> Result<(), String> {
 fn leaves_after_a_cut_only_through_a_widening_one(w: &mut World) -> Result<(), String> {
     // The step before proves it of the personal room's pins.
     no_landmark(w)?;
-    let room = succeeds(w, &["room", "create", "release"])?;
-    let room = room.trim();
-    let add = ["quarantine", "add", "--room", room];
-    let added = succeeds(w, &["pin", "add", "--room", room, PIN])?;
-    let first = added.trim().strip_prefix("pinned at ");
-    let first = first.ok_or_else(|| format!("no address in {added:?}"))?;
+    let (room, first) = pinned_in_a_room(w, "release")?;
+    let (add, first) = (["quarantine", "add", "--room", &room], first.as_str());
     succeeds(w, &["quarantine", "add", "--range", first])?;
     restores_by(w, first, None)?;
 
@@ -374,6 +370,73 @@ fn leaves_after_a_cut_only_through_a_widening_one(w: &mut World) -> Result<(), S
     succeeds(w, &add)?;
     last_quarantine_is(w, "widening")?;
     restores_by(w, first, None)
+}
+
+/// Creates the room `name` with the pin [`PIN`], and gives its id and that
+/// pin's address.
+fn pinned_in_a_room(w: &mut World, name: &str) -> Result<(String, String), String> {
+    let room = succeeds(w, &["room", "create", name])?.trim().to_owned();
+    let added = succeeds(w, &["pin", "add", "--room", &room, PIN])?;
+    let first = added.trim().strip_prefix("pinned at ");
+    let first = first.ok_or_else(|| format!("no address in {added:?}"))?;
+
+    Ok((room, first.to_owned()))
+}
+
+/// The address of the `n`th version of the pin at `first`, whose edits
+/// alone follow it in its room's device seat's writer.
+fn version_of(first: &str, n: u64) -> Result<String, String> {
+    let (pin, _) = Address::parse(first).map_err(|e| e.to_string())?;
+
+    Ok(format!("{}:{}", pin.writer, pin.seq.get() + n - 1))
+}
+
+#[then(
+    regex = r"^a cut quarantine names, for each other room holding a pin with a version it matches, the newest version of those pins it had seen$"
+)]
+fn a_cut_names_the_newest_versions_it_had_seen(w: &mut World) -> Result<(), String> {
+    let (_, first) = pinned_in_a_room(w, "named")?;
+    succeeds(w, &["pin", "edit", &first, EDITED])?;
+    let second = version_of(&first, 2)?;
+
+    // The pin restores by its second version, so one of the first is cut.
+    succeeds(w, &["quarantine", "add", "--range", &first])?;
+
+    last_quarantine_is(w, "cut")?;
+    let (_, act) = last_act(w, "quarantine_add")?;
+    if act["seen"] == json!([second]) {
+        return Ok(());
+    }
+
+    Err(format!("it names {} as seen, not {second}", act["seen"]))
+}
+
+#[then(
+    regex = r"^a cut quarantine whose named versions do not read counts as having seen every version$"
+)]
+fn a_cut_that_does_not_read_had_seen_every_version(w: &mut World) -> Result<(), String> {
+    let (room, first) = pinned_in_a_room(w, "damaged")?;
+    succeeds(w, &["quarantine", "add", "--range", &first])?;
+    // Nothing of the room restores now, so one of the room is a cut act.
+    succeeds(w, &["quarantine", "add", "--room", &room])?;
+    last_quarantine_is(w, "cut")?;
+    succeeds(w, &["pin", "edit", &first, EDITED])?;
+    succeeds(w, &["pin", "edit", &first, PIN])?;
+    let third = version_of(&first, 3)?;
+    let damage = "UPDATE events SET content = json_set(content, '$.seen', 'x') \
+                  WHERE json_valid(content) AND json_extract(content, '$.selector.room') = ?1";
+    let conn = rusqlite::Connection::open(home(w)?.store()).map_err(|e| e.to_string())?;
+    let damaged = conn.execute(damage, [&room]).map_err(|e| e.to_string())?;
+    if damaged != 1 {
+        return Err(format!("{damaged} quarantines were damaged, not one"));
+    }
+
+    // It spares the version the pin restores by, and no longer the second,
+    // which was recorded after it.
+    restores_by(w, &first, Some(3))?;
+    succeeds(w, &["quarantine", "add", "--range", &third])?;
+    last_quarantine_is(w, "widening")?;
+    restores_by(w, &first, None)
 }
 
 /// Fails unless the pin list has the pin at `address` restore by its

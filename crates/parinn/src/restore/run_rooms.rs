@@ -33,8 +33,8 @@ pub(super) struct Found {
     pub rooms: RunRooms,
     /// How many joins were left out that may be a candidate run's.
     pub joins_left_out: usize,
-    /// Whether a harness session's subagents could not be listed.
-    pub subagents_unlisted: bool,
+    /// How many harness sessions' subagents could not be listed.
+    pub subagents_unlisted: usize,
 }
 
 /// The rooms a block at `at` is about, for a hook of `harness_session`:
@@ -72,8 +72,10 @@ pub(super) fn run_rooms(
         .iter()
         .map(|j| j.room)
         .partition(|room| rooms.iter().all(|of_run| of_run.contains(room)));
-    // A run the record does not hold has joined no room. With no harness
-    // session no room is every candidate's, so no directory is listed.
+    // A run the record does not hold has joined no room: it can only take
+    // a room from the ones every candidate run has had a seat in. With none
+    // of those, as with no harness session, no directory is listed, so none
+    // fails to be, and the block lacks no pin for it (I3, I6).
     let subagents = match harness_session {
         Some(_) if at == At::Compaction && !seated.is_empty() => subagents_not_in_record(&runs),
         _ => Subagents::default(),
@@ -131,8 +133,8 @@ struct Subagents {
     /// Whether one has the transcript of a run the record does not hold, or
     /// may have.
     not_in_record: bool,
-    /// Whether one cannot be listed.
-    unlisted: bool,
+    /// How many cannot be listed.
+    unlisted: usize,
 }
 
 /// Whether a harness session of `runs` has the transcript of a subagent
@@ -148,10 +150,8 @@ fn subagents_not_in_record(runs: &[IngestedRun]) -> Subagents {
             Ok(found) => told.not_in_record |= found.iter().any(|run| !recorded.contains(run)),
             Err(error) => {
                 tracing::warn!(error = %error, "list a harness session's subagents");
-                told = Subagents {
-                    not_in_record: true,
-                    unlisted: true,
-                };
+                told.not_in_record = true;
+                told.unlisted += 1;
             }
         }
     }

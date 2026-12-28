@@ -10,6 +10,10 @@
 //!   a version that restores, whatever it names and whatever another
 //!   process recorded meanwhile (OWN-11).
 //!
+//! One whose selector does not read excludes each version where it is
+//! widening, as no one can tell what it was to exclude (I5), and none where
+//! it is a cut one, which removes no version that restores.
+//!
 //! A release takes back every quarantine of its selector. No quarantine
 //! changes the pin list, which is room state (SEC-12): a room keeps an
 //! intent whose versions are all quarantined, so it takes no second one
@@ -84,8 +88,9 @@ pub fn qualifying(
 
 /// How many quarantines, or releases of one, among `acts` and those of the
 /// device seats a node identity change replaced do not read whole: by
-/// their selector or by what they name as seen. [`qualifying()`] takes
-/// them as far as they read, so a caller that restores counts them (I6).
+/// their selector or by what they name as seen. [`qualifying()`] lets such
+/// a one exclude no less than it was to, but for a cut one without a
+/// selector, so a caller that restores counts them (I6).
 ///
 /// # Errors
 ///
@@ -251,7 +256,9 @@ fn replaced_seats_acts(
 
 /// A quarantine in force, as it bears on pin versions.
 struct InForce {
-    selector: Selector,
+    /// None for a widening one whose selector does not read: it excludes
+    /// each version, and no release names it.
+    selector: Option<Selector>,
     /// The versions a cut one excludes; none for a widening one, which
     /// excludes each its selector matches.
     only: Option<BTreeSet<Address>>,
@@ -261,7 +268,10 @@ impl InForce {
     /// Whether it excludes the version of `pin` whose act is at `version`.
     fn excludes(&self, writers: &PinWriters, pin: &Pin, version: Seq) -> bool {
         self.only.as_ref().map_or_else(
-            || writers.matches(&self.selector, pin, version),
+            || {
+                let selector = self.selector.as_ref();
+                selector.is_none_or(|s| writers.matches(s, pin, version))
+            },
             |only| only.contains(&Address::new(pin.writer, version)),
         )
     }
@@ -276,16 +286,24 @@ fn by_acts<'a>(
 ) -> Vec<Pin> {
     let mut in_force: Vec<InForce> = Vec::new();
     for act in acts {
-        let Some(selector) = act.content.get("selector").and_then(Selector::from_value) else {
-            continue;
-        };
-        match act.name.as_str() {
-            quarantine::ADD => {
-                let only = (act.class != Class::Widening)
-                    .then(|| excluded_by_a_cut(&pins, act, &selector, &in_force, writers));
-                in_force.push(InForce { selector, only });
+        let selector = act.content.get("selector").and_then(Selector::from_value);
+        match (act.name.as_str(), selector) {
+            (quarantine::ADD, selector) if act.class == Class::Widening => {
+                in_force.push(InForce {
+                    selector,
+                    only: None,
+                });
             }
-            quarantine::RELEASE => in_force.retain(|q| q.selector != selector),
+            (quarantine::ADD, Some(selector)) => {
+                let only = excluded_by_a_cut(&pins, act, &selector, &in_force, writers);
+                in_force.push(InForce {
+                    selector: Some(selector),
+                    only: Some(only),
+                });
+            }
+            (quarantine::RELEASE, Some(released)) => {
+                in_force.retain(|q| q.selector.as_ref() != Some(&released));
+            }
             _ => {}
         }
     }

@@ -132,8 +132,9 @@ fn each_pin_left_out_is_noted_and_the_answer_is_kept() {
         refused: 2,
         omitted: 0,
         ambiguous: 0,
+        unplaced: 0,
         joins_left_out: 0,
-        subagents_unlisted: false,
+        subagents_unlisted: 0,
         unreadable_quarantine_acts: 0,
         over_limit: false,
     };
@@ -151,8 +152,9 @@ fn a_block_with_nothing_refused_notes_nothing_and_a_failure_is_noted_once() {
         refused: 0,
         omitted: 0,
         ambiguous: 0,
+        unplaced: 0,
         joins_left_out: 0,
-        subagents_unlisted: false,
+        subagents_unlisted: 0,
         unreadable_quarantine_acts: 0,
         over_limit: false,
     };
@@ -226,8 +228,9 @@ fn pins_omitted_over_the_budget_are_noted_once_with_their_count() {
         refused: 0,
         omitted: 3,
         ambiguous: 0,
+        unplaced: 0,
         joins_left_out: 0,
-        subagents_unlisted: false,
+        subagents_unlisted: 0,
         unreadable_quarantine_acts: 0,
         over_limit: false,
     };
@@ -245,8 +248,9 @@ fn pins_only_some_candidate_runs_qualify_for_are_noted_once_with_their_count() {
         refused: 0,
         omitted: 0,
         ambiguous: 2,
+        unplaced: 0,
         joins_left_out: 0,
-        subagents_unlisted: false,
+        subagents_unlisted: 0,
         unreadable_quarantine_acts: 0,
         over_limit: false,
     };
@@ -276,8 +280,9 @@ fn joins_and_quarantines_left_out_are_each_noted_once_with_their_count() {
         refused: 0,
         omitted: 0,
         ambiguous: 0,
+        unplaced: 0,
         joins_left_out: 2,
-        subagents_unlisted: false,
+        subagents_unlisted: 0,
         unreadable_quarantine_acts: 3,
         over_limit: false,
     };
@@ -334,6 +339,21 @@ fn a_refused_pin_is_counted_as_rejected() {
             counter: Counter::RestorePinRefused,
             operation: "hook SessionStart",
             detail: "pin text no longer passes the pin bounds",
+        }
+    );
+}
+
+/// OPS-01: a pin whose room id does not read has a cause of its own.
+#[test]
+fn pins_whose_room_id_does_not_read_are_counted_as_rejected() {
+    assert_eq!(
+        Note::Unplaced(cases(2)).occurrence("hook SessionStart"),
+        Occurrence::Counted {
+            kind: Kind::Rejected,
+            counter: Counter::RestorePinRefused,
+            operation: "hook SessionStart",
+            count: cases(2),
+            detail: "pins omitted as their room id does not read",
         }
     );
 }
@@ -659,8 +679,9 @@ fn a_block_over_its_limit_is_noted_once_as_failed_and_the_answer_is_kept() {
         refused: 0,
         omitted: 0,
         ambiguous: 0,
+        unplaced: 0,
         joins_left_out: 0,
-        subagents_unlisted: false,
+        subagents_unlisted: 0,
         unreadable_quarantine_acts: 0,
         over_limit: true,
     };
@@ -846,7 +867,7 @@ fn a_join_on_no_ask_gives_a_run_no_room_and_is_counted() {
 }
 
 /// I5, I6: a quarantine that does not read whole is counted, as the block
-/// may hold a pin it was to exclude.
+/// may lack a pin it was not to exclude.
 #[test]
 fn a_quarantine_that_does_not_read_whole_is_counted_once_for_a_block() {
     let mut runs = runs::Runs::new();
@@ -896,6 +917,7 @@ fn subagents_that_cannot_be_listed_are_noted_as_a_failure() {
 
     let entries = Log::new(runs.home.audit()).entries().unwrap();
     let said: Vec<_> = entries.iter().map(|e| e.detail.as_str()).collect();
-    assert!(said.contains(&SUBAGENTS_UNLISTED), "{said:?}");
+    let unlisted = format!("1 {SUBAGENTS_UNLISTED}");
+    assert!(said.contains(&unlisted.as_str()), "{said:?}");
     assert!(counters(&runs).contains(&"restore_failed".to_owned()));
 }

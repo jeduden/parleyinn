@@ -264,13 +264,19 @@ fn an_unpinned_pin_does_not_come_back_with_its_quarantine_s_release() {
     assert!(qualify(&acts).is_empty());
 }
 
+/// `act` as one of `class`.
+fn of_class(class: Class, act: Recorded) -> Recorded {
+    Recorded { class, ..act }
+}
+
 #[test]
-fn a_quarantine_or_release_that_names_no_selector_changes_nothing() {
+fn a_cut_quarantine_or_a_release_that_names_no_selector_changes_nothing() {
     let unread = json!({"selector": {"by": "nothing"}});
+    let cut = |seq, content| of_class(Class::Cut, recorded(seq, quarantine::ADD, content));
     let acts = [
         add(1, "constraint"),
-        recorded(2, quarantine::ADD, unread.clone()),
-        recorded(3, quarantine::ADD, json!({})),
+        cut(2, unread.clone()),
+        cut(3, json!({})),
         quarantine(4, Class::Widening, &range(1, 1)),
         recorded(5, quarantine::RELEASE, unread),
         recorded(6, quarantine::RELEASE, json!({})),
@@ -278,6 +284,25 @@ fn a_quarantine_or_release_that_names_no_selector_changes_nothing() {
 
     assert_eq!(qualify(&acts[..3]), [(1, 1)]);
     assert!(qualify(&acts).is_empty());
+}
+
+/// I5: no one can tell what a widening quarantine whose selector does not
+/// read covers, so no version escapes it, and no release takes it back.
+#[test]
+fn a_widening_quarantine_whose_selector_does_not_read_excludes_every_version() {
+    for unread in [json!({"selector": {"by": "nothing"}}), json!({})] {
+        let add_unread = recorded(2, quarantine::ADD, unread.clone());
+        let acts = [
+            add(1, "constraint"),
+            of_class(Class::Widening, add_unread),
+            add(3, "intent"),
+            recorded(4, quarantine::RELEASE, unread),
+            release(5, &range(1, 1)),
+        ];
+
+        assert_eq!(qualify(&acts[..1]), [(1, 1)]);
+        assert!(qualify(&acts).is_empty());
+    }
 }
 
 #[test]

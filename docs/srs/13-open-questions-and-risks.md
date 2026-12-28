@@ -1,7 +1,7 @@
 ---
 title: "13. Open questions and risks"
 summary: >-
-  Open questions OQ-01..59 with their resolution path, and the risk
+  Open questions OQ-01..62 with their resolution path, and the risk
   register with mitigations.
 ---
 # 13. Open questions and risks
@@ -550,8 +550,8 @@ summary: >-
   Direction ruled (stakeholder, 26 December 2026): the revocation names it.
   - Resolution path: Security review of the wording, before M7:
     [ADR-2612261501](../adr/ADR-2612261501-where-a-revocation-cuts-a-key.md).
-- **OQ-62**: Does an ambiguous run's restore block (INJ-05) name seat ids
-  (LANE-30)?
+- **OQ-62**: Does an ambiguous compaction's restore block (INJ-05) name seat
+  ids (LANE-30)?
   - Resolution path: Before M7.
 
 ## 13.2 Risks
