@@ -545,19 +545,19 @@ text an endorsement, steer or hand-back sent, recall results naming its address
 index entries. Purge and ingest MUST take as such a recall result only what
 ParleyInn's own MCP server returned, by its event's provenance, in an envelope
 that itself names the purged event or such a copy of it. Any other line naming
-one in an envelope, a CLI verb's output (RCL-04) included, may quote or forge
-it, or hold a copy: both MUST keep it (I1), audit and count it, and name its
-address, which the principal may purge. Purge MUST also erase, with their keys,
-every prompt commitment whose `prompt_id` a purged event's line carries, matched
-or not, and every one recorded inside the purged scope or time window, counted
-in the purge receipt; a window or policy MUST audit and count each undated one.
-However stored content is removed, by purge, under a retention policy, by an
-applied erasure request or by a backup restore that reapplies a purge, no file
-ParleyInn or its storage engine writes, temporary storage included (§8.1), MAY
-afterwards contain outside a line so kept, in any encoding, the removed events'
-content, their commitment keys or a search index entry naming their addresses:
-free pages, unused cell space, the write-ahead log and rollback and statement
-journals included.
+one in an envelope, as a CLI verb's output (RCL-04) does, may quote, forge or
+copy it and is an event of its own: I1 keeps it until the principal purges it
+too (I5), so both MUST keep, audit and count it, and name its address. Purge
+MUST also erase, with their keys, every prompt commitment whose `prompt_id` a
+purged event's line carries, matched or not, and every one recorded inside the
+purged scope or time window, counted in the purge receipt; a window or policy
+MUST audit and count each undated one. However stored content is removed, by
+purge, under a retention policy, by an applied erasure request or by a backup
+restore that reapplies a purge, no file ParleyInn or its storage engine writes,
+temporary storage included (§8.1), MAY afterwards contain outside a line so
+kept, in any encoding, the removed events' content, their commitment keys or a
+search index entry naming their addresses: free pages, unused cell space, the
+write-ahead log and rollback and statement journals included.
 Purge MUST erase the range from every backup ParleyInn made, whose files MUST
 then meet this too, or list each such backup.
 No audit entry or log line MAY carry event content, only addresses, commitments,

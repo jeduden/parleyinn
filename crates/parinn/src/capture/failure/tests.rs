@@ -120,7 +120,7 @@ fn what_a_live_ingest_cut_short_recorded_is_audited() {
         ("AFTER", 50, purge, true, &["redactions", failed]),
         ("BEFORE", 120, refuse, true, &["redactions", failed, failed]),
     ];
-    for (moment, seq, does, follow_failure, counted) in cases {
+    for (moment, seq, does, other_failure, counted) in cases {
         let f = Fixture::new();
         Store::open(&f.home.store()).unwrap();
         rusqlite::Connection::open(f.home.store())
@@ -150,14 +150,8 @@ fn what_a_live_ingest_cut_short_recorded_is_audited() {
             &|| false,
         )
         .unwrap_err();
-        if let (
-            true,
-            IngestError::Partial {
-                follow_failures, ..
-            },
-        ) = (follow_failure, &mut read)
-        {
-            follow_failures.push(IngestError::Empty(f.main()));
+        if let (true, IngestError::Partial { other_failures, .. }) = (other_failure, &mut read) {
+            other_failures.push(IngestError::Empty(f.main()));
         }
 
         running.ends.due = false;

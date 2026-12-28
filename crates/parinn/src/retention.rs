@@ -20,7 +20,7 @@ use store::Store;
 
 use crate::Context;
 use crate::purge::erased;
-use crate::purge::{audit_refusals, audit_residue, audit_undated};
+use crate::purge::{Pending, audit_refusals, audit_residue, audit_undated};
 
 /// The retention policies `settings` holds, by key. A key that does not
 /// read as a room and a provenance class holds none.
@@ -67,8 +67,8 @@ pub(crate) fn apply(
     let policies = policies(settings);
     let mut applied = Applied::default();
     let outcome = retention::apply(store, node, &policies, (ctx.clock)(), entropy, &mut applied);
-    // Whatever the outcome: a range refused before a failure stays
-    // refused (ADM-07).
+    // Whatever the outcome: a range purged or refused before a failure
+    // stays so (ADM-07).
     audit(ctx, &applied);
     // A backup holds no prompt commitment, so only an event's is named.
     if applied.purged.as_ref().is_some_and(|done| done.erased > 0) {
@@ -138,7 +138,7 @@ fn audit_purged(ctx: &Context, done: &Done, policies: &[String]) {
         crate::logged("finish a retention purge", Err::<(), _>(cause));
     }
     if !done.finished.vacuumed {
-        audit_residue(ctx);
+        audit_residue(ctx, Pending::of(done.finish_failure.is_some()));
     }
 }
 

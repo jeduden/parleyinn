@@ -94,8 +94,7 @@ fn by_policies<'a>(
 }
 
 /// Audits what `done` erased under the retention policies `policies`:
-/// each range by the policy its tombstone names, then each count. Each is
-/// tried whatever became of the one before it.
+/// each range by the policy its tombstone names, then each count.
 ///
 /// # Errors
 ///
@@ -105,25 +104,27 @@ pub(crate) fn audit_by_policies(
     done: &Done,
     policies: &[&str],
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut noted = Ok(());
-    for plan in &done.plans {
-        let policy = plan.tombstone.policy.as_deref().map(|p| [p]);
+    let ranges: Vec<_> = done
+        .plans
+        .iter()
+        .map(|plan| {
+            let policy = plan.tombstone.policy.as_deref().map(|p| [p]);
+            (range_of(plan), policy, plan.copy.then_some(Chosen::Copy))
+        })
+        .collect();
+    let ranges = ranges.iter().map(|(range, policy, copy)| {
         let behind = policy.as_ref().map_or(policies, <[&str; 1]>::as_slice);
-        let copy = plan.copy.then_some(Chosen::Copy);
-        let range = range_of(plan);
-        let entry = by_policies(Erased::Range(&range), behind, copy);
-        noted = noted.and(ctx.audit(&entry).map(drop));
-    }
+        by_policies(Erased::Range(range), behind, *copy)
+    });
     let beside = Beside {
         prompt_commitments: done.prompt_commitments,
         unreferenced: done.unreferenced,
     };
-    for (count, what) in counted(beside) {
-        let entry = by_policies(Erased::Count { count, what }, policies, None);
-        noted = noted.and(ctx.audit(&entry).map(drop));
-    }
+    let counts = counted(beside)
+        .map(|(count, what)| by_policies(Erased::Count { count, what }, policies, None));
+    let entries: Vec<Occurrence<'_>> = ranges.chain(counts).collect();
 
-    noted
+    ctx.audit_all(&entries)
 }
 
 /// Audits what the purge `done` left: each event that may hold a copy,

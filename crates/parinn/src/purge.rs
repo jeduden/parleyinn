@@ -443,7 +443,7 @@ pub(crate) fn finish(ctx: &Context, store: &mut Store, stderr: &mut dyn Write) {
     crate::logged("finish a purge", done.as_ref());
     audit_unconfirmed(ctx, store);
     if left_over(&done) {
-        audit_residue(ctx);
+        audit_residue(ctx, Pending::of(done.is_err()));
     }
 }
 
@@ -499,13 +499,51 @@ fn unconfirmed_noted(ctx: &Context) -> bool {
     took
 }
 
-/// Audits and counts the residue a purge left.
-pub(crate) fn audit_residue(ctx: &Context) {
+/// Why a purge whose transaction committed is pending.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Pending {
+    /// A step that clears its residue failed.
+    StepFailed,
+    /// Another connection held a log of the store open.
+    LogHeld,
+    /// It stopped before it cleared its residue, or could not then.
+    CutShort,
+}
+
+impl Pending {
+    /// Why it is pending, a step having `failed` or none.
+    pub(crate) fn of(failed: bool) -> Self {
+        if failed {
+            Self::StepFailed
+        } else {
+            Self::LogHeld
+        }
+    }
+
+    /// What the audit log says of it: a typed reason, never the text of
+    /// an error, which may name a path (SEC-31).
+    fn detail(self) -> &'static str {
+        match self {
+            Self::StepFailed => {
+                "a purge is pending: its transaction committed, but removing a payload file, clearing the search index or vacuuming the store failed"
+            }
+            Self::LogHeld => {
+                "a purge is pending: its transaction committed, but another connection held a log of the store open, so it could not be vacuumed"
+            }
+            Self::CutShort => {
+                "a purge is pending: its transaction committed, but an earlier command left residue it did not clear"
+            }
+        }
+    }
+}
+
+/// Audits and counts the residue a purge left, and why (I6).
+pub(crate) fn audit_residue(ctx: &Context, why: Pending) {
     let occurrence = Occurrence::Degraded {
         kind: Kind::Failed,
         counter: Counter::PurgeUnfinished,
         operation: OP,
-        detail: "a purge is pending: its transaction committed, but residue it could not yet clear remains",
+        detail: why.detail(),
     };
     crate::logged("audit a purge's residue", ctx.audit(&occurrence));
 }
@@ -514,7 +552,7 @@ pub(crate) fn audit_residue(ctx: &Context) {
 /// says so, with the `cause` of the step that failed if one did: the
 /// purge is pending, and never that the range is erased (SEC-31).
 fn residue(ctx: &Context, cause: Option<&str>, stderr: &mut dyn Write) -> u8 {
-    audit_residue(ctx);
+    audit_residue(ctx, Pending::of(cause.is_some()));
     let _ = writeln!(
         stderr,
         "parinn purge: pending, not finished: residue remains (payload files, search postings, or free pages the store could not yet vacuum); the next parinn purge, parinn ingest or parinn rebuild finishes it"

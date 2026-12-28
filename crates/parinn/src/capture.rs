@@ -274,7 +274,7 @@ impl Running {
     /// (NFR-04).
     fn audit_all(&self, occurrences: &[Occurrence]) {
         let noted = Log::new(self.capture.home.audit()).append_all(occurrences, self.now());
-        crate::logged("audit the lines a live ingest refused or kept", noted);
+        crate::logged("audit what a live ingest found", noted);
     }
 
     /// Whether the audit log took `occurrence`.
@@ -479,9 +479,8 @@ impl Running {
     /// is read again next time, while one that disappeared as it was read
     /// is a failure (REC-08); a rewritten one that waits for `parinn
     /// ingest` is audited once until it is ingested again (REC-07). What
-    /// one stopped part way recorded is audited first, and what could not
-    /// follow from it: the next read goes on past it (I6), and that no later
-    /// one takes it up is still open (PRV-08, plan 2609292014, phase 3).
+    /// one stopped part way recorded is audited first, and what else
+    /// failed: the next read goes on past it (I6).
     /// Whether it may hold lines that this read missed and the next one
     /// takes.
     fn failed(&mut self, path: &Path, e: &IngestError) -> bool {
@@ -489,7 +488,7 @@ impl Running {
         if let IngestError::Partial {
             report,
             source,
-            follow_failures,
+            other_failures,
             ..
         } = e
         {
@@ -497,13 +496,10 @@ impl Running {
             self.ends.due = true;
             self.audit_ingested(report);
             stopped = source;
-            for failure in follow_failures {
-                crate::logged(
-                    "record what follows from transcript lines",
-                    Err::<(), _>(failure),
-                );
+            for failure in other_failures {
+                crate::logged("report what an ingest recorded", Err::<(), _>(failure));
                 self.audit(&ingest_failed(
-                    "what follows from the transcript lines recorded, such as a prompt match, could not be recorded, and no later ingest records it",
+                    "what an ingest of a transcript recorded could not be read back whole, so its entries may name fewer runs",
                 ));
             }
         }
@@ -540,8 +536,9 @@ impl Running {
     /// format drift, new generation, witnessed repeat, refused or unchecked
     /// repeat of a purged line, hold begun and line released (I6).
     fn audit_ingested(&self, ingested: &Ingested) {
+        let mut found = Vec::new();
         for rule in ingested.redactions.iter() {
-            self.audit(&keyed(
+            found.push(keyed(
                 Kind::Redacted,
                 Counter::Redacted,
                 "redacted by rule",
@@ -549,10 +546,10 @@ impl Running {
             ));
         }
         for _ in 0..ingested.scan_limited {
-            self.audit(&crate::scan_limited_occurrence("mcp"));
+            found.push(crate::scan_limited_occurrence("mcp"));
         }
         for _ in 0..ingested.unparsed {
-            self.audit(&Occurrence::Degraded {
+            found.push(Occurrence::Degraded {
                 kind: Kind::Failed,
                 counter: Counter::EventsUnparsed,
                 operation: "mcp",
@@ -560,7 +557,7 @@ impl Running {
             });
         }
         for drift in &ingested.drifts {
-            self.audit(&keyed(
+            found.push(keyed(
                 Kind::Rejected,
                 Counter::FormatDrift,
                 "format drift",
@@ -568,7 +565,7 @@ impl Running {
             ));
         }
         if ingested.new_generation {
-            self.audit(&keyed(
+            found.push(keyed(
                 Kind::Truncated,
                 Counter::NewTranscriptGeneration,
                 "new transcript generation of",
@@ -576,7 +573,7 @@ impl Running {
             ));
         }
         for _ in 0..ingested.witnessed_repeats {
-            self.audit(&keyed(
+            found.push(keyed(
                 Kind::Coalesced,
                 Counter::WitnessedRepeatRecorded,
                 "witnessed line repeating another transcript recorded as its own event in",
@@ -584,9 +581,9 @@ impl Running {
             ));
         }
         let addresses = addresses(&ingested.possible_copies);
-        self.audit_all(&crate::sourcing::purged_lines(ingested, "mcp", &addresses));
+        found.extend(crate::sourcing::purged_lines(ingested, "mcp", &addresses));
         if ingested.hold_started {
-            self.audit(&keyed(
+            found.push(keyed(
                 Kind::Truncated,
                 Counter::RepeatHeld,
                 "repeated lines held at an ingest marker in",
@@ -594,7 +591,7 @@ impl Running {
             ));
         }
         for _ in 0..ingested.released {
-            self.audit(&keyed(
+            found.push(keyed(
                 Kind::TimedOut,
                 Counter::RepeatReleased,
                 "repeated line released into its own run in",
@@ -604,8 +601,9 @@ impl Running {
         for unread in &ingested.unread_sources {
             let why = unread.why.as_str();
             tracing::warn!(error = why, "read a sibling transcript");
-            self.audit(&crate::sourcing::unread_occurrence("mcp", &unread.name));
+            found.push(crate::sourcing::unread_occurrence("mcp", &unread.name));
         }
+        self.audit_all(&found);
         self.audit_index_gaps(ingested);
     }
 

@@ -361,7 +361,10 @@ fn a_purge_whose_logs_were_held_open_is_audited_as_residue_too() {
 
     assert_eq!((code, err.as_str()), (EXIT_OK, ""), "it stops no ingest");
     assert_eq!(counted(&p, "retention_purged").len(), 1);
-    assert_eq!(counted(&p, "purge_unfinished").len(), 1);
+    let [pending] = &counted(&p, "purge_unfinished")[..] else {
+        panic!("one entry");
+    };
+    assert!(pending.contains("another connection held"), "{pending}");
     reader.execute_batch("COMMIT").unwrap();
 }
 
@@ -386,7 +389,10 @@ fn a_purge_whose_last_step_failed_audits_each_range_and_the_residue_and_lists_th
     assert_eq!(code, EXIT_OK, "it stops no ingest: {err}");
     assert!(err.contains("backups this purge did not erase"), "{err}");
     assert_eq!(counted(&p, "retention_purged").len(), 2);
-    assert_eq!(counted(&p, "purge_unfinished").len(), 1);
+    let [pending] = &counted(&p, "purge_unfinished")[..] else {
+        panic!("one entry");
+    };
+    assert!(pending.contains("removing a payload file"), "{pending}");
     assert!(counted(&p, "retention_failed").is_empty(), "it was applied");
 }
 

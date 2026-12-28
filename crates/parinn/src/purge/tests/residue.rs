@@ -46,7 +46,10 @@ pub(super) fn with_residue() -> (Process, PathBuf) {
 
 #[test]
 fn a_residue_the_purge_could_not_clear_is_audited_counted_and_said_with_its_cause() {
-    for (cause, lines) in [(None, 1), (Some("the disk is gone"), 2)] {
+    for (cause, lines, why) in [
+        (None, 1, "another connection held a log of the store open"),
+        (Some("the disk is gone"), 2, "vacuuming the store failed"),
+    ] {
         let p = Process::new();
         let mut err = Vec::new();
 
@@ -57,7 +60,10 @@ fn a_residue_the_purge_could_not_clear_is_audited_counted_and_said_with_its_caus
         assert!(err.contains("pending, not finished: residue remains"));
         assert_eq!(err.lines().count(), lines, "{err}");
         assert!(err.ends_with(&cause.map_or(String::new(), |c| format!("{c}\n"))));
-        assert_eq!(counted(&p, "purge_unfinished").len(), 1);
+        let audited = counted(&p, "purge_unfinished");
+        assert_eq!(audited.len(), 1);
+        assert!(audited[0].contains(why), "{audited:?}");
+        assert!(!audited[0].contains("the disk is gone"), "{audited:?}");
     }
 }
 

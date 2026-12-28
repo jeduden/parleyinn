@@ -140,8 +140,8 @@ pub enum Counter {
     /// A repeated line whose `uuid` names a purged event was refused,
     /// never recorded (REC-04, REC-17, SEC-31).
     RepeatOfPurgedRefused,
-    /// A line whose recall result names a purged event was refused, never
-    /// recorded (SEC-31).
+    /// A recall result ParleyInn's own MCP server returned names a purged
+    /// event: its line was refused, never recorded (SEC-31).
     RecallResultOfPurgedRefused,
     /// A line was recorded with no kept `uuid` and the byte length of a
     /// purged line kept without one: it may repeat that line, and was

@@ -174,8 +174,7 @@ unreferenced payload files and prompt commitments. Ingest refuses such a
 recall result. Any other line naming the event stays, and is named.
 Open: a killed purge's test, its residue named and `parinn doctor` failing
 on it. Copies whole under one harness `uuid`, and harness lines copying a
-prompt, stay. So does OQ-57's source hash. A prompt match whose recording
-failed is never recorded later (PRV-08). SEC-33 has no milestone in §12.
+prompt, stay. So does OQ-57's source hash. SEC-33 has no milestone in §12.
 
 ## Phase 4: Spans
 
