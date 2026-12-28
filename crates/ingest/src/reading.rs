@@ -154,8 +154,9 @@ struct Recording {
 }
 
 /// Plans and appends every window of `survey`, each line with what
-/// follows from it, then records what goes with the whole source. It fails when nothing was recorded;
-/// what failed after that, it returns with what was.
+/// follows from it, then records what goes with the whole source. It
+/// fails when nothing was recorded; what failed after that, it returns
+/// with what was.
 fn record(
     store: &mut Store,
     survey: &Survey,

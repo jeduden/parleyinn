@@ -21,7 +21,8 @@ pub struct Along<'a> {
     pub follows: Option<&'a Follows>,
 }
 
-/// What follows from the lines one transaction appends.
+/// What follows from the lines one transaction appends: at least one
+/// event.
 #[derive(Debug, Clone)]
 pub struct Follows {
     /// The writer of the device seat, whose log takes the events.
@@ -62,9 +63,7 @@ impl Follows {
                 event
             })
             .collect();
-        if !events.is_empty() {
-            to.append_chunk(tx, self.writer, &events, false)?;
-        }
+        to.append_chunk(tx, self.writer, &events, false)?;
         for (session, prompt_id) in &self.used {
             tx.execute(
                 "UPDATE prompt_commitments SET used = 1
