@@ -9,8 +9,9 @@ use crate::{Case, Check, Injection, cargo_lib_test};
 /// else's comment kept as a ruling, a ruling kept where an agent may read
 /// it, one that settles what the review says of itself or leaves its
 /// finding blocking, one the review, or a review that reuses a review
-/// outcome, never hears of, and a comment that starts as one, settled
-/// nothing and is not counted.
+/// outcome, never hears of, a second one in a comment left unread, and a
+/// line of a comment that starts as one, settled nothing and is not
+/// counted.
 pub(super) fn review_ruling_cases() -> Vec<Case> {
     [comment_cases(), settling_cases(), wiring_cases()].concat()
 }
@@ -52,7 +53,7 @@ fn comment_cases() -> Vec<Case> {
             "ENG-37",
             Injection::replace(
                 COLLECT,
-                "refused: (($all | length) - ($kept | length))",
+                "refused: (($all | lines) - ($kept | lines))",
                 "refused: 0",
             ),
             comment_check(),
@@ -75,6 +76,17 @@ fn comment_cases() -> Vec<Case> {
             ),
             comment_check(),
             "review-run reads Err(",
+        ),
+        case(
+            "a second ruling in one comment left unread",
+            "ENG-37",
+            Injection::replace(
+                "tooling/review-run/src/rulings.rs",
+                "flat_map(|c| lines(&c.body))",
+                "flat_map(|c| lines(&c.body).take(1))",
+            ),
+            comment_check(),
+            "want the first rejected and the second accepted",
         ),
     ]
 }

@@ -4,8 +4,8 @@
 //! once more with a ruling on each finding: it must approve, each settled
 //! finding a nit and none stalled. `scripts/review-verdict.sh` must come
 //! to the same from the review outcome the third review kept as raised,
-//! with no agent run (`reuse`). Both must count the comments that start
-//! as a ruling and settled nothing, and say why (I6). A ruling on what a
+//! with no agent run (`reuse`). Both must count the lines of the comments
+//! that start as a ruling that settled nothing, and say why (I6). A ruling on what a
 //! review says of itself, an agent that did not run, must settle nothing.
 //! And the review job must run `scripts/review-collect-comments.sh`,
 //! hand the review the rulings it kept in the runner's temporary
@@ -39,8 +39,8 @@ const JOB: &str = "review";
 const RULINGS: &str = "--rulings \"$RUNNER_TEMP/rulings.json\"";
 /// How a step of that job runs the script that keeps them there.
 const COLLECTS: &str = "\n        run: scripts/review-collect-comments.sh\n";
-/// What a review says of the comments of [`rule_beside`] that start as a
-/// ruling and settled nothing: how many, and why, one of each kind (I6).
+/// What a review says of the lines of [`rule_beside`]'s comments that
+/// settled nothing: how many, and why, one of each kind (I6).
 const IGNORED: &str = "rulings_ignored=4 (1 from no code owner, posted through an app or edited; \
                        1 not in the form of one; 1 naming no finding of this review; \
                        1 replaced by a later ruling on the same finding)";
@@ -108,16 +108,19 @@ pub(crate) fn rule_on(work: &Path, handles: &[String]) -> Result<String, String>
     keep(work, &rejecting(handles), 0)
 }
 
-/// [`rule_on`], beside one comment of each kind that starts as a ruling
-/// and settles nothing.
+/// [`rule_on`], beside one line of each kind that settles nothing in a
+/// comment that starts as a ruling. The rulings on `handles` stand in one
+/// comment, after a line in no form of one, which must not keep them from
+/// settling.
 fn rule_beside(work: &Path, handles: &[String]) -> Result<String, String> {
     let first = handles.first().map_or("", String::as_str);
     let mut said = vec![
         format!("ruling: {first} accepted — a later one replaces it"),
-        "ruling: settle the rest".to_owned(),
         "ruling: 0000000000000000 accepted — no review raised it".to_owned(),
     ];
-    said.extend(rejecting(handles));
+    let mut last = vec!["ruling: settle the rest".to_owned()];
+    last.extend(rejecting(handles));
+    said.push(last.join("\n"));
 
     keep(work, &said, 1)
 }
@@ -209,7 +212,7 @@ fn counted_problems(what: &str, said: &str, settled: usize) -> Vec<String> {
 
     vec![format!(
         "{what} does not say in the job summary how many findings the rulings settled, or how \
-         many comments that start as one settled nothing, and why: want {settled} and {IGNORED}, \
+         many lines of the comments that start as one settled nothing, and why: want {settled} and {IGNORED}, \
          got {said}"
     )]
 }

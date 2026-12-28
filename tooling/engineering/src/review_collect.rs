@@ -27,6 +27,8 @@ const COLLECT: &str = "scripts/review-collect-comments.sh";
 const RULINGS: &str = "rulings.json";
 /// The finding handle the check's comments rule on.
 const HANDLE: &str = "0a1b2c3d4e5f6071";
+/// The one a comment that holds two rulings names first.
+const OTHER_HANDLE: &str = "ffffffffffffffff";
 
 /// A `gh api` that keeps what a POST sends as `sent.json` and answers a
 /// listing from `comments.json` or `reviews.json` through its `--jq`.
@@ -134,8 +136,8 @@ fn lay_out(work: &Path) -> Result<(), String> {
 /// What is wrong with the rulings the collect script of `checkout`
 /// keeps, run in `work`, a directory of its own (ENG-37): the owner's
 /// unedited comments that no app posted and that start as a ruling does,
-/// and how many others start as one, in the runner's temporary directory
-/// alone.
+/// and how many lines the others that start as one hold, in the runner's
+/// temporary directory alone.
 ///
 /// # Errors
 ///
@@ -145,10 +147,11 @@ pub fn ruling_comment_problems(checkout: &Checkout, work: &Path) -> Result<Vec<S
     let temp = work.join("runner-temp");
     fs::create_dir_all(&temp).map_err(|e| format!("make runner-temp: {e}"))?;
     let said = format!("ruling: {HANDLE} accepted — it may stand");
+    let two = format!("ruling: {OTHER_HANDLE} rejected — it is wrong\r\n\r\n{said}");
     let comments = json!([
-        comment("owner", &said, 5, 5, false),
+        comment("owner", &two, 5, 5, false),
         comment("owner", " Ruling: please", 6, 6, false),
-        comment("other", &said, 7, 7, false),
+        comment("other", &two, 7, 7, false),
         comment("owner", &said, 8, 8, true),
         comment("owner", &said, 9, 10, false),
         comment("owner", "my ruling: none", 11, 11, false),
@@ -167,33 +170,35 @@ pub fn ruling_comment_problems(checkout: &Checkout, work: &Path) -> Result<Vec<S
     }
     let want = json!({
         "comments": [
-            {"at": "2026-01-01T00:00:05Z", "body": said},
+            {"at": "2026-01-01T00:00:05Z", "body": two},
             {"at": "2026-01-01T00:00:06Z", "body": " Ruling: please"},
         ],
-        "refused": 3,
+        "refused": 4,
     });
 
     kept_problems(&temp, &want)
 }
 
 /// What is wrong with the rulings the script kept in the directory
-/// `temp`: they must be `want`, and `review-run` must read in them that
-/// the stakeholder accepted the finding [`HANDLE`] names.
+/// `temp`: they must be `want`, and `review-run` must read in them both
+/// rulings of the comment that holds two: the finding [`OTHER_HANDLE`]
+/// names rejected, the one [`HANDLE`] names accepted.
 fn kept_problems(temp: &Path, want: &Value) -> Result<Vec<String>, String> {
     let mut problems = Vec::new();
     let got = read(temp, RULINGS)?;
     if got != *want {
         problems.push(format!(
             "{COLLECT} keeps the rulings {got}, want only the owner's unedited comments no app \
-             posted, the others counted: {want}"
+             posted, the lines of the others counted: {want}"
         ));
     }
     let kept = Rulings::read(&temp.join(RULINGS).display().to_string());
-    let ruled = kept.map(|rulings| rulings.on(Some(HANDLE)));
-    if ruled != Ok(Some(Kind::Accepted)) {
+    let ruled = kept.map(|rulings| [OTHER_HANDLE, HANDLE].map(|h| rulings.on(Some(h))));
+    if ruled != Ok([Some(Kind::Rejected), Some(Kind::Accepted)]) {
         problems.push(format!(
-            "review-run reads {ruled:?} on the finding {HANDLE} in the rulings {COLLECT} keeps, \
-             want it accepted"
+            "review-run reads {ruled:?} on the findings {OTHER_HANDLE} and {HANDLE} in the \
+             rulings {COLLECT} keeps, want the first rejected and the second accepted, both in \
+             one comment"
         ));
     }
 
