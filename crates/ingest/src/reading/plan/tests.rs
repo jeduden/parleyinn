@@ -379,7 +379,9 @@ fn a_recall_result_of_an_erased_event_is_a_copy_and_any_other_line_naming_it_onl
 
     let erased = envelope(&[(1, "")]);
     assert_eq!(of(&own, &erased), Some(Copied::Recalled));
-    assert_eq!(of(&Provenance::Web, &erased), Some(Copied::Possibly));
+    for other in [Provenance::Web, Provenance::Mcp("docs".to_owned())] {
+        assert_eq!(of(&other, &erased), Some(Copied::Possibly), "{other:?}");
+    }
     for other in ["no envelope", &envelope(&[(2, "")]), &envelope(&[(3, "")])] {
         assert_eq!(of(&own, other), None, "{other}");
         assert_eq!(of(&Provenance::Web, other), None, "{other}");

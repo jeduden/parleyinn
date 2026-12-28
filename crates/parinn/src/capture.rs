@@ -274,7 +274,8 @@ impl Running {
     /// (NFR-04).
     fn audit_all(&self, occurrences: &[Occurrence]) {
         let noted = Log::new(self.capture.home.audit()).append_all(occurrences, self.now());
-        crate::logged("audit what a live ingest found", noted);
+        let what = format!("audit all {} findings of a live ingest", occurrences.len());
+        crate::logged(&what, noted);
     }
 
     /// Whether the audit log took `occurrence`.

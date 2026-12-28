@@ -125,6 +125,11 @@ fn a_tool_result_takes_the_class_of_its_calls_tool() {
         ("mcp__docs__search", Provenance::Mcp("docs".into())),
         ("mcp__docs", Provenance::ToolResult("mcp__docs".into())),
         ("mcp____x", Provenance::ToolResult("mcp____x".into())),
+        ("mcp__docs__", Provenance::ToolResult("mcp__docs__".into())),
+        (
+            "mcp__parinn__",
+            Provenance::ToolResult("mcp__parinn__".into()),
+        ),
     ];
     for (n, (tool, want)) in tools.into_iter().enumerate() {
         let id = format!("toolu_{n}");

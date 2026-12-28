@@ -104,3 +104,17 @@ fn the_repeat_owners_of_a_transaction_are_those_of_its_own_lines() {
         assert_eq!(found.chosen(&events), owners, "{events:?}");
     }
 }
+
+#[test]
+fn items_in_line_order_are_cut_to_the_events_a_transaction_covers() {
+    let items = [0, 2, 2, 5];
+
+    for (events, cut) in [
+        (0..2, &items[..1]),
+        (2..3, &items[1..3]),
+        (3..5, &[]),
+        (0..6, &items),
+    ] {
+        assert_eq!(within(&items, &events, |i| *i), cut, "{events:?}");
+    }
+}

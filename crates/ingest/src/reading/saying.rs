@@ -13,6 +13,7 @@ use record::id::WriterId;
 use serde_json::json;
 use store::{Following, Follows};
 
+use super::found::within;
 use super::plan::Plan;
 use super::{Seen, structural};
 use crate::IngestError;
@@ -51,10 +52,7 @@ pub(super) fn follows(
     let mut said = Said::default();
     let mut contents = Vec::new();
     let mut used = Vec::new();
-    for (index, prompt_id, outcome) in &plan.prompts {
-        if !range.contains(index) {
-            continue;
-        }
+    for (index, prompt_id, outcome) in within(&plan.prompts, range, |(i, ..)| *i) {
         let attended = seen.observed.attended(seen.session, prompt_id);
         said.matched += usize::from(*outcome == Outcome::Matched);
         said.conflicts += usize::from(*outcome == Outcome::Conflict);
@@ -68,15 +66,10 @@ pub(super) fn follows(
         });
         contents.push((Some(index - range.start), EventKind::PromptMatch, content));
     }
-    for (index, tool_use_id) in &plan.completions {
-        if range.contains(index) {
-            let content = json!({"tool_use_id": tool_use_id});
-            contents.push((
-                Some(index - range.start),
-                EventKind::CompletionEvent,
-                content,
-            ));
-        }
+    for (index, tool_use_id) in within(&plan.completions, range, |(i, _)| *i) {
+        let content = json!({"tool_use_id": tool_use_id});
+        let line = Some(index - range.start);
+        contents.push((line, EventKind::CompletionEvent, content));
     }
     for (owner, repeating) in plan.found.chosen(range).difference(&before.owners) {
         said.owners.insert((*owner, *repeating));

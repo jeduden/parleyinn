@@ -92,7 +92,11 @@ pub(super) fn audit(ctx: &Context, ingested: &ingest::Ingested, stderr: &mut dyn
     let mut found = each(occurrences);
     found.extend(purged_lines(ingested, "ingest", &addresses));
     if let Err(e) = ctx.audit_all(&found) {
-        let _ = writeln!(stderr, "parinn ingest: audit the transcript source: {e}");
+        let _ = writeln!(
+            stderr,
+            "parinn ingest: audit the transcript source: {e}; up to {} findings are missing from the audit log",
+            found.len()
+        );
     }
 }
 

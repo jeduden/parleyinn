@@ -86,6 +86,20 @@ impl Tally {
     }
 }
 
+/// Those of `items` whose event, by the index `at` gives, is in `events`.
+/// The items are in the order of their lines, so each transaction reads
+/// only its own, however many a window holds (NFR-04).
+pub(super) fn within<'i, T>(
+    items: &'i [T],
+    events: &Range<usize>,
+    at: impl Fn(&T) -> usize,
+) -> &'i [T] {
+    let start = items.partition_point(|item| at(item) < events.start);
+    let end = items.partition_point(|item| at(item) < events.end);
+
+    &items[start..end]
+}
+
 /// What was found, each beside how many events were planned before its
 /// line.
 #[derive(Debug, Default)]
@@ -100,9 +114,8 @@ impl Findings {
     /// The repeat owners chosen for the lines of the planned `events`, each
     /// with the run that repeats its line.
     pub(super) fn chosen(&self, events: &Range<usize>) -> BTreeSet<(WriterId, WriterId)> {
-        self.0
+        within(&self.0, events, |(before, _)| *before)
             .iter()
-            .filter(|(before, _)| events.contains(before))
             .filter_map(|(_, found)| match found {
                 Found::Chosen(owner, repeating) => Some((*owner, *repeating)),
                 _ => None,

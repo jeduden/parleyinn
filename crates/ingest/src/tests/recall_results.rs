@@ -133,6 +133,7 @@ fn a_recall_result_planned_before_a_purge_is_read_again_and_refused() {
 
     let read = ingest("raced.jsonl", &mut racing);
 
+    assert_eq!(read.read_again, 1, "the purge went first");
     assert_eq!(
         (read.recall_results_refused, read.events),
         (1, 1),

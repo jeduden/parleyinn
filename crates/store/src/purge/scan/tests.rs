@@ -52,6 +52,7 @@ fn read_on(store: &Store, scan: &mut Scan) -> (Vec<(Address, Value)>, usize) {
     let unread = store
         .scan(scan, &mut |address, _, content| {
             out.push((address, content.clone()));
+            true
         })
         .unwrap();
 
@@ -292,7 +293,10 @@ fn an_event_is_handed_over_with_its_provenance_class_and_unread_when_that_does_n
 
     let mut held = Vec::new();
     let unread = store
-        .scan(&mut scan(), &mut |_, class, _| held.push(class.clone()))
+        .scan(&mut scan(), &mut |_, class, _| {
+            held.push(class.clone());
+            true
+        })
         .unwrap();
 
     assert_eq!(held, classes);
@@ -334,7 +338,7 @@ fn a_failing_store_is_returned() {
     let store = open(&dir);
     store.conn.execute_batch("DROP TABLE events").unwrap();
 
-    let failed = store.scan(&mut scan(), &mut |_, _, _| {});
+    let failed = store.scan(&mut scan(), &mut |_, _, _| true);
 
     assert!(matches!(failed, Err(StoreError::Sqlite(_))));
     assert!(matches!(

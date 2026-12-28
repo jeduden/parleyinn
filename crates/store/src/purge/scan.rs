@@ -62,12 +62,12 @@ impl Scan {
     }
 
     /// Hands `visit` each event it looks for past where it last read, as
-    /// [`Store::scan`] does; returns those it could not read to tell.
+    /// [`Store::scan`] does; returns those neither could read to tell.
     fn walk(
         &self,
         conn: &Connection,
         payloads: &Payloads,
-        visit: &mut dyn FnMut(Address, &Provenance, &Value),
+        visit: &mut dyn FnMut(Address, &Provenance, &Value) -> bool,
     ) -> Result<Unread, StoreError> {
         let (sql, bound) = self.query();
         let mut statement = conn.prepare(&sql)?;
@@ -76,9 +76,9 @@ impl Scan {
         let mut unread = Unread::new();
         while let Some(row) = rows.next()? {
             match self.found(conn, payloads, row, &mut ends)? {
-                Found::Holds(address, class, content) => visit(address, &class, &content),
+                Found::Holds(address, class, content) if visit(address, &class, &content) => {}
                 Found::Lacks => {}
-                Found::Unread => {
+                Found::Holds(..) | Found::Unread => {
                     unread.insert(row.get(4)?);
                 }
             }
@@ -95,7 +95,10 @@ impl Scan {
         payloads: &Payloads,
     ) -> Result<bool, StoreError> {
         let mut gained = false;
-        let unread = self.walk(conn, payloads, &mut |_, _, _| gained = true)?;
+        let unread = self.walk(conn, payloads, &mut |_, _, _| {
+            gained = true;
+            true
+        })?;
 
         Ok(gained || !unread.is_empty())
     }
@@ -173,7 +176,8 @@ impl Store {
     /// class and content, in the order they were recorded; returns the
     /// events it could not read to tell: each whose row or payload is
     /// damaged, and each in a segment of an unsupported format version
-    /// (REC-21). An event a purge erased holds nothing.
+    /// (REC-21), and each `visit` says, by `false`, that it could not
+    /// read. An event a purge erased holds nothing.
     ///
     /// # Errors
     ///
@@ -181,7 +185,7 @@ impl Store {
     pub fn scan(
         &self,
         scan: &mut Scan,
-        visit: &mut dyn FnMut(Address, &Provenance, &Value),
+        visit: &mut dyn FnMut(Address, &Provenance, &Value) -> bool,
     ) -> Result<Unread, StoreError> {
         let newest = newest(&self.conn)?;
         let unread = scan.walk(&self.conn, &self.payloads, visit)?;

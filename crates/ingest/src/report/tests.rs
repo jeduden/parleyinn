@@ -126,18 +126,24 @@ fn an_ingest_that_failed_reports_what_it_recorded_beside_its_failures() {
             &["next", "last"],
         ),
     ] {
+        let stopped = ended(recorded(), 5, failures).unwrap_err();
+        let whole = stopped.to_string();
         let IngestError::Partial {
             report,
             lines,
             source,
             other_failures,
-        } = ended(recorded(), 5, failures).unwrap_err()
+        } = stopped
         else {
             panic!("{beside:?}");
         };
 
         assert_eq!((*report, lines), (recorded(), 5));
         assert_eq!(source.to_string(), failed("first").to_string());
+        for also in beside {
+            let also = format!("; also failed: {}", failed(also));
+            assert!(whole.contains(&also), "{whole}");
+        }
         let beside: Vec<String> = beside.iter().map(|b| failed(b).to_string()).collect();
         let said: Vec<String> = other_failures.iter().map(ToString::to_string).collect();
         assert_eq!(said, beside);

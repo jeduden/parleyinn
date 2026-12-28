@@ -323,6 +323,23 @@ fn a_damaged_line_in_the_purged_range_is_counted_unread_once() {
     assert_eq!((done.erased, done.unread), (1, 2), "that one and seq 6");
 }
 
+/// I6: a line whose text is no text names nothing that can be told.
+#[test]
+fn a_line_whose_text_is_no_string_is_counted_unread() {
+    let mut f = fixture();
+    let odd = NewEvent {
+        content: json!({"text": {"parinn_envelope": {}}}),
+        ..line(5, EventKind::TranscriptLine)
+    };
+    f.append(&[odd]);
+    let plan = ready(f.plan(1, 1));
+
+    let done = carry_out(&mut f.store, &f.node, &[plan], None, &[], &mut OsEntropy).unwrap();
+
+    assert_eq!((done.erased, done.unread), (1, 1));
+    assert_eq!(done.possible_copies, []);
+}
+
 /// Entropy that has another command record an event each time a purge
 /// draws a key, so its plan is overtaken `times` times.
 struct Racing {

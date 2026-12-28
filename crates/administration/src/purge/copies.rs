@@ -59,11 +59,14 @@ impl EnvelopeLines {
     pub(super) fn read_on(&mut self, store: &Store) -> Result<(), AdminError> {
         let lines = &mut self.lines;
         let unread = store.scan(&mut self.scan, &mut |address, class, content| {
-            let text = content["text"].as_str().unwrap_or_default();
+            let Some(text) = content["text"].as_str() else {
+                return false;
+            };
             let named = recall_result::named_events(class, text);
             if !named.is_empty() {
                 lines.insert(address, named);
             }
+            true
         })?;
         self.unread.extend(unread);
 
