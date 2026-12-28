@@ -276,9 +276,16 @@ fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
             why: format!("run {} is a subagent's; name a main agent's run", asked.run),
         });
     }
-    let Some(personal_room_seat) = served_run_seat(taking, &rows)? else {
+    let (held, unread) = served_run_seat(taking, &rows)?;
+    let Some(personal_room_seat) = held else {
+        let detail = match unread {
+            0 => "refused: no running MCP server holds the key of a run seat of that run",
+            _ => {
+                "refused: a run seat a running MCP server's start marker names does not read, and none that does is of that run"
+            }
+        };
         return Err(No::Refused {
-            detail: "refused: no running MCP server holds the key of a run seat of that run",
+            detail,
             why: format!(
                 "no running MCP server holds the key of a run seat of run {}, so none could \
                  record its join; ask again once the run goes on in its harness session",
@@ -314,15 +321,21 @@ fn room(taking: &Taking, id: &str) -> Result<(RoomId, WriterId), No> {
 }
 
 /// The newest run seat, of the run recorded in `rows`, whose key a running
-/// MCP server holds: none when none does. A server that started again
+/// MCP server holds: none when none does. Then how many run seats the
+/// servers' start markers name by what does not read. A server that started again
 /// ingests the run's transcript, but holds the key of a run seat of it
 /// only once the run goes on.
-fn served_run_seat(taking: &Taking, rows: &[IngestedRun]) -> Result<Option<SeatId>, AdminError> {
-    let held = capture::held_run_seats(&taking.home);
+fn served_run_seat(
+    taking: &Taking,
+    rows: &[IngestedRun],
+) -> Result<(Option<SeatId>, usize), AdminError> {
+    let (held, unread) = capture::held_run_seats(&taking.home);
     let mut writers: Vec<WriterId> = rows.iter().map(|row| row.writer).collect();
     writers.retain(|writer| held.contains(writer));
 
-    join::newest_personal_room_seat(&taking.store, taking.node.this(), &writers)
+    let newest = join::newest_personal_room_seat(&taking.store, taking.node.this(), &writers)?;
+
+    Ok((newest, unread))
 }
 
 #[cfg(test)]

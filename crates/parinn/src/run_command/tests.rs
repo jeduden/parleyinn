@@ -408,6 +408,25 @@ fn an_ask_for_a_run_no_running_server_holds_a_run_seat_of_is_refused() {
     assert!(s.asks().is_empty());
 }
 
+/// I6: the refusal's audit entry says that the start marker may have named
+/// the run's own run seat.
+#[test]
+fn a_run_whose_server_s_start_marker_does_not_read_is_refused_with_that_cause() {
+    let s = served_run(None);
+    let named = std::fs::read_to_string(marker_of(&s.p)).unwrap();
+    let damaged = named.replace("run-seat writer ", "run-seat writer x");
+    assert_ne!(damaged, named);
+    std::fs::write(marker_of(&s.p), damaged).unwrap();
+
+    let (code, _, _) = s.join(&[SESSION, &s.room], true);
+
+    assert_eq!(code, EXIT_FAILURE);
+    let cause = "refused: a run seat a running MCP server's start marker names does not read, \
+                 and none that does is of that run";
+    assert_eq!(refused_details(&s.p), [cause]);
+    assert!(s.asks().is_empty());
+}
+
 #[test]
 fn an_ask_names_the_seat_the_server_holds_though_parinn_ingest_read_on() {
     let s = served_run(None);

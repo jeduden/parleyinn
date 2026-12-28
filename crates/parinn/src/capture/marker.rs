@@ -28,6 +28,8 @@ pub(crate) struct Named {
     pub(crate) transcripts: Vec<PathBuf>,
     /// The writer of each run seat.
     pub(crate) run_seats: Vec<WriterId>,
+    /// How many of its lines are of a run seat but name no writer.
+    pub(crate) unread: usize,
 }
 
 impl Named {
@@ -35,10 +37,10 @@ impl Named {
     pub(super) fn read(text: &str) -> Self {
         let mut named = Self::default();
         for line in text.split_terminator('\n') {
-            let writer = line.strip_prefix(RUN_SEAT).map(WriterId::parse);
-            match writer {
+            match line.strip_prefix(RUN_SEAT).map(WriterId::parse) {
                 Some(Ok(writer)) => named.run_seats.push(writer),
-                _ => named.transcripts.push(PathBuf::from(on_lines(line))),
+                Some(Err(_)) => named.unread += 1,
+                None => named.transcripts.push(PathBuf::from(on_lines(line))),
             }
         }
 
@@ -59,6 +61,7 @@ impl Named {
         let Self {
             transcripts,
             run_seats,
+            unread: _,
         } = other;
 
         transcripts.iter().all(|t| self.transcripts.contains(t))
@@ -75,6 +78,7 @@ impl Running {
         let named = Named {
             transcripts: transcripts.to_vec(),
             run_seats: run_seats.collect(),
+            unread: 0,
         };
         let left = self.marker.as_ref().map(|m| &m.named);
         if left.unwrap_or(&Named::default()).names_all_of(&named) {

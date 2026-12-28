@@ -164,6 +164,11 @@ fn what_only_reads_the_record_tells_this_nodes_seats_without_its_secret_key() {
         ..this
     };
     assert!(!other.certified(&run, SeatKind::Run));
+    // The device seat's signatures, of the same device key, are not over
+    // the run seat's certificate, so it does not check (I8).
+    let mut forged = run;
+    forged.certificate["signatures"] = device.certificate["signatures"].clone();
+    assert!(!this.certified(&forged, SeatKind::Run));
 }
 
 #[test]

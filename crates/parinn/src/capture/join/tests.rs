@@ -317,14 +317,14 @@ fn a_run_seat_is_named_in_the_start_marker_once_the_server_holds_its_key() {
     running.bind();
     running.poll();
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
-    assert_eq!(held_run_seats(&f.home), []);
+    assert_eq!(held_run_seats(&f.home), (vec![], 0));
 
     std::fs::write(f.main(), line(1, None)).unwrap();
     running.poll();
 
     let held = held_by(&running);
     assert_eq!(held.len(), 1);
-    assert_eq!(held_run_seats(&f.home), held);
+    assert_eq!(held_run_seats(&f.home), (held, 0));
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
 }
 
@@ -342,13 +342,13 @@ fn a_start_marker_is_tried_each_second_until_written_and_each_failure_counted() 
         running.poll();
         assert_eq!(f.counted(), vec!["start_marker_unwritten"; failures]);
     }
-    assert_eq!(held_run_seats(&f.home), []);
+    assert_eq!(held_run_seats(&f.home), (vec![], 0));
 
     std::fs::remove_file(&markers).unwrap();
     f.at(3);
     running.poll();
 
-    assert_eq!(held_run_seats(&f.home), held_by(&running));
+    assert_eq!(held_run_seats(&f.home), (held_by(&running), 0));
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
     assert_eq!(f.counted().len(), 2);
 }

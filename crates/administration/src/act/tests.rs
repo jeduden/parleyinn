@@ -155,6 +155,26 @@ fn an_acts_content_names_it_its_class_and_its_principal_surface() {
     );
 }
 
+/// SEC-12: a cut quarantine names what it had seen, and a widening one,
+/// which spares no version, nothing.
+#[test]
+fn a_quarantine_names_the_versions_it_had_seen_only_as_a_cut_act() {
+    let writer = WriterId::derive(&[4; 32]);
+    let seen = Address::new(writer, Seq::new(3).unwrap());
+    let named = |class| {
+        let add = Act::QuarantineAdd {
+            selector: crate::quarantine::Selector::Writer(writer),
+            reason: String::new(),
+            class,
+            seen: vec![seen],
+        };
+        add.content().get("seen").cloned()
+    };
+
+    assert_eq!(named(Class::Cut), Some(json!([seen.to_string()])));
+    assert_eq!(named(Class::Widening), None);
+}
+
 #[test]
 fn a_join_ask_names_its_room_the_run_seat_the_role_and_what_it_covers() {
     let room = RoomId::derive(&[1; 32], &[2; 16]);

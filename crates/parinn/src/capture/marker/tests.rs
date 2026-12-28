@@ -7,7 +7,7 @@ use crate::capture::tests::Fixture;
 pub(in crate::capture) fn naming(transcripts: &[PathBuf]) -> Named {
     Named {
         transcripts: transcripts.to_vec(),
-        run_seats: Vec::new(),
+        ..Named::default()
     }
 }
 
@@ -40,13 +40,23 @@ fn a_start_marker_names_each_transcript_and_run_seat_on_a_line_of_its_own() {
     assert_eq!(Named::default().text(), "");
 }
 
+/// I6: a run seat's line that names no writer is told, never taken for a
+/// transcript's.
 #[test]
-fn a_line_that_names_no_run_seat_names_a_transcript() {
-    let lines = ["run-seat writer 12", "/t/run-seat writer a.jsonl"];
+fn a_run_seat_s_line_that_names_no_writer_is_counted_and_a_path_is_a_transcript() {
+    let path = "/t/run-seat writer a.jsonl";
 
-    let read = Named::read(&lines.join("\n"));
+    let read = Named::read(&["run-seat writer 12", path, "run-seat writer "].join("\n"));
 
-    assert_eq!(read, named(&lines, &[]));
+    let transcript = named(&[path], &[]);
+    assert_eq!(
+        read,
+        Named {
+            unread: 2,
+            ..transcript.clone()
+        }
+    );
+    assert_eq!(read.text(), transcript.text());
 }
 
 #[test]

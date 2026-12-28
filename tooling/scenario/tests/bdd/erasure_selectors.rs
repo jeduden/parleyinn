@@ -423,13 +423,7 @@ fn a_cut_that_does_not_read_had_seen_every_version(w: &mut World) -> Result<(), 
     succeeds(w, &["pin", "edit", &first, EDITED])?;
     succeeds(w, &["pin", "edit", &first, PIN])?;
     let third = version_of(&first, 3)?;
-    let damage = "UPDATE events SET content = json_set(content, '$.seen', 'x') \
-                  WHERE json_valid(content) AND json_extract(content, '$.selector.room') = ?1";
-    let conn = rusqlite::Connection::open(home(w)?.store()).map_err(|e| e.to_string())?;
-    let damaged = conn.execute(damage, [&room]).map_err(|e| e.to_string())?;
-    if damaged != 1 {
-        return Err(format!("{damaged} quarantines were damaged, not one"));
-    }
+    damage_quarantine_of(w, &room, "seen")?;
 
     // It spares the version the pin restores by, and no longer the second,
     // which was recorded after it.
@@ -437,6 +431,38 @@ fn a_cut_that_does_not_read_had_seen_every_version(w: &mut World) -> Result<(), 
     succeeds(w, &["quarantine", "add", "--range", &third])?;
     last_quarantine_is(w, "widening")?;
     restores_by(w, &first, None)
+}
+
+/// Has `field` of the one quarantine of the room `room` not read.
+fn damage_quarantine_of(w: &World, room: &str, field: &str) -> Result<(), String> {
+    let damage = "UPDATE events SET content = json_set(content, ?2, 'x') \
+                  WHERE json_valid(content) AND json_extract(content, '$.selector.room') = ?1";
+    let conn = rusqlite::Connection::open(home(w)?.store()).map_err(|e| e.to_string())?;
+    let damaged = conn
+        .execute(damage, [room, &format!("$.{field}")])
+        .map_err(|e| e.to_string())?;
+    if damaged == 1 {
+        return Ok(());
+    }
+
+    Err(format!("{damaged} quarantines were damaged, not one"))
+}
+
+#[then(
+    regex = r"^a widening quarantine whose selector does not read keeps every pin version out of a restore block$"
+)]
+fn a_widening_one_that_does_not_read_covers_every_version(w: &mut World) -> Result<(), String> {
+    let (room, _) = pinned_in_a_room(w, "unread")?;
+    let (_, other) = pinned_in_a_room(w, "elsewhere")?;
+    succeeds(w, &["quarantine", "add", "--room", &room])?;
+    last_quarantine_is(w, "widening")?;
+    restores_by(w, &other, Some(1))?;
+    pinned(w, PIN)?;
+
+    damage_quarantine_of(w, &room, "selector")?;
+
+    restores_by(w, &other, None)?;
+    restore_block_holds(w, &[])
 }
 
 /// Fails unless the pin list has the pin at `address` restore by its

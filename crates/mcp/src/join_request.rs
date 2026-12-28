@@ -77,6 +77,11 @@ impl Server {
     /// The run's seat in `room`: its run seat in the personal room, where
     /// every run has one from its first event, or the one it joined the
     /// room with once its principal asked for it.
+    ///
+    /// The first is the newest that this node's device key certified, by the
+    /// order in which its own servers minted them. Another node that holds
+    /// the same logs certified none of them, so it refuses the call: which
+    /// one is the newest is this node's own fact, no derived artifact (I10).
     fn seat_in(
         &self,
         room: RoomId,

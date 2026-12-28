@@ -244,6 +244,8 @@ pub(crate) fn build(
     let rooms = found.rooms;
     acts.extend(pin::acts_of(store, node, &rooms.others()).map_err(RestoreError::Acts)?);
     let qualifying = pin::qualifying(store, node, &acts).map_err(RestoreError::Acts)?;
+    // No pin such an act may cover is among the qualifying ones (I5): this
+    // only tells how many acts there are (I6).
     let unreadable = pin::unreadable_quarantine_acts(store, node, &acts);
     let unreadable = unreadable.map_err(RestoreError::Acts)?;
     let budget = limit(&in_force, "pin_budget.max_model_tokens");

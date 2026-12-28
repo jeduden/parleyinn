@@ -916,11 +916,14 @@ pub(crate) fn served_by(markers: &dyn Markers) -> Vec<PathBuf> {
 }
 
 /// The writers of the run seats whose keys the running MCP servers hold,
-/// as their start markers name them.
-pub(crate) fn held_run_seats(home: &Home) -> Vec<WriterId> {
-    let named = named_by(&HomeMarkers(home.root().join(MARKERS))).into_iter();
+/// as their start markers name them, and how many run seats there name no
+/// writer.
+pub(crate) fn held_run_seats(home: &Home) -> (Vec<WriterId>, usize) {
+    let named = named_by(&HomeMarkers(home.root().join(MARKERS)));
+    let unread = named.iter().map(|named| named.unread).sum();
+    let held = named.into_iter().flat_map(|named| named.run_seats);
 
-    named.flat_map(|named| named.run_seats).collect()
+    (held.collect(), unread)
 }
 
 /// What each held start marker of `markers` names.
