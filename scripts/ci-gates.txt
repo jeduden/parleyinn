@@ -43,7 +43,7 @@ scenario-gates|fast|-|ws|@job:scenarios|cargo test --locked -p scenario --test g
 cucumber|fast|-|tags|@job:scenarios|cargo fetch --locked && cargo build --locked -p parinn && cargo test --locked -p scenario --test bdd -- --tags "{tags}"
 size|fast|-|ws|@workflow:review|@size
 drift|fast|-|files|cargo test --locked -p drift --test suite -- --ignored|=
-coverage-unit|fast|-|crate|cargo run --locked -p coverage -- --layer unit|cargo run --locked -p coverage -- --crate {crate}
+coverage-unit|fast|-|crate|cargo run --locked -p coverage -- --layer unit ${UNIT_SHARD:+--shard "$UNIT_SHARD"}|cargo run --locked -p coverage -- --crate {crate}
 coverage-integration|full|disk|ws|cargo run --locked -p coverage -- --layer integration|=
 coverage-e2e-others|no|runner|ws|cargo run --locked -p coverage -- --layer e2e --others|=
 coverage-e2e-build|no|runner|ws|cargo run --locked -p coverage -- --layer e2e --build|=

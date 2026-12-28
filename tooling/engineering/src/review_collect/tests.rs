@@ -88,7 +88,7 @@ fn a_collect_script_whose_rulings_the_review_does_not_read_or_apply_is_named() {
             "{ when: .at, body }",
             "unknown field `when`",
         ),
-        ("{ comments: $kept,", "{ comments: [],", "Ok(None)"),
+        ("{ comments: $kept,", "{ comments: [],", "Ok([None, None])"),
     ] {
         let got = rulings_with(from, to);
 

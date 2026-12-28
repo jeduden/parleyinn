@@ -251,14 +251,11 @@ jobs:
           fi
           grep '^scenarios:' "$RUNNER_TEMP/scenarios.log" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # ENG-11: line coverage per test layer (unit, integration,
-  # end-to-end) and per crate. Each layer is measured in a job of its
-  # own, on its own instrumented build, so each stays under its
-  # budget; the coverage job below merges them and holds the floors.
-  # The end-to-end layer, the longest, is divided: its scenarios are
-  # sharded in coverage-e2e, and its other targets run here as the
-  # e2e-others part. The scenario runner is the one target that starts
-  # the release core, so none of these parts waits on release-core.
+  # ENG-11: line coverage per test layer and crate, each part built and
+  # run in its own job under budget and merged by coverage below. The
+  # unit crates divide over two parts and the end-to-end scenarios go to
+  # coverage-e2e, its other targets here. No part here starts the release
+  # core, so none waits on release-core.
   coverage-layer:
     name: coverage (${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -266,7 +263,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [unit, integration, e2e-others]
+        part: [unit-1, unit-2, integration, e2e-others]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -283,7 +280,9 @@ jobs:
       # already fetched, for every release target.
       - run: cargo fetch --locked
       - run: scripts/ci-gate.sh coverage-unit
-        if: ${{ matrix.part == 'unit' }}
+        if: ${{ startsWith(matrix.part, 'unit-') }}
+        env:
+          UNIT_SHARD: ${{ matrix.part == 'unit-1' && '1/2' || '2/2' }}
       - run: scripts/ci-gate.sh coverage-integration
         if: ${{ matrix.part == 'integration' }}
       - run: scripts/ci-gate.sh coverage-e2e-others
@@ -291,7 +290,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ matrix.part }}
-          path: target/coverage/${{ matrix.part }}.lcov
+          path: target/coverage/${{ matrix.part }}*.lcov
+          if-no-files-found: error
 
   # ENG-11: the instrumented build the end-to-end coverage shards share,
   # as scenarios-build does for the scenarios. Instrumented, it is a

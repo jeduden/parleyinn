@@ -553,6 +553,92 @@ fn test_runs_refuse_a_shard_that_has_nothing_to_divide() {
     assert!(test_runs(&no_bdd, TestLayer::EndToEnd, sharded).is_err());
 }
 
+/// A plan of the crates `names`, in the order given.
+fn plan_of(names: &[&str]) -> Plan {
+    Plan {
+        crates: names
+            .iter()
+            .map(|n| Crate {
+                name: (*n).to_owned(),
+                dir: PathBuf::from("/w").join(n),
+            })
+            .collect(),
+        ..Plan::default()
+    }
+}
+
+#[test]
+fn test_runs_of_a_unit_shard_select_every_nth_crate_by_name() {
+    let plan = plan_of(&["e", "b", "a", "d", "c"]);
+    let joined = |index| {
+        test_runs(&plan, TestLayer::Unit, Part::Shard(shard(index, 2)))
+            .unwrap()
+            .iter()
+            .map(|a| a.join(" "))
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        joined(1),
+        ["llvm-cov --no-report --locked -p a -p c -p e --lib --bins"]
+    );
+    assert_eq!(
+        joined(2),
+        ["llvm-cov --no-report --locked -p b -p d --lib --bins"]
+    );
+}
+
+#[test]
+fn test_runs_refuse_a_unit_shard_with_no_crate() {
+    // With no `-p`, cargo would run the whole workspace instead.
+    let err = test_runs(&plan_of(&["a"]), TestLayer::Unit, Part::Shard(shard(2, 2))).unwrap_err();
+
+    assert_eq!(err, "no crate for unit shard 2 of 2: the workspace has 1");
+}
+
+#[test]
+fn test_runs_refuse_a_prebuilt_unit_shard_and_unit_others() {
+    let plan = plan_of(&["a", "b"]);
+
+    for part in [Part::Prebuilt(shard(1, 2)), Part::Others] {
+        assert!(test_runs(&plan, TestLayer::Unit, part).is_err(), "{part:?}");
+    }
+}
+
+#[test]
+fn merge_layers_adds_unit_shards_up_without_an_others_file() {
+    let host = host(&[]);
+    for index in 1..=2 {
+        host.files.borrow_mut().insert(
+            PathBuf::from(format!("out/unit-{index}-of-2.lcov")),
+            format!("SF:/w/a.rs\nDA:{index},1\nDA:9,1\n"),
+        );
+    }
+
+    let layers = merge_layers(&host, Path::new("out")).unwrap();
+
+    assert_eq!(layers.len(), 1);
+    assert_eq!(layers[0].0, TestLayer::Unit);
+    assert_eq!(
+        host.files.borrow()[&PathBuf::from("out/unit.lcov")],
+        "SF:/w/a.rs\nDA:1,1\nDA:2,1\nDA:9,2\nend_of_record\n"
+    );
+}
+
+#[test]
+fn merge_layers_refuses_a_missing_unit_shard() {
+    let host = host(&[]);
+    host.files.borrow_mut().insert(
+        PathBuf::from("out/unit-2-of-2.lcov"),
+        "SF:/w/a.rs\nDA:1,1\n".into(),
+    );
+
+    assert_eq!(
+        merge_layers(&host, Path::new("out")).unwrap_err(),
+        "the unit shards under out lack shard 1 of 2"
+    );
+}
+
 #[test]
 fn measure_layer_writes_a_shard_to_its_own_file() {
     let host = host(&["SF:/w/a.rs\nDA:2,3\n"]);
@@ -683,13 +769,13 @@ fn measure_layer_refuses_a_shard_of_another_layer_before_running_it() {
     let err = measure_layer(
         &host,
         &plan(),
-        TestLayer::Unit,
+        TestLayer::Integration,
         Part::Shard(shard(1, 2)),
         Path::new("out"),
     )
     .unwrap_err();
 
-    assert_eq!(err, "no bdd target in the unit test layer to shard");
+    assert_eq!(err, "no bdd target in the integration test layer to shard");
     assert_eq!(*host.calls.borrow(), ["cargo llvm-cov clean --workspace"]);
 }
 

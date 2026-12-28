@@ -68,11 +68,11 @@ starts carries `PARINN_COVERAGE_MEASURING`, and a run that finds it set refuses
 to start. A program killed as it exits can leave a partial profile: a report
 leaves out up to three, with a warning naming them, and fails on more.
 
-CI measures each test layer in its own job, the end-to-end scenarios in
-six shards on one build and the layer's other targets apart ([ci.md](ci.md)).
-The `coverage` job adds the parts up, fails on a missing one, and writes the
-table and test counts to its summary. It holds the floors and uploads a Codecov
-flag per layer. Codecov's [thresholds](../codecov.yml) are a soft ratchet.
+CI measures each test layer in its own job, unit in two shards of crates and
+end-to-end scenarios in six on one build ([ci.md](ci.md)). The `coverage` job
+adds the parts up, fails on a missing one, and writes the table and test counts
+to its summary. It holds the floors and uploads a Codecov flag per layer.
+Codecov's [thresholds](../codecov.yml) are a soft ratchet.
 
 ## The executable requirement matrix
 

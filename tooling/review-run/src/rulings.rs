@@ -1,17 +1,17 @@
 //! A stakeholder ruling settles a finding (ENG-37). A stakeholder rules
-//! by a comment of their own, `ruling: <handle> accepted|rejected —
-//! <reason>`, `<handle>` being the finding handle the posted review
+//! by a comment of their own, each line of it one ruling, `ruling:
+//! <handle> accepted|rejected — <reason>`, `<handle>` being the finding handle the posted review
 //! shows: accepted lets the finding stand, rejected says it is wrong,
 //! and either settles it: a settled finding is listed as a nit and is
 //! never stalled. `scripts/review-collect-comments.sh` keeps the
-//! comments that count and how many others look like one, and code alone
+//! comments that count and how many lines the others hold, and code alone
 //! reads them here: no word of one reaches an agent, and its reason is
 //! repeated nowhere. The rulings are read from the comments again on
 //! every review, so the review keeps its review outcome as raised,
 //! [`RAISED`], and never what a ruling made of it: a ruling whose comment
 //! is deleted or edited stops settling. Only a finding with a finding
 //! handle, one a reviewing agent raised, can be settled, and the last
-//! ruling on it holds. Each comment that settled nothing, one a later
+//! ruling on it holds. Each line that settled nothing, one a later
 //! ruling replaced among them, is counted and the job's summary says why
 //! (I6).
 
@@ -37,8 +37,8 @@ pub const FORM: &str = "ruling: <handle> accepted|rejected — <reason>";
 struct Comments {
     /// The stakeholder's own, that start as a ruling does.
     comments: Vec<Comment>,
-    /// How many others start as one: from someone else, posted through
-    /// an app, or edited.
+    /// How many lines, the empty ones aside, the others that start as one
+    /// hold: from someone else, posted through an app, or edited.
     refused: usize,
 }
 
@@ -75,12 +75,12 @@ impl Kind {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Rulings {
     /// The finding handle each ruling names and what it says, one a
-    /// comment, in order of time.
+    /// line, in order of time and, within a comment, of its lines.
     given: Vec<(String, Kind)>,
-    /// How many comments start as a ruling and are not the
-    /// stakeholder's own, unedited.
+    /// How many lines stand in comments that start as a ruling and are
+    /// not the stakeholder's own, unedited.
     refused: usize,
-    /// How many of the stakeholder's are not in [`FORM`].
+    /// How many lines of the stakeholder's are not in [`FORM`].
     malformed: usize,
 }
 
@@ -108,8 +108,8 @@ impl Rulings {
             refused: kept.refused,
             ..Self::default()
         };
-        for comment in &kept.comments {
-            match ruling(&comment.body) {
+        for line in kept.comments.iter().flat_map(|c| lines(&c.body)) {
+            match ruling(line) {
                 Some(ruling) => out.given.push(ruling),
                 None => out.malformed += 1,
             }
@@ -159,15 +159,16 @@ impl Rulings {
     }
 }
 
-/// The handle and the kind `body` rules by, when it is in [`FORM`]: one
-/// line with a reason. The handle may stand in backticks or brackets, as
+/// The lines of a comment's `body`, the empty ones left out.
+fn lines(body: &str) -> impl Iterator<Item = &str> {
+    body.split(['\n', '\r']).filter(|l| !l.trim().is_empty())
+}
+
+/// The handle and the kind `line` rules by, when it is in [`FORM`], with
+/// a reason. The handle may stand in backticks or brackets, as
 /// the review shows it, and the dash may be any a keyboard types.
-fn ruling(body: &str) -> Option<(String, Kind)> {
-    let body = body.trim();
-    if body.contains(['\n', '\r']) {
-        return None;
-    }
-    let (word, rest) = body.split_once(':')?;
+fn ruling(line: &str) -> Option<(String, Kind)> {
+    let (word, rest) = line.trim().split_once(':')?;
     let (handle, rest) = rest.trim_start().split_once(char::is_whitespace)?;
     let rest = rest.trim_start();
     let end = rest.find(|c: char| !c.is_ascii_alphabetic())?;
@@ -213,8 +214,8 @@ pub struct Settled {
     pub settled: usize,
     /// How many findings stalled that no ruling settled.
     pub stalled: usize,
-    /// How many comments that start as a ruling settled nothing, and
-    /// why.
+    /// How many lines of the comments that start as a ruling settled
+    /// nothing, and why.
     ignored: [(usize, &'static str); 4],
 }
 
@@ -317,8 +318,8 @@ impl Raised {
         }
         if to_rule {
             outcome.summary.push_str(&format!(
-                " To settle a finding, the stakeholder comments only `{FORM}`, the handle being \
-                 the one in brackets: accepted lets the finding stand, rejected says it is wrong."
+                " To settle a finding, the stakeholder comments only `{FORM}`, one a line for \
+                 several, the handle being the one in brackets: accepted lets the finding stand, rejected says it is wrong."
             ));
         }
         if was_blocking && !outcome.interdiff && open_blocking(&outcome) == 0 {
@@ -362,8 +363,8 @@ pub fn open_blocking(outcome: &ReviewOutcome) -> usize {
 
 impl Settled {
     /// The lines the job's summary takes: how many findings a ruling
-    /// settled, and how many comments that start as one did not, with
-    /// why, and none of their text.
+    /// settled, and how many lines of the comments that start as one did
+    /// not, with why, and none of their text.
     #[must_use]
     pub fn lines(&self) -> String {
         let ignored: usize = self.ignored.iter().map(|(n, _)| n).sum();
