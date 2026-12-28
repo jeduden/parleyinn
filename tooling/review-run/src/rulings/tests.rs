@@ -87,13 +87,13 @@ fn a_line_in_no_form_of_a_ruling_is_none() {
 
 #[test]
 fn each_line_of_a_comment_is_a_ruling_of_its_own() {
-    let both = format!("ruling: {A} accepted — x\r\n\r\n  Ruling: `{B}` rejected - y\n");
+    let both = format!("ruling: {A} accepted — x\r\n\r\n   \n  Ruling: `{B}` rejected - y\n");
 
     let got = rulings(&[&both]);
 
     assert_eq!(got.on(Some(A)), Some(Kind::Accepted));
     assert_eq!(got.on(Some(B)), Some(Kind::Rejected));
-    assert_eq!(got.malformed, 0, "an empty line is none");
+    assert_eq!(got.malformed, 0, "an empty or blank line is none");
 }
 
 #[test]
