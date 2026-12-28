@@ -274,22 +274,28 @@ fn pins_only_some_candidate_runs_qualify_for_are_noted_once_with_their_count() {
 /// I6: one entry stands for the like cases of one build, and gives how
 /// many they are.
 #[test]
-fn joins_and_quarantines_left_out_are_each_noted_once_with_their_count() {
+fn what_a_block_lacks_is_noted_once_for_each_cause_with_its_count() {
     let built = Built {
         answer: "a".to_owned(),
         refused: 0,
         omitted: 0,
         ambiguous: 0,
-        unplaced: 0,
+        unplaced: 4,
         joins_left_out: 2,
-        subagents_unlisted: 0,
+        subagents_unlisted: 1,
         unreadable_quarantine_acts: 3,
         over_limit: false,
     };
 
     let joins = Note::LeftOut(cases(2), JOINS_LEFT_OUT);
     let quarantines = Note::LeftOut(cases(3), QUARANTINES_UNREAD);
-    assert_eq!(noted(Ok(built)).1, [joins, quarantines]);
+    let wanted = [
+        Note::Unplaced(cases(4)),
+        joins,
+        Note::LeftOut(cases(1), SUBAGENTS_UNLISTED),
+        quarantines,
+    ];
+    assert_eq!(noted(Ok(built)).1, wanted);
     assert_eq!(
         joins.occurrence("hook SessionStart"),
         Occurrence::Counted {
