@@ -272,7 +272,7 @@ fn asks_that_cannot_be_read_are_looked_for_each_second_and_each_failure_counted(
 
 #[test]
 fn a_server_that_serves_no_run_looks_for_no_ask() {
-    let f = Fixture::new();
+    let f = Fixture::unstarted();
     std::fs::create_dir(f.home.store()).unwrap();
     let mut running = f.running(Some(HARNESS), None);
 
