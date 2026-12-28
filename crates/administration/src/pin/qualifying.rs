@@ -11,8 +11,9 @@
 //!   process recorded meanwhile (OWN-11).
 //!
 //! One whose selector does not read excludes each version where it is
-//! widening, as no one can tell what it was to exclude (I5), and none where
-//! it is a cut one, which removes no version that restores.
+//! widening, as no one can tell what it was to exclude (I5), until a release
+//! names the range of its act, and none where it is a cut one, which removes
+//! no version that restores.
 //!
 //! A release takes back every quarantine of its selector. No quarantine
 //! changes the pin list, which is room state (SEC-12): a room keeps an
@@ -256,24 +257,29 @@ fn replaced_seats_acts(
 
 /// A quarantine in force, as it bears on pin versions.
 struct InForce {
-    /// None for a widening one whose selector does not read: it excludes
-    /// each version, and no release names it.
-    selector: Option<Selector>,
-    /// The versions a cut one excludes; none for a widening one, which
-    /// excludes each its selector matches.
-    only: Option<BTreeSet<Address>>,
+    /// What a release names to take it back.
+    selector: Selector,
+    excluded: Excluded,
+}
+
+/// The versions a quarantine in force excludes.
+enum Excluded {
+    /// Each its selector matches: those of a widening one.
+    Matched,
+    /// Each there is: those of a widening one whose selector does not read.
+    Every,
+    /// These: those of a cut one.
+    Only(BTreeSet<Address>),
 }
 
 impl InForce {
     /// Whether it excludes the version of `pin` whose act is at `version`.
     fn excludes(&self, writers: &PinWriters, pin: &Pin, version: Seq) -> bool {
-        self.only.as_ref().map_or_else(
-            || {
-                let selector = self.selector.as_ref();
-                selector.is_none_or(|s| writers.matches(s, pin, version))
-            },
-            |only| only.contains(&Address::new(pin.writer, version)),
-        )
+        match &self.excluded {
+            Excluded::Matched => writers.matches(&self.selector, pin, version),
+            Excluded::Every => true,
+            Excluded::Only(these) => these.contains(&Address::new(pin.writer, version)),
+        }
     }
 }
 
@@ -286,23 +292,26 @@ fn by_acts<'a>(
 ) -> Vec<Pin> {
     let mut in_force: Vec<InForce> = Vec::new();
     for act in acts {
-        let selector = act.content.get("selector").and_then(Selector::from_value);
-        match (act.name.as_str(), selector) {
-            (quarantine::ADD, selector) if act.class == Class::Widening => {
-                in_force.push(InForce {
-                    selector,
-                    only: None,
+        match act.name.as_str() {
+            quarantine::ADD => {
+                let at = Address::new(act.writer, act.seq);
+                let added = quarantine::added(&act.content, at, act.class);
+                let added = added.map(|(selector, reads)| {
+                    let excluded = match (act.class, reads) {
+                        (Class::Widening, true) => Excluded::Matched,
+                        (Class::Widening, false) => Excluded::Every,
+                        _ => {
+                            let of = excluded_by_a_cut(&pins, act, &selector, &in_force, writers);
+                            Excluded::Only(of)
+                        }
+                    };
+                    InForce { selector, excluded }
                 });
+                in_force.extend(added);
             }
-            (quarantine::ADD, Some(selector)) => {
-                let only = excluded_by_a_cut(&pins, act, &selector, &in_force, writers);
-                in_force.push(InForce {
-                    selector: Some(selector),
-                    only: Some(only),
-                });
-            }
-            (quarantine::RELEASE, Some(released)) => {
-                in_force.retain(|q| q.selector.as_ref() != Some(&released));
+            quarantine::RELEASE => {
+                let released = act.content.get("selector").and_then(Selector::from_value);
+                in_force.retain(|q| Some(&q.selector) != released.as_ref());
             }
             _ => {}
         }

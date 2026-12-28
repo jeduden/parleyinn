@@ -79,9 +79,10 @@ impl Server {
     /// room with once its principal asked for it.
     ///
     /// The first is the newest that this node's device key certified, by the
-    /// order in which its own servers minted them. Another node that holds
-    /// the same logs certified none of them, so it refuses the call: which
-    /// one is the newest is this node's own fact, no derived artifact (I10).
+    /// order in which its own MCP servers minted them. Another node that holds
+    /// the same logs certified none of them, so it refuses the call: that
+    /// order is about this node's own MCP servers, and decides no derived
+    /// artifact (I10).
     fn seat_in(
         &self,
         room: RoomId,

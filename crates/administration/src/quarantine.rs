@@ -40,6 +40,7 @@ use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
 use store::{Store, Stored, StoredSeat};
 
+use crate::act::{Class, recorded_class};
 use crate::origin::{identity_change, is_device_seat};
 use crate::purge::kept::KeptActs;
 use crate::{AdminError, join};
@@ -400,6 +401,24 @@ pub struct QuarantineSet {
     active: Vec<Active>,
 }
 
+/// The selector of the quarantine of class `class` that the act of
+/// `content` at `act` adds. A widening one whose own does not read, so that
+/// no one can tell what it covers, has the range of its act alone in its
+/// place, with `false`: a release of that range takes it back (I5). A cut
+/// one then has none.
+pub(crate) fn added(content: &Value, act: Address, class: Class) -> Option<(Selector, bool)> {
+    if let Some(selector) = content.get("selector").and_then(Selector::from_value) {
+        return Some((selector, true));
+    }
+    let its_act = Selector::Range {
+        writer: act.writer,
+        first: act.seq,
+        last: act.seq,
+    };
+
+    (class == Class::Widening).then_some((its_act, false))
+}
+
 /// The act names of a quarantine and its release.
 pub const ADD: &str = "quarantine_add";
 pub const RELEASE: &str = "quarantine_release";
@@ -465,7 +484,8 @@ impl QuarantineSet {
     /// The quarantine set `store` holds for the node whose device seats'
     /// writers are `devices`: the selectors their acts added and none
     /// released, in the order they were added. An act that does not
-    /// parse adds or releases nothing.
+    /// parse adds or releases nothing, but for a widening quarantine, which
+    /// is there by the range of its act.
     ///
     /// # Errors
     ///
@@ -475,17 +495,21 @@ impl QuarantineSet {
         let mut active: Vec<Active> = Vec::new();
         for device in devices {
             for (seq, act) in kept.acts(store, *device)? {
-                let Some(selector) = Selector::from_value(&act["selector"]) else {
-                    continue;
-                };
                 match act["act"].as_str() {
-                    Some(ADD) => active.push(Active {
-                        selector,
-                        writer: *device,
-                        act: seq,
-                        reason: act["reason"].as_str().unwrap_or_default().to_owned(),
-                    }),
-                    Some(RELEASE) => active.retain(|a| a.selector != selector),
+                    Some(ADD) => {
+                        let class = recorded_class(ADD, &act);
+                        let added = added(&act, Address::new(*device, seq), class);
+                        active.extend(added.map(|(selector, _)| Active {
+                            selector,
+                            writer: *device,
+                            act: seq,
+                            reason: act["reason"].as_str().unwrap_or_default().to_owned(),
+                        }));
+                    }
+                    Some(RELEASE) => {
+                        let released = Selector::from_value(&act["selector"]);
+                        active.retain(|a| Some(&a.selector) != released.as_ref());
+                    }
                     _ => {}
                 }
             }

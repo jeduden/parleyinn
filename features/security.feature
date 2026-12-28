@@ -168,7 +168,7 @@ Feature: Security (SEC)
     And a pin version or landmark recorded after a cut quarantine, in whichever room, leaves a restore block only through a widening one
     And a cut quarantine names, for each other room holding a pin with a version its selector matches, the newest version of those pins it had seen
     And a cut quarantine whose named versions do not read counts as having seen every version
-    And a widening quarantine whose selector does not read keeps every pin version out of a restore block
+    And a widening quarantine whose selector does not read keeps every pin version out of a restore block until a release names the address of its act
     And releasing the quarantine, a widening principal act, is recorded as an "operator" event the same way
 
     @runs

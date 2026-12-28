@@ -281,7 +281,7 @@ fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
         let detail = match unread {
             0 => "refused: no running MCP server holds the key of a run seat of that run",
             _ => {
-                "refused: a run seat a running MCP server's start marker names does not read, and none that does is of that run"
+                "refused: a running MCP server's start marker names a run seat by a writer id that does not read, and no other it names is of that run"
             }
         };
         return Err(No::Refused {

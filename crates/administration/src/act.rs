@@ -82,7 +82,7 @@ pub fn class_of(name: &str) -> Class {
 /// quarantine states its own, and one that does not say it is widening
 /// counts as cut: only an act taken as widening may remove anything from
 /// a restore block (SEC-12).
-fn recorded_class(name: &str, content: &Value) -> Class {
+pub(crate) fn recorded_class(name: &str, content: &Value) -> Class {
     let stated = content.get("class").and_then(Value::as_str);
     if name == quarantine::ADD && stated != Some(Class::Widening.as_str()) {
         Class::Cut

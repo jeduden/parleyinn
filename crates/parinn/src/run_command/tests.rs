@@ -421,8 +421,8 @@ fn a_run_whose_server_s_start_marker_does_not_read_is_refused_with_that_cause() 
     let (code, _, _) = s.join(&[SESSION, &s.room], true);
 
     assert_eq!(code, EXIT_FAILURE);
-    let cause = "refused: a run seat a running MCP server's start marker names does not read, \
-                 and none that does is of that run";
+    let cause = "refused: a running MCP server's start marker names a run seat by a writer id \
+                 that does not read, and no other it names is of that run";
     assert_eq!(refused_details(&s.p), [cause]);
     assert!(s.asks().is_empty());
 }

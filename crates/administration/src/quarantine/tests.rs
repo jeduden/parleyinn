@@ -486,6 +486,45 @@ fn an_act_that_does_not_parse_adds_and_releases_nothing() {
     assert_eq!(set.active()[0].reason, "");
 }
 
+/// I5: a widening quarantine whose selector does not read is there by the
+/// range of its act, which a release names to take it back.
+#[test]
+fn a_widening_quarantine_that_does_not_read_is_listed_by_its_act_until_released() {
+    let mut f = fixture();
+    let device = f.node.device_writer();
+    let unread = json!({"act": ADD, "class": Class::Widening.as_str(), "selector": {}});
+    let recorded = f
+        .store
+        .append(
+            device,
+            &[NewEvent {
+                kind: EventKind::PrincipalAct,
+                provenance: Provenance::Operator,
+                content: unread,
+                commitment_key: CommitmentKey::from_bytes([77; 32]),
+                transcript_timestamp: None,
+            }],
+        )
+        .unwrap();
+    let its_act = Selector::Range {
+        writer: device,
+        first: recorded[0].seq,
+        last: recorded[0].seq,
+    };
+
+    let held: Vec<Selector> = f
+        .quarantine()
+        .set()
+        .active()
+        .iter()
+        .map(|a| a.selector.clone())
+        .collect();
+    assert_eq!(held, std::slice::from_ref(&its_act));
+
+    f.act(&Act::QuarantineRelease { selector: its_act });
+    assert!(f.quarantine().set().is_empty());
+}
+
 #[test]
 fn a_quarantine_changes_no_origin() {
     let mut f = fixture();

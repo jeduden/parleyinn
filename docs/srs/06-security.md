@@ -238,7 +238,7 @@ that room later than the one it names, or of a room it names none of, counts as
 recorded after it, in whatever order the logs arrive (I10), and one whose named
 versions do not read counts as having seen every version.
 A widening quarantine whose selector does not read MUST keep every pin version
-out of a restore block (I5).
+out of a restore block until a release names the address of its act (I5).
 A quarantine reaches peers only as a quarantine request that each peer's
 principal applies (PEER-11).
 

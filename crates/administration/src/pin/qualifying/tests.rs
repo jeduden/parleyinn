@@ -287,7 +287,7 @@ fn a_cut_quarantine_or_a_release_that_names_no_selector_changes_nothing() {
 }
 
 /// I5: no one can tell what a widening quarantine whose selector does not
-/// read covers, so no version escapes it, and no release takes it back.
+/// read covers, so no version escapes it until a release names its act.
 #[test]
 fn a_widening_quarantine_whose_selector_does_not_read_excludes_every_version() {
     for unread in [json!({"selector": {"by": "nothing"}}), json!({})] {
@@ -298,10 +298,12 @@ fn a_widening_quarantine_whose_selector_does_not_read_excludes_every_version() {
             add(3, "intent"),
             recorded(4, quarantine::RELEASE, unread),
             release(5, &range(1, 1)),
+            release(6, &range(2, 2)),
         ];
 
         assert_eq!(qualify(&acts[..1]), [(1, 1)]);
-        assert!(qualify(&acts).is_empty());
+        assert!(qualify(&acts[..5]).is_empty());
+        assert_eq!(qualify(&acts).len(), 2);
     }
 }
 
