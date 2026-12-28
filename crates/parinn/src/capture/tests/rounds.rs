@@ -1,5 +1,7 @@
 //! When a round of live ingest takes no session binding.
 
+use administration::node::Node;
+
 use super::capture_off::sql;
 use super::*;
 
@@ -62,4 +64,25 @@ fn rounds_that_cannot_take_the_session_bindings_leave_them_to_the_next_and_are_c
     sql(&f, "ALTER TABLE gone RENAME TO hook_observations");
     running.look();
     assert_eq!(running.sessions.len(), 1);
+}
+
+/// I6: a node that does not read leaves the repositories of the session
+/// bindings a round takes unbound, which is counted once for that round.
+#[test]
+fn a_round_whose_node_does_not_read_counts_that_it_binds_no_repository() {
+    let f = Fixture::new();
+    std::fs::write(f.main(), line(1, None)).unwrap();
+    let mut store = Store::open(&f.home.store()).unwrap();
+    Node::open(&f.home, &mut store, &mut OsEntropy).unwrap();
+    let mut running = f.running(Some(HARNESS), None);
+    f.bind(SESSION, &f.main(), HARNESS);
+    std::fs::remove_file(f.home.keys().join("device.key")).unwrap();
+
+    running.look();
+    running.look();
+
+    let failed = f.counted();
+    let binds = failed.iter().filter(|c| *c == "repository_bind_failed");
+    assert_eq!(binds.count(), 1, "{failed:?}");
+    assert_eq!(running.sessions.len(), 1, "it still takes the binding");
 }

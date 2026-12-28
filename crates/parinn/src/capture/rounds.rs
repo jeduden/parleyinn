@@ -124,21 +124,38 @@ impl Running {
 
     /// Binds the identity of the repositories the session bindings just
     /// taken showed, a hook event that fired after this server started
-    /// included (LANE-02).
+    /// included (LANE-02). Where the node does not read, none is bound until
+    /// an MCP server starts again, which is audited and counted (I6).
     fn bind_repositories(&self, store: &mut Store, taken: &[Held]) {
-        let home = &self.capture.home;
-        if let Ok(node) = Node::find(home, store) {
-            let say = |occurrence: &Occurrence| {
-                self.audited(occurrence);
-            };
-            repository_identity::bind_held(
-                &say,
-                self.capture.ceiling.as_deref(),
-                store,
-                &node,
-                taken.to_vec(),
-                &repository_identity::start_deadline(),
-            );
+        // Before the node's first start, which ingest makes, there is none.
+        let unstarted = store.seat_count().is_ok_and(|seats| seats == 0);
+        if taken.is_empty() || unstarted {
+            return;
         }
+        let node = match Node::find(&self.capture.home, store) {
+            Ok(node) => node,
+            Err(error) => {
+                self.audit(&Occurrence::Degraded {
+                    kind: Kind::Failed,
+                    counter: Counter::RepositoryBindFailed,
+                    operation: "repository bind",
+                    detail: "the node could not be read: tried again as an MCP server starts",
+                });
+                // After the audit entry, which must not wait on the log.
+                tracing::warn!(%error, "bind the repositories of new session bindings");
+                return;
+            }
+        };
+        let say = |occurrence: &Occurrence| {
+            self.audited(occurrence);
+        };
+        repository_identity::bind_held(
+            &say,
+            self.capture.ceiling.as_deref(),
+            store,
+            &node,
+            taken.to_vec(),
+            &repository_identity::start_deadline(),
+        );
     }
 }
