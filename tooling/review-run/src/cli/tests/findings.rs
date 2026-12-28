@@ -58,8 +58,8 @@ fn a_review_keeps_its_findings_and_the_next_marks_them() {
         summary.ends_with(
             " Since the previous review: 1 new, 0 kept and 1 resolved (src/a.rs:3). To settle a \
              finding, the stakeholder comments only `ruling: <handle> accepted|rejected — \
-             <reason>`, the handle being the one in brackets: accepted lets the finding stand, \
-             rejected says it is wrong."
+             <reason>`, one a line for several, the handle being the one in brackets: accepted \
+             lets the finding stand, rejected says it is wrong."
         ),
         "{summary}"
     );

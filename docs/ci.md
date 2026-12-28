@@ -145,7 +145,8 @@ is short, because a finding found late costs a whole round.
 - `ruling: <handle> accepted|rejected — <reason>`, unedited and posted by a code
   owner through no app, settles the finding whose handle the review shows in
   brackets (ENG-37): `accepted` lets it stand, `rejected` calls it wrong. It is
-  a nit while the comment stands. The job summary counts those ignored.
+  a nit while the comment stands. A comment that starts with one may hold more,
+  one a line. The job summary counts lines ignored.
 - Every review writes a token-usage report (ENG-46), `review/usage/report.html`
   and its data, `usage.json`, from the run logs, and the workflow keeps both
   for 90 days as the `review-usage-<N>` artifact once the token scrub passed.
@@ -155,9 +156,8 @@ is short, because a finding found late costs a whole round.
   fetch or write that fails is a warning and a note on the page, never a
   failed review. `review-run usage --workdir . --out DIR` builds it again from
   the logs of a job.
-- CI ends within ten minutes of a push. The slowest chain of jobs sets
-  that; a job that grows toward its five-minute limit is split before it
-  fails.
+- CI ends within ten minutes of a push. The slowest chain of jobs sets that; a
+  job that grows toward its five-minute limit is split before it fails.
 - `review-eval plan` prints how many runs, minutes and dollars an
   evaluation is expected to take. A plan beyond 150 runs is a reason to
   split the change, or to keep its shared-section edit apart from the

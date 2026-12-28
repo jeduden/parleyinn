@@ -15,11 +15,8 @@ fn a_ruling_in_the_file_settles_its_finding_and_the_gate_posts_it_as_settled() {
     let found = review_run::findings::parse(&kept).unwrap();
     let handle = found[0].handle().unwrap();
     let rulings = home.path().join("rulings.json");
-    let comments = [
-        format!("ruling: {handle} accepted — it may stand"),
-        "ruling: settle the rest".to_owned(),
-    ]
-    .map(|body| serde_json::json!({"at": "2026-01-01T00:00:00Z", "body": body}));
+    let body = format!("ruling: settle the rest\nruling: {handle} accepted — it may stand");
+    let comments = [serde_json::json!({"at": "2026-01-01T00:00:00Z", "body": body})];
     let text = serde_json::json!({"comments": comments, "refused": 0}).to_string();
     fs::write(&rulings, text).unwrap();
 
