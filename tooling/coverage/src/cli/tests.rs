@@ -150,6 +150,40 @@ fn run_measures_one_shard_of_the_end_to_end_layer() {
 }
 
 #[test]
+fn run_measures_one_shard_of_the_unit_layer() {
+    let host = host("SF:/w/srs/src/lib.rs\nDA:1,1\n");
+
+    let (code, out, err) = invoke(
+        &["--out", "cov", "--layer", "unit", "--shard", "1/1"],
+        &host,
+        None,
+    );
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert_eq!(out, "wrote cov/unit-1-of-1.lcov\n");
+    assert!(
+        host.calls
+            .borrow()
+            .contains(&"cargo llvm-cov --no-report --locked -p srs --lib --bins".to_owned())
+    );
+}
+
+#[test]
+fn run_refuses_a_prebuilt_unit_shard() {
+    let host = host("");
+
+    let (code, _, err) = invoke(
+        &["--layer", "unit", "--shard", "1/2", "--prebuilt"],
+        &host,
+        None,
+    );
+
+    assert_eq!(code, EXIT_USAGE);
+    assert!(err.contains("--prebuilt goes with --layer e2e"), "{err}");
+    assert!(host.calls.borrow().is_empty());
+}
+
+#[test]
 fn run_merges_the_shards_of_the_end_to_end_layer() {
     let host = host("");
     for index in 1..=2 {
@@ -286,7 +320,7 @@ fn run_refuses_a_build_or_a_prebuilt_it_cannot_use() {
         ),
         (
             &["--layer", "unit", "--shard", "1/2", "--prebuilt"],
-            "--shard goes with --layer e2e",
+            "--prebuilt goes with --layer e2e",
         ),
     ] {
         let (code, _, err) = invoke(args, &host, None);
@@ -340,18 +374,18 @@ fn run_refuses_a_shard_it_cannot_use() {
             &["--layer", "e2e", "--shard", "x"],
             r#"want K/N with 1 <= K <= N, not "x""#,
         ),
-        (&["--shard", "1/2"], "--shard goes with --layer e2e"),
+        (&["--shard", "1/2"], "--shard goes with --layer unit or e2e"),
         (
-            &["--layer", "unit", "--shard", "1/2"],
-            "--shard goes with --layer e2e",
+            &["--layer", "integration", "--shard", "1/2"],
+            "--shard goes with --layer unit or e2e",
         ),
         (
             &["--merge", "--shard", "1/2"],
-            "--shard goes with --layer e2e",
+            "--shard goes with --layer unit or e2e",
         ),
         (
             &["--shard", "1/2", "--crate=srs"],
-            "--shard goes with --layer e2e",
+            "--shard goes with --layer unit or e2e",
         ),
     ] {
         let (code, _, err) = invoke(args, &host, None);
