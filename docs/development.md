@@ -136,9 +136,9 @@ three shards, the scenarios as four, the unit coverage as two and the
 end-to-end coverage scenarios as six. Each other coverage part and benchmark
 shard has a job of its own, and `build.yml` builds one target per job
 ([ci.md](ci.md)). A final job named `CI` passes only when every other job
-passed, and names each job that did not. It is the one check the branch and release-tag rulesets
-require, because GitHub names a required check after a job, never after
-the workflow.
+passed, and names each job that did not. It is the one check the branch and
+release-tag rulesets require, because GitHub names a required check after a
+job, never after the workflow.
 
 The benchmark jobs (ENG-15) are described in
 [testing.md](testing.md#benchmarks-and-the-regression-gate).

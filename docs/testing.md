@@ -72,7 +72,8 @@ CI measures each test layer in its own job: unit in two shards of crates,
 end-to-end scenarios in six on one build, that layer's other targets apart
 ([ci.md](ci.md)). The `coverage` job adds the parts up, fails on a missing one,
 and writes the table and test counts to its summary. It holds the floors and
-uploads a Codecov flag per layer. Codecov's [thresholds](../codecov.yml) are a soft ratchet.
+uploads a Codecov flag per layer. Codecov's [thresholds](../codecov.yml) are a
+soft ratchet.
 
 ## The executable requirement matrix
 

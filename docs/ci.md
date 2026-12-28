@@ -24,9 +24,8 @@ and the `ci-review` skill measures them.
   scenarios share one build, and those of their coverage another, handed over
   by `pack-build`. Work too slow for a pull request moves to the nightly job.
 - Every job in `ci.yml` and `build.yml` sets `timeout-minutes: 5`. A job
-  that cannot finish in five minutes fails, and that failure is the signal
-  to speed it up or split it, not to raise the limit. The other workflows
-  keep limits sized to their work.
+  that cannot finish in five minutes fails, which is the signal to speed it
+  up or split it, not raise the limit. Other workflows size theirs to work.
 - A sharded job takes its shard from its place in the matrix
   (`strategy.job-index` of `strategy.job-total`), not from a number the
   matrix lists, so the shards cover the work once whatever the list says. The
