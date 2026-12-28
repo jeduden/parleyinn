@@ -68,7 +68,7 @@ fn a_ruling_names_a_handle_a_kind_and_a_reason() {
 }
 
 #[test]
-fn a_comment_in_no_form_of_a_ruling_is_none() {
+fn a_line_in_no_form_of_a_ruling_is_none() {
     for body in [
         "ruling".to_owned(),
         "ruling:".to_owned(),
@@ -80,11 +80,45 @@ fn a_comment_in_no_form_of_a_ruling_is_none() {
         format!("ruling: {A} not accepted — x"),
         "ruling: `` accepted — x".to_owned(),
         format!("a ruling: {A} accepted — x"),
-        // Two rulings in one comment: neither is dropped unseen.
-        format!("ruling: {A} accepted — x\nruling: {B} rejected — y"),
     ] {
         assert_eq!(ruling(&body), None, "{body}");
     }
+}
+
+#[test]
+fn each_line_of_a_comment_is_a_ruling_of_its_own() {
+    let both = format!("ruling: {A} accepted — x\r\n\r\n   \n  Ruling: `{B}` rejected - y\n");
+
+    let got = rulings(&[&both]);
+
+    assert_eq!(got.on(Some(A)), Some(Kind::Accepted));
+    assert_eq!(got.on(Some(B)), Some(Kind::Rejected));
+    assert_eq!(got.malformed, 0, "an empty or blank line is none");
+}
+
+#[test]
+fn a_line_that_is_no_ruling_is_counted_and_keeps_none_beside_it_from_counting() {
+    let mixed = format!("ruling: {A} accepted — x\nrulling: {B} rejected — y\nand so on");
+
+    let got = rulings(&[&mixed]);
+
+    assert_eq!(got.on(Some(A)), Some(Kind::Accepted));
+    assert_eq!(got.on(Some(B)), None);
+    assert_eq!(got.malformed, 2);
+}
+
+#[test]
+fn the_last_line_on_a_finding_in_one_comment_holds_and_a_later_comment_replaces_it() {
+    let first = format!("ruling: {A} rejected — x\nruling: {A} accepted — y");
+    let later = format!("ruling: {A} rejected — z");
+
+    let one = rulings(&[&first]);
+    let two = rulings(&[&first, &later]);
+
+    assert_eq!(one.on(Some(A)), Some(Kind::Accepted));
+    assert_eq!(one.idle(&BTreeSet::from([A])), (0, 1));
+    assert_eq!(two.on(Some(A)), Some(Kind::Rejected));
+    assert_eq!(two.idle(&BTreeSet::from([A])), (0, 2));
 }
 
 #[test]
@@ -180,7 +214,7 @@ fn an_outcome_no_ruling_names_shows_each_handle_and_how_to_rule() {
     assert_eq!(
         got.outcome.summary,
         "s. To settle a finding, the stakeholder comments only \
-         `ruling: <handle> accepted|rejected — <reason>`, the handle being the one in brackets: \
+         `ruling: <handle> accepted|rejected — <reason>`, one a line for several, the handle being the one in brackets: \
          accepted lets the finding stand, rejected says it is wrong."
     );
     assert_eq!((got.settled, got.stalled), (0, 1));

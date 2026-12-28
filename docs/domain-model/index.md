@@ -172,14 +172,14 @@ The review's words are engineering-tooling words too, described in
 - **Stalled**: an agent whose gap came back in the tool's limit of resumes in a
   row, or a blocking finding kept in three reviews in a row on an unchanged
   file; a person acts on it.
-- **Stakeholder ruling, finding handle, settled**: a code owner's unedited
-  comment, posted through no app, settling the finding it names by handle, a
-  short identity hash: `accepted` lets it stand, `rejected` calls it wrong. A
-  settled finding is a nit, never open or stalled.
+- **Stakeholder ruling, finding handle, settled**: a line of a code owner's
+  unedited comment that starts as one, from no app, settling the finding it
+  names by handle, an identity hash: `accepted` lets it stand, `rejected` calls
+  it wrong. A settled finding is a nit, never open or stalled.
 - **Size list**: `tooling/engineering/oversize.txt`, each file past its kind's
   line limit with its line count (ENG-34).
-- **Review outcome**: what a review's agents decided, its verdict, summary and
-  findings, each stakeholder ruling applied; **as raised**, before any.
+- **Review outcome**: the agents' verdict, summary and findings, rulings
+  applied; **as raised**, before any.
 - **Dispatch**: the agents the review bundle chose for a change.
 - **Specialist report**: a specialist's findings and outcome, no run report or
   forge report.

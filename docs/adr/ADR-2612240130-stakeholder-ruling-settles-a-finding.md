@@ -23,15 +23,16 @@ a merge past the review ended it.
 
 ## Decision
 
-1. **One line, by code.** `ruling: <handle> accepted|rejected —
+1. **One line each, by code.** `ruling: <handle> accepted|rejected —
    <reason>`. Accepted lets the finding stand, rejected says it is wrong,
    and both settle it. The comments that count are those `/consent`
    counts: a code owner's, posted through no app, never edited. The
    handle may stand in backticks or brackets, the dash may be any a
    keyboard types, and case does not matter. The last ruling on a finding
-   holds. A comment that starts as a ruling and settles nothing is
-   counted with why: in no such form, two rulings in one comment among
-   them, naming no finding, or replaced by a later one.
+   holds. A comment that starts as a ruling may hold several, one a
+   line, and each is read by itself. A line of such a comment that
+   settles nothing is counted with why: in a comment that does not
+   count, in no such form, naming no finding, or replaced by a later one.
 2. **A finding handle.** The first sixteen hex digits of a hash over the
    finding's identity: its path, its ids and its whole sentence, less the
    agent named as its source, so two findings that differ only after a
@@ -68,7 +69,7 @@ a merge past the review ended it.
 
 ## Consequences
 
-- ENG-37 and ENG-47 ask for it, with a scenario step and fifteen drift
+- ENG-37 and ENG-47 ask for it, with a scenario step and sixteen drift
   cases.
 - A ruling is bound to the finding's path and text, not to the diff as a
   consent is (ADR-2612222200). It outlives an edit of the file, until its

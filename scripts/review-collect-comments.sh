@@ -14,8 +14,9 @@
 # By the same rule it keeps the stakeholder's rulings on findings
 # (ENG-37), the comments that start with `ruling:`, in rulings.json under
 # the runner's temporary directory, outside the trees the agents read,
-# with how many others start so and are not the stakeholder's (I6).
-# `review-run` alone reads what they say.
+# with how many lines, the empty ones aside, the others that start so and
+# are not the stakeholder's hold (I6). Each line is one ruling, and
+# `review-run` alone reads what it says.
 #
 # Run by .github/workflows/review.yml, which hands it its values in
 # the environment; it takes the shell's default, no pipefail.
@@ -38,9 +39,10 @@ counts='def counts: select(.author as $a | $owners | index($a))
     | select(.at == .updated);'
 jq -n --argjson owners "$owners" \
   --slurpfile comments <(printf '%s\n' "$comments") "$counts"'
+  def lines: [ .[].body | splits("[\\r\\n]+") | select(test("\\S")) ] | length;
   [ $comments[] | select(.body // "" | test("^\\s*ruling:"; "i")) ] as $all
     | [ $all[] | counts | { at, body } ] as $kept
-    | { comments: $kept, refused: (($all | length) - ($kept | length)) }' \
+    | { comments: $kept, refused: (($all | lines) - ($kept | lines)) }' \
   > "$RUNNER_TEMP/rulings.json"
 jq -n --argjson owners "$owners" \
   --slurpfile comments <(printf '%s\n' "$comments") \
