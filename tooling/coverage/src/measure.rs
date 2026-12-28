@@ -34,7 +34,8 @@ pub fn shard_from_file_name(layer: TestLayer, name: &str) -> Option<Shard> {
 pub enum Part {
     /// Every test of the layer.
     Whole,
-    /// One shard of the end-to-end layer's scenarios.
+    /// One shard of the unit layer's crates, or of the end-to-end
+    /// layer's scenarios.
     Shard(Shard),
     /// The same shard, on the executables [`build`] left, instead of on
     /// a fresh build.
@@ -82,7 +83,9 @@ fn base_args() -> Vec<String> {
 }
 
 /// The cargo commands that run `layer`'s tests, in order; none when the
-/// layer has no tests. A shard of the end-to-end layer runs `bdd` with
+/// layer has no tests. A shard of the unit layer runs its share of the
+/// crates, every Nth by name, so the shards together run each crate's
+/// tests once, a new crate's among them. A shard of the end-to-end layer runs `bdd` with
 /// `--shard K/N`; its others run apart, in one measurement of their
 /// own, so the shards and the others together run each test once. The
 /// scenarios start the instrumented core, which cargo builds only beside
@@ -92,12 +95,14 @@ fn base_args() -> Vec<String> {
 ///
 /// # Errors
 ///
-/// Fails when a shard or the others are asked of a layer but the
-/// end-to-end one, or of an end-to-end layer without a `bdd` target to
-/// divide, and when the others are asked of a layer with none.
+/// Fails when a shard is asked of the integration layer or the others of
+/// a layer but the end-to-end one, when either is asked of an end-to-end
+/// layer without a `bdd` target to divide, when a unit shard would get
+/// no crate, and when the others are asked of a layer with none.
 pub fn test_runs(plan: &Plan, layer: TestLayer, part: Part) -> Result<Vec<Vec<String>>, String> {
     match part {
         Part::Whole => Ok(test_args(plan, layer).into_iter().collect()),
+        Part::Shard(shard) if layer == TestLayer::Unit => Ok(vec![unit_shard_args(plan, shard)?]),
         Part::Shard(shard) => {
             let others = others(plan, layer, "shard")?;
             Ok(list_args(&others)
@@ -117,6 +122,37 @@ pub fn test_runs(plan: &Plan, layer: TestLayer, part: Part) -> Result<Vec<Vec<St
             Ok(vec![with_targets(&others)])
         }
     }
+}
+
+/// The cargo arguments that run the unit tests of one shard's crates.
+///
+/// # Errors
+///
+/// Fails when the shard gets no crate: with none selected, cargo would
+/// run every crate's tests instead.
+fn unit_shard_args(plan: &Plan, shard: Shard) -> Result<Vec<String>, String> {
+    let mut names: Vec<&String> = plan.crates.iter().map(|c| &c.name).collect();
+    names.sort();
+    let skip = usize::try_from(shard.index - 1).unwrap_or(usize::MAX);
+    let step = usize::try_from(shard.total).unwrap_or(usize::MAX);
+    let selected: Vec<String> = names
+        .iter()
+        .skip(skip)
+        .step_by(step)
+        .flat_map(|n| ["-p".to_owned(), (*n).clone()])
+        .collect();
+    if selected.is_empty() {
+        return Err(format!(
+            "no crate for unit shard {} of {}: the workspace has {}",
+            shard.index,
+            shard.total,
+            names.len()
+        ));
+    }
+    let mut args = words(&["llvm-cov", "--no-report", "--locked"]);
+    args.extend(selected);
+
+    Ok(with_unit_tests(args))
 }
 
 /// The cargo commands that build every end-to-end target and run no
@@ -268,9 +304,10 @@ pub fn measure(
 /// Measures one test layer on a fresh build, writing its lcov to
 /// `out/<layer>.lcov`, or `None` when the layer has no tests. CI runs
 /// each layer this way in a job of its own, then merges them with
-/// [`merge_layers`]. A shard of the end-to-end layer measures its share
-/// of the scenarios alone and writes `out/e2e-K-of-N.lcov` instead, and
-/// its others write `out/e2e-others.lcov`. A prebuilt shard keeps the
+/// [`merge_layers`]. A shard of the unit layer measures its share of the
+/// crates alone and writes `out/unit-K-of-N.lcov` instead; a shard of the
+/// end-to-end layer measures its share of the scenarios and writes
+/// `out/e2e-K-of-N.lcov`, and its others write `out/e2e-others.lcov`. A prebuilt shard keeps the
 /// build [`build`] made, of which cargo rebuilds only what is stale, and
 /// clears the profiles alone.
 ///
@@ -346,8 +383,8 @@ pub fn measure_crate(
 /// layer with no file, and writes all of them together to
 /// `out/all.lcov`. A layer measured in shards is read from all its
 /// `<layer>-K-of-N.lcov` files, which must be every shard of the one
-/// count, and from `<layer>-others.lcov`, the targets beside the
-/// scenario runner; their sum is written to `out/<layer>.lcov`,
+/// count, and, for the end-to-end layer, from `e2e-others.lcov`, the
+/// targets beside the scenario runner; their sum is written to `out/<layer>.lcov`,
 /// replacing the merge of an earlier run.
 ///
 /// # Errors
@@ -371,7 +408,8 @@ pub fn merge_layers(host: &dyn Host, out: &Path) -> Result<Vec<(TestLayer, Lines
 }
 
 /// One layer's lines from the files under `out` named `names`: its
-/// shard files and its others' file when it has shards, else its own
+/// shard files, with the end-to-end layer's others' file, when it has
+/// shards, else its own
 /// `<layer>.lcov`.
 fn read_layer(
     host: &dyn Host,
@@ -413,14 +451,16 @@ fn read_layer(
         };
         parts.push(lcov::parse(&text)?);
     }
-    let Some(text) = host.read(&others)? else {
-        return Err(format!(
-            "the {layer} shards under {} lack {}, the targets beside bdd",
-            out.display(),
-            others_file_name(layer)
-        ));
-    };
-    parts.push(lcov::parse(&text)?);
+    if layer == TestLayer::EndToEnd {
+        let Some(text) = host.read(&others)? else {
+            return Err(format!(
+                "the {layer} shards under {} lack {}, the targets beside bdd",
+                out.display(),
+                others_file_name(layer)
+            ));
+        };
+        parts.push(lcov::parse(&text)?);
+    }
     let merged = lcov::merge(&parts);
     host.write(&out.join(format!("{layer}.lcov")), &render(&merged))?;
 
