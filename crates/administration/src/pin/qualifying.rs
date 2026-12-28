@@ -12,7 +12,7 @@
 //!
 //! One whose selector does not read excludes each version where it is
 //! widening, as no one can tell what it was to exclude (I5), until a release
-//! names the range of its act, and none where it is a cut one, which removes
+//! names the address of its act, and none where it is a cut one, which removes
 //! no version that restores.
 //!
 //! A release takes back every quarantine of its selector. No quarantine

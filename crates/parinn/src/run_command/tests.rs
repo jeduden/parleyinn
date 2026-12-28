@@ -418,9 +418,13 @@ fn a_run_whose_server_s_start_marker_does_not_read_is_refused_with_that_cause() 
     assert_ne!(damaged, named);
     std::fs::write(marker_of(&s.p), damaged).unwrap();
 
-    let (code, _, _) = s.join(&[SESSION, &s.room], true);
+    let (code, _, err) = s.join(&[SESSION, &s.room], true);
 
     assert_eq!(code, EXIT_FAILURE);
+    assert!(
+        err.contains("a start marker names one by a writer id that does not read"),
+        "{err}"
+    );
     let cause = "refused: a running MCP server's start marker names a run seat by a writer id \
                  that does not read, and no other it names is of that run";
     assert_eq!(refused_details(&s.p), [cause]);

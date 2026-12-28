@@ -278,19 +278,25 @@ fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
     }
     let (held, unread) = served_run_seat(taking, &rows)?;
     let Some(personal_room_seat) = held else {
-        let detail = match unread {
-            0 => "refused: no running MCP server holds the key of a run seat of that run",
-            _ => {
-                "refused: a running MCP server's start marker names a run seat by a writer id that does not read, and no other it names is of that run"
-            }
+        let (detail, cause) = match unread {
+            0 => (
+                "refused: no running MCP server holds the key of a run seat of that run",
+                format!(
+                    "no running MCP server holds the key of a run seat of run {}, so none could record its join",
+                    asked.run
+                ),
+            ),
+            _ => (
+                "refused: a running MCP server's start marker names a run seat by a writer id that does not read, and no other it names is of that run",
+                format!(
+                    "no running MCP server is known to hold the key of a run seat of run {}, as a start marker names one by a writer id that does not read",
+                    asked.run
+                ),
+            ),
         };
         return Err(No::Refused {
             detail,
-            why: format!(
-                "no running MCP server holds the key of a run seat of run {}, so none could \
-                 record its join; ask again once the run goes on in its harness session",
-                asked.run
-            ),
+            why: format!("{cause}; ask again once the run goes on in its harness session"),
         });
     };
 

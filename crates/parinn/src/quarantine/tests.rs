@@ -245,6 +245,29 @@ fn an_add_or_release_says_by_which_version_each_pin_it_covers_restores_now() {
     assert_eq!(said_of_pins(&p, &["release", "--range", second]), by_second);
 }
 
+/// SEC-12: such a quarantine keeps every pin out of a restore block, so its
+/// release names each that restores again.
+#[test]
+fn a_release_of_a_quarantine_that_does_not_read_says_which_pins_restore_again() {
+    let p = Process::new();
+    let (first, second) = (pinned(&p, "one"), pinned(&p, "two"));
+    done_in(&p, &["quarantine", "add", "--range", &first]);
+    let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+    let damage = "UPDATE events SET content = json_set(content, '$.selector', 'x') \
+                  WHERE json_valid(content) AND json_extract(content, '$.act') = 'quarantine_add'";
+    assert_eq!(conn.execute(damage, []).unwrap(), 1);
+    drop(conn);
+
+    let listed = done_in(&p, &["quarantine", "list"]);
+    let range = listed.strip_prefix("range ").unwrap();
+    let act = range.split_once('-').unwrap().0;
+
+    assert_eq!(
+        said_of_pins(&p, &["release", "--range", act]),
+        [&first, &second].map(|pin| format!("pin {pin} restores by version 1, at {pin}"))
+    );
+}
+
 #[test]
 fn an_add_says_nothing_of_a_pin_it_does_not_cover_or_whose_type_does_not_restore() {
     let p = Process::new();

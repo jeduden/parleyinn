@@ -8,9 +8,9 @@
 //! no release has taken back, one recorded after the act included.
 //!
 //! From a restore block a quarantine excludes a pin version by its class
-//! too: a widening one each version its selector matches, a cut one none
-//! that restored when it was recorded or was recorded after it (SEC-12,
-//! [`pin::qualifying()`](crate::pin::qualifying())).
+//! too: a widening one each version its selector matches, or every version
+//! where that does not read, and a cut one none that restored when it was
+//! recorded or was recorded after it (SEC-12, [`pin::qualifying()`](crate::pin::qualifying())).
 //!
 //! A quarantine changes no origin, no trust level and no key set: it is
 //! read beside them, never into them (PRV-13).
@@ -483,9 +483,9 @@ fn changes_to(writer: WriterId, replaced: &BTreeMap<WriterId, Option<WriterId>>)
 impl QuarantineSet {
     /// The quarantine set `store` holds for the node whose device seats'
     /// writers are `devices`: the selectors their acts added and none
-    /// released, in the order they were added. An act that does not
-    /// parse adds or releases nothing, but for a widening quarantine, which
-    /// is there by the range of its act.
+    /// released, in the order they were added. An act whose
+    /// selector does not read adds or releases nothing, but for a widening
+    /// quarantine, which stands by the range of its act.
     ///
     /// # Errors
     ///

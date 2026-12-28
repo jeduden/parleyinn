@@ -241,7 +241,8 @@ fn changed(
 }
 
 /// A line for each pin on the pin list of a type that restores with a
-/// version `selector` matches: by which version it restores `now`, with the
+/// version `selector` matches, or that no longer restores by what it did,
+/// as when a quarantine whose own selector does not read is released: by which version it restores `now`, with the
 /// address of that version's act, that it no longer restores, or that it
 /// still does not, as another quarantine covers it too.
 fn effects(before: &Pins, now: &Pins, selector: &Selector) -> Vec<String> {
@@ -259,10 +260,15 @@ fn effects(before: &Pins, now: &Pins, selector: &Selector) -> Vec<String> {
         format!("pin {address} {said}")
     };
 
+    let changed = |p: &Pin| {
+        let by = |pins: &Pins| pins.restoring(p).map(|q| q.current);
+        by(before) != by(now)
+    };
+
     now.listed
         .iter()
         .filter(|p| pin::restores(&p.pin_type))
-        .filter(|p| p.seqs().any(|v| now.writers.matches(selector, p, v)))
+        .filter(|p| changed(p) || p.seqs().any(|v| now.writers.matches(selector, p, v)))
         .map(line)
         .collect()
 }

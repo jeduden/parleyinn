@@ -78,8 +78,8 @@ impl Server {
     /// every run has one from its first event, or the one it joined the
     /// room with once its principal asked for it.
     ///
-    /// The first is the newest that this node's device key certified, by the
-    /// order in which its own MCP servers minted them. Another node that holds
+    /// The first is the newest that this node's device key certified, an
+    /// ingest seat passed over, by the order in which its own MCP servers minted them. Another node that holds
     /// the same logs certified none of them, so it refuses the call: that
     /// order is about this node's own MCP servers, and decides no derived
     /// artifact (I10).
