@@ -392,7 +392,7 @@ fn version_of(first: &str, n: u64) -> Result<String, String> {
 }
 
 #[then(
-    regex = r"^a cut quarantine names, for each other room holding a pin with a version it matches, the newest version of those pins it had seen$"
+    regex = r"^a cut quarantine names, for each other room holding a pin with a version its selector matches, the newest version of those pins it had seen$"
 )]
 fn a_cut_names_the_newest_versions_it_had_seen(w: &mut World) -> Result<(), String> {
     let (_, first) = pinned_in_a_room(w, "named")?;

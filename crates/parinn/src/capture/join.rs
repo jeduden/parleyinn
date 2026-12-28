@@ -58,7 +58,7 @@ const FAILED: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
     counter: Counter::JoinRefused,
     operation: "mcp",
-    detail: "a join its principal asked for could not be recorded; a look a second later tries again",
+    detail: "a join this node's principal asked for could not be recorded; a look a second later tries again",
 };
 const UNREAD_ASK: Occurrence = Occurrence::Degraded {
     kind: Kind::Rejected,
