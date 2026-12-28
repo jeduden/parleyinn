@@ -178,6 +178,26 @@ fn an_act_that_does_not_read_is_counted_and_keeps_no_later_ask_from_its_run() {
     assert_eq!(s.f.counted(), ["join_refused"], "counted once");
 }
 
+/// LANE-23, I6: an ask that does not say which run, which room or what it
+/// covers joins no run, and is counted.
+#[test]
+fn an_ask_that_does_not_read_as_one_joins_no_run_and_is_counted_once() {
+    for field in ["room", "personal_room_seat", "covers"] {
+        let mut s = served();
+        s.ask_in(s.created.writer, s.seat);
+        s.execute(&format!(
+            "UPDATE events SET content = json_set(content, '$.{field}', 'x') \
+             WHERE kind = 'principal_act' AND content LIKE '%join_ask%'"
+        ));
+
+        s.running.poll();
+        s.running.poll();
+
+        assert_eq!(s.joined(), [], "{field}");
+        assert_eq!(s.f.counted(), ["join_refused"], "{field}");
+    }
+}
+
 #[test]
 fn an_ask_for_a_run_another_server_serves_is_left_to_it() {
     let mut s = served();
@@ -203,8 +223,9 @@ fn an_ask_outside_the_rooms_device_seat_joins_no_run_and_is_counted_once() {
     assert_eq!(s.f.counted(), ["join_refused"]);
 }
 
+/// OPS-01, I6: each try that fails is a case of its own.
 #[test]
-fn a_join_that_cannot_be_recorded_is_audited_once_and_tried_again() {
+fn a_join_that_cannot_be_recorded_is_tried_each_second_and_each_failure_counted() {
     let mut s = served();
     s.ask_in(s.created.writer, s.seat);
     s.execute(
@@ -212,19 +233,22 @@ fn a_join_that_cannot_be_recorded_is_audited_once_and_tried_again() {
          BEGIN SELECT RAISE(ABORT, 'refused'); END",
     );
 
-    s.running.poll();
-    s.running.poll();
+    for (now, failures) in [(1, 1), (1, 1), (2, 2)] {
+        s.f.at(now);
+        s.running.poll();
+        assert_eq!(s.f.counted(), vec!["join_refused"; failures]);
+    }
 
     assert_eq!(s.joined(), []);
-    assert_eq!(s.f.counted(), ["join_refused"]);
     s.execute("DROP TRIGGER refuse");
+    s.f.at(3);
     s.running.poll();
     assert_eq!(s.joined().len(), 1);
-    assert_eq!(s.f.counted(), ["join_refused"]);
+    assert_eq!(s.f.counted().len(), 2);
 }
 
 #[test]
-fn asks_that_cannot_be_read_are_audited_once_until_they_can() {
+fn asks_that_cannot_be_read_are_looked_for_each_second_and_each_failure_counted() {
     let mut s = served();
     s.ask_in(s.created.writer, s.seat);
     let store = s.f.home.store();
@@ -232,15 +256,18 @@ fn asks_that_cannot_be_read_are_audited_once_until_they_can() {
     std::fs::rename(&store, &aside).unwrap();
     std::fs::create_dir(&store).unwrap();
 
-    s.running.take_up_asks();
-    s.running.take_up_asks();
+    for (now, failures) in [(1, 1), (1, 1), (2, 2)] {
+        s.f.at(now);
+        s.running.take_up_asks();
+        assert_eq!(s.f.counted(), vec!["join_refused"; failures]);
+    }
 
-    assert_eq!(s.f.counted(), ["join_refused"]);
     std::fs::remove_dir(&store).unwrap();
     std::fs::rename(&aside, &store).unwrap();
+    s.f.at(3);
     s.running.take_up_asks();
     assert_eq!(s.joined().len(), 1, "read once they can be");
-    assert!(!s.running.asks.unread);
+    assert_eq!(s.f.counted().len(), 2);
 }
 
 #[test]
@@ -252,7 +279,6 @@ fn a_server_that_serves_no_run_looks_for_no_ask() {
     running.take_up_asks();
 
     assert!(f.counted().is_empty());
-    assert!(!running.asks.unread);
 }
 
 #[test]
@@ -303,7 +329,7 @@ fn a_run_seat_is_named_in_the_start_marker_once_the_server_holds_its_key() {
 }
 
 #[test]
-fn a_start_marker_that_could_not_be_written_is_counted_once_and_written_at_a_later_poll() {
+fn a_start_marker_is_tried_each_second_until_written_and_each_failure_counted() {
     let f = Fixture::new();
     std::fs::write(f.main(), line(1, None)).unwrap();
     f.bind(SESSION, &f.main(), HARNESS);
@@ -311,17 +337,20 @@ fn a_start_marker_that_could_not_be_written_is_counted_once_and_written_at_a_lat
     let markers = f.home.root().join(crate::capture::MARKERS);
     std::fs::write(&markers, "no directory").unwrap();
     running.bind();
-    running.poll();
-    running.poll();
+    for (now, failures) in [(1, 1), (1, 1), (2, 2)] {
+        f.at(now);
+        running.poll();
+        assert_eq!(f.counted(), vec!["start_marker_unwritten"; failures]);
+    }
     assert_eq!(held_run_seats(&f.home), []);
-    assert_eq!(f.counted(), ["start_marker_unwritten"], "counted once");
 
     std::fs::remove_file(&markers).unwrap();
+    f.at(3);
     running.poll();
 
     assert_eq!(held_run_seats(&f.home), held_by(&running));
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
-    assert_eq!(f.counted().len(), 1);
+    assert_eq!(f.counted().len(), 2);
 }
 
 /// I6: a server that cannot tell where the record ends looks at all of it,

@@ -75,7 +75,7 @@ impl Fixture {
             unread: BTreeSet::new(),
             ends: run_ends::ends_without_deadline(),
             marker: None,
-            unmarked: false,
+            unmarked: Tried::default(),
             state: CaptureState::default(),
             untaken: false,
             closed: now_instant(),
@@ -109,6 +109,11 @@ impl Fixture {
             worktree_match: None,
         };
         store.hold_observation(&observation, None).unwrap();
+    }
+
+    /// Has each server of the home read `now` as the time.
+    pub(super) fn at(&self, now: u64) {
+        std::fs::write(self.home.root().join(TEST_CLOCK), now.to_string()).unwrap();
     }
 
     /// The counter of each audit entry.

@@ -667,6 +667,49 @@ fn no_run_is_named_while_a_join_cannot_be_read_back() {
     assert!(matches!(named, Err(AdminError::Store(_))), "{named:?}");
 }
 
+/// I5, I6: a joined seat may be of the run asked about while no one can tell
+/// from the certificates whose it is.
+#[test]
+fn no_run_is_named_while_a_certificate_that_tells_whose_a_seat_is_does_not_read() {
+    for run_seat in [true, false] {
+        let mut f = fixture();
+        let line = a_line_of_the_joined_seat(&mut f);
+        let writer = if run_seat { f.run.writer } else { line.writer };
+        let damage = "UPDATE seats SET certificate = '{}' WHERE writer = ?1";
+        let conn = rusqlite::Connection::open(f.home.store()).unwrap();
+        assert_eq!(conn.execute(damage, [writer.to_string()]).unwrap(), 1);
+
+        assert!(run_names(&f.store).is_err(), "run seat: {run_seat}");
+    }
+}
+
+/// LANE-23: an ask MUST say what it covers, and which run and room.
+#[test]
+fn an_act_that_leaves_out_what_an_ask_says_is_none() {
+    let mut f = fixture();
+    let at = f.ask().address;
+    let act = Act::JoinAsk {
+        room: f.created.room,
+        personal_room_seat: f.run.seat,
+    };
+    let whole = event(&act, &mut OsEntropy).unwrap().content;
+    assert!(Ask::read(at, &whole).is_some());
+    for field in ["covers", "room", "personal_room_seat"] {
+        let mut without = whole.clone();
+        without.as_object_mut().unwrap().remove(field).unwrap();
+        let mut damaged = whole.clone();
+        damaged[field] = json!("x");
+        for content in [without, damaged] {
+            assert!(is_ask(&content));
+            assert_eq!(Ask::read(at, &content), None, "{field}");
+        }
+    }
+    let mut other = whole;
+    other["act"] = json!("pin_add");
+    assert!(!is_ask(&other));
+    assert_eq!(Ask::read(at, &other), None);
+}
+
 /// A seat whose join does not read, or names a run the node does not hold,
 /// may be a run's own, so no join closes a residual risk.
 #[test]

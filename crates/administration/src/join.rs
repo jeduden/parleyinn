@@ -48,10 +48,12 @@ pub struct Ask {
 
 impl Ask {
     /// The ask the principal act at `address` makes with `content`; none
-    /// when it is another act or does not read.
+    /// when it is another act, does not read or does not say what it
+    /// covers, which it MUST (LANE-23).
     #[must_use]
     pub fn read(address: Address, content: &Value) -> Option<Self> {
-        (content.get("act")?.as_str()? == ASK).then_some(())?;
+        is_ask(content).then_some(())?;
+        (content.get("covers")?.as_str()? == COVERS).then_some(())?;
         let (room, personal_room_seat) = room_and_seat(content)?;
 
         Some(Self {
@@ -60,6 +62,12 @@ impl Ask {
             personal_room_seat,
         })
     }
+}
+
+/// Whether `content` is that of an ask, whether or not it reads as one.
+#[must_use]
+pub fn is_ask(content: &Value) -> bool {
+    content.get("act").and_then(Value::as_str) == Some(ASK)
 }
 
 /// The room and the run seat in the personal room `content` names.
@@ -116,23 +124,37 @@ type Joins = Vec<(StoredSeat, Result<Option<Value>, StoreError>)>;
 /// (I8). No seat a join added is such a run seat. A join on no ask counts
 /// here, unlike in [`joined_seats`]: the run wrote that log all the same,
 /// so what names the run covers it (I5).
-fn of_runs(joins: &Joins, seats: &[StoredSeat]) -> BTreeMap<WriterId, WriterId> {
+///
+/// # Errors
+///
+/// Fails when the certificate of such a run seat, or of a seat whose join
+/// names one, does not read: no one can tell then whose the joined seat
+/// is (I6).
+fn of_runs(
+    joins: &Joins,
+    seats: &[StoredSeat],
+) -> Result<BTreeMap<WriterId, WriterId>, AdminError> {
     let added: BTreeSet<WriterId> = joins.iter().map(|(s, _)| s.writer).collect();
     let run_seats: BTreeMap<SeatId, &StoredSeat> = seats
         .iter()
         .filter(|s| !added.contains(&s.writer))
         .map(|s| (s.seat, s))
         .collect();
-    let of_a_run = |(seat, content): &(StoredSeat, Result<Option<Value>, StoreError>)| {
-        let joined = JoinedSeat::read(seat, content.as_ref().ok()?.as_ref()?)?;
-        let run_seat = *run_seats.get(&joined.personal_room_seat)?;
-        let key = SeatCertificate::from_value(&run_seat.certificate).ok()?;
+    let mut found = BTreeMap::new();
+    for (seat, content) in joins {
+        let content = content.as_ref().ok().and_then(Option::as_ref);
+        let joined = content.and_then(|c| JoinedSeat::read(seat, c));
+        let Some(run_seat) = joined.and_then(|j| run_seats.get(&j.personal_room_seat)) else {
+            continue;
+        };
+        let certifying = |s: &StoredSeat| SeatCertificate::from_value(&s.certificate);
+        let (key, _) = (certifying(run_seat)?.certifying_key, certifying(seat)?);
+        if certified_by(&key, seat, SeatKind::Run) {
+            found.insert(seat.writer, run_seat.writer);
+        }
+    }
 
-        certified_by(&key.certifying_key, seat, SeatKind::Run)
-            .then_some((seat.writer, run_seat.writer))
-    };
-
-    joins.iter().filter_map(of_a_run).collect()
+    Ok(found)
 }
 
 /// The writers of the seats among `seats` that a run already among them
@@ -145,7 +167,7 @@ pub(crate) fn joined_by_runs_among(
     let joins = store.joined_seats(None)?;
     let unread = joins.iter().filter(|(_, join)| join.is_err()).count();
 
-    Ok((of_runs(&joins, seats).into_keys().collect(), unread))
+    Ok((of_runs(&joins, seats)?.into_keys().collect(), unread))
 }
 
 /// The run each writer records, by its name: that of each run seat ingest
@@ -153,8 +175,9 @@ pub(crate) fn joined_by_runs_among(
 ///
 /// # Errors
 ///
-/// Fails when the store does, or when any join cannot be read back, as
-/// it may be of a run whoever asks names (I5).
+/// Fails when the store does, or when any join, or the certificate that
+/// tells whose it is, cannot be read back, as it may be of a run whoever
+/// asks names (I5).
 pub(crate) fn run_names(store: &Store) -> Result<BTreeMap<WriterId, String>, AdminError> {
     let runs = store.ingested_runs()?.into_iter();
     let mut names: BTreeMap<WriterId, String> = runs.map(|r| (r.writer, r.run_name())).collect();
@@ -166,10 +189,11 @@ pub(crate) fn run_names(store: &Store) -> Result<BTreeMap<WriterId, String>, Adm
     for writer in names.keys() {
         seats.extend(store.seat(*writer)?);
     }
-    let joined = of_runs(&joins, &seats);
+    let joined = of_runs(&joins, &seats)?;
     for (_, content) in joins {
         content?;
     }
+    // Each `run_seat` is one of `seats`, so `names` holds its run's name.
     let of_joined: Vec<_> = joined
         .into_iter()
         .filter_map(|(writer, run_seat)| Some((writer, names.get(&run_seat)?.clone())))
@@ -429,6 +453,11 @@ pub fn joined_seat(
 /// in the order they were kept: the one an ask names, as the run's MCP
 /// server holds its key while it runs (SEC-10). An ingest seat is passed
 /// over.
+///
+/// That is a question about this node's own servers, and only a seat its
+/// device key certified answers it: another node with the same logs finds
+/// none. So the order they were kept in, that in which this node's servers
+/// minted them, decides no derived artifact (I10).
 ///
 /// # Errors
 ///

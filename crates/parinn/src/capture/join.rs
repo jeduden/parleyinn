@@ -2,10 +2,11 @@
 //!
 //! Every poll reads the principal acts recorded since the last. An ask
 //! naming a run seat this server holds joins that run at once; one whose
-//! join cannot be recorded is tried again at the next poll. An ask naming
-//! a run seat it does not hold is another server's, or names a seat whose
-//! key went with a server that stopped: only a new ask joins that run. The
-//! command that took the ask counts it when no join follows (I6).
+//! join cannot be recorded is tried again a second later, and each try that
+//! fails is audited and counted (I6). An ask naming a run seat it does not
+//! hold is another server's, or names a seat whose key went with a server
+//! that stopped: only a new ask joins that run. The command that took the
+//! ask counts it when no join follows (I6).
 
 use std::error::Error;
 
@@ -23,23 +24,23 @@ use super::*;
 pub(super) struct Asks {
     read: RecordedTo,
     waiting: Vec<Waiting>,
-    /// Whether the last look failed: audited once, until one succeeds.
-    unread: bool,
+    /// When a look last failed.
+    unread: Tried,
 }
 
 /// An ask for a run seat held here that has not taken effect.
 #[derive(Debug)]
 struct Waiting {
     ask: Address,
-    /// Whether an audit entry says that its join failed.
-    audited: bool,
+    /// When its join last failed.
+    failed: Tried,
 }
 
 const UNREAD: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
     counter: Counter::JoinRefused,
     operation: "mcp",
-    detail: "the asks for runs to join a room could not be read; the next look tries again",
+    detail: "the asks for runs to join a room could not be read; a look a second later tries again",
 };
 const NO_END: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
@@ -57,7 +58,13 @@ const FAILED: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
     counter: Counter::JoinRefused,
     operation: "mcp",
-    detail: "a join its principal asked for could not be recorded; the next look tries again",
+    detail: "a join its principal asked for could not be recorded; a look a second later tries again",
+};
+const UNREAD_ASK: Occurrence = Occurrence::Degraded {
+    kind: Kind::Rejected,
+    counter: Counter::JoinRefused,
+    operation: "mcp",
+    detail: "refused: an ask for a run's join does not say which run, which room or what it covers",
 };
 const REFUSED: Occurrence = Occurrence::Degraded {
     kind: Kind::Rejected,
@@ -81,20 +88,22 @@ impl Running {
 
     /// Joins each run an ask recorded since the last look names, whose
     /// run seat this server holds, and each whose join failed before. A
-    /// server that holds none has nothing to look for.
+    /// server that holds none has nothing to look for. After a look that
+    /// failed the next is a second later.
     pub(super) fn take_up_asks(&mut self) {
         if self.seats.runs().is_empty() {
             return;
         }
-        let looked = self.look_for_asks();
-        if let Err(why) = &looked {
-            let cause: &dyn Error = why;
-            tracing::warn!(error = cause, "look for asks to join a room");
-            if !self.asks.unread {
-                self.audit(&UNREAD);
-            }
+        let now = self.now();
+        if !self.asks.unread.is_due(now) {
+            return;
         }
-        self.asks.unread = looked.is_err();
+        if let Err(why) = self.look_for_asks() {
+            let cause: &dyn Error = &why;
+            tracing::warn!(error = cause, "look for asks to join a room");
+            self.asks.unread.failed(now);
+            self.audit(&UNREAD);
+        }
     }
 
     fn look_for_asks(&mut self) -> Result<(), AdminError> {
@@ -113,7 +122,7 @@ impl Running {
                 })
                 .map(|ask| Waiting {
                     ask: ask.address,
-                    audited: false,
+                    failed: Tried::default(),
                 });
             self.asks.waiting.extend(ours);
             self.join_waiting(&mut store, &node);
@@ -124,28 +133,38 @@ impl Running {
         Ok(())
     }
 
-    /// Audits each act of `acts` that cannot be read back: it may ask for
-    /// the join of a run whose run seat this server holds.
+    /// Audits each act of `acts` that cannot be read back, and each ask
+    /// that does not read as one: it may ask for the join of a run whose
+    /// run seat this server holds.
     fn audit_unread(&self, acts: &[AddressedContent]) {
+        let read = acts
+            .iter()
+            .filter_map(|(at, act)| Some((*at, act.as_ref().ok()?.as_ref()?)));
+        for _ in read.filter(|(at, act)| join::is_ask(act) && Ask::read(*at, act).is_none()) {
+            self.audit(&UNREAD_ASK);
+        }
         for why in acts.iter().filter_map(|(_, read)| read.as_ref().err()) {
             tracing::warn!(error = %why, "read a principal act");
             self.audit(&UNREAD_ACT);
         }
     }
 
-    /// Joins the run each waiting ask names; one whose join fails waits
-    /// on, audited once.
+    /// Joins the run each waiting ask names; one whose join fails is
+    /// audited, and waits on for a try a second later.
     fn join_waiting(&mut self, store: &mut Store, node: &Node) {
+        let now = self.now();
         for mut waiting in std::mem::take(&mut self.asks.waiting) {
+            if !waiting.failed.is_due(now) {
+                self.asks.waiting.push(waiting);
+                continue;
+            }
             let Err(why) = self.take_up(store, node, waiting.ask) else {
                 continue;
             };
             let cause: &dyn Error = &why;
             tracing::warn!(error = cause, "record a run's join");
-            if !waiting.audited {
-                self.audit(&FAILED);
-            }
-            waiting.audited = true;
+            self.audit(&FAILED);
+            waiting.failed.failed(now);
             self.asks.waiting.push(waiting);
         }
     }

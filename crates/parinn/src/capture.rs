@@ -53,7 +53,9 @@ use store::Store;
 mod join;
 mod marker;
 mod state;
+mod tried;
 use state::CaptureState;
+use tried::Tried;
 
 /// How often live ingest reads its transcripts again.
 pub(crate) const POLL: Duration = Duration::from_millis(100);
@@ -203,9 +205,8 @@ pub(crate) struct Running {
     /// What it has read of the record to record run ends (LMK-01).
     ends: run_ends::RunEnds,
     marker: Option<StartMarker>,
-    /// Whether the start marker could not be written last: audited once,
-    /// until it is.
-    unmarked: bool,
+    /// When the start marker could last not be written.
+    unmarked: Tried,
     /// Whether capture is on, as the last round read it.
     state: CaptureState,
     /// Whether the last round could not take the session bindings.
@@ -240,7 +241,7 @@ impl Capture {
             unread: BTreeSet::new(),
             ends,
             marker: None,
-            unmarked: false,
+            unmarked: Tried::default(),
             state: CaptureState::default(),
             untaken: false,
             closed: now_instant(),

@@ -15,7 +15,7 @@ const UNMARKED: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
     counter: Counter::StartMarkerUnwritten,
     operation: "mcp",
-    detail: "the MCP server's start marker could not be written; the next read tries again",
+    detail: "the MCP server's start marker could not be written; a read a second later tries again",
 };
 
 /// What the line of a run seat begins with, before its writer's id. A
@@ -69,7 +69,7 @@ impl Named {
 impl Running {
     /// Leaves the start marker anew unless it names each of `transcripts`
     /// and each run seat whose key this server holds already. One that
-    /// cannot be written is audited once until one is (I6).
+    /// cannot be written is audited, and tried again a second later (I6).
     pub(super) fn leave_start_marker(&mut self, transcripts: &[PathBuf]) {
         let run_seats = self.seats.runs().into_iter().map(|(_, writer)| writer);
         let named = Named {
@@ -80,18 +80,20 @@ impl Running {
         if left.unwrap_or(&Named::default()).names_all_of(&named) {
             return;
         }
+        let now = self.now();
+        if !self.unmarked.is_due(now) {
+            return;
+        }
         match StartMarker::leave(&self.capture.home, named, self.marker.take()) {
             Ok(marker) => {
                 self.marker = Some(marker);
-                self.unmarked = false;
             }
             Err(Unwritten { old, why }) => {
                 self.marker = old;
-                if !std::mem::replace(&mut self.unmarked, true) {
-                    let why = why.to_string();
-                    tracing::warn!(error = why.as_str(), "write the start marker");
-                    self.audit(&UNMARKED);
-                }
+                self.unmarked.failed(now);
+                let why = why.to_string();
+                tracing::warn!(error = why.as_str(), "write the start marker");
+                self.audit(&UNMARKED);
             }
         }
     }
