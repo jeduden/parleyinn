@@ -17,6 +17,10 @@ mod unfinished;
 pub use unfinished::UnfinishedEntry;
 use unfinished::unfinished_fields;
 
+mod kind;
+
+pub use kind::Kind;
+
 /// The fields of an entry, the hash included; `counter` only on an
 /// entry that feeds one, `act` only on one that notes a principal act or
 /// a purge, and `cases` only on one that stands for many like cases of one
@@ -33,34 +37,6 @@ const FIELDS: [&str; 10] = [
     "prev_hash",
     "time",
 ];
-
-/// How an operation degraded (OPS-01).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Failed,
-    Dropped,
-    Rejected,
-    Redacted,
-    TimedOut,
-    Truncated,
-    Coalesced,
-}
-
-impl Kind {
-    /// Its name in an entry.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Failed => "failed",
-            Self::Dropped => "dropped",
-            Self::Rejected => "rejected",
-            Self::Redacted => "redacted",
-            Self::TimedOut => "timed-out",
-            Self::Truncated => "truncated",
-            Self::Coalesced => "coalesced",
-        }
-    }
-}
 
 /// A named counter (OPS-01).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -325,6 +301,12 @@ pub enum Counter {
     /// the index was left unchecked, neither passed nor failed (ADM-09,
     /// ENG-03, I6).
     VerifyTimedOut,
+    /// `parinn landmark list` passed its deadline before it had read the
+    /// record, and listed no span (LMK-01, I6).
+    LandmarkListTimedOut,
+    /// `parinn landmark list` found no record or could not read it, and
+    /// listed no span (LMK-01, I6).
+    LandmarkListFailed,
     /// A command refused a stored chain digest whose hash it does not
     /// know or that the store does not record (REC-31, I6).
     DigestRefused,
@@ -369,6 +351,9 @@ pub enum Counter {
     /// which it leaves out so it can only leave a result unbound or a gap
     /// (ENG-42, REC-29, I6).
     ResultReceiptRecordUnread,
+    /// `parinn landmark list` or an MCP server left out a recorded run
+    /// end that does not read, so it closes no span (LMK-01, I6).
+    RunEndUnread,
 }
 
 impl Counter {
@@ -457,6 +442,8 @@ impl Counter {
             Self::RetentionFailed => "retention_failed",
             Self::SegmentMergeFailed => "segment_merge_failed",
             Self::VerifyTimedOut => "verify_timed_out",
+            Self::LandmarkListTimedOut => "landmark_list_timed_out",
+            Self::LandmarkListFailed => "landmark_list_failed",
             Self::DigestRefused => "digest_refused",
             Self::StoreFormatRefused => "store_format_refused",
             Self::SegmentRefused => "segment_refused",
@@ -471,6 +458,7 @@ impl Counter {
             Self::HookOrderNotTaken => "hook_order_not_taken",
             Self::ResultReceiptOtherTree => "result_receipt_other_tree",
             Self::ResultReceiptRecordUnread => "result_receipt_record_unread",
+            Self::RunEndUnread => "run_end_unread",
         }
     }
 }

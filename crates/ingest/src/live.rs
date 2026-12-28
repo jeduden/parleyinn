@@ -104,15 +104,28 @@ impl RunSeats {
 /// stops it at that many lines of the transcript: a development build's
 /// seam for the tests, never set in a release build.
 ///
+/// The deadline, or any other reason to stop, is looked at between the
+/// pieces it reads. Once it has `passed`, a read that is still finding
+/// where to go on fails, and one that records stops after a window as if
+/// the lines ended there ([`Ingested::cut`]), so what that window told is
+/// still reported. The next ingest goes on from the position it left. A
+/// read that comes to a new line before the deadline records that window,
+/// so reads cut again and again still get through a transcript.
+///
 /// None when it gained nothing: no complete line past its position and
 /// no hook observation held for it, so no run seat starts for nothing.
 ///
 /// # Errors
 ///
-/// As [`crate::ingest_with`], and [`IngestError::Partial`] holding
-/// [`store::StoreError::PositionMoved`] when another ingest got ahead. A
-/// transcript not found at first fails as [`IngestError::Read`], one that
-/// disappears after that as [`IngestError::Gone`].
+/// As [`crate::ingest_with`], [`IngestError::DeadlinePassed`], and
+/// [`IngestError::Partial`] holding [`store::StoreError::PositionMoved`]
+/// when another ingest got ahead. A transcript not found at first fails as
+/// [`IngestError::Read`], one that disappears after that as
+/// [`IngestError::Gone`].
+#[expect(
+    clippy::too_many_arguments,
+    reason = "what to read, how, into which seats, and the two ways to stop it early"
+)]
 pub fn ingest_live(
     home: &Home,
     path: &Path,
@@ -121,49 +134,44 @@ pub fn ingest_live(
     seats: &mut RunSeats,
     limit: Option<usize>,
     entropy: &mut dyn Entropy,
+    passed: &dyn Fn() -> bool,
 ) -> Result<Option<Ingested>, IngestError> {
     let failed = |source| IngestError::Read {
         path: path.to_path_buf(),
         source,
     };
     let complete = read::complete_end(path, limit).map_err(failed)?;
+    let mut ingest_gained = || {
+        if !gained(home, path, complete, passed)? {
+            return Ok(None);
+        }
+        let survey = Survey::of(path, inputs.window(), complete, passed)?;
 
-    ingest_gained(home, path, redactor, inputs, seats, complete, entropy)
-        .map_err(IngestError::once_found)
-}
+        reading::ingest(
+            home,
+            &survey,
+            redactor,
+            inputs,
+            &mut reading::Recorder::Live(seats),
+            entropy,
+            passed,
+        )
+        .map(Some)
+    };
 
-/// [`ingest_live`] of the transcript at `path`, found with `complete`
-/// bytes of complete lines.
-fn ingest_gained(
-    home: &Home,
-    path: &Path,
-    redactor: &Redactor,
-    inputs: &Inputs,
-    seats: &mut RunSeats,
-    complete: u64,
-    entropy: &mut dyn Entropy,
-) -> Result<Option<Ingested>, IngestError> {
-    if !gained(home, path, complete)? {
-        return Ok(None);
-    }
-    let survey = Survey::of(path, inputs.window(), complete)?;
-
-    reading::ingest(
-        home,
-        &survey,
-        redactor,
-        inputs,
-        &mut reading::Recorder::Live(seats),
-        entropy,
-    )
-    .map(Some)
+    ingest_gained().map_err(IngestError::once_found)
 }
 
 /// Whether the transcript source at `path`, whose complete lines take
 /// `complete` bytes, gained a line past its
 /// ingest position, was rewritten, or holds a hook observation not yet
 /// in the record.
-fn gained(home: &Home, path: &Path, complete: u64) -> Result<bool, IngestError> {
+fn gained(
+    home: &Home,
+    path: &Path,
+    complete: u64,
+    passed: &dyn Fn() -> bool,
+) -> Result<bool, IngestError> {
     home.create().map_err(IngestError::Admin)?;
     let store = Store::open(&home.store())?;
     let source = store.source(&path.to_string_lossy())?;
@@ -186,11 +194,7 @@ fn gained(home: &Home, path: &Path, complete: u64) -> Result<bool, IngestError> 
     // unless what it consumed changed: a new transcript generation.
     // The bytes of each purged line count as zeros (SEC-31).
     let purged = source.as_ref().map_or(&[][..], |s| &s.purged[..]);
-    let prefix =
-        read::prefix_digest(path, position.offset, purged).map_err(|source| IngestError::Read {
-            path: path.to_path_buf(),
-            source,
-        })?;
+    let prefix = read::prefix_digest(path, position.offset, purged, passed)?;
     let rewritten = prefix != Some(position.prefix);
 
     Ok(rewritten || (held && position.offset == complete))

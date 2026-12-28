@@ -119,14 +119,14 @@ fn an_ingest_says_when_it_cannot_count_acts_it_cannot_read() {
     assert!(err.contains("parinn ingest: audit the settings: "), "{err}");
 }
 
-/// What a search that cannot read the acts answers: the record failed,
-/// not the search index.
-const UNREAD: &str = "the record cannot be read: run parinn verify";
+/// What a search that cannot read a quarantine answers: the quarantine
+/// set failed, not the search index.
+const UNREAD: &str = "the quarantine set cannot be read: run parinn verify";
 
-/// The entry a search that cannot read the record leaves under
+/// The entry a search that cannot read a quarantine leaves under
 /// `recall_refused`: one, whatever it was asked through.
 fn one_failed_search() -> [(String, String); 1] {
-    let detail = "a call was refused: the record could not be read";
+    let detail = "a call was refused: the quarantine set could not be read";
 
     [("event_search".to_owned(), detail.to_owned())]
 }

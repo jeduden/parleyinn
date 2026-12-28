@@ -61,6 +61,8 @@ pub(super) struct Appending<'s> {
     chosen: BTreeSet<(WriterId, WriterId)>,
     /// Whether every window was appended.
     whole: bool,
+    /// Whether the deadline passed with lines left.
+    pub(super) cut: bool,
 }
 
 impl<'s> Appending<'s> {
@@ -83,11 +85,13 @@ impl<'s> Appending<'s> {
             completions: Vec::new(),
             chosen: BTreeSet::new(),
             whole: false,
+            cut: false,
         }
     }
 
-    /// Plans and appends each window of `survey` until a line is held,
-    /// then closes the segments left open and moves the position to where
+    /// Plans and appends each window of `survey` until a line is held or
+    /// the deadline has passed, after a window or as it was planned; then
+    /// closes the segments left open and moves the position to where
     /// reading stopped.
     pub(super) fn all(
         &mut self,
@@ -107,7 +111,7 @@ impl<'s> Appending<'s> {
             for line in &lines[..consumed] {
                 planning.classifier.line(line.text);
             }
-            planning.planner.plan(
+            self.cut = planning.planner.plan(
                 store,
                 planning.runs,
                 planning.classifier,
@@ -128,13 +132,17 @@ impl<'s> Appending<'s> {
             if planning.plan.hold {
                 break;
             }
+            self.cut = self.cut || (chunk.end() < survey.len && (read.passed)());
+            if self.cut {
+                break;
+            }
         }
         for writer in &self.open {
             store.close_segment(*writer)?;
         }
         store.advance(self.source.id, &self.position)?;
         observing.flush(store, Some(self.position.offset), entropy)?;
-        self.whole = true;
+        self.whole = !self.cut;
 
         Ok(())
     }
@@ -311,7 +319,9 @@ impl<'s> Appending<'s> {
         entropy: &mut dyn Entropy,
     ) -> Result<(bool, usize, Recorded), IngestError> {
         // A window that failed leaves the hold as it was: the line its
-        // plan held follows lines that never landed.
+        // plan held follows lines that never landed. So does a read cut
+        // short, or the lines left of the hold it released would be held
+        // anew.
         let hold_started = self.whole && hold(store, self.source, plan.hold, inputs.now_ms)?;
         let owners_chosen = choose_owners(store, node, &self.chosen, entropy)?;
         let recorded =

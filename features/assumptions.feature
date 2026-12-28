@@ -276,9 +276,11 @@ Feature: Assumptions register (ASM)
     Then the parent's "Agent" tool result names "toolUseResult.agentId", which each line of the subagent's transcript carries
     And every hook input of the subagent's tool calls carries its "agent_id", and no hook input of the main run's does
     And each of the subagent's tool calls fires after the parent's "PreToolUse" of "Agent", and each one not run in the background is answered before the parent's "PostToolUse" of "Agent"
-    And a recorded background "Agent" call's tool result says "isAsync"
+    And a recorded background "Agent" call's tool result says "isAsync" and "status" "async_launched"
+    And a recorded foreground "Agent" call's tool result says "status" "completed" and no "isAsync", or is an error that says neither
     And a continued subagent writes no line after its parent's tool result unless another tool result names its agent id again
     And in the recorded harness session "subagent-continue" of Claude Code 2.1.337, the "SendMessage" tool result names the subagent by one of "resumedAgentId" and "revivedAgentId" (it names it by both), not "toolUseResult.agentId", the subagent writes lines after its parent's "Agent" tool result, and its end is a background-end line whose task id is its agent id and whose tool-use id is the "SendMessage" call's
+    And the message that "SendMessage" call sends reaches the subagent's transcript as a "user" line with "origin.kind" "coordinator"
 
   @ASM-25
   Scenario: only the harness writes a background-end line, its opening fields before any text the model wrote (S13)

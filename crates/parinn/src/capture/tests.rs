@@ -9,6 +9,7 @@ use testkit::TempDir;
 use super::*;
 
 mod roots;
+mod run_ends;
 mod unscanned;
 
 const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000d1";
@@ -67,6 +68,8 @@ impl Fixture {
             refused: BTreeSet::new(),
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
+            unread: BTreeSet::new(),
+            ends: run_ends::ends_without_deadline(),
             marker: None,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
@@ -550,7 +553,7 @@ fn live_ingest_starts_bound_and_stops_when_told() {
         shared: f.shared.clone(),
     };
 
-    let started = capture.start();
+    let started = capture.start_with(run_ends::ends_without_deadline());
     assert_eq!(started.seats.runs().len(), 1, "bound before the first call");
     f.shared.stop();
     started.run();
@@ -652,7 +655,7 @@ fn a_transcript_gone_after_its_ingest_gives_no_tool_uses_and_is_read_again_later
     let mut running = f.running(Some(HARNESS), None);
     running.transcripts.insert(f.main(), 0);
 
-    running.read_line_fields(&f.main());
+    running.read_line_fields(&f.main(), &|| false);
 
     assert!(f.shared.runs_of("toolu_m").is_empty());
     assert_eq!(running.transcripts.get(&f.main()), Some(&0));

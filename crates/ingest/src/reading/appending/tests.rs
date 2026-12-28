@@ -38,7 +38,7 @@ fn begun(store: &mut Store, dir: &TempDir, held: Option<u64>) -> (Resume, Survey
         new_generation: false,
     };
 
-    (resume, Survey::of(&path, 2, u64::MAX).unwrap())
+    (resume, Survey::of(&path, 2, u64::MAX, &|| false).unwrap())
 }
 
 #[test]
