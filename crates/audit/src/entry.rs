@@ -223,6 +223,10 @@ pub enum Counter {
     /// The MCP server could not write its start marker, so no ask names a
     /// run seat it holds; its next poll tries again (LANE-23, I6).
     StartMarkerUnwritten,
+    /// Whether capture is on could not be read: a hook handler then holds
+    /// nothing, an MCP server goes by what it read last and records nothing
+    /// before it read it once, and `parinn install` says so (ADM-02, I6).
+    CaptureUnread,
     /// A search ran past its deadline and was cancelled (SEC-04).
     QueryCancelled,
     /// The search index leaves out the events of a writer whose slot a
@@ -439,6 +443,7 @@ impl Counter {
             Self::ToolCallRunAmbiguous => "tool_call_run_ambiguous",
             Self::LiveIngestFailed => "live_ingest_failed",
             Self::StartMarkerUnwritten => "start_marker_unwritten",
+            Self::CaptureUnread => "capture_unread",
             Self::QueryCancelled => "query_cancelled",
             Self::SearchIndexWriterUnindexed => "search_index_writer_unindexed",
             Self::SearchIndexSeqBeyondLimit => "search_index_seq_beyond_limit",

@@ -93,6 +93,26 @@ fn an_ask_for_a_run_this_server_serves_joins_it_at_the_next_poll() {
     assert_eq!(s.joined(), joined, "a run joins a room once");
 }
 
+/// ADM-02: a join is an event of the run, so while capture is off its ask
+/// waits, and the run joins once capture is on again.
+#[test]
+fn an_ask_taken_while_capture_is_off_joins_its_run_once_capture_is_on() {
+    let mut s = served();
+    let take = |s: &Served, act| {
+        administration::act::record(&mut s.store(), &s.node(), act, &[], &mut OsEntropy).unwrap()
+    };
+    take(&s, &Act::CaptureOff);
+    s.ask_in(s.created.writer, s.seat);
+
+    s.running.look();
+
+    assert_eq!(s.joined(), []);
+    take(&s, &Act::CaptureOn);
+    s.running.look();
+    assert_eq!(s.joined().len(), 1);
+    assert!(s.f.counted().is_empty(), "{:?}", s.f.counted());
+}
+
 /// REC-09: the settings decide where each event recorded with a join keeps
 /// its content, and the join reads back from there.
 #[test]

@@ -30,6 +30,13 @@ impl SeatRow {
     }
 }
 
+/// `held` without each event whose content a purge erased.
+fn not_erased(held: Vec<(Seq, Option<Value>)>) -> Vec<(Seq, Value)> {
+    held.into_iter()
+        .filter_map(|(seq, content)| Some((seq, content?)))
+        .collect()
+}
+
 impl Store {
     /// Derives the search index again from the record alone, in one
     /// transaction, and returns how many events it read (I10).
@@ -154,12 +161,26 @@ impl Store {
         writer: WriterId,
         kind: EventKind,
     ) -> Result<Vec<(Seq, Value)>, StoreError> {
-        let found = self.contents_and_erased(writer, kind)?;
+        self.contents_and_erased(writer, kind).map(not_erased)
+    }
 
-        Ok(found
-            .into_iter()
-            .filter_map(|(seq, content)| Some((seq, content?)))
-            .collect())
+    /// [`contents_and_erased`](Self::contents_and_erased) of each event
+    /// whose own row holds its content whole: inline, or, for one in the
+    /// payload store (REC-09), as its preview, where the content is at most
+    /// [`payload::PREVIEW_BYTES`] long and has no `text`, which a preview
+    /// shows alone. Every other is left out, so this serves only what
+    /// derives from events that short: no payload is read, so none that is
+    /// lost fails their read.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does, or when an event's content does not parse.
+    pub fn contents_in_log(
+        &self,
+        writer: WriterId,
+        kind: EventKind,
+    ) -> Result<Vec<(Seq, Option<Value>)>, StoreError> {
+        recall::contents_in_log(self, writer, kind)
     }
 
     /// As [`Self::contents`], an event whose content was erased by a

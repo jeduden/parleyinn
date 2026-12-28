@@ -41,6 +41,7 @@ pub(crate) fn what_it_did(act: &Act) -> &'static str {
         Act::PinUnpin { .. } | Act::VerdictUnpin { .. } => "pin unpinned",
         Act::CaptureOff => "capture turned off",
         Act::JoinAsk { .. } => "join of a run asked for",
+        Act::CaptureOn => "capture turned on",
     }
 }
 

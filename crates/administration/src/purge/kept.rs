@@ -178,6 +178,37 @@ impl KeptActs {
     /// it (I5, I6).
     pub fn acts(&self, store: &Store, writer: WriterId) -> Result<Vec<(Seq, Value)>, AdminError> {
         let acts = store.contents_and_erased(writer, EventKind::PrincipalAct)?;
+
+        self.filled(store, writer, acts)
+    }
+
+    /// [`Self::acts`] of those the log itself holds whole
+    /// ([`Store::contents_in_log`]), for what derives only from acts that
+    /// short: another act's content lost from the payload store (REC-09)
+    /// fails no read of theirs. A purged act's fields read wherever its
+    /// tombstone's content lies.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::acts`], but for the lost content of a longer act.
+    pub fn acts_in_log(
+        &self,
+        store: &Store,
+        writer: WriterId,
+    ) -> Result<Vec<(Seq, Value)>, AdminError> {
+        let acts = store.contents_in_log(writer, EventKind::PrincipalAct)?;
+
+        self.filled(store, writer, acts)
+    }
+
+    /// `acts`, the principal acts read in `writer`'s log, each purged one
+    /// holding what its tombstone keeps of it.
+    fn filled(
+        &self,
+        store: &Store,
+        writer: WriterId,
+        acts: Vec<(Seq, Option<Value>)>,
+    ) -> Result<Vec<(Seq, Value)>, AdminError> {
         let is_kept = |seq| self.fields.contains_key(&Address::new(writer, seq));
         let mut erased = acts.iter().filter(|(_, content)| content.is_none());
         // One purged since these tombstones were read has a newer one.

@@ -9,6 +9,7 @@ use std::path::PathBuf;
 pub mod act;
 pub mod backup;
 pub mod backup_restore;
+pub mod current_device_seat;
 pub mod home;
 pub mod join;
 pub mod label;

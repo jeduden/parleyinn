@@ -1,11 +1,16 @@
 use std::collections::BTreeSet;
 
+use key::random::OsEntropy;
 use record::digest::Digest;
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
+use store::StoreError;
+use testkit::TempDir;
 
 use super::*;
-use crate::act::{Act, Class, ResidualRisk};
+use crate::act::{Act, Class, ResidualRisk, record};
+use crate::home::Home;
+use crate::node::Node;
 use crate::quarantine::Selector;
 
 /// Every principal act, each with all of its fields set.
@@ -66,6 +71,7 @@ fn every_act() -> Vec<Act> {
             room,
             personal_room_seat: SeatId::derive(&room, &[2; 32]),
         },
+        Act::CaptureOn,
     ]
 }
 
@@ -150,4 +156,37 @@ fn a_kept_act_reads_back_and_a_damaged_one_does_not() {
         value.as_object_mut().unwrap().remove(field);
         assert_eq!(KeptAct::from_value(&value), None, "{field}");
     }
+}
+
+/// REC-09: content lost from the payload store fails the read of every
+/// act, but not the read of those the log itself holds whole.
+#[test]
+fn the_acts_in_the_log_read_where_the_content_of_a_large_one_is_lost() {
+    let dir = TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    home.create().unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let writer = node.device_writer();
+    let large = Act::QuarantineAdd {
+        selector: Selector::Writer(writer),
+        reason: "x".repeat(9000),
+        class: Class::Cut,
+        seen: Vec::new(),
+    };
+    for act in [&large, &Act::CaptureOff] {
+        record(&mut store, &node, act, &[], &mut OsEntropy).unwrap();
+    }
+    std::fs::remove_dir_all(home.root().join("payloads")).unwrap();
+
+    let kept = KeptActs::read(&store, &[writer]).unwrap();
+    let all = kept.acts(&store, writer);
+    let in_log = kept.acts_in_log(&store, writer).unwrap();
+
+    assert!(
+        matches!(all, Err(AdminError::Store(StoreError::Payload { .. }))),
+        "{all:?}"
+    );
+    let contents: Vec<Value> = in_log.into_iter().map(|(_, content)| content).collect();
+    assert_eq!(contents, [Act::CaptureOff.content()]);
 }

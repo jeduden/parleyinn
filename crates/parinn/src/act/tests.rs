@@ -1,8 +1,16 @@
+use administration::act::acts;
+use administration::home::Home;
+use administration::node::Node;
 use configuration::source::OsUser;
+use record::id::Address;
 use serde_json::Value;
+use store::Store;
 
-use crate::tests::{DEV, Process, audited, recorded};
-use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
+use crate::act::{CAPTURE_OFF, CAPTURE_OFF_KEYLESS, capture_off};
+use crate::settings::tests::{UNREADABLE_ACTS, ctx_of};
+use crate::tests::unread_acts::{lose_payloads, with_a_large_act};
+use crate::tests::{DEV, Process, audited, recorded, store_sql};
+use crate::{Context, EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 mod noted;
 
@@ -35,6 +43,9 @@ fn refusals(p: &Process) -> Vec<(String, String)> {
         .collect()
 }
 
+/// What `parinn capture` says to any verb but `on`.
+const WANT_ON: &str = "parinn capture: want on; parinn uninstall turns capture off\n";
+
 #[test]
 fn each_verb_wants_its_subcommand_and_takes_only_json() {
     for (args, why) in [
@@ -62,6 +73,13 @@ fn each_verb_wants_its_subcommand_and_takes_only_json() {
             &["risk-acceptance", "record", "--all"],
             "parinn risk-acceptance record: unknown flag \"--all\"\n",
         ),
+        (&["capture"], WANT_ON),
+        (&["capture", "off"], WANT_ON),
+        (&["capture", "pause"], WANT_ON),
+        (
+            &["capture", "on", "--yes"],
+            "parinn capture on: unknown flag \"--yes\"\n",
+        ),
     ] {
         assert_eq!(
             Process::new().invoke(args, &DEV),
@@ -77,6 +95,7 @@ fn every_act_refuses_without_a_terminal_before_any_other_check_and_audits_it() {
         &["configuration", "accept"][..],
         &["risk-acceptance", "record"],
         &["risk-acceptance", "withdraw"],
+        &["capture", "on"],
     ] {
         let mut p = Process::new();
         p.terminal = false;
@@ -327,6 +346,20 @@ fn managed_policy_is_refused_while_the_running_os_user_is_unknown() {
     );
 }
 
+/// Each recorded act's name and class, in order.
+fn classes(p: &Process) -> Vec<String> {
+    recorded(p)
+        .iter()
+        .map(|a| {
+            format!(
+                "{} {}",
+                a["act"].as_str().unwrap(),
+                a["class"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn a_widening_act_is_refused_while_a_run_leaves_risks_open_until_they_are_accepted() {
     let p = with_a_run();
@@ -360,18 +393,8 @@ fn a_widening_act_is_refused_while_a_run_leaves_risks_open_until_they_are_accept
         (EXIT_OK, "withdrew the risk acceptance\n")
     );
     assert_eq!(p.invoke(&["configuration", "accept"], &DEV).0, EXIT_FAILURE);
-    let classes: Vec<String> = recorded(&p)
-        .iter()
-        .map(|a| {
-            format!(
-                "{} {}",
-                a["act"].as_str().unwrap(),
-                a["class"].as_str().unwrap()
-            )
-        })
-        .collect();
     assert_eq!(
-        classes,
+        classes(&p),
         [
             "risk_acceptance_record widening",
             "configuration_accept widening",
@@ -482,9 +505,10 @@ fn a_verb_reports_a_home_it_cannot_open() {
         &["risk-acceptance", "withdraw"],
         &["risk-acceptance", "show"],
         &["counter", "ack"],
+        &["capture", "on"],
     ] {
-        let (code, _, err) = p.invoke(args, &DEV);
-        assert_eq!(code, EXIT_FAILURE, "{args:?}");
+        let (code, out, err) = p.invoke(args, &DEV);
+        assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{args:?}");
         assert!(err.contains("mode 0750 lets other OS users in"), "{err}");
     }
 }
@@ -515,6 +539,18 @@ fn a_store_that_takes_no_act_fails_the_verb() {
     let (code, _, err) = q.invoke(&["risk-acceptance", "withdraw"], &DEV);
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("refused by the test"), "{err}");
+
+    let r = with_capture_off();
+    refuse_acts(&r, "capture_on");
+    let (code, out, err) = r.invoke(&["capture", "on"], &DEV);
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.contains("refused by the test"), "{err}");
+    let noted: Vec<_> = noted::notes(&r).into_iter().map(|(op, _)| op).collect();
+    assert_eq!(
+        noted,
+        ["uninstall"],
+        "the log notes no act the record lacks"
+    );
 }
 
 #[test]
@@ -557,6 +593,266 @@ fn cut_and_neutral_acts_need_no_open_residual_risks() {
         let (code, _, err) = p.invoke(args, &DEV);
         assert_eq!(code, EXIT_OK, "{args:?}: {err}");
     }
+}
+
+/// A process whose node turned capture off, as `parinn uninstall` does.
+fn with_capture_off() -> Process {
+    let p = Process::new();
+    let (code, _, err) = p.invoke(&["uninstall"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    p
+}
+
+#[test]
+fn capture_on_turns_capture_on_again_by_a_cut_act() {
+    let p = with_capture_off();
+
+    assert_eq!(
+        p.invoke(&["capture", "on"], &DEV),
+        (
+            EXIT_OK,
+            "capture is on: ingest resumes each transcript where it stopped, \
+             and reads what was written meanwhile; parinn ingest --all reads \
+             those of harness sessions that started or ended meanwhile\n"
+                .into(),
+            String::new()
+        )
+    );
+    assert_eq!(classes(&p), ["capture_off widening", "capture_on cut"]);
+}
+
+/// ADM-02: the way back reads only the acts that turn capture off and on,
+/// so a large one whose content is lost does not keep capture off.
+#[test]
+fn capture_on_turns_capture_on_where_the_content_of_a_large_act_is_lost() {
+    let p = with_a_large_act();
+    assert_eq!(p.invoke(&["uninstall"], &DEV).0, EXIT_OK);
+    lose_payloads(&p);
+
+    let (code, _, err) = p.invoke(&["capture", "on"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let (_, again, _) = p.invoke(&["capture", "on"], &DEV);
+    assert_eq!(again, "capture is on already\n");
+}
+
+#[test]
+fn capture_on_as_json_names_the_act_it_recorded() {
+    let p = with_capture_off();
+
+    let (code, out, err) = p.invoke(&["capture", "on", "--json"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = Store::open(&home.store()).unwrap();
+    let act = acts(&store, &Node::find(&home, &store).unwrap())
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(act.name, "capture_on");
+    assert_eq!(
+        json(&out),
+        serde_json::json!({
+            "act": Address::new(act.writer, act.seq).to_string(),
+            "capture": "on",
+        })
+    );
+}
+
+#[test]
+fn capture_on_while_capture_is_on_records_nothing_and_says_so() {
+    let p = Process::new();
+
+    assert_eq!(
+        p.invoke(&["capture", "on"], &DEV),
+        (EXIT_OK, "capture is on already\n".into(), String::new())
+    );
+    let (_, out, _) = p.invoke(&["capture", "on", "--json"], &DEV);
+    assert_eq!(
+        json(&out),
+        serde_json::json!({"act": null, "capture": "on"})
+    );
+    assert!(recorded(&p).is_empty());
+}
+
+/// A cut act needs only the terminal (OWN-12): a run that leaves every
+/// residual risk open refuses what is widening, and never the way back.
+#[test]
+fn capture_on_is_permitted_while_a_run_leaves_risks_open() {
+    let p = with_capture_off();
+    ingest_again(&p);
+    assert_eq!(p.invoke(&["uninstall"], &DEV).0, EXIT_FAILURE);
+
+    let (code, _, err) = p.invoke(&["capture", "on"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert_eq!(classes(&p), ["capture_off widening", "capture_on cut"]);
+}
+
+/// `parinn status` says that capture is off and names the way back, until
+/// `parinn capture on` (ADM-02).
+#[test]
+fn status_says_whether_capture_is_on_and_which_command_turns_it_on() {
+    let p = with_capture_off();
+    let capture = || json(&p.invoke(&["status", "--json"], &DEV).1)["capture"].clone();
+
+    let (_, off, _) = p.invoke(&["status"], &DEV);
+    assert!(
+        off.contains(
+            "\ncapture: off, so this node's hook handlers and MCP servers record none of its \
+             runs' events (parinn capture on turns it on)\n"
+        ),
+        "{off}"
+    );
+    assert_eq!(capture(), "off");
+
+    p.invoke(&["capture", "on"], &DEV);
+    let (_, on, _) = p.invoke(&["status"], &DEV);
+    assert!(on.contains("\ncapture: on\n"), "{on}");
+    assert_eq!(capture(), "on");
+}
+
+/// ADM-02: what keeps status from showing the rest, as the device key
+/// `parinn uninstall` removed or a configuration that fails validation,
+/// does not keep it from saying that capture is off.
+#[test]
+fn a_status_that_fails_still_says_that_capture_is_off() {
+    let keyless = Process::new();
+    let remove = ["uninstall", "--remove", "device-key"];
+    assert_eq!(keyless.invoke(&remove, &DEV).0, EXIT_OK);
+    let misconfigured = with_capture_off();
+    misconfigured.configure("recal.max_k = 10\n");
+
+    let gone = "its device key is gone, so parinn capture on cannot turn it on";
+    let way_back = "parinn capture on turns it on";
+    for (p, code, how) in [
+        (&keyless, EXIT_FAILURE, gone),
+        (&misconfigured, EXIT_USAGE, way_back),
+    ] {
+        for args in [&["status"][..], &["status", "--json"]] {
+            let (failed, out, err) = p.invoke(args, &DEV);
+
+            assert_eq!((failed, out.as_str()), (code, ""), "{args:?}: {err}");
+            let said: Vec<&str> = err.lines().collect();
+            let [why, off] = said[..] else {
+                panic!("why it failed, then that capture is off: {err}");
+            };
+            assert!(why.starts_with("parinn status: "), "{why}");
+            assert_eq!(
+                off,
+                format!(
+                    "parinn status: capture: off, so this node's hook handlers and MCP servers \
+                     record none of its runs' events ({how})"
+                )
+            );
+        }
+    }
+}
+
+/// ADM-02: only a device key that is gone keeps `parinn capture on` from
+/// working for good, never one that does not read now, nor a home that does
+/// not open.
+#[test]
+fn capture_off_names_the_way_back_unless_the_device_key_is_gone() {
+    let p = with_capture_off();
+    let key = p.parinn_home().join("keys/device.key");
+    let said = || capture_off(&ctx_of(&p));
+    assert_eq!(said(), CAPTURE_OFF);
+
+    std::fs::write(&key, "no key").unwrap();
+    assert_eq!(said(), CAPTURE_OFF, "it does not read");
+
+    std::fs::remove_file(&key).unwrap();
+    assert_eq!(said(), CAPTURE_OFF_KEYLESS);
+
+    let no_home = Context {
+        parinn_home: None,
+        home: None,
+        ..ctx_of(&p)
+    };
+    assert_eq!(capture_off(&no_home), CAPTURE_OFF, "no home");
+}
+
+/// I6: a status that fails and cannot read whether capture is on either
+/// says so and counts it.
+#[test]
+fn a_status_that_fails_says_and_counts_that_whether_capture_is_on_does_not_read() {
+    let p = with_capture_off();
+    store_sql(
+        &p,
+        "UPDATE events SET content = CAST(x'ff' AS TEXT) WHERE kind = 'principal_act'",
+    );
+
+    let (code, out, err) = p.invoke(&["status"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
+    let said: Vec<&str> = err.lines().collect();
+    let [_, unread] = said[..] else {
+        panic!("why it failed, then that capture does not read: {err}");
+    };
+    let start = "parinn status: whether capture is on could not be read: ";
+    assert!(unread.starts_with(start), "{unread}");
+    let audited = audited(&p);
+    let counted = audited
+        .iter()
+        .filter(|e| e.counter.as_deref() == Some("capture_unread"));
+    assert_eq!(counted.count(), 1);
+}
+
+/// I6: whether capture is on does not read, so nothing tells whether an act
+/// is needed: `parinn capture on` says why and records none.
+#[test]
+fn capture_on_fails_and_records_nothing_where_the_acts_do_not_read() {
+    let p = Process::new();
+    assert_eq!(p.invoke(&["uninstall"], &DEV).0, EXIT_OK);
+    store_sql(&p, UNREADABLE_ACTS[2]);
+    let events = || -> i64 {
+        let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+        conn.query_row("SELECT count(*) FROM events", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = events();
+
+    let (code, out, err) = p.invoke(&["capture", "on"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
+    assert!(err.contains("invalid utf-8"), "{err}");
+    assert_eq!(events(), before);
+}
+
+/// ADM-02: without the device key no act is recorded, so `parinn capture
+/// on` fails and capture stays off.
+#[test]
+fn capture_on_fails_and_changes_nothing_once_the_device_key_is_gone() {
+    let p = Process::new();
+    let remove = ["uninstall", "--remove", "device-key"];
+    assert_eq!(p.invoke(&remove, &DEV).0, EXIT_OK);
+    let events = || -> i64 {
+        let conn = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
+        conn.query_row("SELECT count(*) FROM events", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = events();
+
+    let (code, out, err) = p.invoke(&["capture", "on"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
+    assert!(err.contains("device key"), "{err}");
+    assert_eq!(events(), before);
+    assert!(!p.parinn_home().join("keys/device.key").exists());
+    let (_, _, status) = p.invoke(&["status"], &DEV);
+    assert!(status.contains("capture: off, "), "{status}");
+}
+
+#[test]
+fn a_status_that_fails_while_capture_is_on_says_nothing_of_it() {
+    let p = with_a_run();
+    std::fs::remove_file(p.parinn_home().join("keys/device.key")).unwrap();
+
+    let (code, _, err) = p.invoke(&["status"], &DEV);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(!err.contains("capture"), "{err}");
 }
 
 #[test]
