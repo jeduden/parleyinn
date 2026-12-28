@@ -124,21 +124,39 @@ impl Running {
 
     /// Binds the identity of the repositories the session bindings just
     /// taken showed, a hook event that fired after this server started
-    /// included (LANE-02).
+    /// included (LANE-02). An MCP server starts its node before its live
+    /// ingest; where it no longer reads, none is bound, which is audited and
+    /// counted (I6). The next MCP server to start binds them: its
+    /// [`bind_observed`](repository_identity::bind_observed) looks at each
+    /// session binding already taken that no look has marked.
     fn bind_repositories(&self, store: &mut Store, taken: &[Held]) {
-        let home = &self.capture.home;
-        if let Ok(node) = Node::find(home, store) {
-            let say = |occurrence: &Occurrence| {
-                self.audited(occurrence);
-            };
-            repository_identity::bind_held(
-                &say,
-                self.capture.ceiling.as_deref(),
-                store,
-                &node,
-                taken.to_vec(),
-                &repository_identity::start_deadline(),
-            );
+        if taken.is_empty() {
+            return;
         }
+        let node = match Node::find(&self.capture.home, store) {
+            Ok(node) => node,
+            Err(error) => {
+                self.audit(&Occurrence::Degraded {
+                    kind: Kind::Failed,
+                    counter: Counter::RepositoryBindFailed,
+                    operation: "repository bind",
+                    detail: "the node could not be read: the next MCP server to start looks at the clone again",
+                });
+                // After the audit entry, which must not wait on the log.
+                tracing::warn!(%error, "bind the repositories of new session bindings");
+                return;
+            }
+        };
+        let say = |occurrence: &Occurrence| {
+            self.audited(occurrence);
+        };
+        repository_identity::bind_held(
+            &say,
+            self.capture.ceiling.as_deref(),
+            store,
+            &node,
+            taken.to_vec(),
+            &repository_identity::start_deadline(),
+        );
     }
 }
