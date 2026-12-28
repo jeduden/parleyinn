@@ -47,8 +47,8 @@ off, and on again once a later one there turns it on, each noted in the audit
 log (OPS-07): an act before a node identity change, or in a restored copy, turns
 nothing off until the principal takes it on the node again (ADM-06).
 While capture is off, however ParleyInn was installed, this node's hook handlers
-and MCP servers, those already running included, MUST record none of its runs'
-events, no run end and no ingest marker, whatever LMK-01, REC-13, REC-19 and
+and MCP servers, running ones included, MUST record none of its runs' events and
+no run end, and leave no ingest marker, whatever LMK-01, REC-13, REC-19 and
 PRV-08 ask. A hook handler MUST still return its restore block, and an MCP
 server MUST still serve tool calls under no run, as PRV-14 allows, recording
 each recall (RCL-07) and each pin candidate (PIN-02) in the device seat.
