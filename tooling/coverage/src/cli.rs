@@ -37,6 +37,10 @@ table and no floors; --merge reads the layers written that way under
 DIR and prints the table and the floors without running a test. CI
 measures each layer in a job of its own, then merges them.
 
+--shard K/N, for --layer unit, runs the unit tests of shard K of N of
+the crates, every Nth by name, and writes DIR/unit-K-of-N.lcov; --merge
+adds the N files up as unit.lcov and fails when one is missing.
+
 --shard K/N, for --layer e2e, runs shard K of N of the scenarios and
 writes DIR/e2e-K-of-N.lcov; --others runs the layer's targets beside
 the scenario runner and writes DIR/e2e-others.lcov. --merge adds the N
@@ -89,6 +93,12 @@ impl EndToEndFlags {
         if self.prebuilt && self.shard.is_none() {
             return Err("--prebuilt goes with --shard".to_owned());
         }
+        if let (Mode::Layer(TestLayer::Unit, _), Some(shard)) = (&mode, self.shard)
+            && !self.others
+            && !self.prebuilt
+        {
+            return Ok(Mode::Layer(TestLayer::Unit, Part::Shard(shard)));
+        }
         let layer = |part| Mode::Layer(TestLayer::EndToEnd, part);
         let (narrowed, flag) = match (self.shard, self.others) {
             (Some(_), true) => {
@@ -103,6 +113,10 @@ impl EndToEndFlags {
 
         match mode {
             Mode::Layer(TestLayer::EndToEnd, _) => Ok(narrowed),
+            _ if flag == "--shard" && !self.prebuilt => {
+                Err("--shard goes with --layer unit or e2e".to_owned())
+            }
+            _ if flag == "--shard" => Err("--prebuilt goes with --layer e2e".to_owned()),
             _ => Err(format!("{flag} goes with --layer e2e")),
         }
     }
