@@ -6,7 +6,17 @@
 
 use std::path::{Path, PathBuf};
 
+use audit::entry::{Counter, Kind, Occurrence};
 use record::id::WriterId;
+
+use super::{Running, StartMarker, Unwritten};
+
+const UNMARKED: Occurrence = Occurrence::Degraded {
+    kind: Kind::Failed,
+    counter: Counter::StartMarkerUnwritten,
+    operation: "mcp",
+    detail: "the MCP server's start marker could not be written; the next read tries again",
+};
 
 /// What the line of a run seat begins with, before its writer's id. A
 /// transcript's line is an absolute path, so it never begins so.
@@ -53,6 +63,37 @@ impl Named {
 
         transcripts.iter().all(|t| self.transcripts.contains(t))
             && run_seats.iter().all(|w| self.run_seats.contains(w))
+    }
+}
+
+impl Running {
+    /// Leaves the start marker anew unless it names each of `transcripts`
+    /// and each run seat whose key this server holds already. One that
+    /// cannot be written is audited once until one is (I6).
+    pub(super) fn leave_start_marker(&mut self, transcripts: &[PathBuf]) {
+        let run_seats = self.seats.runs().into_iter().map(|(_, writer)| writer);
+        let named = Named {
+            transcripts: transcripts.to_vec(),
+            run_seats: run_seats.collect(),
+        };
+        let left = self.marker.as_ref().map(|m| &m.named);
+        if left.unwrap_or(&Named::default()).names_all_of(&named) {
+            return;
+        }
+        match StartMarker::leave(&self.capture.home, named, self.marker.take()) {
+            Ok(marker) => {
+                self.marker = Some(marker);
+                self.unmarked = false;
+            }
+            Err(Unwritten { old, why }) => {
+                self.marker = old;
+                if !std::mem::replace(&mut self.unmarked, true) {
+                    let why = why.to_string();
+                    tracing::warn!(error = why.as_str(), "write the start marker");
+                    self.audit(&UNMARKED);
+                }
+            }
+        }
     }
 }
 

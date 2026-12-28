@@ -44,7 +44,7 @@ parent's join alone. The stakeholder ruled that a run's join also joins
 the subagents it already started. That lands with the subagent's join, not
 here: LANE-23 changes with it, and so does INJ-05's scenario, which seats a
 subagent in a room its parent has no seat in. LANE-30 waits for
-M7 (OQ-61).
+M7 (OQ-62).
 
 BDD coverage decision: `@LANE-23`, `@PIN-03`, `@PIN-08`, `@PIN-10` and
 `@INJ-05` stay `@pending`. Each has a row this phase cannot run: other

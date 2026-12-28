@@ -3,6 +3,7 @@ use serde_json::Value;
 use administration::home::Home;
 
 use std::error::Error;
+use std::num::NonZeroUsize;
 
 use super::*;
 use crate::tests::unread_acts::{counted, with_an_unread_act_of_a_replaced_seat};
@@ -111,6 +112,10 @@ fn budget(sources: &configuration::Sources) -> u64 {
     let in_force = settings::in_force_from(sources, &[]);
 
     limit(&in_force, "pin_budget.max_model_tokens")
+}
+
+fn cases(n: usize) -> NonZeroUsize {
+    NonZeroUsize::new(n).unwrap()
 }
 
 fn noted(built: Result<Built, RestoreError>) -> (String, Vec<Note>) {
@@ -227,7 +232,10 @@ fn pins_omitted_over_the_budget_are_noted_once_with_their_count() {
         over_limit: false,
     };
 
-    assert_eq!(noted(Ok(built)), ("a".to_owned(), vec![Note::Omitted(3)]));
+    assert_eq!(
+        noted(Ok(built)),
+        ("a".to_owned(), vec![Note::Omitted(cases(3))])
+    );
 }
 
 #[test]
@@ -243,15 +251,48 @@ fn pins_only_some_candidate_runs_qualify_for_are_noted_once_with_their_count() {
         over_limit: false,
     };
 
-    assert_eq!(noted(Ok(built)), ("a".to_owned(), vec![Note::Ambiguous(2)]));
     assert_eq!(
-        Note::Ambiguous(2).occurrence("hook SessionStart"),
+        noted(Ok(built)),
+        ("a".to_owned(), vec![Note::Ambiguous(cases(2))])
+    );
+    assert_eq!(
+        Note::Ambiguous(cases(2)).occurrence("hook SessionStart"),
         Occurrence::Counted {
             kind: Kind::Dropped,
             counter: Counter::RestoreRunAmbiguous,
             operation: "hook SessionStart",
-            count: 2,
+            count: cases(2),
             detail: "pins omitted as they qualify for only some of the runs the block may be for",
+        }
+    );
+}
+
+/// I6: one entry stands for the like cases of one build, and gives how
+/// many they are.
+#[test]
+fn joins_and_quarantines_left_out_are_each_noted_once_with_their_count() {
+    let built = Built {
+        answer: "a".to_owned(),
+        refused: 0,
+        omitted: 0,
+        ambiguous: 0,
+        joins_left_out: 2,
+        subagents_unlisted: false,
+        unreadable_quarantine_acts: 3,
+        over_limit: false,
+    };
+
+    let joins = Note::LeftOut(cases(2), JOINS_LEFT_OUT);
+    let quarantines = Note::LeftOut(cases(3), QUARANTINES_UNREAD);
+    assert_eq!(noted(Ok(built)).1, [joins, quarantines]);
+    assert_eq!(
+        joins.occurrence("hook SessionStart"),
+        Occurrence::Counted {
+            kind: Kind::Failed,
+            counter: Counter::RestoreFailed,
+            operation: "hook SessionStart",
+            count: cases(2),
+            detail: JOINS_LEFT_OUT,
         }
     );
 }
@@ -522,12 +563,12 @@ fn each_hook_and_source_has_its_restore_point_or_none() {
 #[test]
 fn omitted_pins_are_counted_as_dropped() {
     assert_eq!(
-        Note::Omitted(2).occurrence("hook SessionStart"),
+        Note::Omitted(NonZeroUsize::new(2).unwrap()).occurrence("hook SessionStart"),
         Occurrence::Counted {
             kind: Kind::Dropped,
             counter: Counter::RestorePinOmitted,
             operation: "hook SessionStart",
-            count: 2,
+            count: NonZeroUsize::new(2).unwrap(),
             detail: "pins omitted over the pin budget",
         }
     );
@@ -819,7 +860,7 @@ fn a_quarantine_that_does_not_read_whole_is_counted_once_for_a_block() {
 
     let entries = Log::new(runs.home.audit()).entries().unwrap();
     let said: Vec<_> = entries.iter().map(|e| e.detail.as_str()).collect();
-    assert_eq!(said, [QUARANTINE_UNREAD]);
+    assert_eq!(said, [format!("1 {QUARANTINES_UNREAD}")]);
     assert_eq!(counters(&runs), ["restore_failed"]);
 }
 

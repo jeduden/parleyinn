@@ -1,4 +1,6 @@
 use super::*;
+use crate::capture::MARKERS;
+use crate::capture::tests::Fixture;
 
 /// What the start marker names of a server that ingests `transcripts` and
 /// holds no run seat's key.
@@ -75,4 +77,19 @@ fn a_start_marker_names_all_of_another_when_it_misses_nothing_of_it() {
     ] {
         assert_eq!(marker.names_all_of(&other), all, "{other:?}");
     }
+}
+
+#[test]
+fn a_start_marker_rewritten_keeps_its_path_and_one_it_cannot_write_keeps_the_old() {
+    let f = Fixture::new();
+    let first = StartMarker::leave(&f.home, naming(&[f.main()]), None).unwrap();
+    let (path, both) = (first.path.clone(), naming(&[f.main(), f.subagent("a")]));
+    let second = StartMarker::leave(&f.home, both, Some(first)).unwrap();
+    assert_eq!(second.path, path);
+    assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 2);
+
+    std::fs::remove_dir_all(f.home.root().join(MARKERS)).unwrap();
+    let unwritten = StartMarker::leave(&f.home, naming(&[f.main()]), Some(second)).unwrap_err();
+    assert_eq!(unwritten.old.unwrap().path, path);
+    assert!(StartMarker::leave(&f.home, naming(&[]), None).is_ok());
 }

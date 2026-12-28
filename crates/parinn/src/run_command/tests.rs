@@ -93,6 +93,7 @@ fn served_run(subagent: Option<&str>) -> Served {
         &mut seats,
         None,
         &mut OsEntropy,
+        &|| false,
     )
     .unwrap()
     .unwrap();

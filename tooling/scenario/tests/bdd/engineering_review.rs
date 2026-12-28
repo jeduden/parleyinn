@@ -114,14 +114,20 @@ fn review_runs_in_parts(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r"^review-run reads a generalist's weighing from its whole run log, so a finding it stated before a final answer that only names its scope is kept, one whose place it spelled in the pull request's tree is kept at its path in the repository, keeps a blocking finding beside a nit it stated later at its place, and itself decides partial a weighing that weighs no finding at a place its specialist reported nor covers it in a range of at most 20 lines, naming that place in a blocking finding and the generalist as not reviewed, whatever the generalist says of its scope$"
+    regex = r"^review-run reads a generalist's weighing from its whole run log, so a finding it stated before a final answer that only names its scope is kept, one whose place it spelled in the pull request's tree is kept at its path in the repository, keeps a blocking finding beside a nit it stated later at its place, and itself decides partial a weighing that weighs no finding at a place its specialist reported nor covers it in a range of at most 20 lines, naming that place in a blocking finding and the generalist as not reviewed, whatever the generalist says of its scope, once it asked the generalist once more, in the same review, to weigh that place alone: a nit so answered there approves with the finding it answered elsewhere kept and the question's cost in the review's spend, and a line that withdraws a blocking finding it answered elsewhere is not taken$"
 )]
 fn review_run_reads_whole_weighings(w: &mut World) -> Result<(), String> {
     let work = testkit::TempDir::new().map_err(|e| format!("make a work directory: {e}"))?;
     outcome(
         engineering::review_weighings::review_run_reads_whole_weighings(
             eng(w).checkout()?,
-            work.path(),
+            &work.path().join("whole"),
+        ),
+    )?;
+    outcome(
+        engineering::review_skipped::review_run_asks_for_skipped_places(
+            eng(w).checkout()?,
+            &work.path().join("skipped"),
         ),
     )
 }
@@ -193,7 +199,7 @@ fn review_run_keeps_an_unknown_id_in_no_form(w: &mut World) -> Result<(), String
 }
 
 #[then(
-    regex = r"^review-run reads a generalist's finding line that gives its severity before its place as the finding it states, so one of severity blocking requests changes at its place and a nit there approves, and names a finding line it cannot read, whichever it gives first, in a blocking finding, never dropped, so the review requests changes$"
+    regex = r"^review-run reads a generalist's finding line that gives its severity before its place as the finding it states, so one of severity blocking requests changes at its place and a nit there approves, and names a finding line it cannot read, whichever it gives first, in a blocking finding, never dropped, so the review requests changes, once it asked the generalist once more, in the same review, to write that line again in form: a nit so written at its place approves with the question's cost in the review's spend, and a blocking one written again as a nit is not taken$"
 )]
 fn review_run_names_an_unread_line(w: &mut World) -> Result<(), String> {
     refusals(w, &[Part::Weighing])?;
@@ -201,9 +207,13 @@ fn review_run_names_an_unread_line(w: &mut World) -> Result<(), String> {
     outcome(
         engineering::review_severities::review_run_reads_severity_first(
             eng(w).checkout()?,
-            work.path(),
+            &work.path().join("first"),
         ),
-    )
+    )?;
+    outcome(engineering::review_restated::review_run_asks_once_more(
+        eng(w).checkout()?,
+        &work.path().join("again"),
+    ))
 }
 
 #[then(

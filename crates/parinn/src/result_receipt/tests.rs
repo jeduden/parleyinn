@@ -112,6 +112,7 @@ impl World {
                 &mut ingest::live::RunSeats::default(),
                 None,
                 &mut key::random::OsEntropy,
+                &|| false,
             );
             assert!(read.unwrap().is_some());
             return w;

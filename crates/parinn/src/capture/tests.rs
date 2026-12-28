@@ -10,6 +10,7 @@ use super::marker::tests::naming;
 use super::*;
 
 mod roots;
+mod run_ends;
 mod unscanned;
 
 pub(super) const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000d1";
@@ -42,7 +43,7 @@ impl Fixture {
         self.projects().join(format!("{SESSION}.jsonl"))
     }
 
-    fn subagent(&self, id: &str) -> PathBuf {
+    pub(super) fn subagent(&self, id: &str) -> PathBuf {
         let dir = self.projects().join(SESSION).join("subagents");
         std::fs::create_dir_all(&dir).unwrap();
         dir.join(format!("agent-{id}.jsonl"))
@@ -69,6 +70,8 @@ impl Fixture {
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
             asks: join::Asks::default(),
+            unread: BTreeSet::new(),
+            ends: run_ends::ends_without_deadline(),
             marker: None,
             unmarked: false,
             closed: now_instant(),
@@ -521,21 +524,6 @@ fn a_witnessed_line_repeating_another_transcript_is_audited() {
 }
 
 #[test]
-fn a_start_marker_rewritten_keeps_its_path_and_one_it_cannot_write_keeps_the_old() {
-    let f = Fixture::new();
-    let first = StartMarker::leave(&f.home, naming(&[f.main()]), None).unwrap();
-    let (path, both) = (first.path.clone(), naming(&[f.main(), f.subagent("a")]));
-    let second = StartMarker::leave(&f.home, both, Some(first)).unwrap();
-    assert_eq!(second.path, path);
-    assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 2);
-
-    std::fs::remove_dir_all(f.home.root().join(MARKERS)).unwrap();
-    let unwritten = StartMarker::leave(&f.home, naming(&[f.main()]), Some(second)).unwrap_err();
-    assert_eq!(unwritten.old.unwrap().path, path);
-    assert!(StartMarker::leave(&f.home, naming(&[]), None).is_ok());
-}
-
-#[test]
 fn live_ingest_starts_bound_and_stops_when_told() {
     let f = Fixture::new();
     std::fs::write(f.main(), line(1, None)).unwrap();
@@ -553,7 +541,7 @@ fn live_ingest_starts_bound_and_stops_when_told() {
         shared: f.shared.clone(),
     };
 
-    let started = capture.start();
+    let started = capture.start_with(run_ends::ends_without_deadline());
     assert_eq!(started.seats.runs().len(), 1, "bound before the first call");
     f.shared.stop();
     started.run();
@@ -655,7 +643,7 @@ fn a_transcript_gone_after_its_ingest_gives_no_tool_uses_and_is_read_again_later
     let mut running = f.running(Some(HARNESS), None);
     running.transcripts.insert(f.main(), 0);
 
-    running.read_line_fields(&f.main());
+    running.read_line_fields(&f.main(), &|| false);
 
     assert!(f.shared.runs_of("toolu_m").is_empty());
     assert_eq!(running.transcripts.get(&f.main()), Some(&0));

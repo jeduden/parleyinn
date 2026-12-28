@@ -320,7 +320,9 @@ fn acts_where(
 /// Fails when the store does.
 pub fn under_replaced_keys(store: &Store, node: &Node) -> Result<usize, AdminError> {
     let keys = DeviceKeys::load(store, &node.device().public())?;
-    let personal = keys.replaced_key_device_writers();
+    let own = keys.device_writer();
+    let replaced = keys.device_writers().filter(|w| Some(*w) != own);
+    let personal: Vec<WriterId> = replaced.collect();
     if personal.is_empty() {
         return Ok(0);
     }

@@ -15,7 +15,7 @@ use record::event::{EventKind, Provenance};
 use record::id::{RoomId, SeatId, WriterId};
 use search::Request;
 use serde_json::json;
-use store::search_index::DEFAULT_CAP;
+use store::search_index::INDEXING_CAP;
 use store::{NewEvent, Search, Store, StoredSeat};
 use testkit::TempDir;
 
@@ -92,8 +92,8 @@ fn size(dir: &TempDir) -> u64 {
 }
 
 #[test]
-fn the_default_cap_is_one_mebibyte() {
-    assert_eq!(DEFAULT_CAP, 1 << 20);
+fn the_indexing_cap_is_one_mebibyte() {
+    assert_eq!(INDEXING_CAP, 1 << 20);
 }
 
 #[expect(
@@ -104,7 +104,7 @@ fn the_default_cap_is_one_mebibyte() {
 fn text_past_the_cap_is_not_indexed_and_an_event_at_the_cap_is_cheap_to_index() {
     let dir = TempDir::new().unwrap();
     let (mut store, writer) = seated(&dir);
-    let text = format!("{}tail-marker {}", words(DEFAULT_CAP), words(DEFAULT_CAP));
+    let text = format!("{}tail-marker {}", words(INDEXING_CAP), words(INDEXING_CAP));
     let before = size(&dir);
 
     let started = Instant::now();
@@ -112,7 +112,7 @@ fn text_past_the_cap_is_not_indexed_and_an_event_at_the_cap_is_cheap_to_index() 
     let took = started.elapsed();
 
     let held = size(&dir) - before;
-    let ratio = held as f64 / DEFAULT_CAP as f64;
+    let ratio = held as f64 / INDEXING_CAP as f64;
     println!(
         "one event with 2 MiB of text: indexed to the cap in {took:?}; the store grew {held} bytes, {ratio:.2} per indexed byte"
     );

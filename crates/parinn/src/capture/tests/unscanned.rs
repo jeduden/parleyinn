@@ -13,7 +13,8 @@ fn a_long_line_with_no_skeleton_is_counted_as_it_gives_no_tool_uses() {
     std::fs::write(f.main(), &long).unwrap();
     let mut running = f.running(Some(HARNESS), None);
 
-    running.scan(&f.main(), 0, long.len() as u64).unwrap();
+    let read = running.scan(&f.main(), (0, long.len() as u64), &|| false);
 
+    assert_eq!(read.unwrap(), None, "read to its end");
     assert_eq!(f.counted(), ["live_ingest_failed"]);
 }

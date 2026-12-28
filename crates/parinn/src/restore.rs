@@ -18,6 +18,7 @@ use record::id::{Address, Seq};
 use restore_block::{PinLines, TrustedText, block, over_limit, pin_lines, pins_block};
 use std::fmt;
 use std::io::Write;
+use std::num::NonZeroUsize;
 use std::panic::{self, AssertUnwindSafe};
 use store::{Store, StoreError};
 
@@ -141,12 +142,14 @@ enum Note {
     /// The block was not built, or may lack a room's pins, for this
     /// reason.
     Failed(&'static str),
+    /// This many like parts of the record could not be taken into it.
+    LeftOut(NonZeroUsize, &'static str),
     /// A pin's text no longer passes the pin bounds.
     Refused,
     /// The pin budget omitted this many pins (PIN-08).
-    Omitted(usize),
+    Omitted(NonZeroUsize),
     /// This many pins qualify for only some candidate runs (INJ-05).
-    Ambiguous(usize),
+    Ambiguous(NonZeroUsize),
     /// The block is over the restore block limit (INJ-07).
     OverLimit,
 }
@@ -154,8 +157,8 @@ enum Note {
 impl Note {
     /// Its audit entry under `operation`.
     fn occurrence(self, operation: &'static str) -> Occurrence<'static> {
-        let named = |counter, count, detail| Occurrence::Counted {
-            kind: Kind::Dropped,
+        let counted = |kind, counter, count, detail| Occurrence::Counted {
+            kind,
             counter,
             operation,
             count,
@@ -163,6 +166,9 @@ impl Note {
         };
         let (kind, counter, detail) = match self {
             Self::Failed(detail) => (Kind::Failed, Counter::RestoreFailed, detail),
+            Self::LeftOut(count, detail) => {
+                return counted(Kind::Failed, Counter::RestoreFailed, count, detail);
+            }
             Self::Refused => (
                 Kind::Rejected,
                 Counter::RestorePinRefused,
@@ -175,12 +181,12 @@ impl Note {
             ),
             Self::Omitted(count) => {
                 let detail = "pins omitted over the pin budget";
-                return named(Counter::RestorePinOmitted, count, detail);
+                return counted(Kind::Dropped, Counter::RestorePinOmitted, count, detail);
             }
             Self::Ambiguous(count) => {
                 let detail =
                     "pins omitted as they qualify for only some of the runs the block may be for";
-                return named(Counter::RestoreRunAmbiguous, count, detail);
+                return counted(Kind::Dropped, Counter::RestoreRunAmbiguous, count, detail);
             }
         };
 
@@ -377,17 +383,19 @@ pub(crate) fn of(
     report(built, &note)
 }
 
-/// What the audit log holds for a block built without a join.
-const JOIN_LEFT_OUT: &str = "a run's join not read, on no ask or of a seat not certified here, so the restore block holds no pin of its room";
+/// What the audit log says after the number of joins a block was built
+/// without.
+const JOINS_LEFT_OUT: &str = "joins not read, on no ask or of a seat not certified here, so the restore block holds no pin of their rooms";
 
 /// What the audit log says when a harness session's subagents cannot be
 /// listed.
 const SUBAGENTS_UNLISTED: &str =
     "a harness session's subagents not listed, so the restore block may name pins it could hold";
 
-/// What the audit log says when a quarantine of the record does not read.
-const QUARANTINE_UNREAD: &str =
-    "a quarantine or release not read whole, so the restore block may hold or lack a pin wrongly";
+/// What the audit log says after the number of quarantines and releases
+/// that do not read.
+const QUARANTINES_UNREAD: &str =
+    "quarantines or releases not read whole, so the restore block may hold or lack a pin wrongly";
 
 /// The answer `built` gives, each failure, each pin left out, the pins
 /// it omits and a block over its limit noted.
@@ -397,20 +405,20 @@ fn report(built: Result<Built, RestoreError>, note: &dyn Fn(Note)) -> String {
             for _ in 0..built.refused {
                 note(Note::Refused);
             }
-            if built.omitted > 0 {
-                note(Note::Omitted(built.omitted));
+            if let Some(omitted) = NonZeroUsize::new(built.omitted) {
+                note(Note::Omitted(omitted));
             }
-            if built.ambiguous > 0 {
-                note(Note::Ambiguous(built.ambiguous));
+            if let Some(ambiguous) = NonZeroUsize::new(built.ambiguous) {
+                note(Note::Ambiguous(ambiguous));
             }
-            if built.joins_left_out > 0 {
-                note(Note::Failed(JOIN_LEFT_OUT));
+            if let Some(joins) = NonZeroUsize::new(built.joins_left_out) {
+                note(Note::LeftOut(joins, JOINS_LEFT_OUT));
             }
             if built.subagents_unlisted {
                 note(Note::Failed(SUBAGENTS_UNLISTED));
             }
-            if built.unreadable_quarantine_acts > 0 {
-                note(Note::Failed(QUARANTINE_UNREAD));
+            if let Some(acts) = NonZeroUsize::new(built.unreadable_quarantine_acts) {
+                note(Note::LeftOut(acts, QUARANTINES_UNREAD));
             }
             if built.over_limit {
                 note(Note::OverLimit);

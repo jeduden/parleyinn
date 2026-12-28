@@ -63,6 +63,9 @@ pub enum EventKind {
     /// `pin_candidate_propose`, provenance `assistant`, never a pin
     /// and with no pin author (PIN-02).
     PinCandidate,
+    /// A run end: the last span of a run closes at the address it names,
+    /// as the MCP server recorded it (LMK-01).
+    RunEnd,
     /// A segment refusal event: a writer's segment this node refused,
     /// recorded once per writer and reason in its device seat (REC-21).
     SegmentRefusal,
@@ -106,6 +109,7 @@ impl EventKind {
             Self::TimeMark => "time_mark",
             Self::CompletionEvent => "completion_event",
             Self::PinCandidate => "pin_candidate",
+            Self::RunEnd => "run_end",
             Self::SegmentRefusal => "segment_refusal",
             Self::JoinRequest => "join_request",
             Self::Join => "join",
@@ -136,6 +140,7 @@ impl EventKind {
             Self::TimeMark,
             Self::CompletionEvent,
             Self::PinCandidate,
+            Self::RunEnd,
             Self::SegmentRefusal,
             Self::JoinRequest,
             Self::Join,

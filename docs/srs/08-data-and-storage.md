@@ -53,7 +53,7 @@ while encryption at rest is on, in memory or encrypted under the at-rest key
     purge **(N)**
 - `events_fts`, derived: FTS5 over event text
   - Constraints: rebuildable **(N)**
-- `spans`, derived: run, address range, span boundary kind
+- `spans`, derived: run, address range, span start
   - Constraints: rebuildable **(N)**
 - `landmarks`, derived: tier, address range, rendered text, taint
   - Constraints: rebuildable **(N)**
@@ -110,8 +110,9 @@ change stays verifiable **(N)**.
 The [canonical digest](../domain-model/record.md) of a derived artifact
 (ADM-08) MUST be a digest (REC-31) over the canonical encoding of its content:
 every value any read of it can return, row by row in key order, together with its
-schema and every stored setting that decides what a read returns, such as the
-search index's tokenizer and ranking configuration. Its field set and version
+schema and every value it stores or a requirement fixes that decides what a read
+returns, such as the search index's tokenizer and indexing cap (REC-11) and its
+ranking configuration. Its field set and version
 are recorded in `meta` **(N)**.
 
 ## 8.4 Model-token estimation
@@ -158,8 +159,8 @@ grid, and each later milestone's review adds the events it ships
 | Run-seat key loss                           | —              | LMK-01         | PIN-10                  | SEC-12         | SEC-27, REC-19         | —              | —          | REC-19           | —      | —                | —             | SEC-27, REC-19  | REC-19, SEC-10 | SEC-27, LANE-23         |
 | Ingest                                      | REC-03, SEC-31 | LMK-01         | REC-22                  | SEC-12         | REC-19                 | REC-22         | —          | ADM-09, REC-08   | —      | —                | —             | REC-19, REC-05  | REC-22         | REC-19, REC-22          |
 | Compaction                                  | —              | LMK-01, REC-13 | INJ-01, INJ-05          | —              | —                      | PRV-03         | —          | —                | —      | —                | —             | PIN-08          | PRV-08, INJ-09 | —                       |
-| Quarantine                                  | RCL-06, SEC-12 | LMK-04         | PIN-10, SEC-12          | SEC-12         | SEC-12                 | —              | —          | —                | —      | —                | —             | —               | SEC-12         | LANE-01                 |
-| Release of a quarantine                     | RCL-06, SEC-12 | LMK-04         | PIN-10                  | SEC-12         | SEC-12                 | —              | —          | —                | —      | —                | —             | —               | SEC-12         | LANE-01                 |
+| Quarantine                                  | RCL-06, SEC-12 | LMK-01, LMK-04 | PIN-10, SEC-12          | SEC-12         | SEC-12                 | —              | —          | —                | —      | —                | —             | —               | SEC-12         | LANE-01                 |
+| Release of a quarantine                     | RCL-06, SEC-12 | LMK-01, LMK-04 | PIN-10                  | SEC-12         | SEC-12                 | —              | —          | —                | —      | —                | —             | —               | SEC-12         | LANE-01                 |
 | Purge                                       | ADM-07, SEC-31 | ADM-07         | PIN-10                  | ADM-07         | ADM-07                 | ADM-07         | —          | ADM-07, REC-17   | —      | —                | —             | ADM-07, SEC-31  | PRV-01, ADM-07 | LANE-01                 |
 | Retention purge                             | REC-15, ADM-07 | ADM-07         | PIN-10, ADM-04          | ADM-07         | ADM-07                 | ADM-07         | —          | ADM-07           | —      | —                | —             | REC-15, SEC-22  | PRV-01, SEC-22 | LANE-01                 |
 | Configuration acceptance                    | —              | PRV-07         | ADM-04, PIN-03, PIN-08  | —              | ADM-04, PIN-10         | PRV-02, PRV-04 | —          | PRV-02           | ADM-11 | —                | —             | ADM-04, OWN-12  | OWN-02         | —                       |

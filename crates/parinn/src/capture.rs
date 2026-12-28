@@ -39,7 +39,7 @@ use allowed_root::{Access, AllowedRoots};
 use audit::entry::{Counter, Kind, Occurrence};
 use audit::log::Log;
 use ingest::live::{RunSeats, ingest_live};
-use ingest::run::{Defaults, RunKey};
+use ingest::run::RunKey;
 use ingest::{IngestError, Ingested};
 use key::random::{OsEntropy, draw};
 use marker::Named;
@@ -139,10 +139,7 @@ impl mcp::tool_call::Runs for Finder {
 /// finding give it: its harness session, and the harness's agent id for
 /// a subagent's run.
 pub(crate) fn run_name(key: &RunKey) -> String {
-    match &key.agent_id {
-        Some(agent) => format!("{}/{agent}", key.harness_session),
-        None => key.harness_session.clone(),
-    }
+    key.name()
 }
 
 /// One bound harness session: its main run's transcript, resolved.
@@ -188,6 +185,11 @@ pub(crate) struct Running {
     /// audited once until it is ingested again (REC-07).
     waiting: BTreeSet<PathBuf>,
     asks: join::Asks,
+    /// The transcripts the last pass failed to read, in a way the next
+    /// read may mend.
+    unread: BTreeSet<PathBuf>,
+    /// What it has read of the record to record run ends (LMK-01).
+    ends: run_ends::RunEnds,
     marker: Option<StartMarker>,
     /// Whether the start marker could not be written last: audited once,
     /// until it is.
@@ -203,6 +205,13 @@ impl Capture {
     /// and reads what their transcripts hold, before the server answers
     /// its first call.
     pub(crate) fn start(self) -> Running {
+        self.start_with(run_ends::RunEnds::default())
+    }
+
+    /// [`Capture::start`], its deadlines those of `ends`. Past the first
+    /// of them it takes at most one line more: the first poll goes on
+    /// from there.
+    fn start_with(self, ends: run_ends::RunEnds) -> Running {
         let mut running = Running {
             capture: self,
             seats: RunSeats::default(),
@@ -212,6 +221,8 @@ impl Capture {
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
             asks: join::Asks::default(),
+            unread: BTreeSet::new(),
+            ends,
             marker: None,
             unmarked: false,
             closed: now_instant(),
@@ -219,7 +230,12 @@ impl Capture {
         };
         running.begin_asks();
         running.bind();
-        running.poll();
+        // Run ends wait for the first poll after the server answers: the
+        // first record reads what the record already holds of its harness
+        // sessions' runs, which must not delay the first answer (I9). Nor
+        // must a long transcript: the poll reads on where a cut read ends.
+        let passed = (running.ends.deadline)(run_ends::START_WITHIN);
+        running.read_transcripts(&passed);
 
         running
     }
@@ -383,9 +399,38 @@ impl Running {
         found
     }
 
-    /// Ingests what each transcript gained, reads the tool-use ids of the
-    /// lines it read, and takes up the asks for its runs to join a room.
+    /// Ingests what each transcript gained, takes up the asks for its runs
+    /// to join a room (LANE-23), then looks for run ends. A
+    /// run may write its last lines after this pass read its transcript,
+    /// and the line that ends it be read later in the same pass, so a run
+    /// end is recorded only when the look after the next pass finds it
+    /// too (LMK-01). No look follows a pass that was the first to fail to
+    /// read a transcript, whose last lines the next pass may read. A pass
+    /// ends early once the server stops, so the stop gets its time.
     fn poll(&mut self) {
+        let shared = Arc::clone(&self.capture.shared);
+        let read = self.read_transcripts(&|| shared.stopping());
+        self.take_up_asks();
+        if read && self.ends.ready() {
+            let passed = (self.ends.deadline)(run_ends::LOOK_WITHIN);
+            self.record_run_ends(run_ends::TRIED_AGAIN, &passed);
+        }
+        if self.closed.elapsed() >= self.close_every {
+            self.close_segments();
+            self.closed = now_instant();
+        }
+    }
+
+    /// Ingests what each transcript gained, and reads the tool-use ids
+    /// of the lines it read. Whether the pass counts as read: each
+    /// transcript that failed in a way the next read may mend had failed
+    /// in the pass before too. One that fails twice in a row holds nothing
+    /// back, or one that never reads would hold back every run end; its
+    /// failures are audited. Once a deadline has `passed` it reads no
+    /// further, which is no failure, but the pass does not count as read:
+    /// a transcript cut short may hold a run's last lines. One not read
+    /// to a result still counts as failed if it failed in the pass before.
+    fn read_transcripts(&mut self, passed: &dyn Fn() -> bool) -> bool {
         let transcripts = self.transcripts();
         for path in &transcripts {
             self.transcripts.entry(path.clone()).or_insert(0);
@@ -399,7 +444,13 @@ impl Running {
             served: served_elsewhere(&self.capture.home, &transcripts),
             ..self.capture.inputs.clone()
         };
+        let failed = transcripts.iter().filter(|t| self.unread.contains(*t));
+        let (mut unread, mut cut) = (failed.cloned().collect::<BTreeSet<_>>(), false);
         for path in &transcripts {
+            if passed() {
+                cut = true;
+                break;
+            }
             let read = ingest_live(
                 &self.capture.home,
                 path,
@@ -408,52 +459,35 @@ impl Running {
                 &mut self.seats,
                 self.capture.limit,
                 &mut OsEntropy,
+                passed,
             );
             if read.is_ok() {
                 self.waiting.remove(path);
             }
+            if !matches!(read, Err(IngestError::DeadlinePassed)) {
+                unread.remove(path);
+            }
             match read {
-                Ok(Some(ingested)) => self.audit_ingested(&ingested),
+                Ok(Some(ingested)) => {
+                    self.ends.due = true;
+                    cut |= ingested.cut;
+                    self.audit_ingested(&ingested);
+                }
                 Ok(None) => {}
-                Err(e) => self.failed(path, &e),
-            }
-            self.read_line_fields(path);
-        }
-        self.leave_start_marker(&transcripts);
-        self.take_up_asks();
-        if self.closed.elapsed() >= self.close_every {
-            self.close_segments();
-            self.closed = now_instant();
-        }
-    }
-
-    /// Leaves the start marker anew unless it names each of `transcripts`
-    /// and each run seat whose key this server holds already. One that
-    /// cannot be written is audited once until one is (I6).
-    fn leave_start_marker(&mut self, transcripts: &[PathBuf]) {
-        let run_seats = self.seats.runs().into_iter().map(|(_, writer)| writer);
-        let named = Named {
-            transcripts: transcripts.to_vec(),
-            run_seats: run_seats.collect(),
-        };
-        let left = self.marker.as_ref().map(|m| &m.named);
-        if left.unwrap_or(&Named::default()).names_all_of(&named) {
-            return;
-        }
-        match StartMarker::leave(&self.capture.home, named, self.marker.take()) {
-            Ok(marker) => {
-                self.marker = Some(marker);
-                self.unmarked = false;
-            }
-            Err(Unwritten { old, why }) => {
-                self.marker = old;
-                if !std::mem::replace(&mut self.unmarked, true) {
-                    let why = why.to_string();
-                    tracing::warn!(error = why.as_str(), "write the start marker");
-                    self.audit(&UNMARKED);
+                Err(IngestError::DeadlinePassed) => cut = true,
+                Err(e) => {
+                    if self.failed(path, &e) {
+                        unread.insert(path.clone());
+                    }
                 }
             }
+            cut |= self.read_line_fields(path, passed);
         }
+        self.leave_start_marker(&transcripts);
+        let read = !cut && unread.is_subset(&self.unread);
+        self.unread = unread;
+
+        read
     }
 
     /// Closes each run seat's open segment (REC-19), and merges what has
@@ -475,9 +509,11 @@ impl Running {
     /// is read again next time, while one that disappeared as it was read
     /// is a failure (REC-08); a rewritten one that waits for `parinn
     /// ingest` is audited once until it is ingested again (REC-07).
-    fn failed(&mut self, path: &Path, e: &IngestError) {
+    /// Whether it may hold lines that this read missed and the next one
+    /// takes.
+    fn failed(&mut self, path: &Path, e: &IngestError) -> bool {
         match e {
-            e if e.position_moved() => {}
+            e if e.position_moved() => return true,
             IngestError::Read { source, .. } if source.kind() == io::ErrorKind::NotFound => {}
             IngestError::Read { source, .. } if source.kind() == io::ErrorKind::InvalidInput => {
                 self.transcripts.remove(path);
@@ -494,13 +530,18 @@ impl Running {
                     ));
                 }
             }
-            _ => self.audit(&Occurrence::Degraded {
-                kind: Kind::Failed,
-                counter: Counter::LiveIngestFailed,
-                operation: "mcp",
-                detail: "a transcript could not be ingested; the next read tries again",
-            }),
+            _ => {
+                self.audit(&Occurrence::Degraded {
+                    kind: Kind::Failed,
+                    counter: Counter::LiveIngestFailed,
+                    operation: "mcp",
+                    detail: "a transcript could not be ingested; the next read tries again",
+                });
+                return true;
+            }
         }
+
+        false
     }
 
     /// Audits what one live ingest found: each redaction, unparsed line,
@@ -611,76 +652,39 @@ impl Running {
         }
     }
 
-    /// Reads the tool-use ids and checks the path fields of the lines of
-    /// the transcript at `path` that ingest read since the last time.
-    /// A transcript line's `cwd` never becomes an allowed root; an
-    /// outside one is rejected and audited (SEC-18).
-    fn read_line_fields(&mut self, path: &Path) {
-        let Some(from) = self.transcripts.get(path).copied() else {
-            return;
-        };
-        let read = Store::open(&self.capture.home.store())
-            .and_then(|s| s.source(&path.to_string_lossy()))
-            .ok()
-            .flatten()
-            .map_or(0, |s| s.position.offset);
-        if read <= from {
-            return;
-        }
-        if let Err(e) = self.scan(path, from, read) {
-            self.audit_unscanned(path, &e);
-            return;
-        }
-        self.unscanned.remove(path);
-        self.transcripts.insert(path.to_path_buf(), read);
-    }
-
-    /// Reads the lines of the transcript at `path` between the bytes
-    /// `from` and `to`, a line at a time.
-    fn scan(&mut self, path: &Path, from: u64, to: u64) -> io::Result<()> {
-        let defaults = Defaults::of(path);
-        let unread = ingest::read::each_line(path, from, to, &mut |line| {
-            let parsed: Value = serde_json::from_str(line).unwrap_or(Value::Null);
-            if let Some(cwd) = parsed["cwd"].as_str() {
-                self.resolve(Path::new(cwd));
-            }
-            let run = run_name(&defaults.key(&parsed));
-            for id in tool_use_ids(&parsed) {
-                self.capture.shared.read(id, run.clone());
-            }
-        })?;
-        if unread > 0 {
+    /// Audits each transcript left short of its end, closes the run
+    /// seats' open segments, and clears the start marker.
+    fn stop(mut self) {
+        let passed = (self.ends.deadline)(run_ends::STOP_WITHIN);
+        // What the harness wrote, and its end observation, before it
+        // closed the input: the harness sessions' runs end with them (LMK-01).
+        self.bind();
+        // Nothing reads after this: the second pass takes in what was
+        // written during the first. Cut short, or with a transcript that
+        // did not fail in the last poll failing in it, it may have missed
+        // a run's last lines, and a run end would name too early a last
+        // event for good (LMK-01). Then none is recorded: the run's last
+        // span stays open until a later server of the harness session.
+        let failed = self.unread.clone();
+        self.read_transcripts(&passed);
+        self.unread = failed;
+        let read = self.read_transcripts(&passed);
+        if !read && !self.sessions.is_empty() {
+            tracing::warn!("a stopping server did not read every transcript: no run end recorded");
             self.audit(&Occurrence::Degraded {
                 kind: Kind::Failed,
                 counter: Counter::LiveIngestFailed,
                 operation: "mcp",
-                detail: "a long transcript line's structure could not be read, so it gave no tool-use ids",
+                detail: run_ends::AT_STOP,
             });
+        } else if !self.sessions.is_empty() {
+            self.record_run_ends(run_ends::AT_STOP, &passed);
+            // With no read between, a second look finds again each run
+            // end the first left waiting; after a failure none is made.
+            if self.ends.ready() {
+                self.record_run_ends(run_ends::AT_STOP, &passed);
+            }
         }
-
-        Ok(())
-    }
-
-    /// Audits, once until it reads again, a transcript whose tool-use ids
-    /// could not be scanned; the next poll tries again. One gone gives
-    /// none: its loss is counted where it is found (REC-08, I6).
-    fn audit_unscanned(&mut self, path: &Path, e: &io::Error) {
-        if e.kind() == io::ErrorKind::NotFound || !self.unscanned.insert(path.to_path_buf()) {
-            return;
-        }
-        let why = e.to_string();
-        tracing::warn!(error = why.as_str(), "scan a transcript's tool uses");
-        self.audit(&Occurrence::Degraded {
-            kind: Kind::Failed,
-            counter: Counter::LiveIngestFailed,
-            operation: "mcp",
-            detail: "a transcript's tool-use ids could not be read; the next read tries again",
-        });
-    }
-
-    /// Audits each transcript left short of its end, closes the run
-    /// seats' open segments, and clears the start marker.
-    fn stop(self) {
         let home = &self.capture.home;
         for name in remainders(home, self.transcripts.keys()) {
             self.audit(&remainder(&name, "mcp"));
@@ -766,13 +770,6 @@ fn tool_use_ids(line: &Value) -> Vec<String> {
 fn now_instant() -> Instant {
     Instant::now()
 }
-
-const UNMARKED: Occurrence = Occurrence::Degraded {
-    kind: Kind::Failed,
-    counter: Counter::StartMarkerUnwritten,
-    operation: "mcp",
-    detail: "the MCP server's start marker could not be written; the next read tries again",
-};
 
 /// The MCP server's start marker: a file of what it names, locked while
 /// the server runs.
@@ -959,6 +956,9 @@ fn named_by(markers: &dyn Markers) -> Vec<Named> {
         .filter_map(|path| Some(Named::read(&markers.held(&path)?)))
         .collect()
 }
+
+mod line_fields;
+mod run_ends;
 
 #[cfg(test)]
 #[path = "capture/failure/tests.rs"]

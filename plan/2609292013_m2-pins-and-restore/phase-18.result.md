@@ -64,5 +64,5 @@ summary: >-
   seals. A room's pins restore as this node's own `operator` events, a trusted
   source of I2, written from a device seat its own device key certified
   (PIN-10); no other principal's seat can be in the room before PRV-10.
-- OQ-61, before M7: LANE-30 wants the run's seat id after every compaction, and
+- OQ-62, before M7: LANE-30 wants the run's seat id after every compaction, and
   INJ-05 makes no exception for an ambiguous one.

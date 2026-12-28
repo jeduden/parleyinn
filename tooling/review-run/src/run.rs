@@ -138,6 +138,13 @@ pub struct AgentRun {
     /// run's reported cost, or its tier's cap for a run that was charged
     /// and reported none ([`crate::retry::billed`]).
     pub charged: f64,
+    /// For a generalist, how many of its finding lines the review could
+    /// not read it wrote again in form when asked once more
+    /// ([`crate::restate`]).
+    pub restated: usize,
+    /// For a generalist, how many lines it answered when asked once more
+    /// for the places it skipped were taken ([`crate::skipped`]).
+    pub weighed_late: usize,
 }
 
 impl AgentRun {
@@ -168,6 +175,8 @@ impl AgentRun {
             answer_key: None,
             store_failed: false,
             charged: 0.0,
+            restated: 0,
+            weighed_late: 0,
         }
     }
 

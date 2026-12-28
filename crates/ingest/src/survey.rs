@@ -16,10 +16,10 @@ use redaction::account::HarnessAccountIdentifiers;
 use serde_json::Value;
 use store::source::Zeroed;
 
-use crate::IngestError;
 use crate::read::{self, Line, Long, Piece};
 use crate::run::{Defaults, RunKey};
 use crate::skeleton::Skeleton;
+use crate::{IngestError, in_time};
 
 /// How many bytes of a long line one read asks for.
 const READ: usize = 64 << 10;
@@ -168,8 +168,14 @@ impl Survey {
     ///
     /// # Errors
     ///
-    /// Fails when the transcript cannot be read or is not UTF-8.
-    pub(crate) fn of(path: &Path, limit: usize, to: u64) -> Result<Self, IngestError> {
+    /// Fails when the transcript cannot be read or is not UTF-8, or the
+    /// deadline has `passed`, which is looked at before each piece.
+    pub(crate) fn of(
+        path: &Path,
+        limit: usize,
+        to: u64,
+        passed: &dyn Fn() -> bool,
+    ) -> Result<Self, IngestError> {
         let failed = |source| IngestError::Read {
             path: path.to_path_buf(),
             source,
@@ -185,6 +191,7 @@ impl Survey {
             digests: Vec::new(),
         };
         for piece in read::windows(path, 0, to, limit).map_err(failed)? {
+            in_time(passed)?;
             let chunk = survey.chunk(piece.map_err(failed)?)?;
             survey.len = chunk.end();
             for line in chunk.lines() {
