@@ -54,8 +54,9 @@ struct Personal {
 /// The writer of `store`'s one personal-room device seat whose key `keys`
 /// holds and that no node identity change left (ADM-06), so that no log
 /// another node wrote makes its seat the node's (I8). The only one there is
-/// the node's with or without its key: a node records its own device seat
-/// before another node's can arrive beside it.
+/// the node's with or without its key, as once `parinn uninstall` removed
+/// every key: another node's log is stored only together with an arrival
+/// event in this node's own device seat (PRV-13), so it is never alone.
 fn by_seat_key(keys: &dyn KeyStore, store: &Store) -> Result<Option<WriterId>, AdminError> {
     let seats = store.seats()?;
     let mut personal = Vec::new();

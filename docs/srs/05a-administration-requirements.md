@@ -63,10 +63,10 @@ the act's audit entry shows it, and `parinn install`, and `parinn status` even
 when it fails, MUST say that capture is off and what turns it on, or that
 nothing does once the device key is gone (I6).
 When ParleyInn cannot read whether it is on, a hook handler MUST hold nothing,
-an MCP server MUST go by what it read last, ingesting nothing before that, and
-`parinn install`, and a failing `parinn status` whose home opens, MUST say so,
-each audited and counted as `capture_unread` (I6): a server's not reading it is
-one failure until it reads it again.
+an MCP server MUST go by what it read last, so that a passing fault loses no
+event (I1), ingesting nothing before that, and `parinn install`, and a failing
+`parinn status` whose home opens, MUST say so, each audited and counted as
+`capture_unread` (I6), a server's as one failure until it reads it again.
 
 ### ADM-03
 
