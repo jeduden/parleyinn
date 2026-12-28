@@ -169,20 +169,13 @@ entries), prompt commitments, the purge receipt's residue, and a killed
 purge finished by the next command. SEC-31 in part; its backup clauses
 are phase 11's.
 
-Done so far: a purge takes each recall result that names a purged event,
-in any writer, the payload files no event references, and the prompt
-commitments its lines carry or its scope or window holds. Ingest refuses
-such a copy; any other line naming a purged event stays, named by both.
-The next purge finishes a pending one first. Still open:
-
-- The residue named, `parinn doctor` failing while a purge is pending, the
-  audit entries a killed purge loses, and the test that kills one.
-- Copies recorded whole under one harness `uuid` (a live fork's, a released
-  hold's, a rewritten transcript's), and the harness's own lines that copy
-  a prompt's text.
-- A prompt match whose recording fails once its line landed (PRV-08) is
-  reported and never recorded later, as before this phase.
-- OQ-57's source hash. SEC-33's signed receipt is in no milestone of §12.
+Done so far: a purge also takes recall results that name a purged event,
+unreferenced payload files and prompt commitments. Ingest refuses such a
+recall result. Any other line naming the event stays, and is named.
+Open: a killed purge's test, its residue named and `parinn doctor` failing
+on it. Copies whole under one harness `uuid`, and harness lines copying a
+prompt, stay. So does OQ-57's source hash. A prompt match whose recording
+failed is never recorded later (PRV-08). SEC-33 has no milestone in §12.
 
 ## Phase 4: Spans
 
