@@ -124,12 +124,11 @@ impl Running {
 
     /// Binds the identity of the repositories the session bindings just
     /// taken showed, a hook event that fired after this server started
-    /// included (LANE-02). Where the node does not read, none is bound until
-    /// an MCP server starts again, which is audited and counted (I6).
+    /// included (LANE-02). An MCP server starts its node before its live
+    /// ingest, so where none reads, none is bound until one starts again,
+    /// which is audited and counted (I6).
     fn bind_repositories(&self, store: &mut Store, taken: &[Held]) {
-        // Before the node's first start, which ingest makes, there is none.
-        let unstarted = store.seat_count().is_ok_and(|seats| seats == 0);
-        if taken.is_empty() || unstarted {
+        if taken.is_empty() {
             return;
         }
         let node = match Node::find(&self.capture.home, store) {

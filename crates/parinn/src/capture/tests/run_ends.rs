@@ -28,8 +28,7 @@ fn passing_after(checks: usize) -> super::super::run_ends::Deadlines {
 
 #[test]
 fn run_ends_that_cannot_be_recorded_are_audited() {
-    let f = Fixture::new();
-    f.home.create().unwrap();
+    let f = Fixture::unstarted();
     let mut running = f.running(Some(HARNESS), None);
 
     // A home no node started in has no device seat to record them in.
@@ -40,8 +39,7 @@ fn run_ends_that_cannot_be_recorded_are_audited() {
 
 #[test]
 fn a_store_that_does_not_open_leaves_run_ends_unrecorded_and_audited() {
-    let f = Fixture::new();
-    f.home.create().unwrap();
+    let f = Fixture::unstarted();
     std::fs::create_dir_all(f.home.store()).unwrap();
     let mut running = f.running(Some(HARNESS), None);
 
@@ -494,8 +492,7 @@ fn a_server_stopping_with_no_harness_session_bound_records_nothing() {
 
 #[test]
 fn a_run_end_that_cannot_be_recorded_is_logged_as_the_error_with_its_cause() {
-    let f = Fixture::new();
-    f.home.create().unwrap();
+    let f = Fixture::unstarted();
     let mut running = f.running(Some(HARNESS), None);
     let p = Process::new();
     p.configure("");
