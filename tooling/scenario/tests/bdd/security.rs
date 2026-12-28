@@ -433,6 +433,32 @@ fn said_by(limited: &Path) -> String {
     format!("the core said {:?}", said.trim())
 }
 
+/// What the audit log holds, such as that a hook handler ran past its
+/// hook budget.
+fn audit_log(w: &World) -> Result<String, String> {
+    let entries = audit::log::Log::new(home(w)?.audit())
+        .entries()
+        .map_err(|e| e.to_string())?;
+    let said: Vec<String> = entries
+        .iter()
+        .map(|e| format!("{} {}: {}", e.kind, e.operation, e.detail))
+        .collect();
+    Ok(format!("the audit log holds {said:?}"))
+}
+
+/// Whether the store holds a session binding of the harness session
+/// `session`, taken or not.
+fn binding_held(w: &World, session: &str) -> Result<bool, String> {
+    if !home(w)?.store().exists() {
+        return Ok(false);
+    }
+    Ok(live::store(w)?
+        .hook_observations()
+        .map_err(|e| e.to_string())?
+        .iter()
+        .any(|h| h.observation.hook == "SessionStart" && h.observation.harness_session == session))
+}
+
 /// Has the MCP server of a harness session, with too little address
 /// space to hold the long line, record it as it follows the harness
 /// session's transcript, which holds what `long` does.
@@ -444,11 +470,25 @@ fn captured_live(w: &mut World, core: &Path, long: &str) -> Result<(), String> {
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let mut harness = live::Harness::start(&w.home, core, true, &env)?;
     let started = session_start(w, LIVE_HARNESS_SESSION, "startup")?;
-    harness.hook("SessionStart", &started)?;
-    live::wait_until("the MCP server to record the long line", || {
-        Ok(home(w)?.store().exists() && live::lines_read(w, &path)? == 2)
+    // The release build keeps its own hook budget, which a loaded machine
+    // may exceed: the hook then answers empty and holds no session binding
+    // (I9). This step does not test that budget, so it runs the hook again.
+    live::wait_until("a SessionStart hook to hold its session binding", || {
+        harness.hook("SessionStart", &started)?;
+        binding_held(w, LIVE_HARNESS_SESSION)
     })
-    .map_err(|e| format!("{e}: {}", said_by(core)))?;
+    .and_then(|()| {
+        live::wait_until("the MCP server to record the long line", || {
+            Ok(home(w)?.store().exists() && live::lines_read(w, &path)? == 2)
+        })
+    })
+    .map_err(|e| {
+        format!(
+            "{e}: {}; {}",
+            said_by(core),
+            audit_log(w).unwrap_or_else(|e| e)
+        )
+    })?;
     harness.stop()
 }
 

@@ -2,7 +2,20 @@ use serde_json::json;
 
 use super::*;
 use crate::EXIT_OK;
-use crate::tests::{DEV, Process};
+use crate::tests::{Closed, DEV, Process, audited, break_the_audit_log, recorded, store_sql};
+
+/// What uninstall says before it changes anything.
+const TURNING_OFF: &str = "turning capture off: this node's hook handlers and MCP servers will \
+                           record none of its runs' events\n";
+
+/// What uninstall reports, and install and status say, while capture is
+/// off.
+const OFF: &str = "capture: off, so this node's hook handlers and MCP servers record none of its \
+                   runs' events (parinn capture on turns it on)\n";
+/// The same once the home holds no device key.
+const OFF_KEYLESS: &str = "capture: off, so this node's hook handlers and MCP servers record none \
+                           of its runs' events (its device key is gone, so parinn capture on \
+                           cannot turn it on)\n";
 
 fn settings(p: &Process) -> PathBuf {
     p.dir.path().join(".claude").join("settings.json")
@@ -390,6 +403,263 @@ fn an_uninstall_removes_the_registrations_and_keeps_the_principal_s_own_entries(
     );
 }
 
+/// ADM-02: installing does not turn capture on, so it says that capture is
+/// off, also where uninstall took the device key, without which the node's
+/// acts do not read.
+#[test]
+fn an_install_says_while_capture_is_off_that_nothing_is_recorded() {
+    for (uninstall, off) in [
+        (&["uninstall"][..], OFF),
+        (&["uninstall", "--remove", "device-key"], OFF_KEYLESS),
+    ] {
+        let p = installed();
+        assert_eq!(p.invoke(uninstall, &DEV).0, EXIT_OK);
+
+        let (_, declined, _) = p.invoke(&["install"], &DEV);
+        let (_, applied, _) = p.invoke(&["install", "--yes"], &DEV);
+        let again = p.invoke(&["install", "--yes"], &DEV);
+
+        assert!(!declined.contains("capture"), "{declined}");
+        assert!(
+            applied.ends_with(&format!("\ninstalled\n{off}")),
+            "{applied}"
+        );
+        assert_eq!(
+            again,
+            (EXIT_OK, format!("already installed\n{off}"), String::new())
+        );
+    }
+}
+
+#[test]
+fn an_install_says_nothing_of_capture_while_it_is_on() {
+    let p = installed();
+    p.invoke(&["uninstall"], &DEV);
+    p.invoke(&["capture", "on"], &DEV);
+
+    let (_, applied, _) = p.invoke(&["install", "--yes"], &DEV);
+    let (_, again, _) = p.invoke(&["install", "--yes"], &DEV);
+
+    assert!(applied.ends_with("installed\n"), "{applied}");
+    assert_eq!(again, "already installed\n");
+}
+
+/// I6: an uninstall may have turned capture off in a store that does not
+/// read, so install says and counts that it does not know, and installs as
+/// ever.
+#[test]
+fn an_install_says_and_counts_when_whether_capture_is_on_does_not_read() {
+    let p = installed();
+    p.invoke(&["uninstall"], &DEV);
+    store_sql(&p, "UPDATE seats SET certificate = '{'");
+
+    let (code, applied, err) = p.invoke(&["install", "--yes"], &DEV);
+    let again = p.invoke(&["install", "--yes"], &DEV);
+
+    assert_eq!(code, EXIT_OK);
+    assert!(applied.ends_with("\ninstalled\n"), "{applied}");
+    let unread = "parinn install: whether capture is on could not be read: \
+                  the store is corrupt: seat certificate\n";
+    assert_eq!(err, unread);
+    assert_eq!(
+        again,
+        (EXIT_OK, "already installed\n".to_owned(), unread.to_owned())
+    );
+    let counted: Vec<_> = audited(&p)
+        .into_iter()
+        .filter(|e| e.counter.as_deref() == Some("capture_unread"))
+        .map(|e| (e.operation, e.detail))
+        .collect();
+    let failure = ("install", "whether capture is on could not be read");
+    let failure = (failure.0.to_owned(), failure.1.to_owned());
+    assert_eq!(counted, [failure.clone(), failure]);
+}
+
+/// I6: what the audit log does not take either is said, and the install
+/// stands.
+#[test]
+fn an_install_says_when_it_cannot_count_that_whether_capture_is_on_does_not_read() {
+    let p = installed();
+    p.invoke(&["uninstall"], &DEV);
+    store_sql(&p, "UPDATE seats SET certificate = '{'");
+    break_the_audit_log(&p);
+
+    let (code, applied, err) = p.invoke(&["install", "--yes"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(applied.ends_with("\ninstalled\n"), "{applied}");
+    let said = "parinn install: whether capture is on could not be read: \
+                the store is corrupt: seat certificate; audit it: ";
+    assert!(err.starts_with(said), "{err}");
+}
+
+/// What a home holds that uninstall changes: both settings files, and how
+/// many principal acts the record holds, none before there is a store with
+/// a schema.
+fn state(p: &Process) -> (Vec<u8>, Vec<u8>, u32) {
+    let store = p.parinn_home().join("store.db");
+    let count = |sql: &str| -> u32 {
+        let conn = rusqlite::Connection::open(&store).unwrap();
+        conn.query_row(sql, [], |row| row.get(0)).unwrap()
+    };
+    let made =
+        store.exists() && count("SELECT count(*) FROM sqlite_schema WHERE name = 'events'") == 1;
+    let acts = if made {
+        count("SELECT count(*) FROM events WHERE kind = 'principal_act'")
+    } else {
+        0
+    };
+
+    (
+        std::fs::read(settings(p)).unwrap(),
+        std::fs::read(config(p)).unwrap(),
+        acts,
+    )
+}
+
+/// A stdout that keeps what it is given, and with each write whether
+/// uninstall had changed anything by then.
+struct Watched<'p> {
+    p: &'p Process,
+    before: (Vec<u8>, Vec<u8>, u32),
+    out: String,
+    /// What had been shown when the first change was seen.
+    unchanged_until: Option<String>,
+}
+
+impl Write for Watched<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.unchanged_until.is_none() && state(self.p) != self.before {
+            self.unchanged_until = Some(self.out.clone());
+        }
+        self.out.push_str(&String::from_utf8_lossy(bytes));
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Runs `args` with `stdout`: the exit code and what stderr took.
+fn invoke_into(p: &Process, args: &[&str], stdout: &mut dyn Write) -> (u8, String) {
+    let mut err = Vec::new();
+    let code = p.with_context(&DEV, |ctx| {
+        crate::run(args.iter().map(|a| (*a).to_owned()), ctx, stdout, &mut err)
+    });
+
+    (code, String::from_utf8(err).unwrap())
+}
+
+/// I7, ADM-02: the diff of each settings file, and that capture is turned
+/// off, are out before the act is recorded and before either file changes.
+#[test]
+fn an_uninstall_shows_each_change_before_it_makes_any() {
+    let p = installed();
+    let mut stdout = Watched {
+        before: state(&p),
+        p: &p,
+        out: String::new(),
+        unchanged_until: None,
+    };
+
+    let (code, err) = invoke_into(&p, &["uninstall"], &mut stdout);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let shown = stdout.unchanged_until.unwrap();
+    for file in [settings(&p), config(&p)] {
+        assert!(
+            shown.contains(&format!("--- {}\n", file.display())),
+            "{shown}"
+        );
+    }
+    for removed in [
+        "parinn hook SessionStart",
+        "parinn hook SessionEnd",
+        "mcpServers",
+    ] {
+        let line = |l: &str| l.starts_with("- ") && l.contains(removed);
+        assert!(shown.lines().any(line), "{removed}: {shown}");
+    }
+    assert!(!shown.contains("dark"), "an unchanged value: {shown}");
+    assert!(shown.ends_with(TURNING_OFF), "{shown}");
+    let report = stdout.out.strip_prefix(&shown).unwrap();
+    assert!(report.starts_with("registration "), "{report}");
+    assert!(report.contains(&format!(": removed\n{OFF}")), "{report}");
+}
+
+/// A stdout that takes what it is given and cannot pass it on.
+struct Unflushed;
+
+impl Write for Unflushed {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Err(std::io::Error::other("closed"))
+    }
+}
+
+/// What stdout does not take was not shown, so nothing changes (I7).
+#[test]
+fn an_uninstall_that_cannot_show_its_changes_makes_none() {
+    let refusing: [&mut dyn Write; 2] = [&mut Closed, &mut Unflushed];
+    for stdout in refusing {
+        let p = installed();
+        let before = state(&p);
+
+        let (code, err) = invoke_into(&p, &["uninstall", "--remove", "all"], stdout);
+
+        assert_eq!(code, EXIT_FAILURE);
+        assert!(err.contains("closed"), "{err}");
+        assert_eq!(state(&p), before);
+        assert!(p.parinn_home().join("keys/device.key").exists());
+        assert!(recorded(&p).is_empty());
+    }
+}
+
+/// A plugin or a managed install registers nothing uninstall can take out,
+/// so there is no diff; capture is turned off all the same.
+#[test]
+fn an_uninstall_with_nothing_registered_shows_only_that_capture_is_turned_off() {
+    let p = Process::new();
+
+    let (code, out, err) = p.invoke(&["uninstall"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    assert!(
+        out.starts_with(&format!("{TURNING_OFF}registration ")),
+        "{out}"
+    );
+    assert!(out.contains(&format!(": none installed\n{OFF}")), "{out}");
+    assert_eq!(recorded(&p)[0]["act"], "capture_off");
+}
+
+/// ADM-02: `parinn capture on` is the way back only while the home holds
+/// the device key, so uninstall names it by what it leaves there.
+#[test]
+fn an_uninstall_names_the_way_back_only_where_it_leaves_the_device_key() {
+    for (flags, off) in [
+        (&["--remove", "device-key"][..], OFF_KEYLESS),
+        (&["--remove", "all"], OFF_KEYLESS),
+        (&["--remove", "all", "--keep", "device-key"], OFF),
+        (&["--remove", "logs"], OFF),
+    ] {
+        let p = installed();
+
+        let (code, out, err) = p.invoke(&[&["uninstall"], flags].concat(), &DEV);
+
+        assert_eq!(code, EXIT_OK, "{flags:?}: {err}");
+        let said = out.split_once(": removed\n").unwrap().1;
+        assert!(
+            said.contains(&format!("\n{off}artifact ")),
+            "{flags:?}: {out}"
+        );
+        assert_eq!(out.matches("capture: off").count(), 1, "{flags:?}: {out}");
+    }
+}
+
 #[test]
 fn an_uninstall_lists_each_artifact_offers_its_removal_and_audits_each_left() {
     let p = installed();
@@ -447,9 +717,9 @@ fn an_uninstall_without_a_terminal_changes_nothing_and_points_to_the_plugin_remo
     p.terminal = false;
     let before = std::fs::read(settings(&p)).unwrap();
 
-    let (code, _, err) = p.invoke(&["uninstall"], &DEV);
+    let (code, out, err) = p.invoke(&["uninstall"], &DEV);
 
-    assert_eq!(code, EXIT_FAILURE, "{err}");
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
     assert!(err.contains("plugin removal"), "{err}");
     assert_eq!(std::fs::read(settings(&p)).unwrap(), before);
 }
@@ -460,11 +730,12 @@ fn an_uninstall_the_gate_refuses_changes_nothing_and_points_to_the_plugin_remova
     p.manage("authenticator.required = true\n");
     let before = std::fs::read(settings(&p)).unwrap();
 
-    let (code, _, err) = p.invoke(&["uninstall"], &DEV);
+    let (code, out, err) = p.invoke(&["uninstall"], &DEV);
 
-    assert_ne!(code, EXIT_OK, "{err}");
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{err}");
     assert!(err.contains("plugin removal"), "{err}");
     assert_eq!(std::fs::read(settings(&p)).unwrap(), before);
+    assert!(recorded(&p).is_empty());
 }
 
 #[test]

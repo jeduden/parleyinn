@@ -67,7 +67,7 @@ fn append(path: &Path, line: &Value) {
 }
 
 /// Binds a harness session whose foreground subagent reported.
-fn bound_report(f: &Fixture) {
+pub(super) fn bound_report(f: &Fixture) {
     let report = json!({"type": "user", "sessionId": SESSION,
         "toolUseResult": {"status": "completed", "agentId": "a"},
         "message": {"content": [{"type": "tool_result", "tool_use_id": "c"}]}});
@@ -83,7 +83,7 @@ fn bound_report(f: &Fixture) {
 }
 
 /// The run ends the node's device seat holds.
-fn held(f: &Fixture) -> ingest::run_end::Recorded {
+pub(super) fn held(f: &Fixture) -> ingest::run_end::Recorded {
     let store = Store::open(&f.home.store()).unwrap();
     let node = Node::find(&f.home, &store).unwrap();
     let keys = DeviceKeys::load(&store, &node.device().public()).unwrap();

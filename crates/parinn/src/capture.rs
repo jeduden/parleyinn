@@ -10,6 +10,8 @@
 //!   runs' run seats, whose keys it holds in memory alone (SEC-10), and
 //!   reads the tool-use ids of the lines ingest read, by run, for the
 //!   server to find each tool call's run by (PRV-14).
+//! - While capture is off it does neither, and the server serves no run
+//!   (ADM-02).
 //! - When it stops, it audits each transcript it left short of its end
 //!   under `ingest_remainder_left`, closes its run seats' open segments
 //!   (REC-19) and clears its start marker. A server killed first leaves
@@ -44,6 +46,9 @@ use redaction::Redactor;
 use serde_json::Value;
 use store::Store;
 
+mod state;
+use state::CaptureState;
+
 /// How often live ingest reads its transcripts again.
 pub(crate) const POLL: Duration = Duration::from_millis(100);
 
@@ -68,12 +73,13 @@ fn left_by_test(path: &Path) -> Option<u64> {
 }
 
 /// What live ingest shares with the server: the runs of each tool-use
-/// id its ingest read, whether it holds a session binding, and whether
-/// it should stop.
+/// id its ingest read, whether it holds a session binding, whether
+/// capture is off, and whether it should stop.
 #[derive(Debug, Default)]
 pub(crate) struct Shared {
     tool_uses: Mutex<BTreeMap<String, BTreeSet<String>>>,
     serving: AtomicBool,
+    off: AtomicBool,
     stop: AtomicBool,
 }
 
@@ -106,7 +112,14 @@ impl Shared {
 pub(crate) struct Finder(pub(crate) Arc<Shared>);
 
 impl mcp::tool_call::Runs for Finder {
+    /// Whether ingest reads the lines that name each call's run: not
+    /// before it holds a session binding, nor while capture is off, when no
+    /// call could find its run (ADM-02).
     fn serving(&self) -> bool {
+        self.holds_session_binding() && !self.0.off.load(Ordering::SeqCst)
+    }
+
+    fn holds_session_binding(&self) -> bool {
         self.0.serving.load(Ordering::SeqCst)
     }
 
@@ -191,6 +204,10 @@ pub(crate) struct Running {
     /// What it has read of the record to record run ends (LMK-01).
     ends: run_ends::RunEnds,
     marker: Option<StartMarker>,
+    /// Whether capture is on, as the last round read it.
+    state: CaptureState,
+    /// Whether the last round could not take the session bindings.
+    untaken: bool,
     /// When its run seats' open segments last closed, and how often
     /// they close while it appends (REC-19).
     closed: Instant,
@@ -220,16 +237,19 @@ impl Capture {
             unread: BTreeSet::new(),
             ends,
             marker: None,
+            state: CaptureState::default(),
+            untaken: false,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
         };
-        running.bind();
-        // Run ends wait for the first poll after the server answers: the
-        // first record reads what the record already holds of its harness
-        // sessions' runs, which must not delay the first answer (I9). Nor
-        // must a long transcript: the poll reads on where a cut read ends.
-        let passed = (running.ends.deadline)(run_ends::START_WITHIN);
-        running.read_transcripts(&passed);
+        if running.bind() {
+            // Run ends wait for the first poll after the server answers: the
+            // first record reads what the record already holds of its harness
+            // sessions' runs, which must not delay the first answer (I9). Nor
+            // must a long transcript: the poll reads on where a cut read ends.
+            let passed = (running.ends.deadline)(run_ends::START_WITHIN);
+            running.read_transcripts(&passed);
+        }
 
         running
     }
@@ -241,14 +261,11 @@ impl Running {
     pub(crate) fn run(mut self) {
         while !self.capture.shared.stopping() {
             std::thread::sleep(POLL);
-            self.bind();
-            self.poll();
+            self.look();
         }
         self.stop();
     }
-}
 
-impl Running {
     fn audit(&self, occurrence: &Occurrence) {
         self.audited(occurrence);
     }
@@ -275,56 +292,6 @@ impl Running {
             .then(|| left_by_test(&self.capture.home.root().join(TEST_CLOCK)))
             .flatten();
         left.unwrap_or_else(|| (self.capture.clock)())
-    }
-
-    /// Takes every session binding of its harness process no MCP server
-    /// took, each transcript path resolved within the transcript roots or
-    /// the run's worktree.
-    fn bind(&mut self) {
-        let Some(harness) = self.capture.harness else {
-            return;
-        };
-        let threshold = self.capture.inputs.payload.payload_threshold;
-        let Some((mut store, taken)) = Store::open(&self.capture.home.store())
-            .ok()
-            .map(|s| s.with_payload_threshold(threshold))
-            .and_then(|mut s| Some((s.take_bindings(harness).ok()?, s)))
-            .map(|(taken, s)| (s, taken))
-        else {
-            return;
-        };
-        self.bind_repositories(&mut store, &taken);
-        for held in taken {
-            self.capture.shared.serving.store(true, Ordering::SeqCst);
-            // The run's worktree, from the cwd of the session binding it
-            // holds, is an allowed root for reading (SEC-18).
-            let cwd = Path::new(&held.observation.cwd);
-            self.capture.roots = self.capture.roots.clone().with_worktree(cwd);
-            let path = PathBuf::from(&held.observation.transcript_path);
-            if let Some(main) = self.resolve(&path) {
-                self.sessions.push(Bound { main });
-            }
-        }
-    }
-
-    /// Binds the identity of the repositories the session bindings just
-    /// taken showed, a hook event that fired after this server started
-    /// included (LANE-02).
-    fn bind_repositories(&self, store: &mut Store, taken: &[store::Held]) {
-        let home = &self.capture.home;
-        if let Ok(node) = administration::node::Node::find(home, store) {
-            let say = |occurrence: &Occurrence| {
-                self.audited(occurrence);
-            };
-            crate::repository_identity::bind_held(
-                &say,
-                self.capture.ceiling.as_deref(),
-                store,
-                &node,
-                taken.to_vec(),
-                &crate::repository_identity::start_deadline(),
-            );
-        }
     }
 
     /// `path` resolved within the allowed roots; none, audited once,
@@ -657,13 +624,16 @@ impl Running {
         }
     }
 
-    /// Audits each transcript left short of its end, closes the run
-    /// seats' open segments, and clears the start marker.
-    fn stop(mut self) {
+    /// Reads what the harness wrote before it closed the input, and records
+    /// the run ends that come with it (LMK-01); nothing while capture is off
+    /// (ADM-02).
+    fn read_to_the_end(&mut self) {
         let passed = (self.ends.deadline)(run_ends::STOP_WITHIN);
         // What the harness wrote, and its end observation, before it
         // closed the input: the harness sessions' runs end with them (LMK-01).
-        self.bind();
+        if !self.bind() {
+            return;
+        }
         // Nothing reads after this: the second pass takes in what was
         // written during the first. Cut short, or with a transcript that
         // did not fail in the last poll failing in it, it may have missed
@@ -690,6 +660,12 @@ impl Running {
                 self.record_run_ends(run_ends::AT_STOP, &passed);
             }
         }
+    }
+
+    /// Audits each transcript left short of its end, closes the run
+    /// seats' open segments, and clears the start marker.
+    fn stop(mut self) {
+        self.read_to_the_end();
         let home = &self.capture.home;
         for name in remainders(home, self.transcripts.keys()) {
             self.audit(&remainder(&name, "mcp"));
@@ -954,6 +930,7 @@ pub(crate) fn served_by(markers: &dyn Markers) -> Vec<PathBuf> {
 }
 
 mod line_fields;
+mod rounds;
 mod run_ends;
 
 #[cfg(test)]

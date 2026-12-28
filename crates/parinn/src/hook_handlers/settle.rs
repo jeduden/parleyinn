@@ -1,5 +1,5 @@
-//! What a hook handler settles in a store it opened, before it holds
-//! its own, and what it says of one that did not open.
+//! What a hook handler reads and settles in a store it opened, before it
+//! holds its own, and what it says of one that did not open.
 
 use std::time::Duration;
 
@@ -13,16 +13,36 @@ use super::{Recording, count_untaken, held_beside};
 use crate::{refused_store, settings};
 
 impl Recording<'_> {
-    /// The principal acts `store` holds. When they cannot be read, the
-    /// handler goes on without the accepted configuration (I9), which is
-    /// audited and counted (I6).
-    pub(super) fn acts(&self, store: &Store) -> Vec<Recorded> {
-        settings::acts_in(self.home, store).unwrap_or_else(|error| {
+    /// The principal acts `store` holds, which decide the settings in
+    /// force; none while they turn capture off, so that this handler holds
+    /// and audits nothing of its hook input (ADM-02). Before there is a
+    /// store no act turned it off. When they cannot be read while capture
+    /// is on, the handler goes on without the accepted configuration (I9),
+    /// which is audited and counted (I6). So is that whether capture is on
+    /// does not read: the handler may not take it as on, so it holds
+    /// nothing then either.
+    pub(super) fn acts_while_capturing(&self, store: Option<&Store>) -> Option<Vec<Recorded>> {
+        let Some(store) = store else {
+            return Some(Vec::new());
+        };
+        let read = settings::acts_in(self.home, store);
+        match settings::capture_is_on_by(&read, self.home, store) {
+            Ok(true) => {}
+            Ok(false) => return None,
+            Err(error) => {
+                self.audit(&settings::capture_unread(self.job.hook.operation()));
+                // After the audit entry, which must not wait on the log.
+                tracing::warn!(%error, "read whether capture is on");
+                return None;
+            }
+        }
+
+        Some(read.unwrap_or_else(|error| {
             self.failed("acts not read");
             // After the audit entry, which must not wait on the log.
             tracing::warn!(%error, "read the principal acts");
             Vec::new()
-        })
+        }))
     }
 
     /// What an opened `store` is owed before this handler holds its own:

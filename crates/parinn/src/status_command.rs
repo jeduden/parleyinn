@@ -286,6 +286,8 @@ pub(crate) struct Status {
     /// Each counter's total and rise since the last acknowledgement.
     counters: Vec<(String, u64, u64)>,
     deployment_mode: String,
+    /// Whether capture is on (ADM-02).
+    capture_on: bool,
     awaiting_acceptance: Vec<String>,
     /// Each setting in force, as [`settings::shown`] shows it.
     settings: Value,
@@ -322,6 +324,7 @@ impl Status {
             "audit": self.audit.as_ref().map(|(p, n)| json!({"path": p, "entries": n})),
             "counters": counters,
             "deployment_mode": self.deployment_mode,
+            "capture": if self.capture_on { "on" } else { "off" },
             "awaiting_acceptance": self.awaiting_acceptance,
             "settings": self.settings,
             "managed_policy": {"refused": self.managed_policy},
@@ -374,6 +377,12 @@ impl Status {
             lines.push(format!("counters: {counters}"));
         }
         lines.push(format!("deployment mode: {}", self.deployment_mode));
+        let capture = if self.capture_on {
+            "capture: on"
+        } else {
+            act::CAPTURE_OFF
+        };
+        lines.push(capture.to_owned());
         if !self.awaiting_acceptance.is_empty() {
             lines.push(format!(
                 "awaiting acceptance (parinn configuration accept): {}",
@@ -430,23 +439,48 @@ pub(crate) fn status(
     let Some(as_json) = json_flag("status", args, stderr) else {
         return EXIT_USAGE;
     };
-    let home = match ctx.home() {
-        Ok(home) => home,
-        Err(e) => return failed("status", &e, stderr),
-    };
+
+    shown(as_json, ctx, stdout, stderr).unwrap_or_else(|code| {
+        // The acts that turned capture off may read where the rest does
+        // not, as once `parinn uninstall` removed the device key (ADM-02).
+        // Where they do not either, that is said, audited and counted (I6);
+        // a home that does not open said so itself and takes no entry.
+        match settings::capture_is_on_in_home(ctx) {
+            Ok(true) => {}
+            Ok(false) => {
+                failed("status", &act::capture_off(ctx), stderr);
+            }
+            Err(why) if ctx.home().is_ok() => {
+                settings::say_capture_unread(ctx, "status", &why, stderr);
+            }
+            Err(_) => {}
+        }
+
+        code
+    })
+}
+
+/// Shows the status, as JSON or text, and gives its exit code.
+///
+/// # Errors
+///
+/// Fails with the exit code of what it could not read, which it reported
+/// before it showed anything.
+fn shown(
+    as_json: bool,
+    ctx: &Context,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> Result<u8, u8> {
+    let home = ctx.home().map_err(|e| failed("status", &e, stderr))?;
     // The store's version is read first, and nothing in a refused store
     // is opened for writing (ADM-05).
-    let segments = match segments::read(&home) {
-        Ok(s) => s,
-        Err(e) => return store_failed(ctx, "status", &e, stderr),
-    };
-    let (mut store, acts, recovery_key) = match opened(&home) {
-        Ok(opened) => opened,
-        Err(e) => return failed("status", &e, stderr),
-    };
+    let segments = segments::read(&home).map_err(|e| store_failed(ctx, "status", &e, stderr))?;
+    let (mut store, acts, recovery_key) =
+        opened(&home).map_err(|e| failed("status", &e, stderr))?;
     let in_force = settings::in_force(ctx, &home, &acts);
     if in_force.loaded.principal_layer_failed() {
-        return invalid_layers("status", &in_force.loaded, stderr);
+        return Err(invalid_layers("status", &in_force.loaded, stderr));
     }
     for e in settings::audit_ignored(ctx, "status", &in_force) {
         let _ = writeln!(stderr, "parinn status: {e}");
@@ -459,12 +493,10 @@ pub(crate) fn status(
     if let Some(store) = store.as_mut() {
         count_untaken_bindings(ctx, &home, store);
     }
-    let audited = match home_counts("status", &home, &acts, stderr) {
-        Ok(c) => c,
-        Err(code) => return code,
-    };
+    let audited = home_counts("status", &home, &acts, stderr)?;
     let refused = segments.as_ref().is_some_and(|s| !s.unsupported.is_empty());
     let mut status = status_of(&home, audited, &in_force);
+    status.capture_on = act_record::capture_is_on(&acts);
     status.recovery_key = recovery_key;
     status.schema_version = segments.as_ref().map(|s| s.schema_version);
     status.segments = segments;
@@ -472,10 +504,7 @@ pub(crate) fn status(
         .as_ref()
         .and_then(|store| store.binding_counts().ok())
         .filter(|(taken, untaken)| taken + untaken > 0);
-    status.sources = match sources::read(&home) {
-        Ok(s) => s,
-        Err(e) => return store_failed(ctx, "status", &e, stderr),
-    };
+    status.sources = sources::read(&home).map_err(|e| store_failed(ctx, "status", &e, stderr))?;
     let text = if as_json {
         status.json()
     } else {
@@ -483,10 +512,10 @@ pub(crate) fn status(
     };
 
     // A refused segment is named and exits 3 (ADM-05).
-    match written(writeln!(stdout, "{text}"), stderr) {
+    Ok(match written(writeln!(stdout, "{text}"), stderr) {
         EXIT_OK if refused => EXIT_INTEGRITY,
         other => other,
-    }
+    })
 }
 
 /// The status of `home`, given its audit log's counts.
@@ -503,6 +532,7 @@ pub(crate) fn status_of(
         audit: None,
         counters: Vec::new(),
         deployment_mode: in_force.resolved.settings.deployment_mode().to_owned(),
+        capture_on: true,
         awaiting_acceptance: in_force
             .resolved
             .awaiting_acceptance
