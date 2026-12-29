@@ -171,10 +171,11 @@ are phase 11's.
 
 Done so far: a purge also takes recall results that name a purged event,
 unreferenced payload files and prompt commitments. Ingest refuses such a
-recall result. Any other line naming the event stays, and is named.
-Open: a killed purge's test, its residue named and `parinn doctor` failing
-on it. Copies whole under one harness `uuid`, and harness lines copying a
-prompt, stay. So does OQ-57's source hash. SEC-33 has no milestone in §12.
+recall result, and keeps and names any other line naming the event. `parinn
+doctor` fails on a pending purge, killed or not, and names its residue.
+Open: a retention purge killed before its audit owes no entry; verify is
+silent once no index residue is left. Copies whole under one `uuid`, harness
+lines copying a prompt and OQ-57's hash stay. SEC-33 has no milestone.
 
 ## Phase 4: Spans
 

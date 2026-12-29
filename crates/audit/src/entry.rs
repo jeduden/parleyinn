@@ -14,7 +14,7 @@ use crate::AuditError;
 
 mod detail;
 
-use detail::{act_of, fixed, shown};
+use detail::{act_of, fixed, residue, shown};
 
 mod unfinished;
 
@@ -674,6 +674,9 @@ pub const PURGE: &str = "purge";
 
 /// The kind of an entry noting that a pending purge finished.
 pub const PURGE_FINISHED: &str = "purge_finished";
+/// How an entry counts a residue of a pending purge.
+const UNFINISHED: (Kind, Counter) = (Kind::Failed, Counter::PurgeUnfinished);
+const NO_RESIDUE: &str = "a pending purge finished: no residue remains";
 
 /// Whether a backup entry holds `path` as it is: a line of at most 4096
 /// bytes. An entry shows a fixed phrase in place of any other, which
@@ -792,14 +795,9 @@ impl Entry {
                 why,
                 what,
                 at,
-            } => {
-                let at = at.map_or(String::new(), |at| format!(" {}", shown(at)));
-                let detail = format!("{why}; not cleared: {what}{at}");
-                degraded((Kind::Failed, Counter::PurgeUnfinished), operation, detail)
-            }
+            } => degraded(UNFINISHED, operation, residue(why, what, at)),
             Occurrence::PurgeFinished { operation } => {
-                let detail = "a pending purge finished: no residue remains".to_owned();
-                (PURGE_FINISHED, None, operation, detail)
+                (PURGE_FINISHED, None, operation, NO_RESIDUE.to_owned())
             }
             Occurrence::BackupStarted { destination } => backup_fields(BACKUP_STARTED, destination),
             Occurrence::BackupRestoreStarted { copy } => backup_fields(BACKUP_RESTORE, copy),

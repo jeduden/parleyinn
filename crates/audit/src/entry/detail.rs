@@ -21,6 +21,14 @@ pub(super) fn shown(key: &str) -> &str {
     }
 }
 
+/// What an entry says of one residue of a pending purge: `why` it is
+/// pending, `what` is left and, where it is known, `at` which address.
+pub(super) fn residue(why: &str, what: &str, at: Option<&str>) -> String {
+    let at = at.map_or(String::new(), |at| format!(" {}", shown(at)));
+
+    format!("{why}; not cleared: {what}{at}")
+}
+
 /// The act `text` names, in the one form an entry writes an address in.
 pub(super) fn act_of(text: &str) -> Option<Address> {
     let (act, _) = Address::parse(text).ok()?;
