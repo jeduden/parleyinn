@@ -8,7 +8,7 @@ use store::{Store, StoreError};
 use super::listed;
 
 /// Which commands finish a pending purge.
-pub(super) const FINISHES: &str =
+pub(crate) const FINISHES: &str =
     "the next parinn purge, parinn ingest or parinn rebuild finishes it";
 
 /// What a store's purges have still to finish.

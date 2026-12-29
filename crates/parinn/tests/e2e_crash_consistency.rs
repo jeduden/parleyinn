@@ -157,8 +157,8 @@ fn every_kill_during_ingest_leaves_a_record_that_verifies() {
 }
 
 /// Asserts that `parinn verify --json` exits 0 in `home`, on the state
-/// as it is: verify repairs nothing. Returns the ranges it reports a
-/// purge left unfinished.
+/// as it is: verify repairs nothing. Returns the residue it reports of
+/// a pending purge.
 fn verified(home: &Path, after: Duration, label: &str) -> Vec<String> {
     let out = core()
         .run(program(), &["verify", "--json"], home)
@@ -174,18 +174,18 @@ fn verified(home: &Path, after: Duration, label: &str) -> Vec<String> {
     pending_in(&report, label)
 }
 
-/// The ranges a verify report names a purge left unfinished; a report
-/// without the field, or with one not a list of ranges, fails.
+/// The residue a verify report names of a pending purge; a report
+/// without the field, or with one not a list of texts, fails.
 fn pending_in(report: &serde_json::Value, label: &str) -> Vec<String> {
-    report["pending_purges"]
+    report["purge_residue"]
         .as_array()
         .unwrap_or_else(|| {
-            panic!("{label}: parinn verify --json reported no pending_purges: {report}")
+            panic!("{label}: parinn verify --json reported no purge_residue: {report}")
         })
         .iter()
         .map(|r| {
             r.as_str()
-                .unwrap_or_else(|| panic!("{label}: pending_purges holds {r}, not a range"))
+                .unwrap_or_else(|| panic!("{label}: purge_residue holds {r}, not text"))
                 .to_owned()
         })
         .collect()
@@ -382,6 +382,37 @@ fn cut_short_purge(home: &Path, writer: &str) {
         .unwrap();
 }
 
+/// What verify names of the purge of `writer`'s event 2 cut short.
+fn cut_short_residue(writer: &str) -> [String; 2] {
+    [
+        format!("the search index entries of {writer}:2-2"),
+        "free pages and write-ahead log frames of the store's files".to_owned(),
+    ]
+}
+
+#[test]
+fn a_purge_whose_vacuum_alone_is_left_is_reported_until_the_next_rebuild_finishes_it() {
+    let (home, writer) = ingested();
+    cut_short_purge(home.path(), &writer);
+    rusqlite::Connection::open(home.path().join(".parinn/store.db"))
+        .unwrap()
+        .execute("DELETE FROM purge_journal WHERE kind = 'index'", [])
+        .unwrap();
+    let index = rusqlite::Connection::open(home.path().join(".parinn/search_index")).unwrap();
+    let address = store::Address::parse(&format!("{writer}:2")).unwrap().0;
+    let row = store::search_index::row_id_of(address).unwrap();
+    index
+        .execute("DELETE FROM events_fts WHERE rowid = ?1", [row])
+        .unwrap();
+    drop(index);
+    let label = "a purge whose vacuum alone is left";
+
+    let left = verified(home.path(), Duration::ZERO, label);
+
+    assert_eq!(left, cut_short_residue(&writer)[1..]);
+    finished(home.path(), Duration::ZERO, label);
+}
+
 #[test]
 fn a_purge_cut_short_after_its_transaction_verifies_and_the_next_rebuild_finishes_it() {
     let (home, writer) = ingested();
@@ -390,7 +421,11 @@ fn a_purge_cut_short_after_its_transaction_verifies_and_the_next_rebuild_finishe
 
     let left = verified(home.path(), Duration::ZERO, label);
 
-    assert_eq!(left, [format!("{writer}:2-2")], "verify names what is left");
+    assert_eq!(
+        left,
+        cut_short_residue(&writer),
+        "verify names what is left"
+    );
     finished(home.path(), Duration::ZERO, label);
 }
 
@@ -419,7 +454,7 @@ fn a_forged_entry_outside_a_pending_purges_ranges_fails_verify_and_one_inside_do
     let inside = "a forged entry inside the pending purge's range";
     assert_eq!(
         verified(home.path(), Duration::ZERO, inside),
-        [format!("{writer}:2-2")]
+        cut_short_residue(&writer)
     );
 
     forge_entry(home.path(), &writer, 5, "forged outside");
@@ -433,8 +468,8 @@ fn a_forged_entry_outside_a_pending_purges_ranges_fails_verify_and_one_inside_do
 }
 
 #[test]
-#[should_panic(expected = "no pending_purges")]
-fn a_verify_report_without_its_pending_purges_fails() {
+#[should_panic(expected = "no purge_residue")]
+fn a_verify_report_without_its_purge_residue_fails() {
     pending_in(&serde_json::json!({}), "a bare report");
 }
 

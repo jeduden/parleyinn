@@ -196,6 +196,18 @@ fn purge_cut_short(w: &mut World) -> Result<(), String> {
 }
 
 #[given(
+    regex = r"^a kill stopped a purge after its purged events' search index entries were removed and before the store was vacuumed$"
+)]
+fn purge_cut_short_before_the_vacuum(w: &mut World) -> Result<(), String> {
+    let (conn, _) = cut_short_purge(w)?;
+    conn.execute_batch(
+        "DELETE FROM idx.events_fts WHERE events_fts MATCH 'residue';
+         DELETE FROM purge_journal WHERE kind = 'index';",
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[given(
     regex = r"^a kill stopped a purge after its erasure was recorded, and a search index entry for an event outside its ranges names an event whose text lacks the term$"
 )]
 fn purge_cut_short_and_entry_altered(w: &mut World) -> Result<(), String> {
@@ -218,23 +230,8 @@ fn purge_cut_short_and_entry_altered(w: &mut World) -> Result<(), String> {
 )]
 fn purge_pending_reported(w: &mut World) -> Result<(), String> {
     let (conn, writer) = damaged(w)?;
-    let out = last_run(w)?;
-    let shown = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
     let range = purged_range(&writer);
-    if !shown.contains(&format!("pending purges: {range}")) {
-        return Err(format!("verify does not name the range {range}: {shown}"));
-    }
-    if shown.contains("parinn verify: ") {
-        return Err(format!("verify names a failed check: {shown}"));
-    }
-    let audited = crate::record_search::audited(w, "purge_unfinished")?;
-    if audited != 1 {
-        return Err(format!("{audited} audit entries count purge_unfinished"));
-    }
+    pending_and_counted(w, &format!("the search index entries of {range}"))?;
     let kept: i64 = conn
         .query_row(
             "SELECT count(*) FROM purge_journal WHERE target = ?1",
@@ -264,6 +261,47 @@ fn purge_pending_reported(w: &mut World) -> Result<(), String> {
             "verify repaired: {vacuum} vacuum steps and {residue} residue entries remain"
         ));
     }
+    Ok(())
+}
+
+/// Checks that the last verify reported a purge pending, naming `residue`,
+/// and no failed check, and counted it once.
+fn pending_and_counted(w: &mut World, residue: &str) -> Result<(), String> {
+    let out = last_run(w)?;
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if !shown.contains("a purge is pending") || !shown.contains(residue) {
+        return Err(format!("verify does not name {residue:?}: {shown}"));
+    }
+    if shown.contains("parinn verify: ") {
+        return Err(format!("verify names a failed check: {shown}"));
+    }
+    let audited = crate::record_search::audited(w, "purge_unfinished")?;
+    if audited != 1 {
+        return Err(format!("{audited} audit entries count purge_unfinished"));
+    }
+
+    Ok(())
+}
+
+#[then(
+    regex = r"^the output reports the purge pending, naming the free pages it has still to clear, and names no failed check; verify audits it and counts it once as a failed operation, and repairs nothing$"
+)]
+fn purge_pending_on_free_pages_reported(w: &mut World) -> Result<(), String> {
+    pending_and_counted(w, "free pages")?;
+    let (conn, _) = damaged(w)?;
+    let left: String = conn
+        .query_row("SELECT group_concat(kind) FROM purge_journal", [], |r| {
+            r.get(0)
+        })
+        .map_err(|e| e.to_string())?;
+    if left != "vacuum" {
+        return Err(format!("verify changed the purge journal: it holds {left}"));
+    }
+
     Ok(())
 }
 

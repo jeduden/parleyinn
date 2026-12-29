@@ -292,12 +292,12 @@ object ParleyInn does not ship and a search index that differs from what the
 record derives or ranks otherwise than a new one does. `parinn verify` MUST NOT
 repair what it checks.
 A purge pending under SEC-31, killed or timed out (ADM-07), MUST NOT fail
-verify: verify MUST report it pending, naming the ranges whose search index
-entries it has still to remove, audit it and count it once per verify run as a
-failed operation (OPS-01), leave those ranges' search index entries unchecked,
-and check every other search index entry and the rest of the record as when no
-purge is pending, so that a kill during a purge or a rebuild leaves a record
-that verifies (ENG-06).
+verify: verify MUST report it pending while any residue is left, naming its
+residue and each range whose search index entries the purge has still to remove,
+audit it and count it once per verify run as a failed operation (OPS-01), leave
+those ranges' search index entries unchecked, and check every other search index
+entry and the rest of the record as when no purge is pending, so that a kill
+during a purge or a rebuild leaves a record that verifies (ENG-06).
 A search index verify cannot derive again within its deadline (ENG-03) MUST be
 reported unchecked, neither passed nor failed, and audited and counted as timed
 out.

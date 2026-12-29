@@ -8,8 +8,8 @@ use key::random::OsEntropy;
 /// device key, exiting 3 at the first failure, which it names. No log
 /// is signed yet, so a record that passes is `unsigned` (§9.7.5). It
 /// changes nothing it checks, though it records the first refusal of a
-/// writer's segment (REC-21): a purge a kill cut short is reported,
-/// with the search index its residue leaves unchecked, for the next
+/// writer's segment (REC-21): a pending purge is reported by its
+/// residue, whose search index entries it leaves unchecked, for the next
 /// purge, ingest or rebuild to finish (ADM-09, ENG-06).
 pub(crate) fn verify_command(
     args: impl Iterator<Item = String>,
@@ -34,8 +34,8 @@ pub(crate) fn verify_command(
     };
     let read = store
         .refused_forks()
-        .and_then(|forks| Ok((forks, unfinished_purges(ctx, &store)?)));
-    let (forks, unfinished) = match read {
+        .and_then(|forks| Ok((forks, pending_residue(ctx, &store)?)));
+    let (forks, residue) = match read {
         Ok(read) => read,
         Err(e) => return store_failed(ctx, "verify", &e, stderr),
     };
@@ -76,7 +76,7 @@ pub(crate) fn verify_command(
                 &incomplete,
                 Checks {
                     shape,
-                    unfinished: &unfinished,
+                    residue: &residue,
                 },
             ),
         ),
@@ -230,28 +230,31 @@ pub(crate) fn verified_store(ctx: &Context, stderr: &mut dyn Write) -> Result<(H
     Ok((home, store))
 }
 
-/// The ranges a purge a kill cut short has still to clear from the
-/// search index, audited and counted when there are any (I6): the next
-/// purge, ingest or rebuild finishes them.
-pub(crate) fn unfinished_purges(
+/// The residue pending purges have still to clear, audited and counted
+/// once when there is any, or when the purge journal does not read (I6):
+/// the next purge, ingest or rebuild finishes them.
+pub(crate) fn pending_residue(
     ctx: &Context,
     store: &Store,
-) -> Result<Vec<String>, store::StoreError> {
-    let unfinished = store.unfinished_purges()?;
-    if !unfinished.is_empty() {
-        let pending = purge::unnamed_residue(purge::Pending::CutShort);
-        crate::logged("audit a pending purge", ctx.audit(&pending));
-    }
+) -> Result<Vec<store::Residue>, store::StoreError> {
+    let read = store.residue();
+    let pending = match &read {
+        Ok(residue) if residue.is_empty() => return read,
+        Ok(_) => purge::unnamed_residue(purge::Pending::CutShort),
+        Err(_) => purge::unread_residue(purge::Pending::CutShort),
+    };
+    crate::logged("audit a pending purge", ctx.audit(&pending));
 
-    Ok(unfinished)
+    read
 }
 
 /// What `parinn verify` checked beside the record: the store's shape,
-/// and the ranges an unfinished purge leaves in the search index.
+/// and the residue pending purges leave, whose search index entries it
+/// left unchecked.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Checks<'a> {
     pub(crate) shape: Shape,
-    pub(crate) unfinished: &'a [String],
+    pub(crate) residue: &'a [store::Residue],
 }
 
 /// How long a check of a store, the home's or a backup's, derives the
@@ -331,6 +334,8 @@ pub(crate) fn verified_line(
 ) -> String {
     let index_checked = checks.shape == Shape::Checked;
     if as_json {
+        let residue: Vec<String> = checks.residue.iter().map(ToString::to_string).collect();
+        let ranges = index_ranges(checks.residue);
         return json!({
             "integrity": "unsigned",
             "writers": r.writers,
@@ -340,9 +345,10 @@ pub(crate) fn verified_line(
             "open_segments": segments::open_json(&r.open_segments),
             "void_create_room_acts": r.full_void_create_room_acts(),
             "short_sources": incomplete.short,
-            "pending_purges": checks.unfinished,
+            "purge_residue": residue,
+            "index_residue_ranges": ranges,
             "index_checked": index_checked,
-            "index_checked_outside_pending_purges": index_checked && !checks.unfinished.is_empty(),
+            "index_checked_outside_pending_purges": index_checked && !ranges.is_empty(),
             "staged": staged,
             "audit": {"files": a.files, "entries": a.entries},
             "refused": [],
@@ -355,22 +361,7 @@ pub(crate) fn verified_line(
     } else {
         ""
     };
-    let pending = if checks.unfinished.is_empty() {
-        String::new()
-    } else if index_checked {
-        format!(
-            "; a purge was cut short before it finished, so its residue stays until the next \
-             purge, ingest or rebuild clears it, and the search index was checked outside the \
-             address ranges of pending purges: {}",
-            checks.unfinished.join(", ")
-        )
-    } else {
-        format!(
-            "; a purge was cut short before it finished, so its residue stays until the next \
-             purge, ingest or rebuild clears it, in the address ranges of pending purges: {}",
-            checks.unfinished.join(", ")
-        )
-    };
+    let pending = pending_text(checks.residue, index_checked);
     let unchecked = if index_checked {
         ""
     } else {
@@ -390,6 +381,47 @@ pub(crate) fn verified_line(
         open_text(&r.open_segments),
         incomplete.short_text(),
         void_text(r)
+    )
+}
+
+/// Whether `left` is a range's search index entries.
+fn is_index(left: &&store::Residue) -> bool {
+    matches!(left, store::Residue::Index { .. })
+}
+
+/// The address ranges whose search index entries `residue` holds.
+fn index_ranges(residue: &[store::Residue]) -> Vec<String> {
+    residue
+        .iter()
+        .filter(is_index)
+        .filter_map(store::Residue::at)
+        .collect()
+}
+
+/// What `parinn verify` adds for a pending purge: each address range whose
+/// search index entries are left, the rest of its `residue`, and, when the
+/// index was checked, that those entries were not (ADM-09). Nothing when
+/// no purge is pending.
+fn pending_text(residue: &[store::Residue], index_checked: bool) -> String {
+    if residue.is_empty() {
+        return String::new();
+    }
+    let (entries, rest): (Vec<_>, Vec<_>) = residue.iter().partition(is_index);
+    let named = |of: &[&store::Residue]| of.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let mut left = named(&entries);
+    if !rest.is_empty() {
+        left.push(purge::listed(&named(&rest)));
+    }
+    let unchecked = if entries.is_empty() || !index_checked {
+        ""
+    } else {
+        "; the search index was checked but for those entries"
+    };
+
+    format!(
+        "; a purge is pending; {}; not cleared: {}{unchecked}",
+        purge::pending::FINISHES,
+        left.join(", ")
     )
 }
 

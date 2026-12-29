@@ -334,7 +334,7 @@ impl Store {
     /// index in memory, has the canonical digest of the one the store
     /// keeps. The entries of the events inside a pending purge's ranges
     /// are left out of both digests: the purge's residue stays in the
-    /// index until it is finished ([`Store::unfinished_purges`] names
+    /// index until it is finished ([`Store::residue`] names
     /// those ranges). Everything is read in one read transaction, which
     /// takes no write lock: live ingest and the hook handlers append
     /// meanwhile (I9). `time_left` is asked before each chunk of events.

@@ -616,12 +616,7 @@ pub(crate) fn audit_residue(ctx: &Context, store: &Store, why: Pending) -> Vec<R
         })
         .collect();
     if unread {
-        entries.push(Occurrence::PurgeResidue {
-            operation: OP,
-            why: why.detail(),
-            what: UNREAD,
-            at: None,
-        });
+        entries.push(unread_residue(why));
     } else if entries.is_empty() {
         entries.push(unnamed_residue(why));
     }
@@ -638,6 +633,17 @@ pub(crate) fn unnamed_residue(why: Pending) -> Occurrence<'static> {
         counter: Counter::PurgeUnfinished,
         operation: OP,
         detail: why.detail(),
+    }
+}
+
+/// The entry of a pending purge whose residue cannot be named, as the
+/// purge journal does not read, and why it is pending.
+pub(crate) fn unread_residue(why: Pending) -> Occurrence<'static> {
+    Occurrence::PurgeResidue {
+        operation: OP,
+        why: why.detail(),
+        what: UNREAD,
+        at: None,
     }
 }
 

@@ -724,9 +724,10 @@ fn verify_reports_a_purge_a_kill_left_unfinished_exits_0_and_changes_nothing() {
     assert_eq!((code, err.as_str()), (EXIT_OK, ""));
     assert!(
         out.contains(&format!(
-            "; a purge was cut short before it finished, so its residue stays until the next \
-             purge, ingest or rebuild clears it, and the search index was checked outside the \
-             address ranges of pending purges: {range}"
+            "; a purge is pending; the next parinn purge, parinn ingest or parinn rebuild \
+             finishes it; not cleared: the search index entries of {range}, free pages and \
+             write-ahead log frames of the store's files; the search index was checked but for \
+             those entries"
         )),
         "{out}"
     );
@@ -741,7 +742,14 @@ fn verify_reports_a_purge_a_kill_left_unfinished_exits_0_and_changes_nothing() {
     assert_eq!(counted(&p, "purge_unfinished").len(), counted_before + 1);
     let (_, json, _) = p.invoke(&["verify", "--json"], &DEV);
     let report: Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(report["pending_purges"], serde_json::json!([range]));
+    assert_eq!(report["index_residue_ranges"], serde_json::json!([range]));
+    assert_eq!(
+        report["purge_residue"],
+        serde_json::json!([
+            format!("the search index entries of {range}"),
+            "free pages and write-ahead log frames of the store's files",
+        ])
+    );
     assert_eq!(report["index_checked"], true);
     assert_eq!(report["index_checked_outside_pending_purges"], true);
 }
@@ -796,7 +804,7 @@ fn a_forged_entry_inside_a_pending_purges_ranges_is_left_unchecked() {
 
     assert_eq!((code, err.as_str()), (EXIT_OK, ""));
     let report: Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(report["pending_purges"], serde_json::json!([range]));
+    assert_eq!(report["index_residue_ranges"], serde_json::json!([range]));
     assert_eq!(report["index_checked"], true);
 }
 
@@ -815,16 +823,16 @@ fn a_pending_purge_and_an_index_not_derived_in_time_leave_the_whole_index_unchec
     assert_eq!((code, err.as_str()), (EXIT_OK, ""));
     assert!(
         out.contains(&format!(
-            "; a purge was cut short before it finished, so its residue stays until the next \
-             purge, ingest or rebuild clears it, in the address ranges of pending purges: \
-             {range}; the search index was not derived \
+            "; a purge is pending; the next parinn purge, parinn ingest or parinn rebuild \
+             finishes it; not cleared: the search index entries of {range}, free pages and \
+             write-ahead log frames of the store's files; the search index was not derived \
              again in time, so it is unchecked: run parinn verify again"
         )),
         "{out}"
     );
     let (_, json, _) = p.invoke(&["verify", "--json"], &DEV);
     let report: Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(report["pending_purges"], serde_json::json!([range]));
+    assert_eq!(report["index_residue_ranges"], serde_json::json!([range]));
     assert_eq!(report["index_checked"], false);
     assert_eq!(report["index_checked_outside_pending_purges"], false);
     assert_eq!(counted(&p, "verify_timed_out").len(), before + 2);
@@ -842,7 +850,8 @@ fn once_the_next_rebuild_finishes_the_purge_verify_finds_nothing_unfinished() {
 
     assert_eq!((code, err.as_str()), (EXIT_OK, ""));
     let report: Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(report["pending_purges"], serde_json::json!([]));
+    assert_eq!(report["index_residue_ranges"], serde_json::json!([]));
+    assert_eq!(report["purge_residue"], serde_json::json!([]));
     assert_eq!(report["index_checked"], true);
     assert_eq!(report["index_checked_outside_pending_purges"], false);
     let (home, _) = open(&p);
