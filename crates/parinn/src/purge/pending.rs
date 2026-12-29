@@ -1,6 +1,7 @@
 //! What `parinn doctor` says of a pending purge (SEC-31, ADM-07): each
 //! residue by its range or address, never by content, and whether the
-//! audit log still lacks a transcript source the purge could not confirm.
+//! audit log still lacks an entry for a transcript source whose
+//! consumed-prefix hash the purge could not recompute.
 
 use store::{Store, StoreError};
 
@@ -15,8 +16,8 @@ pub(super) const FINISHES: &str =
 pub(crate) struct Left {
     /// Each residue, named by its range or address.
     pub(crate) residue: Vec<String>,
-    /// Whether a transcript source a purge could not confirm still waits
-    /// for its audit entry.
+    /// Whether the audit log lacks an entry for a transcript source whose
+    /// consumed-prefix hash a purge could not recompute.
     pub(crate) unaudited: bool,
 }
 
@@ -46,8 +47,8 @@ impl Left {
         }
         if self.unaudited {
             findings.push(
-                "a purge could not confirm a transcript source, which the audit log does not \
-                 hold yet; the next parinn purge, parinn ingest or parinn rebuild writes it"
+                "a purge could not recompute a transcript source's consumed-prefix hash, and the \
+                 audit log has no entry for it yet; the next parinn purge, parinn ingest or parinn rebuild writes it"
                     .to_owned(),
             );
         }

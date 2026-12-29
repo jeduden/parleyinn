@@ -58,7 +58,7 @@ fn a_residue_the_purge_could_not_clear_is_audited_counted_and_said_with_its_caus
         p.with_context(&DEV, |ctx| residue_left(ctx, &store, cause, &mut err));
 
         let entries = format!("the search index entries of {writer}:2-3");
-        let pages = "free pages and log frames of the store's files";
+        let pages = "free pages and write-ahead log frames of the store's files";
         let err = String::from_utf8(err).unwrap();
         let named = format!("pending, not finished: residue remains ({entries}, {pages})");
         assert!(err.contains(&named), "{err}");

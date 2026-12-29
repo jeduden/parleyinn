@@ -630,10 +630,13 @@ pub(crate) fn unnamed_residue(why: Pending) -> Occurrence<'static> {
 fn residue_left(ctx: &Context, store: &Store, cause: Option<&str>, stderr: &mut dyn Write) {
     let left = audit_residue(ctx, store, Pending::of(cause.is_some()));
     let left: Vec<String> = left.iter().map(ToString::to_string).collect();
+    let named = match left.is_empty() {
+        true => String::new(),
+        false => format!(" ({})", listed(&left)),
+    };
     let _ = writeln!(
         stderr,
-        "parinn purge: pending, not finished: residue remains ({}); {}",
-        listed(&left),
+        "parinn purge: pending, not finished: residue remains{named}; {}",
         pending::FINISHES
     );
     backups::warn(ctx, stderr);

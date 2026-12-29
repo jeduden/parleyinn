@@ -431,7 +431,7 @@ fn a_purge_killed_after_its_erasure_fails_doctor_until_the_next_rebuild_finishes
     assert_eq!(noted(home, "purge"), 0, "killed before it wrote its entry");
     assert!(!holding(home, CANARY).is_empty(), "residue remains");
     let pending = "a purge is pending";
-    let left = "free pages and log frames of the store's files";
+    let left = "free pages and write-ahead log frames of the store's files";
     let (code, said) = doctor(home);
     assert_eq!(code, Some(1), "{said}");
     assert!(said.contains(pending) && said.contains(left), "{said}");

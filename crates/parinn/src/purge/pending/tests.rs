@@ -35,7 +35,7 @@ fn doctor_fails_on_a_pending_purge_naming_its_residue_whatever_was_acknowledged(
     assert_eq!(err, said);
     let shown: Value = serde_json::from_str(&json).unwrap();
     assert_eq!(shown["purge_residue"], json!(residue));
-    assert_eq!(shown["purge_unaudited"], false);
+    assert_eq!(shown["transcript_source_unaudited"], false);
     std::fs::remove_dir_all(path).unwrap();
     assert_eq!(p.invoke(&["rebuild"], &DEV).0, EXIT_OK);
     assert_eq!(p.invoke(&["doctor"], &DEV).0, EXIT_OK, "it finished");
@@ -51,12 +51,12 @@ fn doctor_fails_while_the_audit_log_lacks_a_source_a_purge_could_not_confirm() {
 
     assert_eq!(code, EXIT_FAILURE);
     assert!(
-        err.contains("could not confirm a transcript source"),
+        err.contains("could not recompute a transcript source's consumed-prefix hash"),
         "{err}"
     );
     let shown: Value = serde_json::from_str(&json).unwrap();
     assert_eq!(shown["purge_residue"], json!([]));
-    assert_eq!(shown["purge_unaudited"], true);
+    assert_eq!(shown["transcript_source_unaudited"], true);
 }
 
 #[test]

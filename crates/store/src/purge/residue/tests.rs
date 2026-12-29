@@ -100,7 +100,7 @@ fn the_residue_a_kill_left_is_named_ranges_first_in_seq_order() {
         [
             format!("the search index entries of {}:1-2", writer(1)),
             format!("the search index entries of {}:3-3", writer(1)),
-            "free pages and log frames of the store's files".to_owned(),
+            "free pages and write-ahead log frames of the store's files".to_owned(),
         ]
     );
 }
@@ -124,4 +124,40 @@ fn a_payload_is_named_by_its_address_never_by_its_file() {
         Residue::Payload(None).to_string(),
         "a payload no event references"
     );
+}
+
+#[test]
+fn a_later_purge_names_and_counts_no_payload_an_earlier_one_left_again() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["one"]);
+    store.append(writer(1), &[long(2)]).unwrap();
+    let mut store = store.with_disk(Box::new(Stuck));
+    store.purge(writer(2), &[], &[range(2, 2)]).unwrap();
+    let left = store.residue().unwrap();
+
+    let second = store.purge(writer(2), &[], &[range(1, 1)]).unwrap();
+
+    assert_eq!(second.unreferenced, 0);
+    let payloads = |left: Vec<Residue>| -> Vec<Residue> {
+        let payload = |r: &Residue| matches!(r, Residue::Payload(_));
+        left.into_iter().filter(payload).collect()
+    };
+    let at = Address::new(writer(1), seq(2));
+    assert_eq!(payloads(left), [Residue::Payload(Some(at))]);
+    assert_eq!(
+        payloads(store.residue().unwrap()),
+        [Residue::Payload(Some(at))]
+    );
+}
+
+#[test]
+fn a_journalled_range_that_does_not_read_fails_the_residue_never_hides_it() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["one"]);
+    store.purge(writer(2), &[], &[range(1, 1)]).unwrap();
+    journal(&store.conn, INDEX, "no range").unwrap();
+
+    let failed = store.residue().unwrap_err().to_string();
+
+    assert!(failed.contains("range of a pending purge"), "{failed}");
 }

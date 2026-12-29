@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use record::commitment::CommitmentKey;
 use rusqlite::{Connection, Row};
 
-use super::{PAYLOAD, Unread, journal, scan};
+use super::{PAYLOAD, Unread, journal, pending_payloads, scan};
 use crate::{Store, StoreError, payload};
 
 /// What [`referenced_by`] reads of each event past a row id that
@@ -56,6 +56,9 @@ impl Unreferenced {
     /// journalled: an append draws a new commitment key, and a backup
     /// restore refuses a payload a pending purge still removes.
     ///
+    /// One a pending purge still removes is journalled already, under its
+    /// event's address: it is neither journalled nor counted again.
+    ///
     /// While an event that stays has a payload that cannot be told, any
     /// of them may be its, so none is removed (I1), and the event joins
     /// `unread` (I6).
@@ -66,6 +69,9 @@ impl Unreferenced {
     ) -> Result<u64, StoreError> {
         let later = remove_referenced(tx, &mut self.names, self.newest)?;
         self.untold.extend(later);
+        for pending in pending_payloads(tx)? {
+            self.names.remove(&pending);
+        }
         if self.names.is_empty() {
             return Ok(0);
         }

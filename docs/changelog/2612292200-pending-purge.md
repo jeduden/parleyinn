@@ -7,8 +7,10 @@ summary: >-
 - `parinn doctor` exits 1 while a purge is pending, whatever counters were
   acknowledged (SEC-31). It names each residue by its range or address:
   search index entries, payloads, and the free pages of the store's files.
-  `--json` lists them in `purge_residue`. `purge_unaudited` is true while the
-  audit log lacks an entry for a transcript source a purge could not confirm.
+  `--json` lists them in `purge_residue`.
+- `parinn doctor` exits 1 too while the audit log lacks an entry for a
+  transcript source whose consumed-prefix hash a purge could not recompute,
+  `transcript_source_unaudited` with `--json`.
 - The audit log names each residue in an entry of its own, so
   `purge_unfinished` rises once for each. `parinn purge` names them too.
 - A purge that only waits for the store to be vacuumed is now audited by each

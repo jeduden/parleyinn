@@ -136,7 +136,7 @@ pub(crate) fn doctor(
             "acts_owed_audit_entry": owing,
             "files_with_unfinished_entry": unfinished,
             "purge_residue": left.residue,
-            "purge_unaudited": left.unaudited,
+            "transcript_source_unaudited": left.unaudited,
         })
         .to_string()
     } else {

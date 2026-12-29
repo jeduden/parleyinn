@@ -6,7 +6,7 @@ use std::fmt;
 
 use record::id::{Address, Seq, WriterId};
 
-use super::{PAYLOAD, VACUUM, has_journal, journalled, pending_ranges};
+use super::{INDEX, PAYLOAD, VACUUM, has_journal, journalled, parse_range};
 use crate::{Store, StoreError};
 
 /// What a purge has still to clear from the store's files.
@@ -33,7 +33,7 @@ impl Residue {
             Self::Index { .. } => "the search index entries of",
             Self::Payload(Some(_)) => "the payload of",
             Self::Payload(None) => "a payload no event references",
-            Self::FreePages => "free pages and log frames of the store's files",
+            Self::FreePages => "free pages and write-ahead log frames of the store's files",
         }
     }
 
@@ -67,12 +67,17 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does.
+    /// Fails when SQLite does or a journalled range does not parse: that is
+    /// the journal damaged, never a purge that finished (I6).
     pub fn residue(&self) -> Result<Vec<Residue>, StoreError> {
         if !has_journal(&self.conn)? {
             return Ok(Vec::new());
         }
-        let mut ranges = pending_ranges(&self.conn)?;
+        let journal = journalled(&self.conn, INDEX)?;
+        let mut ranges = journal
+            .iter()
+            .map(|(_, target)| parse_range(target).ok_or_else(|| damaged(target)))
+            .collect::<Result<Vec<_>, _>>()?;
         ranges.sort_by_key(|(writer, first, last)| (writer.to_string(), *first, *last));
         let ranges = ranges
             .into_iter()
@@ -89,6 +94,14 @@ impl Store {
         let pages = pages.iter().map(|_| Residue::FreePages);
 
         Ok(ranges.chain(payloads).chain(pages).collect())
+    }
+}
+
+/// The failure of a journal whose `target` names no range.
+fn damaged(target: &str) -> StoreError {
+    StoreError::Corrupt {
+        address: None,
+        what: format!("journalled range of a pending purge {target:?}"),
     }
 }
 
