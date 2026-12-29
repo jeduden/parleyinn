@@ -39,7 +39,7 @@ fn copy_of_a_long_line(dir: &TempDir, text: &str) -> Store {
             true,
             id,
             &position,
-            &[],
+            crate::Along::default(),
         )
         .unwrap();
 

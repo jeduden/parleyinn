@@ -209,7 +209,10 @@ fn a_backup_holds_every_event_of_the_home_identically_and_its_audit_chain() {
 /// bytes.
 fn prompt_commitment_key(home: &Path) -> [(PathBuf, Vec<u8>); 2] {
     let store = Store::open_read_only(&home.join(".parinn/store.db")).unwrap();
-    let held = store.prompt_commitment(SESSION, "p1").unwrap().unwrap();
+    let Some(store::PromptState::Held(held)) = store.prompt_commitment(SESSION, "p1").unwrap()
+    else {
+        panic!("the store holds no key of the prompt commitment");
+    };
 
     [
         (

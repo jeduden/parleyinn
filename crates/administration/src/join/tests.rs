@@ -709,6 +709,7 @@ fn an_ask_stands_once_a_purge_erased_it() {
         &f.node,
         &selection.plans,
         None,
+        &[],
         &mut OsEntropy,
     )
     .unwrap();
@@ -739,7 +740,7 @@ fn a_run_in_two_rooms_has_both_seats_once_a_purge_erased_one_ask() {
         panic!("the purge of a created room was refused");
     };
 
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
 
     assert_eq!(f.joined(), joined);
 }

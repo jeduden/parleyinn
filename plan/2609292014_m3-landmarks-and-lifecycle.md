@@ -17,7 +17,7 @@ phases:
     status: "✅"
   - n: 3
     title: "Purge erases every copy"
-    status: "🔲"
+    status: "🔳"
   - n: 4
     title: "Spans"
     status: "🔳"
@@ -81,6 +81,7 @@ finds another one raises it.
 | PEER-10 | the `equivocated` mark and the check between peers  | M7, M8 |
 | ADM-05  | the migration row: no migration exists before 1.0.0 | 1.0.0  |
 | ENG-06  | the migration kills, for the same reason            | 1.0.0  |
+| SEC-31  | the pending purge in Needs you and in Catch up      | M7     |
 
 Three more may not close: ADM-06's confirm of a `minted anew` (confirms
 are M7's), ADM-07's range received from a peer (M8's) and ADM-14's
@@ -167,6 +168,13 @@ Copies found by address or commitment (recall results, payloads, index
 entries), prompt commitments, the purge receipt's residue, and a killed
 purge finished by the next command. SEC-31 in part; its backup clauses
 are phase 11's.
+
+Done so far: a purge also takes recall results that name a purged event,
+unreferenced payload files and prompt commitments. Ingest refuses such a
+recall result. Any other line naming the event stays, and is named.
+Open: a killed purge's test, its residue named and `parinn doctor` failing
+on it. Copies whole under one harness `uuid`, and harness lines copying a
+prompt, stay. So does OQ-57's source hash. SEC-33 has no milestone in §12.
 
 ## Phase 4: Spans
 

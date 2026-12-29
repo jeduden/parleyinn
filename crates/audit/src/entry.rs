@@ -14,7 +14,7 @@ use crate::AuditError;
 
 mod detail;
 
-use detail::{act_of, fixed, purged, shown};
+use detail::{act_of, fixed, shown};
 
 mod unfinished;
 
@@ -24,6 +24,11 @@ use unfinished::unfinished_fields;
 mod kind;
 
 pub use kind::Kind;
+
+mod purged;
+
+use purged::behind_it;
+pub use purged::{Chosen, Erased};
 
 /// The fields of an entry, the hash included; `counter` only on an
 /// entry that feeds one, `act` only on one that notes a principal act or
@@ -145,12 +150,20 @@ pub enum Counter {
     /// after 30 s or once their owner's transcript was gone (REC-04).
     RepeatReleased,
     /// A repeated line whose `uuid` names a purged event was refused,
-    /// never recorded again (REC-04, REC-17).
+    /// never recorded (REC-04, REC-17, SEC-31).
     RepeatOfPurgedRefused,
+    /// A recall result ParleyInn's own MCP server returned names a purged
+    /// event: its line was refused, never recorded (SEC-31).
+    RecallResultOfPurgedRefused,
     /// A line was recorded with no kept `uuid` and the byte length of a
     /// purged line kept without one: it may repeat that line, and was
     /// not checked against it (REC-07).
     RepeatOfPurgedUnchecked,
+    /// An event that names a purged event in an envelope, without being
+    /// a recall result of it, was kept by an ingest or a purge: it may
+    /// hold a copy, which a principal can purge by the address its entry
+    /// gives (SEC-31).
+    PossibleCopyOfPurgedKept,
     /// A live ingest left a rewritten transcript source waiting for
     /// `parinn ingest`: a purge erased a line of it that kept no `uuid`,
     /// which a new transcript generation cannot refuse (REC-07).
@@ -221,6 +234,9 @@ pub enum Counter {
     /// The MCP server failed to ingest a transcript of its harness
     /// session; the next read tries again (REC-13, I6).
     LiveIngestFailed,
+    /// `parinn ingest` failed to read or record a transcript whole
+    /// (REC-22, I6).
+    IngestFailed,
     /// The MCP server could not write its start marker, so no ask names a
     /// run seat it holds; its next poll tries again (LANE-23, I6).
     StartMarkerUnwritten,
@@ -312,6 +328,12 @@ pub enum Counter {
     /// transaction could not finish: the residue stays journalled for the
     /// next attempt (ADM-07, SEC-14, I6).
     PurgeUnfinished,
+    /// A purge a principal asked for failed before its transaction
+    /// committed: it erased nothing (ADM-07, I6).
+    PurgeFailed,
+    /// A purge could not read an event to look for a recall result, which
+    /// may hold a copy of what it purged, or for a prompt id (SEC-31, I6).
+    PurgeEventUnread,
     /// A purge could not read a transcript to recompute its source's
     /// consumed-prefix hash, which then confirms nothing (SEC-31, I6).
     TranscriptPrefixUnconfirmed,
@@ -319,8 +341,8 @@ pub enum Counter {
     /// learn its `uuid`s, so a repeated line may have been recorded as its
     /// own event; the ingest went on without it (REC-04, I6).
     IngestSourceUnread,
-    /// A retention policy aged a range out and the node purged it
-    /// (REC-15, SEC-22).
+    /// A purge under a retention policy erased a range, prompt
+    /// commitments or payload files (REC-15, SEC-22).
     RetentionPurged,
     /// Applying the retention policies failed: the store or the random
     /// source did; the next ingest tries again (SEC-22, I6).
@@ -427,7 +449,9 @@ impl Counter {
             Self::RepeatHeld => "repeat_held",
             Self::RepeatReleased => "repeat_released",
             Self::RepeatOfPurgedRefused => "repeat_of_purged_refused",
+            Self::RecallResultOfPurgedRefused => "recall_result_of_purged_refused",
             Self::RepeatOfPurgedUnchecked => "repeat_of_purged_unchecked",
+            Self::PossibleCopyOfPurgedKept => "possible_copy_of_purged_kept",
             Self::TranscriptGenerationWaits => "transcript_generation_waits",
             Self::TranscriptSourceLost => "transcript_source_lost",
             Self::HookInputRejected => "hook_input_rejected",
@@ -449,6 +473,7 @@ impl Counter {
             Self::ToolCallRunNotFound => "tool_call_run_not_found",
             Self::ToolCallRunAmbiguous => "tool_call_run_ambiguous",
             Self::LiveIngestFailed => "live_ingest_failed",
+            Self::IngestFailed => "ingest_failed",
             Self::StartMarkerUnwritten => "start_marker_unwritten",
             Self::CaptureUnread => "capture_unread",
             Self::QueryCancelled => "query_cancelled",
@@ -472,6 +497,8 @@ impl Counter {
             Self::UninstallLeft => "uninstall_left",
             Self::PurgeRefused => "purge_refused",
             Self::PurgeUnfinished => "purge_unfinished",
+            Self::PurgeFailed => "purge_failed",
+            Self::PurgeEventUnread => "purge_event_unread",
             Self::TranscriptPrefixUnconfirmed => "transcript_prefix_unconfirmed",
             Self::IngestSourceUnread => "ingest_source_unread",
             Self::RetentionPurged => "retention_purged",
@@ -572,19 +599,19 @@ pub enum Occurrence<'a> {
     /// the start it undoes. Its failure has an entry of its own, which
     /// feeds the counter.
     BackupRemoved { destination: &'a str },
-    /// A purge erased the content of the range `scope`, for `reason`,
-    /// `by` the principal act or retention policy `behind` it; a
-    /// retention policy's purge feeds `counter` (ADM-07, SEC-22). The
-    /// entry names no content.
+    /// A purge erased `what`, for `reason`, `by` the principal act or the
+    /// retention policies `behind` it; a retention policy's purge feeds
+    /// `counter` (ADM-07, SEC-22, SEC-31). The entry names no content.
     Purged {
-        scope: &'a str,
+        what: Erased<'a>,
         reason: &'static str,
         by: &'static str,
-        behind: &'a str,
+        /// The act's address, or the settings key of each policy.
+        behind: &'a [&'a str],
         /// The address of the principal act behind it, when one is.
         act: Option<Address>,
-        /// What chose the range, when it was not named itself.
-        selected: Option<&'a str>,
+        /// How the purge came to it, when it was not named itself.
+        chosen: Option<Chosen<'a>>,
         counter: Option<Counter>,
     },
     /// The log continued after the unfinished `entries`, oldest first,
@@ -658,6 +685,16 @@ fn backup_fields(
     (BACKUP, None, operation, format!("{said}{shown}"))
 }
 
+/// The kind, counter, operation and detail of an entry that notes a
+/// degraded operation.
+fn degraded(
+    (kind, counter): (Kind, Counter),
+    operation: &'static str,
+    detail: String,
+) -> (&'static str, Option<&'static str>, &'static str, String) {
+    (kind.as_str(), Some(counter.as_str()), operation, detail)
+}
+
 /// The kind, no counter, the operation and the detail of an entry that
 /// notes a principal act.
 fn act_fields<'a>(
@@ -710,36 +747,24 @@ impl Entry {
                 counter,
                 operation,
                 detail,
-            } => (
-                kind.as_str(),
-                Some(counter.as_str()),
-                operation,
-                detail.to_owned(),
-            ),
+            } => degraded((kind, counter), operation, detail.to_owned()),
             Occurrence::Keyed {
                 kind,
                 counter,
                 operation,
                 detail,
                 key,
-            } => (
-                kind.as_str(),
-                Some(counter.as_str()),
-                operation,
-                format!("{detail} {}", shown(key)),
-            ),
+            } => {
+                let detail = format!("{detail} {}", shown(key));
+                degraded((kind, counter), operation, detail)
+            }
             Occurrence::Counted {
                 kind,
                 counter,
                 operation,
                 count,
                 detail,
-            } => (
-                kind.as_str(),
-                Some(counter.as_str()),
-                operation,
-                format!("{count} {detail}"),
-            ),
+            } => degraded((kind, counter), operation, format!("{count} {detail}")),
             Occurrence::PrincipalAct {
                 operation, detail, ..
             } => act_fields(operation, detail),
@@ -753,18 +778,21 @@ impl Entry {
             Occurrence::BackupRestoreStarted { copy } => backup_fields(BACKUP_RESTORE, copy),
             Occurrence::BackupRemoved { destination } => backup_fields(BACKUP_REMOVED, destination),
             Occurrence::Purged {
-                scope,
+                what,
                 reason,
                 by,
                 behind,
-                selected,
+                chosen,
                 counter,
                 ..
             } => (
                 PURGE,
                 counter.map(Counter::as_str),
                 "purge",
-                purged(scope, reason, (by, behind), selected),
+                format!(
+                    "purge of {what} ({reason}) by {by} {}",
+                    behind_it(behind, chosen)
+                ),
             ),
             Occurrence::UnfinishedEntries { entries } => unfinished_fields(entries),
         };

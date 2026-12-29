@@ -8,7 +8,7 @@ use crate::tests::{DEV, NOW, Process, audited};
 
 /// The path of harness session `session`'s transcript under the default
 /// transcript root, its directory made.
-fn transcript_path(p: &Process, session: &str) -> PathBuf {
+pub(crate) fn transcript_path(p: &Process, session: &str) -> PathBuf {
     let dir = p.dir.path().join(".claude").join("projects").join("-w-app");
     fs::create_dir_all(&dir).unwrap();
     dir.join(format!("{session}.jsonl"))
@@ -28,7 +28,12 @@ pub(crate) fn session_start(p: &Process, session: &str, source: &str) -> String 
 }
 
 /// A `UserPromptSubmit` hook input of `session` for prompt `prompt_id`.
-fn user_prompt_submit(p: &Process, session: &str, prompt_id: &str, prompt: &str) -> String {
+pub(crate) fn user_prompt_submit(
+    p: &Process,
+    session: &str,
+    prompt_id: &str,
+    prompt: &str,
+) -> String {
     json!({
         "session_id": session,
         "transcript_path": transcript_path(p, session),
@@ -58,7 +63,7 @@ fn held(p: &Process) -> Vec<store::Held> {
 }
 
 /// Runs the hook `hook` on `input`.
-fn hook(
+pub(crate) fn hook(
     p: &mut Process,
     hook: &str,
     input: impl FnOnce(&Process) -> String,
@@ -151,7 +156,10 @@ fn a_user_prompt_submit_keeps_only_the_prompt_id_and_a_prompt_commitment() {
         ),
         (Some("p1"), true, Some(0), None, None)
     );
-    let commitment = store(&p).prompt_commitment("s1", "p1").unwrap().unwrap();
+    let kept = store(&p).prompt_commitment("s1", "p1").unwrap();
+    let Some(store::PromptState::Held(commitment)) = kept else {
+        panic!("a prompt commitment is held: {kept:?}");
+    };
     let redacted = Redactor::new(&[])
         .unwrap()
         .0
@@ -552,7 +560,7 @@ fn parinn_ingest_counts_an_untaken_session_binding() {
 /// A transcript of harness session `s1` in deployment mode
 /// `interactive`, its prompt `p1` held unattended by the hook handlers,
 /// whose two lines both carry `p1`: one matches, one conflicts.
-fn prompt_matched_twice(p: &mut Process) -> PathBuf {
+pub(crate) fn prompt_matched_twice(p: &mut Process) -> PathBuf {
     p.configure("[node]\ndeployment_mode = \"interactive\"\n");
     let (accepted, _, err) = p.invoke(&["configuration", "accept"], &DEV);
     assert_eq!(accepted, EXIT_OK, "{err}");

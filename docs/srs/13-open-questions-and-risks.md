@@ -532,9 +532,9 @@ summary: >-
   Refusal goes by `uuid` per transcript directory (REC-04): a purged line
   without `uuid`, or whose `uuid` redaction changes (SEC-08), waits for
   `parinn ingest`, recorded unchecked (REC-07).
-  Open: another directory's copy, neither refused nor counted; a source
-  repeating the line keeps its hash over its bytes.
-  Options: SEC-08's keyed hash, node-wide refusal, zeroing such sources.
+  Open: another directory's copy, unrefused, uncounted; a source
+  repeating it, or a later generation past it, hashes its bytes.
+  Options: SEC-08's keyed hash, node-wide refusal, zeroing these.
   - Resolution path: M3 (SEC-31). By `uuid` for M1 (stakeholder, 15 November
     2026).
 - **OQ-58**: Should `parinn ingest --path`'s act name its path by a commitment?

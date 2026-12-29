@@ -168,6 +168,18 @@ fn at_most_the_cap(w: &mut World) -> Result<(), String> {
     Ok(())
 }
 
+/// The harness writes a tool result into its line twice, as JSON inside
+/// JSON.
+#[then("a transcript line holding the envelope fits the window ingest reads whole")]
+fn fits_the_window(w: &mut World) -> Result<(), String> {
+    let text = &last_reply(w)?.text;
+    let line = serde_json::json!({"message": {"content": text}, "toolUseResult": text}).to_string();
+    if line.len() >= ingest::read::WINDOW_BYTES {
+        return Err(format!("the line is {} bytes", line.len()));
+    }
+    Ok(())
+}
+
 #[then(
     regex = r#"^calling "event_expand" with that cursor returns the following events without gap or overlap$"#
 )]

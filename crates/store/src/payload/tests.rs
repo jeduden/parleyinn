@@ -283,6 +283,31 @@ fn a_file_that_cannot_be_removed_says_why() {
 }
 
 #[test]
+fn each_payload_is_named_once_whole_or_temporary_and_no_other_file_is() {
+    let dir = TempDir::new().unwrap();
+    let store = Payloads::new(dir.path().join("payloads"), Box::new(OsDisk));
+    assert!(
+        store.names_with_temporary().unwrap().is_empty(),
+        "never made"
+    );
+    let (whole, left) = (name(&key(1)), name(&key(2)));
+    store.write(&whole, b"x").unwrap();
+    for file in [
+        format!("{TEMPORARY}{whole}"),
+        format!("{TEMPORARY}{left}"),
+        "notes.txt".to_owned(),
+        whole.to_uppercase(),
+    ] {
+        std::fs::write(dir.path().join("payloads").join(file), "x").unwrap();
+    }
+
+    assert_eq!(
+        store.names_with_temporary().unwrap(),
+        BTreeSet::from([whole, left])
+    );
+}
+
+#[test]
 fn a_payload_written_and_read_a_piece_at_a_time_takes_the_same_steps() {
     let dir = TempDir::new().unwrap();
     let ops = Recording::default();

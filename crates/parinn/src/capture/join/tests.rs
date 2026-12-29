@@ -206,7 +206,7 @@ fn an_ask_a_purge_erased_before_this_server_looked_still_joins_its_run() {
     let Selected::Ready(all) = select(&store, &Scope::Room(s.created.room)).unwrap() else {
         panic!("the purge of a created room was refused");
     };
-    carry_out(&mut store, &s.node(), &all.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut store, &s.node(), &all.plans, None, &[], &mut OsEntropy).unwrap();
 
     s.running.poll();
 

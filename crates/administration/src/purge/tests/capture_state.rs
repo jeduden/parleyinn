@@ -9,7 +9,7 @@ fn purged_with_capture_off() -> Fixture {
     let mut f = fixture();
     take(&mut f, &Act::CaptureOff);
     let got = selected(&f, &Scope::Room(f.node.personal_room()));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
     f
 }
 
@@ -48,7 +48,7 @@ fn the_lost_content_of_a_tombstone_hides_whether_capture_is_on() {
         take(&mut f, &pin_add(&room.to_string()));
     }
     let got = selected(&f, &Scope::Room(room));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
     assert!(!capture_is_on(&f));
 
     std::fs::remove_dir_all(f.dir.path().join(".parinn/payloads")).unwrap();
