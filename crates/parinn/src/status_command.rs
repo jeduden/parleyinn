@@ -3,6 +3,7 @@
 use super::*;
 use administration::recovery_key::{self, KeptRecoveryKey};
 use audit::entry::UnfinishedEntry;
+use purge::pending::{self, Left};
 
 /// What the home's audit log holds.
 pub(crate) struct Audited {
@@ -65,8 +66,8 @@ pub(crate) fn home_counts(
 /// acknowledged, naming each, while the recovery key the node keeps
 /// is not the one its device key's key event commits to (OPS-03),
 /// while a principal act is still owed its audit entry, naming each
-/// (OPS-07), and while the audit log ends in an unfinished entry
-/// (OPS-02). It exits 3 on a refused store (ADM-05).
+/// (OPS-07), while the audit log ends in an unfinished entry (OPS-02),
+/// and while a purge is pending, naming each residue (SEC-31). It exits 3 on a refused store (ADM-05).
 pub(crate) fn doctor(
     args: impl Iterator<Item = String>,
     ctx: &Context,
@@ -112,10 +113,15 @@ pub(crate) fn doctor(
         Ok(owing) => owing,
         Err(e) => return doctor_failed(&e, stderr),
     };
+    let left = match store.as_ref().map_or(Ok(Left::default()), pending::left) {
+        Ok(left) => left,
+        Err(e) => return doctor_failed(&e, stderr),
+    };
     let mut failures = commands.failures();
     failures.extend(recovery_key.as_ref().and_then(recovery_key_status::finding));
     failures.extend(audit_outbox::finding(&owing));
     failures.extend(unfinished_finding(&unfinished));
+    failures.extend(left.findings());
     let code = if counts.as_ref().is_some_and(Counts::risen) || !failures.is_empty() {
         EXIT_FAILURE
     } else {
@@ -129,6 +135,8 @@ pub(crate) fn doctor(
             "recovery_key": recovery_key.as_ref().map(recovery_key_status::name),
             "acts_owed_audit_entry": owing,
             "files_with_unfinished_entry": unfinished,
+            "purge_residue": left.residue,
+            "purge_unaudited": left.unaudited,
         })
         .to_string()
     } else {

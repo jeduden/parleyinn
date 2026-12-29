@@ -36,7 +36,7 @@ pub(super) fn with_a_stuck_payload() -> (Process, WriterId, PathBuf) {
 
 /// A process whose purge of a payload line stands but could not clear
 /// its payload file; the file's path.
-pub(super) fn with_residue() -> (Process, PathBuf) {
+pub(crate) fn with_residue() -> (Process, PathBuf) {
     let (p, writer, path) = with_a_stuck_payload();
     let (code, _, _) = p.invoke(&["purge", "--range", &format!("{writer}:1-1")], &DEV);
     assert_eq!(code, EXIT_FAILURE);
@@ -50,21 +50,50 @@ fn a_residue_the_purge_could_not_clear_is_audited_counted_and_said_with_its_caus
         (None, 1, "another connection held a log of the store open"),
         (Some("the disk is gone"), 2, "vacuuming the store failed"),
     ] {
-        let p = Process::new();
+        let (p, writer) = with_a_run();
+        let rows = format!("('index', '{writer}:2-3'), ('vacuum', '')");
+        let store = journalling(&p, &rows);
         let mut err = Vec::new();
 
-        let code = p.with_context(&DEV, |ctx| residue(ctx, cause, &mut err));
+        p.with_context(&DEV, |ctx| residue_left(ctx, &store, cause, &mut err));
 
-        assert_eq!(code, EXIT_FAILURE);
+        let entries = format!("the search index entries of {writer}:2-3");
+        let pages = "free pages and log frames of the store's files";
         let err = String::from_utf8(err).unwrap();
-        assert!(err.contains("pending, not finished: residue remains"));
+        let named = format!("pending, not finished: residue remains ({entries}, {pages})");
+        assert!(err.contains(&named), "{err}");
         assert_eq!(err.lines().count(), lines, "{err}");
         assert!(err.ends_with(&cause.map_or(String::new(), |c| format!("{c}\n"))));
         let audited = counted(&p, "purge_unfinished");
-        assert_eq!(audited.len(), 1);
-        assert!(audited[0].contains(why), "{audited:?}");
-        assert!(!audited[0].contains("the disk is gone"), "{audited:?}");
+        assert_eq!(audited.len(), 2, "one entry for each residue");
+        for (entry, left) in audited.iter().zip([entries.as_str(), pages]) {
+            assert!(entry.contains(why), "{entry}");
+            assert!(
+                entry.ends_with(&format!("; not cleared: {left}")),
+                "{entry}"
+            );
+            assert!(!entry.contains("the disk is gone"), "{entry}");
+        }
     }
+}
+
+/// I6: a purge whose vacuum alone is left, as a log is held open, is
+/// pending all the same.
+#[test]
+fn a_command_that_still_cannot_vacuum_audits_the_free_pages_it_left() {
+    let (p, _) = with_a_run();
+    let mut store = journalling(&p, "('vacuum', '')");
+    let reader = rusqlite::Connection::open(open(&p).0.store()).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let count = "SELECT count(*) FROM events";
+    reader.query_row(count, [], |r| r.get::<_, i64>(0)).unwrap();
+
+    p.with_context(&DEV, |ctx| finish(ctx, &mut store, &mut Vec::new()));
+
+    reader.execute_batch("COMMIT").unwrap();
+    let left = counted(&p, "purge_unfinished");
+    assert_eq!(left.len(), 1);
+    assert!(left[0].contains("free pages"), "{left:?}");
 }
 
 #[test]
@@ -103,7 +132,12 @@ fn a_purge_whose_erasure_stands_but_whose_residue_remains_says_so() {
     let entry = audited(&p).into_iter().find(|e| e.kind == "purge").unwrap();
     let range = format!("purge of {writer}:1-1 (purged) by principal act ");
     assert!(entry.detail.starts_with(&range), "{}", entry.detail);
-    assert_eq!(counted(&p, "purge_unfinished").len(), 1);
+    let left = counted(&p, "purge_unfinished");
+    assert_eq!(left.len(), 2, "the payload and the free pages");
+    assert!(
+        left[0].ends_with(&format!("the payload of {writer}:1")),
+        "{left:?}"
+    );
     let (_, store) = open(&p);
     assert!(
         store.log(writer).unwrap()[0].content.is_none(),

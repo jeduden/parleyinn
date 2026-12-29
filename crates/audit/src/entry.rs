@@ -325,7 +325,7 @@ pub enum Counter {
     PurgeRefused,
     /// A purge erased what it was asked to, but a step after its
     /// transaction could not finish: the residue stays journalled for the
-    /// next attempt (ADM-07, SEC-14, I6).
+    /// next attempt, each one counted (ADM-07, SEC-14, SEC-31, I6).
     PurgeUnfinished,
     /// A purge a principal asked for failed before its transaction
     /// committed: it erased nothing (ADM-07, I6).
@@ -580,6 +580,17 @@ pub enum Occurrence<'a> {
         operation: &'static str,
         detail: &'static str,
     },
+    /// One residue a pending purge has not cleared (SEC-31, I6): `why`,
+    /// `what` is left and, where it is known, `at` which range or address.
+    PurgeResidue {
+        operation: &'static str,
+        why: &'static str,
+        what: &'static str,
+        at: Option<&'a str>,
+    },
+    /// A pending purge finished and left no residue (SEC-31); it feeds no
+    /// counter, as nothing degraded.
+    PurgeFinished { operation: &'static str },
     /// A backup of the home is about to be written to `destination`,
     /// recorded first so that none goes unrecorded, which a purge
     /// lists as a copy it did not erase (ADM-06, SEC-31); it feeds no
@@ -660,6 +671,9 @@ const BACKUP_RESTORE: (&str, &str) = ("backup restore", "backup restore started 
 
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
+
+/// The kind of an entry noting that a pending purge finished.
+pub const PURGE_FINISHED: &str = "purge_finished";
 
 /// Whether a backup entry holds `path` as it is: a line of at most 4096
 /// bytes. An entry shows a fixed phrase in place of any other, which
@@ -772,6 +786,20 @@ impl Entry {
             }
             Occurrence::Injected { operation, detail } => {
                 (INJECTION, None, operation, detail.to_owned())
+            }
+            Occurrence::PurgeResidue {
+                operation,
+                why,
+                what,
+                at,
+            } => {
+                let at = at.map_or(String::new(), |at| format!(" {}", shown(at)));
+                let detail = format!("{why}; not cleared: {what}{at}");
+                degraded((Kind::Failed, Counter::PurgeUnfinished), operation, detail)
+            }
+            Occurrence::PurgeFinished { operation } => {
+                let detail = "a pending purge finished: no residue remains".to_owned();
+                (PURGE_FINISHED, None, operation, detail)
             }
             Occurrence::BackupStarted { destination } => backup_fields(BACKUP_STARTED, destination),
             Occurrence::BackupRestoreStarted { copy } => backup_fields(BACKUP_RESTORE, copy),
