@@ -180,9 +180,9 @@ fn a_long_line_names_an_erased_event_only_when_an_envelope_does() {
         RoomId::derive(&[1; 32], &[1; 16]),
     );
     let at = |n| Address::new(writer, Seq::new(n).unwrap());
-    let erased = |address: Address| match address.seq.get() {
-        3 => Err(IngestError::Empty("store".into())),
-        n => Ok(n == 2),
+    let erased = |named: &BTreeSet<Address>| match named {
+        named if named.contains(&at(3)) => Err(IngestError::Empty("store".into())),
+        named => Ok(named.contains(&at(2))),
     };
     let named = |key: &str, seqs: &[u64]| {
         let item = |n: &u64| json!({"address": at(*n).full(&room)});
@@ -196,10 +196,43 @@ fn a_long_line_names_an_erased_event_only_when_an_envelope_does() {
     };
 
     assert!(named("parinn_envelope", &[1, 2]).unwrap());
+    assert!(!named("other", &[3]).unwrap(), "nothing is asked of it");
     assert!(!named("parinn_envelope", &[1]).unwrap());
     assert!(!named("other", &[1, 2]).unwrap(), "in no envelope");
     assert!(matches!(
         named("parinn_envelope", &[3]),
         Err(IngestError::Empty(_))
     ));
+}
+
+/// NFR-04: a line may name one event any number of times.
+#[test]
+fn a_long_line_asks_for_an_event_it_names_again_only_once_it_forgot_it() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t.jsonl");
+    let writer = WriterId::derive(&[1; 32]);
+    let room = RoomId::derive(&[1; 32], &[1; 16]);
+    let asked = |seqs: &mut dyn Iterator<Item = u64>| {
+        let item = |n| {
+            let address = Address::new(writer, Seq::new(n).unwrap()).full(&room);
+            // Each in a piece of its own.
+            json!({"address": address, "content": "x".repeat(if n == 1 { READ } else { 0 })})
+        };
+        let items: Vec<_> = seqs.map(item).collect();
+        let line = json!({"items": items, "parinn_envelope": 1}).to_string();
+        std::fs::write(&path, format!("{line}\n")).unwrap();
+        let redacted = LongText::redact(&path, dir.path(), &long(&line), &redactor());
+        let asked = std::cell::Cell::new(0);
+        let erased = |named: &BTreeSet<Address>| {
+            asked.set(asked.get() + named.len());
+            Ok(false)
+        };
+        assert!(!redacted.unwrap().0.names_any(&erased).unwrap());
+        asked.get()
+    };
+
+    assert_eq!(asked(&mut [1, 1, 2, 1].into_iter()), 2);
+    let many = ASKED as u64 + 1;
+    assert_eq!(asked(&mut (1..=many)), ASKED + 1);
+    assert!(asked(&mut (1..=many).chain([1, 1, 1])) > ASKED + 1);
 }

@@ -68,8 +68,9 @@ const ITEM: usize = 4 << 10;
 /// an item may name an event that is not read there.
 const ESCAPES: usize = 511;
 
-/// The text of a line too long to hold (SEC-05), taken a piece at a time
-/// for the events the envelopes in it name. One call returns a bounded
+/// The text of a line too long to hold (SEC-05) and known to hold an
+/// envelope's key ([`Keys`]), taken a piece at a time for the events the
+/// envelopes in it name. One call returns a bounded
 /// text (RCL-03), so no recall result is that long, as a test beside the
 /// cap shows: the line may hold a copy of each event it names, and no
 /// more is told.
@@ -77,7 +78,6 @@ const ESCAPES: usize = 511;
 pub struct Pieces {
     /// The last bytes taken.
     before: Vec<u8>,
-    enveloped: bool,
     /// How many backslashes the last piece ended in.
     run: usize,
     too_deep: bool,
@@ -94,18 +94,10 @@ impl Pieces {
         }
         self.before.extend_from_slice(piece);
         let text = String::from_utf8_lossy(&self.before);
-        self.enveloped |= text.contains(ENVELOPE_KEY);
         let named = quoted(&text).collect();
         self.before.drain(..self.before.len().saturating_sub(ITEM));
 
         named
-    }
-
-    /// Whether an envelope's key came: without one, no envelope names
-    /// what an item did.
-    #[must_use]
-    pub fn enveloped(&self) -> bool {
-        self.enveloped
     }
 
     /// Whether the text is escaped too deep to tell every event its items
@@ -113,6 +105,26 @@ impl Pieces {
     #[must_use]
     pub fn too_deep(&self) -> bool {
         self.too_deep
+    }
+}
+
+/// The same text searched for an envelope's key: without one, no envelope
+/// names what an item does, so nothing else need be read of it.
+#[derive(Debug, Default)]
+pub struct Keys {
+    /// The last bytes taken: too few to hold the key.
+    before: Vec<u8>,
+}
+
+impl Keys {
+    /// Takes the next `piece`; whether the key ends in it.
+    pub fn end_in(&mut self, piece: &[u8]) -> bool {
+        self.before.extend_from_slice(piece);
+        let found = String::from_utf8_lossy(&self.before).contains(ENVELOPE_KEY);
+        let kept = ENVELOPE_KEY.len() - 1;
+        self.before.drain(..self.before.len().saturating_sub(kept));
+
+        found
     }
 }
 
