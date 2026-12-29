@@ -170,7 +170,7 @@ fn at_most_the_cap(w: &mut World) -> Result<(), String> {
 
 /// The harness writes a tool result into its line twice, as JSON inside
 /// JSON.
-#[then(expr = "a transcript line holding the envelope fits the window ingest reads whole")]
+#[then("a transcript line holding the envelope fits the window ingest reads whole")]
 fn fits_the_window(w: &mut World) -> Result<(), String> {
     let text = &last_reply(w)?.text;
     let line = serde_json::json!({"message": {"content": text}, "toolUseResult": text}).to_string();
