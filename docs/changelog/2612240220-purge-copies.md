@@ -16,7 +16,8 @@ summary: >-
 - A purge removes each payload file no event references, which a crash can
   leave. `--json` counts them in `unreferenced_payloads`. It keeps them all
   while damage hides which payload an event that stays has, and counts that
-  event as unread.
+  event as unread. A purge that removes one names the backups, which may
+  hold what it says.
 - `--json` counts the events a purge could not read in `unread`, and the
   new counter `purge_event_unread` rises for each.
 - A `parinn purge` that fails before it erases anything is audited, and
@@ -37,8 +38,8 @@ summary: >-
   address, and `parinn purge` lists its range, in `possible_copy_ranges` with
   `--json`, for you to purge.
 - An ingest that fails partway keeps and reports what it recorded, and
-  names every failure; `parinn ingest` audits each, under the new counter
-  `ingest_failed`. `parinn ingest` says how often it read a transcript
+  names every failure; the audit log names the cause of each, which
+  `parinn ingest` counts under the new counter `ingest_failed`. `parinn ingest` says how often it read a transcript
   again because another ingest or a purge went first, in `read_again` with
   `--json`.
 - `parinn purge` first finishes a purge that is pending.
