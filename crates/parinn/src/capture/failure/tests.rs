@@ -158,6 +158,12 @@ fn what_a_live_ingest_cut_short_recorded_is_audited() {
         let missed = running.failed(&f.main(), &read);
 
         assert_eq!(f.counted(), counted, "{read}");
+        // One cut short by a purge is read again: that is no failure.
+        let cut = usize::from(does == purge);
+        let mut causes = read.causes().split_off(cut);
+        // What failed beside the read is audited before what stopped it.
+        causes.reverse();
+        assert_eq!(f.details(failed), causes);
         assert!(missed, "the next read takes the lines left");
         assert!(running.ends.due, "the lines recorded may end a run");
     }

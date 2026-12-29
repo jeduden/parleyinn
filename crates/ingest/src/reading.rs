@@ -93,7 +93,7 @@ pub(crate) fn ingest(
     let mut recorded = record(&mut store, survey, &named, &read, with, into, entropy)?;
 
     let runs = reports(&store, own, &appending.by_writer, &runs)
-        .map_err(|e| recorded.failures.push(e))
+        .map_err(|e| recorded.failures.push(IngestError::Unreported(Box::new(e))))
         .unwrap_or_default();
     let (index_gaps, index_gaps_unread) = gaps(store.unreported_search_index_gaps());
     let (found, followed) = (appending.tally, recorded.followed);

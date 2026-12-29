@@ -38,7 +38,7 @@ fn copy(named: &str) -> Address {
 }
 
 /// A report with every count at `n`, of the read `named`.
-fn report(n: usize, named: &str, runs: Vec<RunReport>) -> Ingested {
+pub(crate) fn report(n: usize, named: &str, runs: Vec<RunReport>) -> Ingested {
     Ingested {
         writer: writer(1),
         seat: seat(1),

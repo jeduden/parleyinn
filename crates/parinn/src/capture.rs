@@ -504,9 +504,7 @@ impl Running {
             stopped = source;
             for failure in other_failures {
                 crate::logged("report what an ingest recorded", Err::<(), _>(failure));
-                self.audit(&ingest_failed(
-                    "what an ingest of a transcript recorded could not be read back whole, so its entries may name fewer runs",
-                ));
+                self.audit(&ingest_failed(failure.cause()));
             }
         }
         match stopped {
@@ -528,9 +526,7 @@ impl Running {
                 }
             }
             _ => {
-                self.audit(&ingest_failed(
-                    "an ingest of a transcript failed; the next read goes on past what it recorded",
-                ));
+                self.audit(&ingest_failed(stopped.cause()));
                 return true;
             }
         }

@@ -17,13 +17,16 @@ fn ingest_all_goes_on_past_a_transcript_it_cannot_ingest_and_fails() {
     assert_eq!(code, EXIT_FAILURE);
     assert!(out.starts_with("ingested 1 lines into writer "), "{out}");
     assert!(err.contains("is not UTF-8"), "{err}");
-    let failed = |p: &Process| {
-        let counters = audited(p).into_iter().filter_map(|e| e.counter);
-        counters.filter(|c| c == "ingest_failed").count()
+    let failed = |p: &Process| -> Vec<String> {
+        let failed = audited(p).into_iter();
+        let failed = failed.filter(|e| e.counter.as_deref() == Some("ingest_failed"));
+        failed.map(|e| e.detail).collect()
     };
-    assert_eq!(failed(&p), 1, "audited and counted");
-    p.with_context(&DEV, |ctx| crate::ingest_command::audit_failures(ctx, 2));
-    assert_eq!(failed(&p), 3, "each failure of one ingest");
+    assert_eq!(failed(&p), ["a transcript is not UTF-8"]);
+    p.with_context(&DEV, |ctx| {
+        crate::ingest_command::audit_failures(ctx, &["one", "other"]);
+    });
+    assert_eq!(failed(&p)[1..], ["one", "other"], "each of one ingest");
 }
 
 #[cfg(unix)]

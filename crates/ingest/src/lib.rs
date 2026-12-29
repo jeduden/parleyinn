@@ -61,6 +61,8 @@ mod survey;
 
 pub use report::{Ingested, RunReport, UnreadSource};
 
+mod failure;
+
 /// The harness's bookkeeping lines, as the transcript parser tells them
 /// apart: what reads a run's tool calls from the record skips them.
 pub use transcript::{BOOKKEEPING, Bookkeeping};
@@ -114,10 +116,14 @@ pub enum IngestError {
     Admin(AdminError),
     /// The store failed.
     Store(StoreError),
+    /// What an ingest recorded could not be read back whole for its
+    /// report, which may name fewer runs than it appended to.
+    Unreported(Box<IngestError>),
     /// The ingest stopped once it had begun to record the `lines` lines
     /// it read: what `report` counts stays, and the ingest position
     /// stands after it. The caller audits that report as any other, and
-    /// audits and counts each failure on its own (I6).
+    /// audits and counts each failure on its own, by its
+    /// [`cause`](Self::cause) (I6).
     /// `other_failures` is what failed beside `source` as the report was
     /// made, such as reading back the runs it appended to. No line is
     /// recorded without what follows from it, a prompt match included.
@@ -164,6 +170,7 @@ impl fmt::Display for IngestError {
             Self::Key(e) => write!(f, "{e}"),
             Self::Admin(e) => write!(f, "{e}"),
             Self::Store(e) => write!(f, "{e}"),
+            Self::Unreported(e) => write!(f, "read back the runs recorded: {e}"),
             Self::Partial {
                 report,
                 lines,
@@ -200,7 +207,7 @@ impl std::error::Error for IngestError {
             Self::Key(e) => Some(e),
             Self::Admin(e) => Some(e),
             Self::Store(e) => Some(e),
-            Self::Partial { source, .. } => Some(&**source),
+            Self::Partial { source, .. } | Self::Unreported(source) => Some(&**source),
             Self::NotUtf8(_)
             | Self::Empty(_)
             | Self::Changed { .. }

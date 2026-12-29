@@ -129,6 +129,16 @@ impl Fixture {
         std::fs::write(self.home.root().join(TEST_CLOCK), now.to_string()).unwrap();
     }
 
+    /// The detail of each audit entry of `counter`.
+    pub(super) fn details(&self, counter: &str) -> Vec<String> {
+        let entries = Log::new(self.home.audit()).entries().unwrap();
+        let counted = entries
+            .into_iter()
+            .filter(|e| e.counter.as_deref() == Some(counter));
+
+        counted.map(|e| e.detail).collect()
+    }
+
     /// The counter of each audit entry.
     pub(super) fn counted(&self) -> Vec<String> {
         Log::new(self.home.audit())
