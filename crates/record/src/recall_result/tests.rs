@@ -135,7 +135,7 @@ fn an_envelope_quoted_in_the_answer_to_a_declined_call_is_no_recall_result() {
     let result = envelope(&full, "x");
     let recorded = line(&[&result]).to_string();
     let part = &recorded[recorded.find("\"text\":").unwrap()..];
-    for quoted in [&result, &recorded, part] {
+    for quoted in [&result[..], &recorded[..], part] {
         let said = format!("The user doesn't want to proceed. The user said: {quoted}");
         for texts in [&[&said[..]][..], &[&result, &said]] {
             let line = line(texts).to_string();
@@ -250,12 +250,23 @@ fn a_text_too_long_to_hold_names_the_same_events_a_piece_at_a_time() {
         }
 
         assert_eq!(named, [a, b].into(), "{size}");
-        assert!(pieces.enveloped());
     }
+}
 
-    let mut bare = Pieces::default();
-    let named = bare.take(format!("{{\"address\":\"{first}\"}}").as_bytes());
-    assert_eq!((named, bare.enveloped()), ([a].into(), false));
+/// SEC-31: the key may be cut anywhere between two pieces.
+#[test]
+fn a_text_in_pieces_holds_an_envelope_only_when_its_key_comes_whole() {
+    let found = |text: &str, size: usize| {
+        let mut keys = Keys::default();
+        let mut ends = text.as_bytes().chunks(size).map(|p| keys.end_in(p));
+        ends.any(|found| found)
+    };
+    let text = format!("\u{e9}\u{e9}\"{ENVELOPE_KEY}\":1");
+
+    for size in 1..=text.len() {
+        assert!(found(&text, size), "{size}");
+        assert!(!found(&text.replace("_env", "_ env"), size), "{size}");
+    }
 }
 
 /// SEC-31, I6: an item escaped more than nine times over may begin before
@@ -272,7 +283,6 @@ fn a_text_escaped_too_deep_to_read_in_pieces_says_so() {
                 named.extend(pieces.take(piece));
             }
 
-            assert!(pieces.enveloped());
             assert!(pieces.too_deep() || named == [a].into(), "{level}");
             assert_eq!(pieces.too_deep(), level > 8, "{level}");
         }
