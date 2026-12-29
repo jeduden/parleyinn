@@ -237,8 +237,10 @@ selector matches, the newest version of those pins it had seen; a pin version of
 that room later than the one it names, or of a room it names none of, counts as
 recorded after it, in whatever order the logs arrive (I10), and one whose named
 versions do not read counts as having seen every version.
-A widening quarantine whose selector does not read MUST keep every pin version
-out of a restore block until a release names the address of its act (I5).
+A widening quarantine whose selector does not read MUST, until a release names
+the address of its act, keep every pin version out of a restore block and have
+every recall, and every `parinn event` read at a terminal, refused in fixed text
+naming that address, audited and counted (I5).
 A quarantine reaches peers only as a quarantine request that each peer's
 principal applies (PEER-11).
 

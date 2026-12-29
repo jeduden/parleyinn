@@ -7,7 +7,8 @@
 use super::erasure_calls::{purge, quarantine, quarantine_what};
 use super::recall_calls::*;
 use super::*;
-use administration::quarantine::Selector;
+use administration::act::{self, Act, Class};
+use administration::quarantine::{Quarantine, Selector};
 use record::id::{Address, Seq};
 
 /// The notes the last call left, but the one of its scope.
@@ -100,6 +101,65 @@ fn a_quarantine_set_that_cannot_be_read_is_named_as_what_it_is() {
     let pins = unread_pins(&mut server, &f, &[2]);
 
     assert_eq!([search, expand, get, pins], [Unread::QuarantineSet; 4]);
+}
+
+/// Records a widening quarantine of the fixture and damages its selector:
+/// the address of its act.
+fn unread_widening(f: &Fixture) -> Address {
+    let mut store = Store::open(&f.home.store()).unwrap();
+    let node = Node::find(&f.home, &store).unwrap();
+    let add = Act::QuarantineAdd {
+        selector: Selector::run("another-run").unwrap(),
+        reason: "suspect".to_owned(),
+        class: Class::Widening,
+        seen: Vec::new(),
+    };
+    let act = act::record(&mut store, &node, &add, &[], &mut OsEntropy).unwrap();
+    f.sql(
+        "UPDATE events SET content = json_set(content, '$.selector', 'x') \
+         WHERE json_valid(content) AND json_extract(content, '$.act') = 'quarantine_add'",
+    );
+
+    act
+}
+
+/// SEC-12, I5: no one can tell what it covers, so no recall tool answers
+/// until a release names its act.
+#[test]
+fn a_widening_quarantine_whose_selector_does_not_read_refuses_every_recall_tool() {
+    let f = fixture_of(&lines(2, 5));
+    let act = unread_widening(&f);
+    let mut server = f.server();
+    let calls = [
+        ("event_search", json!({"query": "line"})),
+        ("event_expand", json!({"range": at(&f, 1)})),
+        ("event_get", json!({"address": at(&f, 1)})),
+        ("landmark_list", json!({})),
+        ("pin_list", json!({})),
+        ("stat_list", json!({})),
+    ];
+
+    for (name, arguments) in &calls {
+        let unread = unread_in_room(&mut server, name, arguments.clone());
+        assert_eq!(unread, Unread::WideningQuarantine(act), "{name}");
+    }
+    let pins = unread_pins(&mut server, &f, &[1]);
+    assert_eq!(pins, Unread::WideningQuarantine(act));
+
+    let mut store = Store::open(&f.home.store()).unwrap();
+    let node = Node::find(&f.home, &store).unwrap();
+    let selector = Selector::Range {
+        writer: act.writer,
+        first: act.seq,
+        last: act.seq,
+    };
+    let release = Act::QuarantineRelease { selector };
+    act::record(&mut store, &node, &release, &[], &mut OsEntropy).unwrap();
+    for (name, mut arguments) in calls {
+        arguments["scope"] = json!("room");
+        let answered = tool(&mut server, name, arguments);
+        assert_eq!(answered["isError"], false, "{name}: {answered}");
+    }
 }
 
 #[test]

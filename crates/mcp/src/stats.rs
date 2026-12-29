@@ -44,6 +44,7 @@ impl Server {
         }
         let scope = self.scope_of(arguments, run, "landmark_list")?;
         self.note_extended("landmark_list", &scope);
+        self.quarantine()?;
 
         Ok(Served {
             envelope: Envelope::default(),
@@ -70,6 +71,7 @@ impl Server {
         if !chosen {
             self.note_extended("pin_list", &scope);
         }
+        self.quarantine()?;
 
         Ok(Served {
             envelope: Envelope::default(),
@@ -99,6 +101,7 @@ impl Server {
             RecallScope::Run => u64::from(run.is_some()),
             _ => self.count_runs(&scope).map_err(unread(Unread::Record))?,
         };
+        self.quarantine()?;
 
         Ok(Served {
             envelope: Envelope {

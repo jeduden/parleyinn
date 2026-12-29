@@ -186,3 +186,33 @@ fn a_failed_read_is_logged_with_its_cause_at_a_terminal_and_not() {
         assert!(cause.starts_with("the payload of "), "{cause}");
     }
 }
+
+/// SEC-12, I6: at a terminal and not, a search is refused, names the act
+/// to release and is counted, once a widening quarantine's selector does
+/// not read.
+#[test]
+fn a_search_under_a_widening_quarantine_that_does_not_read_names_its_act_and_is_counted() {
+    for terminal in [true, false] {
+        let mut p = Process::new();
+        let (code, _, err) = p.invoke(&["quarantine", "add", "--run", "r", "--reason", "x"], &DEV);
+        assert_eq!(code, EXIT_OK, "{err}");
+        rusqlite::Connection::open(p.parinn_home().join("store.db"))
+            .unwrap()
+            .execute(
+                "UPDATE events SET content = json_set(content, '$.selector', 'x', '$.class', 'widening') \
+                 WHERE json_valid(content) AND json_extract(content, '$.act') = 'quarantine_add'",
+                [],
+            )
+            .unwrap();
+        p.terminal = terminal;
+
+        let (code, out, err) = p.invoke(&["event", "search", "alpha"], &DEV);
+
+        assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""), "{terminal}");
+        let release = "parinn quarantine release --range ";
+        assert!(err.contains(release), "{terminal}: {err}");
+        let detail = "a call was refused: the selector of a widening quarantine could not be read";
+        let refused = ("event_search".to_owned(), detail.to_owned());
+        assert_eq!(counted(&p, "recall_refused"), [refused], "{terminal}");
+    }
+}
