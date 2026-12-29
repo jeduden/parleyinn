@@ -233,7 +233,8 @@ type AgedPrompts<'a> = Vec<(PromptCommitmentName, &'a Policy)>;
 /// ingest has recorded that run or its writer holds no seat (SEC-31). A
 /// prompt commitment is in no log, so the first mark after it is the
 /// first of any of the `devices` as late as its hook, both read off the
-/// node's clock and neither from a transcript (REC-15).
+/// node's clock and neither from a transcript (REC-15). No derived
+/// artifact depends on it: a prompt match is an event of its own (I10).
 /// The store holds a prompt commitment in one transaction with the hook
 /// observation that dates it and deletes neither, so one without a time
 /// is damage: it has no age, and stays until a purge by scope takes it.
