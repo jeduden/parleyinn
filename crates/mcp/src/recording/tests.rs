@@ -54,6 +54,10 @@ fn a_note_tells_of_a_failure_when_what_was_asked_for_could_not_be_had() {
         },
         Note::RecordGap(tool),
         Note::JoinUnread(cause),
+        Note::JoinsLeftOut {
+            tool,
+            joins: BTreeSet::new(),
+        },
     ];
     let other = [
         Note::Truncated(tool),

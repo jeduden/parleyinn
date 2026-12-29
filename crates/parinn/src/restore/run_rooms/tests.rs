@@ -208,6 +208,22 @@ fn a_directory_of_subagents_that_cannot_be_listed_may_hide_one() {
     assert_eq!(found.subagents_unlisted, 1, "of a run in no room too (I6)");
 }
 
+/// I6, I8: a join of a seat this node's device key did not certify is
+/// counted when it cannot be read back, and its room is not named.
+#[test]
+fn an_unreadable_join_of_an_uncertified_seat_is_counted_and_names_no_room() {
+    let mut runs = Runs::new();
+    let (main, room) = (runs.run(SESSION, None), runs.room());
+    runs.join(&main, &room);
+    runs.damage_joins();
+    runs.uncertify_joined_seats();
+
+    let told = run_rooms(&runs.store, runs.node.this(), At::Compaction, Some(SESSION)).unwrap();
+
+    assert_eq!(told.joins_left_out, 1);
+    assert_eq!((told.rooms.seated, told.rooms.of_some_runs), (NONE, NONE));
+}
+
 /// I3: the room of a join left out may be the run's, so its pins are
 /// named, unless the run has had a seat there by another join.
 #[test]

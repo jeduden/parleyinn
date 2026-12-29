@@ -66,7 +66,7 @@ pub use hook::{
     Held, Observation, PromptCommitment, Side, WorktreeDigest, WorktreeMatch, WorktreeMatchState,
 };
 use insert::{Body, Inserts};
-pub use joins::{AddressedContent, RecordedTo};
+pub use joins::{AddressedContent, Recorded, RecordedTo};
 pub use long_line::{HeldContent, HeldLine, LongText};
 pub use outbox::{Owed, Owing};
 pub use payload::{Disk, OsDisk, PayloadReference, Payloads};

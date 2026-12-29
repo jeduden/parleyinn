@@ -752,7 +752,7 @@ fn a_run_joins_with_a_new_seat_key_when_its_run_seat_is_held_here() {
         (a.created.room, seat)
     );
     assert_ne!(joined.writer, run, "a seat key of its own (LANE-23)");
-    let found = joined_seats(&a.store, a.node.this(), &[seat].into()).unwrap();
+    let (found, _) = joined_seats(&a.store, a.node.this(), &[seat].into()).unwrap();
     assert_eq!(found, [joined]);
     assert_eq!(a.seats.runs().len(), 1, "it still holds one run");
     let rows = a.store.ingested_runs().unwrap();
@@ -768,7 +768,7 @@ fn a_run_joins_a_room_once_however_often_it_is_asked() {
 
     assert_eq!(a.join(&second).unwrap(), None);
     assert_eq!(a.join(&first).unwrap(), None);
-    let found = joined_seats(&a.store, a.node.this(), &[seat].into()).unwrap();
+    let (found, _) = joined_seats(&a.store, a.node.this(), &[seat].into()).unwrap();
     assert_eq!(found.len(), 1);
 }
 
@@ -805,6 +805,19 @@ fn a_join_that_fails_is_returned_and_can_be_tried_again() {
 }
 
 #[test]
+fn the_run_seats_held_are_counted_one_for_each_run_and_none_for_a_room_joined() {
+    let mut a = asked();
+    assert_eq!(a.seats.count(), 1);
+    a.join_main();
+    assert_eq!(a.seats.count(), 1);
+
+    a.subagent(SESSION, "a1");
+
+    assert_eq!(a.seats.count(), 2);
+    assert_eq!(a.seats.runs().len(), 2);
+}
+
+#[test]
 fn the_subagents_to_join_are_those_of_the_main_run_that_joined_until_they_have() {
     let mut a = asked();
     let room = a.created.room;
@@ -837,7 +850,7 @@ fn a_subagent_joins_with_a_seat_of_its_own_under_its_main_runs() {
         (main.room, own, JoinedOn::MainRunSeat(main.seat))
     );
     assert_ne!(joined.seat, main.seat);
-    let found = joined_seats(&a.store, a.node.this(), &[own].into()).unwrap();
+    let (found, _) = joined_seats(&a.store, a.node.this(), &[own].into()).unwrap();
     assert_eq!(found, [joined]);
 }
 

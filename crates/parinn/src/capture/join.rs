@@ -22,7 +22,7 @@ use administration::join::{self, Ask};
 use administration::node::{Node, ThisNode};
 use record::event::EventKind;
 use record::id::{Address, RoomId};
-use store::{AddressedContent, RecordedTo};
+use store::{AddressedContent, RecordedTo, StoreError};
 
 use super::*;
 
@@ -127,7 +127,14 @@ impl Running {
         let home = &self.capture.home;
         let threshold = self.capture.inputs.payload.payload_threshold;
         let mut store = Store::open(&home.store())?.with_payload_threshold(threshold);
-        let (acts, read) = store.recorded_past(self.asks.read, EventKind::PrincipalAct)?;
+        let (recorded, read) = store.recorded_past(self.asks.read, EventKind::PrincipalAct)?;
+        let (mut acts, mut unaddressed) = (Vec::new(), Vec::new());
+        for act in recorded {
+            match act {
+                Ok(act) => acts.push(act),
+                Err(why) => unaddressed.push(why),
+            }
+        }
         let to_join = !self.asks.waiting.is_empty() || !self.seats.subagents_to_join().is_empty();
         if !acts.is_empty() || to_join {
             let node = Node::find(home, &store)?;
@@ -147,22 +154,24 @@ impl Running {
             self.join_subagents(&mut store, &node);
         }
         self.asks.read = read;
-        self.audit_unread(&acts);
+        self.audit_unread(&acts, &unaddressed);
 
         Ok(())
     }
 
-    /// Audits each act of `acts` that cannot be read back, and each ask
-    /// that does not read as one: it may ask for the join of a run whose
+    /// Audits each act of `acts` that cannot be read back, each ask that
+    /// does not read as one, and each act whose address does not read, for
+    /// the reasons `unaddressed`: it may ask for the join of a run whose
     /// run seat this server holds.
-    fn audit_unread(&self, acts: &[AddressedContent]) {
+    fn audit_unread(&self, acts: &[AddressedContent], unaddressed: &[StoreError]) {
         let read = acts
             .iter()
             .filter_map(|(at, act)| Some((*at, act.as_ref().ok()?.as_ref()?)));
         for _ in read.filter(|(at, act)| join::is_ask(act) && Ask::read(*at, act).is_none()) {
             self.audit(&UNREAD_ASK);
         }
-        for why in acts.iter().filter_map(|(_, read)| read.as_ref().err()) {
+        let unread = acts.iter().filter_map(|(_, read)| read.as_ref().err());
+        for why in unread.chain(unaddressed) {
             tracing::warn!(error = %why, "read a principal act");
             self.audit(&UNREAD_ACT);
         }

@@ -37,10 +37,11 @@ summary: >-
   check of quarantined runs reach the seats a run joined with (I5).
 - A join that does not read has its room's pins named, never held (I3); one on
   no ask, or of a seat this node's device key did not certify, adds no room
-  (I8). Each is counted, as are a pin that names no room id and subagents that
-  cannot be listed (I6). No join closes a residual risk unless it reads as one
-  of a run held here. A purged act without its tombstone fails what derives from
-  it (I5).
+  (I8). A restore block's build counts each, and every recall of a run the
+  latter (`recall_join_left_out`); pins that name no room id and subagents that
+  cannot be listed count too (I6). No join closes a residual risk unless it
+  reads as one of a run held here. A purged act without its tombstone fails what
+  derives from it (I5).
 - A cut quarantine whose named versions are missing or do not read counts as
   having seen every version, and is counted.
 - `e2e_room` proves the join, the restore and the ambiguous compaction on the

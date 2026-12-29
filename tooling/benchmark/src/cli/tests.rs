@@ -69,6 +69,7 @@ fn run_writes_every_benchmark_s_samples_against_the_core() {
          ingest_transcript 812\ningest_transcript 812\n\
          hook_session_start 812\nhook_session_start 812\n\
          hook_session_start_restore_block 812\nhook_session_start_restore_block 812\n\
+         hook_session_start_joined_rooms 812\nhook_session_start_joined_rooms 812\n\
          hook_session_end 812\nhook_session_end 812\n\
          hook_user_prompt_submit 812\nhook_user_prompt_submit 812\n\
          hook_pre_tool_use_planned_check 812\nhook_pre_tool_use_planned_check 812\n\
@@ -79,20 +80,21 @@ fn run_writes_every_benchmark_s_samples_against_the_core() {
          ingest_fifty_runs 812\ningest_fifty_runs 812\n"
     );
     // One warm-up and the two samples, of each benchmark.
-    assert_eq!(seen.borrow().len(), 36);
+    assert_eq!(seen.borrow().len(), 39);
     assert_eq!(seen.borrow()[0], "target/release/parinn version");
     assert_eq!(seen.borrow()[3], "target/release/parinn ingest --all");
     assert_eq!(seen.borrow()[6], "target/release/parinn hook SessionStart");
     assert_eq!(seen.borrow()[9], "target/release/parinn hook SessionStart");
-    assert_eq!(seen.borrow()[12], "target/release/parinn hook SessionEnd");
-    assert_eq!(seen.borrow()[18], "target/release/parinn hook PreToolUse");
-    assert_eq!(seen.borrow()[21], "target/release/parinn hook PostToolUse");
-    assert_eq!(seen.borrow()[24], "target/release/parinn hook SessionStart");
+    assert_eq!(seen.borrow()[12], "target/release/parinn hook SessionStart");
+    assert_eq!(seen.borrow()[15], "target/release/parinn hook SessionEnd");
+    assert_eq!(seen.borrow()[21], "target/release/parinn hook PreToolUse");
+    assert_eq!(seen.borrow()[24], "target/release/parinn hook PostToolUse");
+    assert_eq!(seen.borrow()[27], "target/release/parinn hook SessionStart");
     assert_eq!(
-        seen.borrow()[27],
+        seen.borrow()[30],
         "target/release/parinn hook UserPromptSubmit"
     );
-    assert_eq!(seen.borrow()[30], "target/release/parinn mcp");
+    assert_eq!(seen.borrow()[33], "target/release/parinn mcp");
 }
 
 #[test]

@@ -418,6 +418,7 @@ impl Running {
                 cut = true;
                 break;
             }
+            let held = self.seats.count();
             let read = ingest_live(
                 &self.capture.home,
                 path,
@@ -428,8 +429,12 @@ impl Running {
                 &mut OsEntropy,
                 passed,
             );
-            // A run is in the record by now, so its run seat is named at once.
-            self.leave_start_marker(&transcripts);
+            // A run this read started is in the record by now, so its run
+            // seat is named at once. A start marker that cannot be written
+            // is tried again by a later poll, above.
+            if self.seats.count() != held {
+                self.leave_start_marker(&transcripts);
+            }
             if read.is_ok() {
                 self.waiting.remove(path);
             }

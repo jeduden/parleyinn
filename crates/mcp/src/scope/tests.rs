@@ -83,6 +83,7 @@ fn resolved_at(
         node,
         run,
         any_held_room: false,
+        joins_left_out: &RefCell::default(),
     };
 
     resolve(&call, arguments, None, NO_RUN)
@@ -101,6 +102,7 @@ fn reaching(
         node: node(1),
         run,
         any_held_room: true,
+        joins_left_out: &RefCell::default(),
     };
 
     resolve(&call, arguments, named, NO_RUN)
@@ -351,6 +353,7 @@ fn the_room_argument_is_a_room_id_and_agrees_with_the_room_an_address_names() {
         node: node(1),
         run: None,
         any_held_room: false,
+        joins_left_out: &RefCell::default(),
     };
     let scope = json!({"scope": "room"});
 
@@ -369,11 +372,13 @@ fn the_room_argument_is_a_room_id_and_agrees_with_the_room_an_address_names() {
         Refused::Text(ROOM_CONFLICT)
     );
     // A server serving no run serves its personal room alone.
+    let left_out = RefCell::default();
     let at = |personal: u8| Call {
         store: &store,
         node: node(personal),
         run: None,
         any_held_room: false,
+        joins_left_out: &left_out,
     };
     let named = resolve(&at(3), &scope, Some(room(3)), NO_RUN).unwrap();
     assert_eq!(named.rooms, BTreeSet::from([room(3)]));

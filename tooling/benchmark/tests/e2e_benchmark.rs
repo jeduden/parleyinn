@@ -23,7 +23,8 @@ fn benchmark(dir: &TempDir, args: &[&str]) -> Output {
 
 /// The core's stand-in: it exits 0 whatever it is started with, prints
 /// a plan when asked for one, makes its ParleyInn home as it ingests,
-/// and records the text of each pin added in
+/// prints a room id for a room created, names a run seat in its start
+/// marker as an MCP server, and records the text of each pin added in
 /// its ParleyInn home, printing its address. A hook prints those texts,
 /// so a restore block's sample finds them only in a copy of the home
 /// they were recorded in.
@@ -32,7 +33,9 @@ const STAND_IN: &str = r#"#!/bin/sh
 pins="$PARINN_HOME/pins"
 case "$1 $2" in
 ingest*) mkdir -p "$PARINN_HOME" ;;
-"pin add") mkdir -p "$PARINN_HOME" && echo "$3" >> "$pins" && echo "pinned at ab:$(wc -l < "$pins")" ;;
+"pin add") [ "$3" != --room ] || shift 2; mkdir -p "$PARINN_HOME" && echo "$3" >> "$pins" && echo "pinned at ab:$(wc -l < "$pins")" ;;
+"room create") printf '%064d\n' 1 ;;
+mcp*) mkdir -p "$PARINN_HOME/mcp" && echo 'run-seat writer ab' > "$PARINN_HOME/mcp/1"; cat ;;
 hook*) [ ! -f "$pins" ] || cat "$pins" ;;
 esac
 exit 0
@@ -76,6 +79,7 @@ fn run_samples_the_suite_against_the_core_it_is_given() {
         "core_start_up ",
         "ingest_transcript ",
         "hook_session_start_restore_block ",
+        "hook_session_start_joined_rooms ",
         "hook_session_start_many_runs ",
         "hook_user_prompt_submit_many_runs ",
     ] {

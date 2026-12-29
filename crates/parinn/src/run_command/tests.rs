@@ -270,7 +270,7 @@ impl Served {
         let mut of_run = runs.filter(|(run, _)| run.agent_id.as_deref() == agent);
         let writer = of_run.next().unwrap().1;
         let seat = store.seat(writer).unwrap().unwrap().seat;
-        let found = join::joined_seats(&store, self.node().this(), &[seat].into()).unwrap();
+        let (found, _) = join::joined_seats(&store, self.node().this(), &[seat].into()).unwrap();
 
         (found, seat)
     }

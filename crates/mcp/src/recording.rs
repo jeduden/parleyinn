@@ -13,8 +13,9 @@
 //! writer, the first time a call names one that has none
 //! ([`administration::label`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use administration::join::NoRunSeat;
 use key::random::{OsEntropy, draw};
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
@@ -77,6 +78,12 @@ pub enum Note {
     /// short: once a search, with the first cause for the log (RCL-06,
     /// I6).
     HitLeftOut { tool: &'static str, cause: String },
+    /// The call passed over these joins, each once: they add its run, or
+    /// another run it counts, no seat (LANE-23, I6, I8).
+    JoinsLeftOut {
+        tool: &'static str,
+        joins: BTreeSet<NoRunSeat>,
+    },
     /// A pin candidate was refused for the reason given (PIN-02, I6).
     PinCandidateRefused(&'static str),
     /// A pin candidate's event could not be appended (PIN-02, I6).
@@ -104,7 +111,8 @@ impl Note {
     /// it asked for, be it a read or the writer labels that failed, a
     /// missing range or a hit left out. The node failed whoever asked, so
     /// a failure is audited for the principal's own reading at a terminal
-    /// too (OPS-01, I6). Every other note is about an agent's recall
+    /// too (OPS-01, I6). So are joins left out: they cost the caller
+    /// nothing, yet each is counted whoever reads. Every other note is about an agent's recall
     /// alone, its cap, its scope, its recall event or its redactions, or
     /// about its pin candidate or its join request. This decides nothing for
     /// an agent's call: the MCP server audits each of its notes, a refused
@@ -115,6 +123,7 @@ impl Note {
             self,
             Self::Unread { .. }
                 | Self::HitLeftOut { .. }
+                | Self::JoinsLeftOut { .. }
                 | Self::LabelsFailed { .. }
                 | Self::RecordGap(_)
                 | Self::JoinUnread(_)

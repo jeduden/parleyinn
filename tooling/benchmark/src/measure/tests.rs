@@ -72,6 +72,7 @@ fn time_benchmark_times_each_benchmark_over_its_fixture() {
             b.fixture,
             Fixture::PlannedCheck { .. }
                 | Fixture::RestoreBlock { .. }
+                | Fixture::JoinedRooms { .. }
                 | Fixture::RecordedRuns { .. }
         )
     }) {

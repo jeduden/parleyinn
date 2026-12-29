@@ -165,6 +165,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::RecallNotRecorded, "recall_not_recorded"),
         (Counter::RecallRefused, "recall_refused"),
         (Counter::RecallHitLeftOut, "recall_hit_left_out"),
+        (Counter::RecallJoinLeftOut, "recall_join_left_out"),
         (Counter::PinCandidateRefused, "pin_candidate_refused"),
         (Counter::JoinRefused, "join_refused"),
         (Counter::PinsUnread, "pins_unread"),

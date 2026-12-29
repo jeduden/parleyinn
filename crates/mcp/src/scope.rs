@@ -15,10 +15,11 @@
 //! names, by the argument or by an address, which in every form names
 //! its event alone (RCL-08).
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use administration::AdminError;
-use administration::join;
+use administration::join::{self, NoRunSeat};
 use administration::node::ThisNode;
 use record::id::{RoomId, WriterId};
 use serde_json::Value;
@@ -87,6 +88,9 @@ pub struct Call<'a> {
     /// Whether a call with no run may read any room this node holds, as
     /// the principal's at a terminal may (VIEW-09).
     pub any_held_room: bool,
+    /// Where the joins that add the run no seat are kept, for the caller
+    /// to count (I6).
+    pub joins_left_out: &'a RefCell<BTreeSet<NoRunSeat>>,
 }
 
 impl Call<'_> {
@@ -95,7 +99,8 @@ impl Call<'_> {
     fn run_writers(&self, name: &str) -> Result<BTreeSet<WriterId>, AdminError> {
         let mut writers = personal_room_writers(self.store, name)?;
         let own = join::personal_room_seats(self.store, self.node, &writers)?;
-        let joined = join::joined_seats(self.store, self.node, &own)?;
+        let (joined, left_out) = join::joined_seats(self.store, self.node, &own)?;
+        self.joins_left_out.borrow_mut().extend(left_out);
         writers.extend(joined.iter().map(|j| j.writer));
 
         Ok(writers.into_iter().collect())

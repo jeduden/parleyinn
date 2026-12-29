@@ -64,7 +64,7 @@ fn a_subagents_joined_seat_derives_from_the_record_for_its_own_run_seat_alone() 
     let runs = [f.run.seat, subagent].into();
     let again = Node::find(&f.home, &f.store).unwrap();
     for this in [f.node.this(), again.this()] {
-        assert_eq!(joined_seats(&f.store, this, &runs).unwrap(), every);
+        assert_eq!(joined_seats(&f.store, this, &runs).unwrap().0, every);
     }
 }
 
@@ -107,7 +107,9 @@ fn a_subagents_join_naming_no_seat_a_run_joined_that_room_with_on_an_ask_adds_no
             "{named} is told (I6), no other run's is"
         );
         for join in &left_out {
-            assert!(matches!(join, LeftOut::Unasked(at) if at.seq == Seq::FIRST));
+            assert!(
+                matches!(join, LeftOut::NoRunSeat(NoRunSeat::Unasked(at)) if at.seq == Seq::FIRST)
+            );
             assert!(join.to_string().contains("nor a main run's seat"), "{join}");
             assert_eq!(join.room(), None, "it adds no room (I8)");
         }
@@ -135,7 +137,11 @@ fn a_subagents_seat_is_not_found_while_its_main_runs_join_cannot_be_read_back() 
 
     let (found, left_out) = of_subagent.unwrap();
     assert_eq!(found, []);
-    let [LeftOut::Unreadable { room, .. }, LeftOut::Unasked(under)] = &left_out[..] else {
+    let [
+        LeftOut::Unreadable { room, .. },
+        LeftOut::NoRunSeat(NoRunSeat::Unasked(under)),
+    ] = &left_out[..]
+    else {
         panic!("{left_out:?}");
     };
     assert_eq!(*room, main.room);

@@ -141,6 +141,14 @@ impl Runs {
         assert!(conn.execute(damage, []).unwrap() > 0);
     }
 
+    /// Has no joined seat a certificate of this node's device key.
+    pub(crate) fn uncertify_joined_seats(&self) {
+        let conn = rusqlite::Connection::open(self.home.store()).unwrap();
+        let change = "UPDATE seats SET certificate = '{}' \
+             WHERE writer IN (SELECT writer FROM events WHERE kind = 'join')";
+        assert!(conn.execute(change, []).unwrap() > 0);
+    }
+
     /// Has each ask recorded so far name another run seat, so that no join
     /// is on one.
     pub(crate) fn change_asks(&self) {

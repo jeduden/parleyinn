@@ -179,6 +179,13 @@ impl RunSeats {
             .map(|key| WriterId::derive(key.public().as_bytes()))
     }
 
+    /// How many runs have a run seat here. No run's is let go or replaced
+    /// while the server runs, so a new one alone changes this.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.seats.len()
+    }
+
     /// Each run with a run seat here, and its writer.
     #[must_use]
     pub fn runs(&self) -> Vec<(RunKey, WriterId)> {
