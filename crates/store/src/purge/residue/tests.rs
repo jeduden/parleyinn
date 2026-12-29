@@ -115,6 +115,8 @@ fn a_payload_is_named_by_its_address_never_by_its_file() {
         (name.as_str(), Some(at))
     );
     assert_eq!(payload_of(&name), (name.as_str(), None));
+    let damaged = format!("{name} no address");
+    assert_eq!(payload_of(&damaged), (name.as_str(), None));
     assert_eq!(payload_of("no payload name"), ("no payload name", None));
     assert_eq!(
         Residue::Payload(Some(at)).to_string(),

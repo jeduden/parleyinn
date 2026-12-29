@@ -375,7 +375,7 @@ fn a_purge_cut_short_is_finished_by_the_next_purge_before_its_own_work() {
         !open(home).purge_pending().unwrap(),
         "it finished the first"
     );
-    assert_eq!(audited(home, "purge_unfinished"), 1, "and left no residue");
+    assert_eq!(audited(home, "purge_unfinished"), 2, "counted by each");
     assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
 }
 
@@ -447,7 +447,12 @@ fn a_purge_killed_after_its_erasure_fails_doctor_until_the_next_rebuild_finishes
     assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
     assert_eq!(noted(home, "purge"), 1, "its one range, once");
     assert_eq!(noted(home, "purge_finished"), 1);
-    assert_eq!(audited(home, "purge_unfinished"), 0, "no step failed");
+    assert_eq!(
+        audited(home, "purge_unfinished"),
+        1,
+        "the residue the kill left"
+    );
+    act(home, &["counter", "ack"]);
     assert_eq!(doctor(home), (Some(0), String::new()));
     act(home, &["verify"]);
 }

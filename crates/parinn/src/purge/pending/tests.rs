@@ -38,6 +38,7 @@ fn doctor_fails_on_a_pending_purge_naming_its_residue_whatever_was_acknowledged(
     assert_eq!(shown["transcript_source_unaudited"], false);
     std::fs::remove_dir_all(path).unwrap();
     assert_eq!(p.invoke(&["rebuild"], &DEV).0, EXIT_OK);
+    p.invoke(&["counter", "ack"], &DEV);
     assert_eq!(p.invoke(&["doctor"], &DEV).0, EXIT_OK, "it finished");
 }
 

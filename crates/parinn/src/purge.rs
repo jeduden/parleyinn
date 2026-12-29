@@ -456,13 +456,18 @@ fn describe(refusals: &[Refusal], limit: usize) -> String {
 /// only reports it. The transcript sources a purge could not confirm,
 /// and whose command failed or was killed before it audited them, are
 /// audited and counted here, whether or not the steps finish (SEC-31).
-/// A step that still cannot finish is audited and counted (I6), and
-/// never stops the command that found it (I9); one that finished is noted.
+/// Each residue found is audited and counted before any step clears it, as
+/// a purge a kill stopped never did so itself (SEC-31, I6). A step that
+/// still cannot finish is audited and counted too, and never stops the
+/// command that found it (I9); a purge that finished is noted.
 pub(crate) fn finish(ctx: &Context, store: &mut Store, stderr: &mut dyn Write) {
     crate::logged(
         "audit the acts owed an entry",
         audit_outbox::settle(ctx, store),
     );
+    if !matches!(store.residue(), Ok(left) if left.is_empty()) {
+        audit_residue(ctx, store, Pending::CutShort);
+    }
     let done = store.finish_purge();
     if !matches!(&done, Ok(done) if done.nothing) {
         backups::warn(ctx, stderr);
@@ -470,7 +475,8 @@ pub(crate) fn finish(ctx: &Context, store: &mut Store, stderr: &mut dyn Write) {
     crate::logged("finish a purge", done.as_ref());
     audit_unconfirmed(ctx, store);
     if left_over(&done) {
-        audit_residue(ctx, store, Pending::still(done.is_err()));
+        let still = unnamed_residue(Pending::still(done.is_err()));
+        crate::logged("audit a step that still fails", ctx.audit(&still));
     } else if matches!(&done, Ok(done) if done.vacuumed) {
         let finished = Occurrence::PurgeFinished { operation: OP };
         crate::logged("audit a finished purge", ctx.audit(&finished));
@@ -587,12 +593,16 @@ impl Pending {
     }
 }
 
+/// What the audit log says is left when the purge journal does not read.
+const UNREAD: &str = "residue that cannot be named, as the purge journal does not read";
+
 /// Audits and counts each residue a purge left in `store`, and why, and
-/// returns them (SEC-31, I6). Where none can be named, as in a damaged
-/// journal, one entry says that the purge is pending.
+/// returns them (SEC-31, I6). Where none can be named, one entry says that
+/// the purge is pending, and that its journal does not read if that is why.
 pub(crate) fn audit_residue(ctx: &Context, store: &Store, why: Pending) -> Vec<Residue> {
     let read = store.residue();
     crate::logged("read a purge's residue", read.as_ref());
+    let unread = read.is_err();
     let residue = read.unwrap_or_default();
     let at: Vec<Option<String>> = residue.iter().map(Residue::at).collect();
     let mut entries: Vec<Occurrence<'_>> = residue
@@ -605,7 +615,14 @@ pub(crate) fn audit_residue(ctx: &Context, store: &Store, why: Pending) -> Vec<R
             at: at.as_deref(),
         })
         .collect();
-    if entries.is_empty() {
+    if unread {
+        entries.push(Occurrence::PurgeResidue {
+            operation: OP,
+            why: why.detail(),
+            what: UNREAD,
+            at: None,
+        });
+    } else if entries.is_empty() {
         entries.push(unnamed_residue(why));
     }
     crate::logged("audit a purge's residue", ctx.audit_all(&entries));

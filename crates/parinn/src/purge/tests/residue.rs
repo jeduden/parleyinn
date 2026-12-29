@@ -93,7 +93,8 @@ fn a_residue_no_one_can_name_is_said_and_counted_without_one() {
         "{err}"
     );
     let audited = counted(&p, "purge_unfinished");
-    assert_eq!(audited, [Pending::LogHeld.detail()]);
+    let why = Pending::LogHeld.detail();
+    assert_eq!(audited, [format!("{why}; not cleared: {UNREAD}")]);
 }
 
 /// I6: a purge whose vacuum alone is left, as a log is held open, is
@@ -111,8 +112,9 @@ fn a_command_that_still_cannot_vacuum_audits_the_free_pages_it_left() {
 
     reader.execute_batch("COMMIT").unwrap();
     let left = counted(&p, "purge_unfinished");
-    assert_eq!(left.len(), 1);
+    assert_eq!(left.len(), 2, "what it found, and why it is still there");
     assert!(left[0].contains("free pages"), "{left:?}");
+    assert_eq!(left[1], Pending::CutShortThenHeld.detail());
 }
 
 #[test]
