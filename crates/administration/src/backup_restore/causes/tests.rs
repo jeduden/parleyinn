@@ -14,6 +14,7 @@ fn added(selector: &Selector) -> Act {
         selector: selector.clone(),
         reason: "suspect content".to_owned(),
         class: Class::Cut,
+        seen: Vec::new(),
     }
 }
 
@@ -336,6 +337,27 @@ fn a_purge_of_a_room_here_lets_a_copy_in_once_the_room_was_purged_there_too() {
     assert_eq!(covered, [covers]);
     b.purge(&scope);
     ready(a.plan(&b.copy()));
+}
+
+/// I5: the seat a run joined a room with records that run too.
+#[test]
+fn a_run_quarantined_here_by_name_refuses_the_seat_it_joined_a_room_with() {
+    let (mut a, mut b) = (fixture("a"), fixture("b"));
+    let run = b.run_seat(ONE_SLOT[0]);
+    b.record_run(&run, "session-9");
+    let joined = b.join_a_room(&run);
+    a.act(&added(&Selector::run("session-9").unwrap()));
+
+    let by_name = refused(a.plan(&b.copy()));
+
+    let mut covered = [run.writer, joined.writer].map(|writer| Refusal::QuarantinedRun {
+        run: "session-9".to_owned(),
+        writer,
+    });
+    if run.writer > joined.writer {
+        covered.reverse();
+    }
+    assert_eq!(by_name, covered);
 }
 
 #[test]

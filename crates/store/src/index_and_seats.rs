@@ -3,6 +3,33 @@
 use super::*;
 use record::digest::RecordDigest;
 
+/// A seat's row as SQLite returns it: its writer, seat, room and
+/// certificate.
+pub(crate) struct SeatRow([String; 4]);
+
+/// The seat's row the first four columns of `r` hold.
+pub(crate) fn seat_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SeatRow> {
+    Ok(SeatRow([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]))
+}
+
+impl SeatRow {
+    /// The seat the row holds.
+    pub(crate) fn parse(self) -> Result<StoredSeat, StoreError> {
+        let Self([writer, seat, room, certificate]) = self;
+        let corrupt = |what: &str| StoreError::Corrupt {
+            address: None,
+            what: format!("seat {what}"),
+        };
+
+        Ok(StoredSeat {
+            writer: WriterId::parse(&writer).map_err(|_| corrupt("writer"))?,
+            seat: SeatId::parse(&seat).map_err(|_| corrupt("seat"))?,
+            room: RoomId::parse(&room).map_err(|_| corrupt("room"))?,
+            certificate: serde_json::from_str(&certificate).map_err(|_| corrupt("certificate"))?,
+        })
+    }
+}
+
 /// `held` without each event whose content a purge erased.
 fn not_erased(held: Vec<(Seq, Option<Value>)>) -> Vec<(Seq, Value)> {
     held.into_iter()
@@ -134,12 +161,12 @@ impl Store {
         writer: WriterId,
         kind: EventKind,
     ) -> Result<Vec<(Seq, Value)>, StoreError> {
-        recall::contents(self, writer, kind).map(not_erased)
+        self.contents_and_erased(writer, kind).map(not_erased)
     }
 
-    /// [`contents`](Self::contents) of each event whose own row holds its
-    /// content whole: inline, or, for one in the payload store (REC-09), as
-    /// its preview, where the content is at most
+    /// [`contents_and_erased`](Self::contents_and_erased) of each event
+    /// whose own row holds its content whole: inline, or, for one in the
+    /// payload store (REC-09), as its preview, where the content is at most
     /// [`payload::PREVIEW_BYTES`] long and has no `text`, which a preview
     /// shows alone. Every other is left out, so this serves only what
     /// derives from events that short: no payload is read, so none that is
@@ -152,8 +179,23 @@ impl Store {
         &self,
         writer: WriterId,
         kind: EventKind,
-    ) -> Result<Vec<(Seq, Value)>, StoreError> {
-        recall::contents_in_log(self, writer, kind).map(not_erased)
+    ) -> Result<Vec<(Seq, Option<Value>)>, StoreError> {
+        recall::contents_in_log(self, writer, kind)
+    }
+
+    /// As [`Self::contents`], an event whose content was erased by a
+    /// purge kept in its place with none: one read tells which events of
+    /// the kind were purged.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::contents`].
+    pub fn contents_and_erased(
+        &self,
+        writer: WriterId,
+        kind: EventKind,
+    ) -> Result<Vec<(Seq, Option<Value>)>, StoreError> {
+        recall::contents(self, writer, kind)
     }
 
     /// The events of `writer` from `first` to `last`, in seq order, as
@@ -556,29 +598,8 @@ impl Store {
         let mut statement = self.conn.prepare(&format!(
             "SELECT writer, seat, room, certificate FROM seats {filter} ORDER BY writer"
         ))?;
-        let rows = statement.query_map([arg], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-            ))
-        })?;
-        rows.map(|row| {
-            let (writer, seat, room, certificate) = row?;
-            let corrupt = |what: &str| StoreError::Corrupt {
-                address: None,
-                what: format!("seat {what}"),
-            };
-            Ok(StoredSeat {
-                writer: WriterId::parse(&writer).map_err(|_| corrupt("writer"))?,
-                seat: SeatId::parse(&seat).map_err(|_| corrupt("seat"))?,
-                room: RoomId::parse(&room).map_err(|_| corrupt("room"))?,
-                certificate: serde_json::from_str(&certificate)
-                    .map_err(|_| corrupt("certificate"))?,
-            })
-        })
-        .collect()
+        let rows = statement.query_map([arg], seat_row)?;
+        rows.map(|row| row?.parse()).collect()
     }
 
     /// The device seats, by writer id: each seat whose certificate names

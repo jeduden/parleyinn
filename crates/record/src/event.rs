@@ -69,6 +69,12 @@ pub enum EventKind {
     /// A segment refusal event: a writer's segment this node refused,
     /// recorded once per writer and reason in its device seat (REC-21).
     SegmentRefusal,
+    /// A join request: the room act of a run's personal-room seat naming
+    /// the room the run asks to join (LANE-23).
+    JoinRequest,
+    /// A join: the room act that adds a seat to a room, the first event
+    /// of that seat's writer (LANE-23).
+    Join,
     /// An arrival event: a range of a writer's events this node accepted
     /// from elsewhere, by its writer id, its seqs, a digest of its chained
     /// headers and how it arrived, never its content, recorded in this
@@ -105,6 +111,8 @@ impl EventKind {
             Self::PinCandidate => "pin_candidate",
             Self::RunEnd => "run_end",
             Self::SegmentRefusal => "segment_refusal",
+            Self::JoinRequest => "join_request",
+            Self::Join => "join",
             Self::Arrival => "arrival",
             Self::Backup => "backup",
         }
@@ -134,6 +142,8 @@ impl EventKind {
             Self::PinCandidate,
             Self::RunEnd,
             Self::SegmentRefusal,
+            Self::JoinRequest,
+            Self::Join,
             Self::Arrival,
             Self::Backup,
         ]

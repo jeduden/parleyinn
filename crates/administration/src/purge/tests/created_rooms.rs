@@ -78,7 +78,7 @@ fn a_range_a_writer_and_a_class_scope_still_keep_a_created_rooms_act() {
     }
 }
 
-/// ADM-06: a purge erases a created room's title, and nothing of the
+/// ADM-07: a purge erases a created room's title, and nothing of the
 /// personal room's create room act, which holds no text.
 #[test]
 fn a_scope_takes_a_create_room_act_only_where_it_holds_text() {
@@ -102,6 +102,29 @@ fn a_scope_takes_a_create_room_act_only_where_it_holds_text() {
     assert!(takes(&f.store, &Scope::Room(seat.room), &[title]).unwrap());
 }
 
+#[test]
+fn the_principal_acts_at_some_addresses_are_read_purged_or_held() {
+    let mut f = fixture();
+    let seat = created(&mut f);
+    let purged = take(&mut f, &pin_add("r"));
+    let got = selected(&f, &Scope::Room(f.node.personal_room()));
+    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    let held = take(&mut f, &pin_add("r"));
+    let room_act = Address::new(seat.writer, Seq::FIRST);
+    let unrecorded = Address::new(held.writer, seq(99));
+    let at = |addresses: &[Address]| {
+        kept::principal_acts_at(&f.store, f.node.personal_room(), addresses).unwrap()
+    };
+
+    let found = at(&[held, purged, room_act, unrecorded]);
+
+    assert_eq!(found.keys().copied().collect::<Vec<_>>(), [purged, held]);
+    assert_eq!(found[&held]["text"], "keep it small");
+    assert_eq!(found[&purged].get("text"), None);
+    assert_eq!(found[&purged]["pin_type"], "constraint");
+    assert!(at(&[]).is_empty());
+}
+
 /// A tombstone keeps a create room act beside principal acts, and what
 /// reads principal acts reads none of it.
 #[test]
@@ -109,12 +132,14 @@ fn a_purged_create_room_act_is_read_as_no_principal_act() {
     let mut f = fixture();
     let seat = created(&mut f);
     let act = pin_add(&seat.room.to_string());
-    let pin = crate::act::record_in(&mut f.store, seat.writer, &act, &[], &mut OsEntropy).unwrap();
+    let (store, node) = (&mut f.store, &f.node);
+    let pin = record_in(store, node, seat.writer, &act, &[], &mut OsEntropy).unwrap();
     let got = selected(&f, &Scope::Room(seat.room));
     assert_eq!(got.plans[0].tombstone.acts.len(), 2);
     carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
 
-    let acts = kept::acts(&f.store, &[f.node.device_writer()], seat.writer).unwrap();
+    let kept = kept_by(&f.store, f.node.device_writer());
+    let acts = kept.acts(&f.store, seat.writer).unwrap();
 
     let seqs: Vec<Seq> = acts.iter().map(|(seq, _)| *seq).collect();
     assert_eq!(seqs, [pin.seq]);
@@ -130,7 +155,8 @@ fn a_kept_act_field_does_not_make_a_create_room_act_a_principal_act() {
     got.plans[0].tombstone.acts[0].fields["act"] = json!("pin_add");
     carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
 
-    let acts = kept::acts(&f.store, &[f.node.device_writer()], seat.writer).unwrap();
+    let kept = kept_by(&f.store, f.node.device_writer());
+    let acts = kept.acts(&f.store, seat.writer).unwrap();
 
     assert!(acts.is_empty(), "{acts:?}");
 }

@@ -1,14 +1,15 @@
 use administration::home::Home;
 use administration::node::Node;
-use record::id::RoomId;
+use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::{Value, json};
 use store::Store;
 
 use crate::tests::{DEV, Process};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
-/// The node's rooms but the personal one, each with its create room act.
-fn rooms(p: &Process) -> Vec<(RoomId, Value)> {
+/// The node's rooms but the personal one, each with the writer of its
+/// device seat there and its create room act.
+fn rooms(p: &Process) -> Vec<(RoomId, WriterId, Value)> {
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
     let store = Store::open(&home.store()).unwrap();
     let node = Node::find(&home, &store).unwrap();
@@ -19,7 +20,7 @@ fn rooms(p: &Process) -> Vec<(RoomId, Value)> {
         .filter(|(room, _)| *room != node.personal_room())
         .map(|(room, writer)| {
             let act = store.log(writer).unwrap().remove(0).content.unwrap();
-            (room, act)
+            (room, writer, act)
         })
         .collect()
 }
@@ -42,7 +43,7 @@ fn creating_a_room_at_a_terminal_prints_its_id_and_records_its_title() {
     let created = rooms(&p);
     assert_eq!(created.len(), 1);
     assert_eq!(out, format!("{}\n", created[0].0));
-    assert_eq!(created[0].1["title"], json!("Release 0.3"));
+    assert_eq!(created[0].2["title"], json!("Release 0.3"));
     let (code, out, _) = p.invoke(&["verify"], &DEV);
     assert_eq!(code, EXIT_OK, "{out}");
     assert!(!out.contains("void create room"), "{out}");
@@ -56,10 +57,10 @@ fn creating_a_room_as_json_names_its_room_and_act() {
 
     assert_eq!(code, EXIT_OK);
     let v: Value = serde_json::from_str(&out).unwrap();
-    let room = rooms(&p)[0].0;
+    let (room, writer, _) = rooms(&p)[0];
     assert_eq!(v["room"], json!(room.to_string()));
-    let (address, _) = record::id::Address::parse(v["act"].as_str().unwrap()).unwrap();
-    assert_eq!(address.seq, record::id::Seq::FIRST);
+    let (address, _) = Address::parse(v["act"].as_str().unwrap()).unwrap();
+    assert_eq!(address, Address::new(writer, Seq::FIRST));
 }
 
 #[test]

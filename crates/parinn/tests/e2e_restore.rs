@@ -137,16 +137,20 @@ fn a_pin_survives_one_compaction_in_the_restore_block_word_for_word() {
 }
 
 #[test]
-fn a_compaction_with_no_restoring_pin_returns_the_recall_hint_alone() {
+fn a_compaction_with_no_restoring_pin_returns_the_room_s_id_and_the_recall_hint_alone() {
     let home = TempDir::new().unwrap();
 
     // A fact pin restores nothing; adding it makes the node.
     add(home.path(), "fact", PIN);
     let block = context(&session_start(home.path(), "compact"));
 
+    let room = room_of_pins(home.path());
     assert_eq!(
         block,
-        format!("<parinn-restore v=\"1\">\n{HINT}\n</parinn-restore>")
+        format!(
+            "<parinn-restore v=\"1\">\nRoom {room} (personal): no pins restored\n\
+{HINT}\n</parinn-restore>"
+        )
     );
 }
 
@@ -293,21 +297,31 @@ fn pinned(home: &Path, pin_type: &str, text: &str) -> String {
         .to_owned()
 }
 
+/// What `parinn` with `args` prints at a terminal.
+#[track_caller]
+fn printed(home: &Path, args: &[&str]) -> Vec<u8> {
+    let out = core()
+        .run_at_terminal(Path::new(CORE), args, home, &[])
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.status.success(), "{out:?}");
+
+    out.stdout
+}
+
+/// The id of the room that holds the person's pins.
+#[track_caller]
+fn room_of_pins(home: &Path) -> String {
+    let listed = printed(home, &["pin", "list", "--json"]);
+    let listed: Value = serde_json::from_slice(&listed).unwrap();
+
+    listed["pins"][0]["room"].as_str().unwrap().to_owned()
+}
+
 /// Sets `text` as the intent of the room that holds the person's pins,
 /// as they do at a terminal.
 #[track_caller]
 fn set_intent(home: &Path, text: &str) {
-    let run = |args: &[&str]| {
-        let out = core()
-            .run_at_terminal(Path::new(CORE), args, home, &[])
-            .unwrap_or_else(|e| panic!("{e}"));
-        assert!(out.status.success(), "{out:?}");
-        out.stdout
-    };
-    let listed: Value = serde_json::from_slice(&run(&["pin", "list", "--json"])).unwrap();
-    let room = listed["pins"][0]["room"].as_str().unwrap();
-
-    run(&["intent", "set", room, text]);
+    printed(home, &["intent", "set", &room_of_pins(home), text]);
 }
 
 #[test]

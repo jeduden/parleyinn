@@ -9,9 +9,11 @@
 //! - Every [`POLL`] it ingests what each transcript gained into its
 //!   runs' run seats, whose keys it holds in memory alone (SEC-10), and
 //!   reads the tool-use ids of the lines ingest read, by run, for the
-//!   server to find each tool call's run by (PRV-14).
-//! - While capture is off it does neither, and the server serves no run
-//!   (ADM-02).
+//!   server to find each tool call's run by (PRV-14). The server then
+//!   joins each of its runs whose join its principal asked for (LANE-23,
+//!   [`join`]).
+//! - While capture is off it does none of this, and the server serves no
+//!   run (ADM-02).
 //! - When it stops, it audits each transcript it left short of its end
 //!   under `ingest_remainder_left`, closes its run seats' open segments
 //!   (REC-19) and clears its start marker. A server killed first leaves
@@ -19,10 +21,11 @@
 //!   audits the remainder for it ([`count_stopped`]).
 //!
 //! The MCP server's start marker is a file in the home's `mcp`
-//! directory naming the transcripts its server ingests, which the server
-//! holds a file lock on while it runs: one whose lock a reader can take
-//! was left by a server that stopped without clearing it (NFR-02's start
-//! marker, of the MCP server).
+//! directory naming the transcripts its server ingests and the run seats
+//! whose keys it holds ([`marker`]), which the server holds a file lock
+//! on while it runs: one whose lock a reader can take was left by a
+//! server that stopped without clearing it (NFR-02's start marker, of the
+//! MCP server).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -41,12 +44,18 @@ use ingest::live::{RunSeats, ingest_live};
 use ingest::run::RunKey;
 use ingest::{IngestError, Ingested};
 use key::random::{OsEntropy, draw};
+use marker::Named;
+use record::id::WriterId;
 use redaction::Redactor;
 use serde_json::Value;
 use store::Store;
 
+mod join;
+mod marker;
 mod state;
+mod tried;
 use state::CaptureState;
+use tried::Tried;
 
 /// How often live ingest reads its transcripts again.
 pub(crate) const POLL: Duration = Duration::from_millis(100);
@@ -153,14 +162,6 @@ struct Bound {
     main: PathBuf,
 }
 
-impl Bound {
-    /// The directory a subagent's transcript of the session lies in.
-    fn subagents(&self) -> PathBuf {
-        let stem = self.main.file_stem().unwrap_or_default();
-        self.main.with_file_name(stem).join("subagents")
-    }
-}
-
 /// What live ingest needs, owned, so it runs on a thread of its own.
 pub(crate) struct Capture {
     pub(crate) home: Home,
@@ -197,12 +198,15 @@ pub(crate) struct Running {
     /// The rewritten transcripts left waiting for `parinn ingest`, each
     /// audited once until it is ingested again (REC-07).
     waiting: BTreeSet<PathBuf>,
+    asks: join::Asks,
     /// The transcripts the last pass failed to read, in a way the next
     /// read may mend.
     unread: BTreeSet<PathBuf>,
     /// What it has read of the record to record run ends (LMK-01).
     ends: run_ends::RunEnds,
     marker: Option<StartMarker>,
+    /// When the start marker could last not be written.
+    unmarked: Tried,
     /// Whether capture is on, as the last round read it.
     state: CaptureState,
     /// Whether the last round could not take the session bindings.
@@ -233,14 +237,17 @@ impl Capture {
             refused: BTreeSet::new(),
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
+            asks: join::Asks::default(),
             unread: BTreeSet::new(),
             ends,
             marker: None,
+            unmarked: Tried::default(),
             state: CaptureState::default(),
             untaken: false,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
         };
+        running.begin_asks();
         if running.bind() {
             // Run ends wait for the first poll after the server answers: the
             // first record reads what the record already holds of its harness
@@ -336,7 +343,7 @@ impl Running {
                 continue;
             }
             found.push(bound.main.clone());
-            let Ok(listing) = fs::read_dir(bound.subagents()) else {
+            let Ok(listing) = fs::read_dir(ingest::run::subagents(&bound.main)) else {
                 continue;
             };
             let mut subagents: Vec<PathBuf> = listing
@@ -359,7 +366,8 @@ impl Running {
         found
     }
 
-    /// Ingests what each transcript gained, then looks for run ends. A
+    /// Ingests what each transcript gained, takes up the asks for its runs
+    /// to join a room (LANE-23), then looks for run ends. A
     /// run may write its last lines after this pass read its transcript,
     /// and the line that ends it be read later in the same pass, so a run
     /// end is recorded only when the look after the next pass finds it
@@ -369,6 +377,7 @@ impl Running {
     fn poll(&mut self) {
         let shared = Arc::clone(&self.capture.shared);
         let read = self.read_transcripts(&|| shared.stopping());
+        self.take_up_asks();
         if read && self.ends.ready() {
             let passed = (self.ends.deadline)(run_ends::LOOK_WITHIN);
             self.record_run_ends(run_ends::TRIED_AGAIN, &passed);
@@ -390,15 +399,10 @@ impl Running {
     /// to a result still counts as failed if it failed in the pass before.
     fn read_transcripts(&mut self, passed: &dyn Fn() -> bool) -> bool {
         let transcripts = self.transcripts();
-        let new = transcripts
-            .iter()
-            .any(|t| !self.transcripts.contains_key(t));
         for path in &transcripts {
             self.transcripts.entry(path.clone()).or_insert(0);
         }
-        if new {
-            self.marker = StartMarker::leave(&self.capture.home, &transcripts, self.marker.take());
-        }
+        self.leave_start_marker(&transcripts);
         // Each read leaves its ingest marker at the time it reads (ADM-09),
         // and holds a fork's line only for a transcript another server
         // holds a session binding for (REC-04).
@@ -409,14 +413,14 @@ impl Running {
         };
         let failed = transcripts.iter().filter(|t| self.unread.contains(*t));
         let (mut unread, mut cut) = (failed.cloned().collect::<BTreeSet<_>>(), false);
-        for path in transcripts {
+        for path in &transcripts {
             if passed() {
                 cut = true;
                 break;
             }
             let read = ingest_live(
                 &self.capture.home,
-                &path,
+                path,
                 &self.capture.redactor,
                 &inputs,
                 &mut self.seats,
@@ -425,10 +429,10 @@ impl Running {
                 passed,
             );
             if read.is_ok() {
-                self.waiting.remove(&path);
+                self.waiting.remove(path);
             }
             if !matches!(read, Err(IngestError::DeadlinePassed)) {
-                unread.remove(&path);
+                unread.remove(path);
             }
             match read {
                 Ok(Some(ingested)) => {
@@ -439,13 +443,14 @@ impl Running {
                 Ok(None) => {}
                 Err(IngestError::DeadlinePassed) => cut = true,
                 Err(e) => {
-                    if self.failed(&path, &e) {
+                    if self.failed(path, &e) {
                         unread.insert(path.clone());
                     }
                 }
             }
-            cut |= self.read_line_fields(&path, passed);
+            cut |= self.read_line_fields(path, passed);
         }
+        self.leave_start_marker(&transcripts);
         let read = !cut && unread.is_subset(&self.unread);
         self.unread = unread;
 
@@ -742,34 +747,47 @@ fn now_instant() -> Instant {
     Instant::now()
 }
 
-/// The MCP server's start marker: a file naming the transcripts it
-/// ingests, locked while the server runs.
+/// The MCP server's start marker: a file of what it names, locked while
+/// the server runs.
 #[derive(Debug)]
 struct StartMarker {
     path: PathBuf,
+    named: Named,
     _file: fs::File,
 }
 
+/// A start marker that could not be written: the one left before, if
+/// any, and why.
+#[derive(Debug)]
+struct Unwritten {
+    old: Option<StartMarker>,
+    why: io::Error,
+}
+
 impl StartMarker {
-    /// A start marker in `home` naming `transcripts`, written anew in
-    /// place of `old`; none, with `old` kept, when it cannot be.
-    fn leave(home: &Home, transcripts: &[PathBuf], old: Option<Self>) -> Option<Self> {
+    /// A start marker in `home` naming `named`, written anew in place of
+    /// `old`.
+    fn leave(home: &Home, named: Named, old: Option<Self>) -> Result<Self, Unwritten> {
         let path = match &old {
             Some(marker) => marker.path.clone(),
-            None => new_marker_path(home).ok()?,
+            None => new_marker_path(home).map_err(|why| Unwritten { old: None, why })?,
         };
         let staged = path.with_extension("staged");
-        let written = write_owner_only(&staged, transcripts).and_then(|()| {
+        let written = write_owner_only(&staged, &named.text()).and_then(|()| {
             let file = fs::OpenOptions::new().read(true).open(&staged)?;
             file.try_lock().map_err(io::Error::other)?;
             fs::rename(&staged, &path)?;
             Ok(file)
         });
         match written {
-            Ok(file) => Some(Self { path, _file: file }),
-            Err(_) => {
+            Ok(file) => Ok(Self {
+                path,
+                named,
+                _file: file,
+            }),
+            Err(why) => {
                 let _ = fs::remove_file(&staged);
-                old
+                Err(Unwritten { old, why })
             }
         }
     }
@@ -793,17 +811,14 @@ fn new_marker_path(home: &Home) -> io::Result<PathBuf> {
     Ok(dir.join(format!("{name}.marker")))
 }
 
-/// Writes each of `transcripts` on its own line to a new file at `path`
-/// only its owner can read.
-fn write_owner_only(path: &Path, transcripts: &[PathBuf]) -> io::Result<()> {
+/// Writes `text` to a new file at `path` only its owner can read.
+fn write_owner_only(path: &Path, text: &str) -> io::Result<()> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut file = options.open(path)?;
-    for t in transcripts {
-        writeln!(file, "{}", t.display())?;
-    }
+    file.write_all(text.as_bytes())?;
     file.sync_all()
 }
 
@@ -832,12 +847,8 @@ pub(crate) fn count_stopped(
         if file.try_lock().is_err() {
             continue;
         }
-        let transcripts: Vec<PathBuf> = fs::read_to_string(&path)
-            .unwrap_or_default()
-            .lines()
-            .map(PathBuf::from)
-            .collect();
-        for name in remainders(home, transcripts.iter()) {
+        let named = Named::read(&fs::read_to_string(&path).unwrap_or_default());
+        for name in remainders(home, named.transcripts.iter()) {
             audit(&remainder(&name, operation));
             audited += 1;
         }
@@ -899,12 +910,29 @@ pub(crate) fn served(home: &Home) -> Vec<PathBuf> {
 
 /// The transcripts the held start markers of `markers` name.
 pub(crate) fn served_by(markers: &dyn Markers) -> Vec<PathBuf> {
-    markers
-        .list()
-        .iter()
+    let named = named_by(markers).into_iter();
+
+    named.flat_map(|named| named.transcripts).collect()
+}
+
+/// The writers of the run seats whose keys the running MCP servers hold,
+/// as their start markers name them, and how many run seats there name no
+/// writer.
+pub(crate) fn held_run_seats(home: &Home) -> (Vec<WriterId>, usize) {
+    let named = named_by(&HomeMarkers(home.root().join(MARKERS)));
+    let unread = named.iter().map(|named| named.unread).sum();
+    let held = named.into_iter().flat_map(|named| named.run_seats);
+
+    (held.collect(), unread)
+}
+
+/// What each held start marker of `markers` names.
+fn named_by(markers: &dyn Markers) -> Vec<Named> {
+    let listed = markers.list().into_iter();
+
+    listed
         .filter(|path| path.extension().is_some_and(|e| e == "marker"))
-        .filter_map(|path| markers.held(path))
-        .flat_map(|named| named.lines().map(PathBuf::from).collect::<Vec<_>>())
+        .filter_map(|path| Some(Named::read(&markers.held(&path)?)))
         .collect()
 }
 

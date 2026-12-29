@@ -46,8 +46,8 @@ fn quiet(p: &Process, args: &[&str]) -> String {
     out
 }
 
-/// SEC-12, PIN-10: no run has a seat in the room yet, so its pins restore
-/// nowhere, and no quarantine is why.
+/// SEC-12, PIN-10: a pin of a created room restores to a run that joins it,
+/// and no quarantine excludes it.
 #[test]
 fn a_pin_version_recorded_in_a_created_room_is_not_said_to_be_quarantined() {
     let p = Process::new();
@@ -74,6 +74,57 @@ fn a_quarantine_in_the_personal_room_names_no_pin_of_a_created_room() {
 
     assert!(said.contains(&personal), "{said}");
     assert!(!said.contains(&at), "{said}");
+}
+
+/// PIN-10: a quarantine names the pins of a created room as it does the
+/// personal room's, and so does the verb that records a later version.
+#[test]
+fn a_quarantine_of_a_created_room_says_what_its_pins_no_longer_restore_by() {
+    let p = Process::new();
+    let room = created(&p);
+    let at = added_in(&p, &room, "room pin");
+
+    let said = quiet(&p, &["quarantine", "add", "--room", &room]);
+    assert!(
+        said.contains(&format!("pin {at} no longer restores")),
+        "{said}"
+    );
+
+    let (code, _, err) = p.invoke(&["pin", "edit", &at, "edited"], &DEV);
+    assert_eq!(code, EXIT_OK, "{err}");
+    let excluded = format!("pin {at} does not restore by version 2: a quarantine covers");
+    assert!(err.contains(&excluded), "{err}");
+
+    let said = quiet(&p, &["quarantine", "release", "--room", &room]);
+    assert!(
+        said.contains(&format!("pin {at} restores by version 2")),
+        "{said}"
+    );
+}
+
+/// SEC-12: a cut quarantine names the last version it had seen in the
+/// room, so an earlier version it matched stays out of a restore block
+/// once a widening one takes the later.
+#[test]
+fn an_earlier_version_a_cut_quarantine_matched_in_a_created_room_does_not_come_back() {
+    let p = Process::new();
+    let room = created(&p);
+    let at = added_in(&p, &room, "one");
+    quiet(&p, &["pin", "edit", &at, "two"]);
+    let (writer, seq) = at.split_once(':').unwrap();
+    let second = format!("{writer}:{}", seq.parse::<u64>().unwrap() + 1);
+
+    let said = quiet(&p, &["quarantine", "add", "--range", &at]);
+    assert!(
+        said.contains(&format!("pin {at} restores by version 2")),
+        "{said}"
+    );
+
+    let said = quiet(&p, &["quarantine", "add", "--range", &second]);
+    assert!(
+        said.contains(&format!("pin {at} no longer restores")),
+        "{said}"
+    );
 }
 
 /// VIEW-11: as a personal room's pin, one of a created room is listed
@@ -112,7 +163,7 @@ fn a_pin_in_a_created_room_is_recorded_by_this_node_s_device_seat_in_it() {
     assert_eq!(shown[1]["room"], room.as_str());
     let (_, text, _) = p.invoke(&["pin", "list"], &DEV);
     assert!(text.contains(&format!(
-        "{at} v1 constraint 1 in room {room} not restoring: room pin
+        "{at} v1 constraint 1 in room {room} qualifying: room pin
 "
     )));
     assert!(text.contains(&format!(
@@ -226,4 +277,40 @@ fn a_configuration_pin_is_still_added_when_another_room_holds_its_text() {
     let out = accepted(&p);
 
     assert!(out.contains("pinned 2"), "{out}");
+}
+
+/// REC-24, I6: a new device key has no device seat in a room created under
+/// the one it replaced, and none of the replaced key's pins restores, so
+/// the list counts what it leaves out.
+#[test]
+fn the_pin_list_counts_the_pins_left_under_a_replaced_device_key() {
+    let mut p = Process::new();
+    let id = p.dir.path().join("machine-id");
+    std::fs::write(&id, "first").unwrap();
+    p.node_identity = Some(id.clone());
+    let room = created(&p);
+    added_in(&p, &room, "of the room");
+    let unpinned = added_in(&p, &room, "unpinned since");
+    quiet(&p, &["pin", "unpin", &unpinned]);
+    quiet(&p, &["pin", "add", "of the personal room"]);
+    let listed = quiet(&p, &["pin", "list"]);
+    assert!(!listed.contains("replaced"), "{listed}");
+
+    std::fs::write(&id, "second").unwrap();
+    quiet(&p, &["pin", "add", "Never push to main"]);
+
+    let listed = quiet(&p, &["pin", "list"]);
+    let [own, left] = listed.lines().collect::<Vec<_>>()[..] else {
+        panic!("{listed}");
+    };
+    assert!(own.ends_with("Never push to main"), "{own}");
+    assert_eq!(
+        left,
+        "not listed: 2 pins recorded under a device key a node identity change replaced, \
+         which do not restore on this node"
+    );
+    let listed: serde_json::Value =
+        serde_json::from_str(&quiet(&p, &["pin", "list", "--json"])).unwrap();
+    assert_eq!(listed["pins"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["pins_before_node_identity_change"], 2);
 }

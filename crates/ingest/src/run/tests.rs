@@ -40,6 +40,16 @@ fn only_a_subagents_directory_names_a_subagent() {
 }
 
 #[test]
+fn a_harness_session_s_subagents_have_their_transcripts_in_its_own_directory() {
+    let found = subagents(Path::new("/p/-w-a/s1.jsonl"));
+
+    assert_eq!(found, Path::new("/p/-w-a/s1/subagents"));
+    let subagent = Defaults::of(&found.join("agent-a1.jsonl")).own();
+    assert_eq!(subagent.agent_id.as_deref(), Some("a1"));
+    assert_eq!(subagent.harness_session, "s1");
+}
+
+#[test]
 fn a_run_name_is_shown_as_it_is_only_where_it_is_a_structural_field() {
     let run = |harness_session: &str, agent_id: Option<&str>| RunKey {
         agent_id: agent_id.map(str::to_owned),

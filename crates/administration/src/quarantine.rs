@@ -8,9 +8,9 @@
 //! no release has taken back, one recorded after the act included.
 //!
 //! From a restore block a quarantine excludes a pin version by its class
-//! too: a widening one each version its selector matches, a cut one none
-//! that restored when it was recorded or was recorded after it (SEC-12,
-//! [`pin::qualifying()`](crate::pin::qualifying())).
+//! too: a widening one each version its selector matches, or every version
+//! where that does not read, and a cut one none that restored when it was
+//! recorded or was recorded after it (SEC-12, [`pin::qualifying()`](crate::pin::qualifying())).
 //!
 //! A quarantine changes no origin, no trust level and no key set: it is
 //! read beside them, never into them (PRV-13).
@@ -40,10 +40,10 @@ use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
 use store::{Store, Stored, StoredSeat};
 
-use crate::AdminError;
-use crate::node::Node;
+use crate::act::{Class, recorded_class};
 use crate::origin::{identity_change, is_device_seat};
-use crate::purge::kept;
+use crate::purge::kept::KeptActs;
+use crate::{AdminError, join};
 
 /// The longest run name, flag or time a selector holds.
 const LONGEST: usize = 200;
@@ -225,22 +225,9 @@ pub struct WriterFacts {
 }
 
 impl WriterFacts {
-    /// What a selector reads of the writer of `node`'s device seat in its
-    /// personal room, which records no run.
+    /// What a selector reads of the writer of `seat`, which records `run`.
     #[must_use]
-    pub fn of_device_seat(node: &Node) -> Self {
-        Self {
-            writer: node.device_writer(),
-            room: node.personal_room(),
-            seat: node.device_seat(),
-            run: None,
-        }
-    }
-
-    /// What a selector reads of the writer of `seat`, which records
-    /// `run`.
-    #[must_use]
-    pub(crate) fn of_seat(seat: &StoredSeat, run: Option<String>) -> Self {
+    pub fn of_seat(seat: &StoredSeat, run: Option<String>) -> Self {
         Self {
             writer: seat.writer,
             room: seat.room,
@@ -414,9 +401,31 @@ pub struct QuarantineSet {
     active: Vec<Active>,
 }
 
+/// The selector of the quarantine of class `class` that the act of
+/// `content` at `act` adds. A widening one whose own does not read, so that
+/// no one can tell what it covers, has the range of its act alone in its
+/// place, with `false`: a release of that range takes it back (I5). A cut
+/// one then has none.
+pub(crate) fn added(content: &Value, act: Address, class: Class) -> Option<(Selector, bool)> {
+    if let Some(selector) = content.get("selector").and_then(Selector::from_value) {
+        return Some((selector, true));
+    }
+    let its_act = Selector::Range {
+        writer: act.writer,
+        first: act.seq,
+        last: act.seq,
+    };
+
+    (class == Class::Widening).then_some((its_act, false))
+}
+
 /// The act names of a quarantine and its release.
 pub const ADD: &str = "quarantine_add";
 pub const RELEASE: &str = "quarantine_release";
+/// The field of a cut quarantine that names, for each other room with a
+/// pin it matches a version of, the newest version of those pins it had
+/// seen.
+pub const SEEN: &str = "seen";
 
 /// The writers of the device seats in `room`, the node's personal room:
 /// that of the node's first device seat, then each other one after that
@@ -474,27 +483,33 @@ fn changes_to(writer: WriterId, replaced: &BTreeMap<WriterId, Option<WriterId>>)
 impl QuarantineSet {
     /// The quarantine set `store` holds for the node whose device seats'
     /// writers are `devices`: the selectors their acts added and none
-    /// released, in the order they were added. An act that does not
-    /// parse adds or releases nothing.
+    /// released, in the order they were added. An act whose
+    /// selector does not read adds or releases nothing, but for a widening
+    /// quarantine, which stands by the range of its act.
     ///
     /// # Errors
     ///
     /// Fails when the store does.
     pub fn load(store: &Store, devices: &[WriterId]) -> Result<Self, AdminError> {
+        let kept = KeptActs::read(store, devices)?;
         let mut active: Vec<Active> = Vec::new();
         for device in devices {
-            for (seq, act) in kept::acts(store, devices, *device)? {
-                let Some(selector) = Selector::from_value(&act["selector"]) else {
-                    continue;
-                };
+            for (seq, act) in kept.acts(store, *device)? {
                 match act["act"].as_str() {
-                    Some(ADD) => active.push(Active {
-                        selector,
-                        writer: *device,
-                        act: seq,
-                        reason: act["reason"].as_str().unwrap_or_default().to_owned(),
-                    }),
-                    Some(RELEASE) => active.retain(|a| a.selector != selector),
+                    Some(ADD) => {
+                        let class = recorded_class(ADD, &act);
+                        let added = added(&act, Address::new(*device, seq), class);
+                        active.extend(added.map(|(selector, _)| Active {
+                            selector,
+                            writer: *device,
+                            act: seq,
+                            reason: act["reason"].as_str().unwrap_or_default().to_owned(),
+                        }));
+                    }
+                    Some(RELEASE) => {
+                        let released = Selector::from_value(&act["selector"]);
+                        active.retain(|a| Some(&a.selector) != released.as_ref());
+                    }
                     _ => {}
                 }
             }
@@ -543,7 +558,8 @@ impl QuarantineSet {
 pub struct Quarantine<'s> {
     store: &'s Store,
     set: QuarantineSet,
-    /// The run each ingested writer records.
+    /// The run each writer records, one of a seat it joined a room with
+    /// included, where a quarantine names a run.
     runs: BTreeMap<WriterId, String>,
     /// What each writer asked about so far lies in.
     writers: RefCell<BTreeMap<WriterId, Option<WriterFacts>>>,
@@ -557,14 +573,11 @@ impl<'s> Quarantine<'s> {
     /// Fails when the store does.
     pub fn load(store: &'s Store, room: RoomId) -> Result<Self, AdminError> {
         let set = QuarantineSet::load(store, &device_writers(store, room)?)?;
-        let runs = if set.is_empty() {
-            BTreeMap::new()
+        let mut selectors = set.active().iter().map(|a| &a.selector);
+        let runs = if selectors.any(|s| matches!(s, Selector::Run(_))) {
+            join::run_names(store)?
         } else {
-            store
-                .ingested_runs()?
-                .into_iter()
-                .map(|r| (r.writer, r.run_name()))
-                .collect()
+            BTreeMap::new()
         };
 
         Ok(Self {

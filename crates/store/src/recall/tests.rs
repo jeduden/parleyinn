@@ -279,6 +279,13 @@ fn the_contents_of_one_kind_come_in_seq_order_without_the_erased() {
             .unwrap()
             .is_empty()
     );
+    let with_erased: Vec<(u64, bool)> = store
+        .contents_and_erased(writer(1), EventKind::PrincipalAct)
+        .unwrap()
+        .iter()
+        .map(|(s, content)| (s.get(), content.is_some()))
+        .collect();
+    assert_eq!(with_erased, [(1, true), (3, false), (4, true), (5, true)]);
 }
 
 /// REC-09: what derives from content in the payload store is what derives
@@ -424,7 +431,7 @@ fn the_contents_in_the_log_are_those_an_event_s_own_row_holds_whole() {
     let found = store.contents_in_log(writer(1), EventKind::PrincipalAct);
 
     let seqs = [added[0].seq, added[3].seq, added[4].seq];
-    let wanted: Vec<(Seq, Value)> = seqs.into_iter().zip(whole).collect();
+    let wanted: Vec<_> = seqs.into_iter().zip(whole.map(Some)).collect();
     assert_eq!(found.unwrap(), wanted);
 }
 
