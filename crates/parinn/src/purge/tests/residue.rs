@@ -97,6 +97,20 @@ fn a_residue_no_one_can_name_is_said_and_counted_without_one() {
     assert_eq!(audited, [format!("{why}; not cleared: {UNREAD}")]);
 }
 
+/// I6: a step that failed once every residue was cleared, as over a count
+/// that does not read, is counted all the same.
+#[test]
+fn a_step_that_failed_with_no_residue_left_is_counted_once() {
+    let (p, _) = with_a_run();
+    let store = journalling(&p, "('unconfirmed', 'three')");
+
+    let left = p.with_context(&DEV, |ctx| audit_residue(ctx, &store, Pending::StepFailed));
+
+    assert_eq!(left, []);
+    let audited = counted(&p, "purge_unfinished");
+    assert_eq!(audited, [Pending::StepFailed.detail()]);
+}
+
 /// I6: a purge whose vacuum alone is left, as a log is held open, is
 /// pending all the same.
 #[test]
