@@ -64,13 +64,42 @@ approves each path CODEOWNERS names.
 3. [x] `review-eval`'s world and `review-run` copy each named skill from the
    evaluated tree beside the agent and append its text to the run; a skill's
    change plan the components that name it.
-4. Pilot: the nine persona agents and the four test-engineer agents name
+4. [x] Pilot: the nine persona agents and the four test-engineer agents name
    skills holding what `docs/agents/persona-review.md` and their shared
    checks hold today; the persona and test-engineer cases pass on the
    reviewer's model.
 5. Add the missing skills (domain-model review, SRS section review,
    language checks) and have their agents name them; then the
    remaining agents.
+
+Phase 2, done. The persona and test-engineer agents name their skills,
+and `docs/agents/persona-review.md` moved into the `persona-procedure`
+skill. The linter's agent schemas declare the `skills:` key. The review
+of pull request 349 ran the cases of the 13 agents on their own models:
+all 42 pass, in 84 of 84 runs, with 27 slips where the last two weekly
+runs on main had 23 and 25, at the same cost and turns. The
+`agent_skills` test holds each agent to its skills and to the text that
+moved, with its drift cases.
+
+Found in phase 2. No session should start a skill only agents load. In
+Claude Code 2.1.312 and 2.1.358, run against a stand-in API, a
+`Skill(<name>)` deny rule in `.claude/settings.json` refuses the
+session's call and still lets a subagent preload the skill.
+`user-invocable: false` alone refuses a person, not Claude, and
+`disable-model-invocation` and the `off` override stop the preload too.
+So each skill an agent names carries the first two, held by the same
+test.
+
+For phase 3:
+
+- ENG-32's scenario proves one planned run per model by a shared section
+  that one set of agents holds on two models, today
+  `docs/agents/generalist-weighing.md`. Moving the generalists' sections
+  into skills must leave one such section, or change that step first.
+- `reviewer-engineer` neither lists the `skills` key nor reads
+  `.claude/skills`. Teach it that a changed skill needs its cases, with
+  the case that fails first: a check added to a skill main's agents name,
+  and no case for it.
 
 ## Execution
 
@@ -86,6 +115,6 @@ approves each path CODEOWNERS names.
       evaluation and the local review.
 - [x] A skill a pull request changes plans the cases of every agent that
       names it.
-- [ ] The persona and test-engineer agents name their skills, and their
+- [x] The persona and test-engineer agents name their skills, and their
       cases pass.
 - [ ] No agent's text is lost: what moved is in a skill.

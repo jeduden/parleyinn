@@ -101,6 +101,17 @@ fn decision_cases() -> Vec<Case> {
             "no open blocking finding is a interdiff round",
         ),
         case(
+            "an interdiff round made by a finding a stakeholder ruling settled",
+            "ENG-47",
+            Injection::replace(
+                "tooling/review-run/src/round.rs",
+                "rulings.open(found)",
+                "{ let _ = rulings; found.to_vec() }",
+            ),
+            check(),
+            "a stakeholder ruling settled does not make a full round",
+        ),
+        case(
             "an interdiff round that would dispatch no file",
             "ENG-47",
             Injection::replace(
@@ -154,12 +165,23 @@ fn run_cases() -> Vec<Case> {
             "an interdiff round that carries no open finding",
             "ENG-47",
             Injection::replace(
-                CLI,
-                "    if let Some(i) = p.mode.interdiff() {\n        interdiff::carry(",
-                "    if let Some(i) = p.mode.interdiff().filter(|_| false) {\n        interdiff::carry(",
+                "tooling/review-run/src/cli/settle.rs",
+                "    if let Some(i) = p.mode.interdiff() {",
+                "    if let Some(i) = p.mode.interdiff().filter(|_| false) {",
             ),
             check(),
             "carry the open finding",
+        ),
+        case(
+            "an interdiff round whose agents are told that a finding is settled",
+            "ENG-47",
+            Injection::replace(
+                "tooling/review-run/src/round.rs",
+                "        let found = previous.unwrap_or_default();\n",
+                "        let found = &rulings.open(previous.unwrap_or_default());\n",
+            ),
+            check(),
+            "an agent is told that a finding is settled",
         ),
         case(
             "an open finding on a dropped file no specialist checks, lost instead of carried",

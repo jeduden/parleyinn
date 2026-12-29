@@ -1,10 +1,13 @@
 use std::fs;
 
 use record::digest::Digest;
+use record::id::{Address, Seq, WriterId};
 use testkit::TempDir;
 
 use super::*;
 use crate::entry::{Counter, Kind, Occurrence};
+
+mod unfinished;
 
 const FAILED: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
@@ -200,7 +203,7 @@ fn verify_refuses_entries_out_of_order_or_off_the_chain() {
 }
 
 #[test]
-fn verify_refuses_a_missing_file_an_empty_one_and_a_torn_entry() {
+fn verify_refuses_a_missing_file_and_an_empty_one_before_the_last() {
     let dir = TempDir::new().unwrap();
     let log = log(&dir);
     log.append(&FAILED, 0).unwrap();
@@ -214,21 +217,9 @@ fn verify_refuses_a_missing_file_an_empty_one_and_a_torn_entry() {
         log.verify().unwrap_err().to_string(),
         "audit log audit-000002.jsonl: empty but not the last file"
     );
-    fs::remove_file(log.file(3)).unwrap();
-    fs::remove_file(log.file(2)).unwrap();
-    let mut file = fs::OpenOptions::new()
-        .append(true)
-        .open(log.file(1))
-        .unwrap();
-    file.write_all(b"{\"entry\":").unwrap();
     assert_eq!(
-        log.verify().unwrap_err().to_string(),
-        "audit log audit-000001.jsonl line 2: torn entry"
-    );
-    let append = log.append(&FAILED, 1).unwrap_err();
-    assert_eq!(
-        append.to_string(),
-        "audit log audit-000001.jsonl line 2: torn entry"
+        log.append(&FAILED, 1).unwrap_err().to_string(),
+        "audit log audit-000002.jsonl: empty but not the last file"
     );
 }
 
@@ -399,4 +390,70 @@ fn a_log_file_gone_since_the_extent_was_taken_fails_the_copy() {
         matches!(&e, AuditError::Io { path, .. } if *path == source.file(1)),
         "{e}"
     );
+}
+
+/// The occurrence of the act at `seq` of one writer.
+fn act(seq: u64, detail: &str) -> Occurrence<'_> {
+    Occurrence::PrincipalAct {
+        act: Address::new(WriterId::derive(&[7; 32]), Seq::new(seq).unwrap()),
+        operation: "pin add",
+        detail,
+    }
+}
+
+#[test]
+fn an_act_s_entry_is_appended_once_wherever_the_log_holds_it() {
+    let dir = TempDir::new().unwrap();
+    let log = log(&dir);
+    log.append_once(&act(1, "pin added"), 1).unwrap();
+    // The next entries go to a second file.
+    let first = fs::read_to_string(log.file(1)).unwrap();
+    while fs::metadata(log.file(1)).unwrap().len() < ROTATE_AT {
+        let entries: String = std::iter::repeat_n((), 200)
+            .scan(log.tail().unwrap().last.unwrap(), |last, ()| {
+                *last = Entry::next(&FAILED, last.number + 1, 0, last.hash).unwrap();
+                Some(format!("{}\n", last.line().unwrap()))
+            })
+            .collect();
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(log.file(1))
+            .unwrap();
+        file.write_all(entries.as_bytes()).unwrap();
+    }
+    log.append(&FAILED, 2).unwrap();
+    assert!(log.file(2).exists());
+    let held = log.entries().unwrap().len();
+
+    log.append_once(&act(1, "pin added"), 3).unwrap();
+    assert_eq!(log.entries().unwrap().len(), held, "held already");
+    assert!(fs::read_to_string(log.file(1)).unwrap().starts_with(&first));
+
+    log.append_once(&act(1, "pin edited"), 4).unwrap();
+    log.append_once(&act(2, "pin added"), 5).unwrap();
+    assert_eq!(log.entries().unwrap().len(), held + 2, "two new entries");
+}
+
+#[test]
+fn an_entry_that_notes_no_act_is_always_appended() {
+    let dir = TempDir::new().unwrap();
+    let log = log(&dir);
+
+    log.append_once(&FAILED, 1).unwrap();
+    log.append_once(&FAILED, 1).unwrap();
+
+    assert_eq!(log.entries().unwrap().len(), 2);
+}
+
+#[test]
+fn an_act_s_entry_waits_for_the_lock_no_longer_than_its_deadline() {
+    let dir = TempDir::new().unwrap();
+    let log = log(&dir);
+    log.append(&FAILED, 0).unwrap();
+    let held = fs::File::open(log.dir().join("lock")).unwrap();
+    held.try_lock().unwrap();
+
+    let busy = log.append_once(&act(1, "pin added"), 1).unwrap_err();
+
+    assert!(matches!(busy, AuditError::Busy { .. }), "{busy}");
 }

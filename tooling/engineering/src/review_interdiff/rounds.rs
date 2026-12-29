@@ -4,7 +4,7 @@
 //! runs are observed; what each observation must be is judged by the
 //! functions beside them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +15,7 @@ use review_run::interdiff::{CARRIED, ROUND, Round};
 use super::blocking;
 use crate::Checkout;
 use crate::review_controls::ControlHost;
+use crate::review_rulings::{outcome, rule_on};
 use crate::review_runs::{self, agent_of};
 
 /// The head the first review read and the head of the next.
@@ -34,6 +35,12 @@ const KEPT: &str = "docs/a.md";
 /// The file the pull request drops after the first review, with a blocking
 /// finding open on it.
 const DROPPED: &str = "tests/a.rs";
+/// The file the previous review held a blocking finding on that was not
+/// changed and that a stakeholder ruling settled since.
+const SETTLED: &str = "src/b.rs";
+/// Where a review keeps the files its agents read: their diffs, their
+/// review contexts and the generalists' weighing packs.
+const GIVEN: [&str; 3] = ["review/diffs", "review/context", "review/packs"];
 /// How many agents the work directory dispatches, and how many an
 /// interdiff round of [`CHANGED`] runs.
 const ALL: usize = 5;
@@ -200,11 +207,13 @@ pub fn inter_problems(inter: &Inter) -> Vec<String> {
             inter.out
         ));
     }
+    // Its handle comes first (ENG-37).
+    let marked = format!("] {CARRIED}");
     let carried = inter
         .outcome
         .findings
         .iter()
-        .any(|f| f.path == KEPT && f.body.starts_with(CARRIED));
+        .any(|f| f.path == KEPT && f.body.contains(&marked));
     if !inter.outcome.interdiff || !carried {
         problems.push("an interdiff round does not say it is one and carry the open finding on the file it did not dispatch, marked carried".to_owned());
     }
@@ -244,11 +253,12 @@ pub struct Dropped<'a> {
 #[must_use]
 pub fn dropped_problems(dropped: &Dropped) -> Vec<String> {
     let mut problems = Vec::new();
+    let marked = format!("] {CARRIED}");
     let carried = dropped
         .outcome
         .findings
         .iter()
-        .any(|f| f.path == DROPPED && f.body.starts_with(CARRIED));
+        .any(|f| f.path == DROPPED && f.body.contains(&marked));
     if output(dropped.out, "round") != Some("interdiff")
         || !dropped.out.starts_with("verdict=request_changes\n")
         || !dropped.outcome.interdiff
@@ -261,6 +271,59 @@ pub fn dropped_problems(dropped: &Dropped) -> Vec<String> {
     }
     if !dropped.summary.contains(&format!("{DROPPED:?}")) {
         problems.push("an interdiff round does not say in the job summary that it did not dispatch a file the pull request dropped".to_owned());
+    }
+
+    problems
+}
+
+/// What a round gave its agents and wrote.
+#[derive(Debug, Clone)]
+pub struct Told {
+    /// What `review-run` printed.
+    pub out: String,
+    /// The outcome it wrote.
+    pub outcome: ReviewOutcome,
+    /// What its agents were given: each diff, review context and weighing
+    /// pack, by its path, and each agent's command, by its name.
+    pub given: BTreeMap<String, String>,
+}
+
+/// What is wrong with the round `ruled`, stakeholder rulings having
+/// settled the previous review's blocking findings on [`CHANGED`] and
+/// [`SETTLED`] and left the one on [`KEPT`] open, beside `open`, the same
+/// round with no ruling: it must be an interdiff round, have the first
+/// checked again and carry the second as the nit it is, and give its
+/// agents what they get with no ruling to the byte, so none of them is
+/// told that a finding is settled (ENG-37).
+#[must_use]
+pub fn settled_problems(open: &Told, ruled: &Told) -> Vec<String> {
+    let mut problems = Vec::new();
+    if output(&ruled.out, "round") != Some("interdiff") {
+        problems.push(format!(
+            "a review with a finding open beside the settled ones is no interdiff round: {}",
+            ruled.out
+        ));
+    }
+    let again = format!("- `{CHANGED}:");
+    if !ruled.given.values().any(|text| text.contains(&again)) {
+        problems.push("a settled finding on a changed file is not checked again".to_owned());
+    }
+    let carried = ruled.outcome.findings.iter().any(|f| {
+        f.path == SETTLED && f.severity != review_gate::BLOCKING && f.body.contains(CARRIED)
+    });
+    if !carried {
+        problems.push(
+            "a settled finding on a file that did not change is not carried as a nit".to_owned(),
+        );
+    }
+    let names: BTreeSet<&String> = open.given.keys().chain(ruled.given.keys()).collect();
+    for name in names {
+        if open.given.get(name) != ruled.given.get(name) {
+            problems.push(format!(
+                "an agent is told that a finding is settled: {name} is not what it is with no \
+                 ruling"
+            ));
+        }
     }
 
     problems
@@ -305,8 +368,8 @@ pub fn followed_problems(followed: &Followed) -> Vec<String> {
 }
 
 /// What is wrong with the review `case` that must be a full round of all
-/// agents, having run `runs` and printed `out`, counting `unread` round
-/// records that did not read.
+/// agents and no other round, having run `runs` and printed `out`,
+/// counting `unread` round records that did not read.
 #[must_use]
 pub fn full_problems(case: &str, (runs, out): (usize, &str), unread: &str) -> Vec<String> {
     if runs == ALL
@@ -317,7 +380,7 @@ pub fn full_problems(case: &str, (runs, out): (usize, &str), unread: &str) -> Ve
     }
 
     vec![format!(
-        "{case} does not make a full round of all {ALL} agents counting its unreadable records as {unread}: {out}"
+        "{case} does not make a full round of all {ALL} agents and no other ({runs} runs) counting its unreadable records as {unread}: {out}"
     )]
 }
 
@@ -374,18 +437,41 @@ fn rounds(checkout: &Checkout, workdir: &Path) -> Result<Vec<String>, String> {
     put(&cut, &kept)?;
     problems.extend(inter_round(checkout, &workdir.join("inter"), &record)?);
     problems.extend(dropped_round(checkout, &workdir.join("dropped"), &record)?);
+    problems.extend(settled_round(checkout, &workdir.join("settled"), &record)?);
     let followed = workdir.join("followed");
     problems.extend(followed_round(checkout, &followed, &record)?);
-    for (case, round, ancestor, unread) in [
-        ("a previous head that is no ancestor", &record, false, "0"),
-        ("a round record that does not read", &bad, true, "1"),
-        ("a previous review cut off by the cost cap", &cut, true, "0"),
+    let ruled = rule_on(&hold, &[blocking(KEPT).fid.handle()])?;
+    for (case, round, ancestor, rulings, unread) in [
+        (
+            "a previous head that is no ancestor",
+            &record,
+            false,
+            None,
+            "0",
+        ),
+        ("a round record that does not read", &bad, true, None, "1"),
+        (
+            "a previous review cut off by the cost cap",
+            &cut,
+            true,
+            None,
+            "0",
+        ),
+        (
+            "a previous review whose blocking finding a stakeholder ruling settled",
+            &record,
+            true,
+            Some(&ruled),
+            "0",
+        ),
     ] {
         let dir = workdir.join(case.replace(' ', "-"));
         lay(checkout, &dir, "changed")?;
         let found = previous(&dir, &[KEPT])?;
         let host = ControlHost::default();
-        let out = run(&host, &dir, &flags(&found, round, ancestor))?;
+        let mut given = flags(&found, round, ancestor);
+        given.extend(rulings.map(|file| format!("--rulings={file}")));
+        let out = run(&host, &dir, &given)?;
         problems.extend(full_problems(case, (host.commands().len(), &out), unread));
     }
 
@@ -404,8 +490,7 @@ fn inter_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<Str
     let out = run(&host, dir, &extra)?;
     let summary = read(&summary)?;
     let ran = host.commands().iter().map(agent_of).collect();
-    let outcome = read(dir.join(review_run::OUTCOME))?;
-    let outcome = review_gate::parse_outcome(&outcome).map_err(|e| e.to_string())?;
+    let outcome = outcome(dir)?;
     let kept = read(dir.join(ROUND))?;
     let kept = Round::parse(&kept).map(|r| r.head);
 
@@ -435,14 +520,78 @@ fn dropped_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<S
     extra.extend(["--summary".to_owned(), summary.display().to_string()]);
     let out = run(&ControlHost::default(), dir, &extra)?;
     let summary = read(&summary)?;
-    let outcome = read(dir.join(review_run::OUTCOME))?;
-    let outcome = review_gate::parse_outcome(&outcome).map_err(|e| e.to_string())?;
+    let outcome = outcome(dir)?;
 
     Ok(dropped_problems(&Dropped {
         out: &out,
         outcome: &outcome,
         summary: &summary,
     }))
+}
+
+/// The interdiff round of a file changed since the first review, two of
+/// the previous review's three blocking findings settled by a stakeholder
+/// ruling each, beside the same round with no ruling.
+fn settled_round(checkout: &Checkout, dir: &Path, record: &Path) -> Result<Vec<String>, String> {
+    let open = told(checkout, &dir.join("open"), record, None)?;
+    let handles = [CHANGED, SETTLED].map(|path| blocking(path).fid.handle());
+    let rulings = rule_on(dir, &handles)?;
+    let ruled = told(checkout, &dir.join("ruled"), record, Some(&rulings))?;
+
+    Ok(settled_problems(&open, &ruled))
+}
+
+/// The round in `dir` of a file changed since the first review, given the
+/// rulings in the file `rulings`, when there is one, the previous review
+/// holding a blocking finding on that file and on two that did not change.
+fn told(
+    checkout: &Checkout,
+    dir: &Path,
+    record: &Path,
+    rulings: Option<&str>,
+) -> Result<Told, String> {
+    lay(checkout, dir, "changed")?;
+    let found = previous(dir, &[CHANGED, SETTLED, KEPT])?;
+    let host = ControlHost::default();
+    let mut extra = flags(&found, record, true);
+    extra.extend(rulings.map(|file| format!("--rulings={file}")));
+    let out = run(&host, dir, &extra)?;
+    let own = dir.display().to_string();
+    let mut given = given_in(dir)?;
+    let commands = host.commands();
+    given.extend(
+        commands
+            .iter()
+            .map(|c| (agent_of(c), c.args.join("\n").replace(&own, "."))),
+    );
+    let outcome = outcome(dir)?;
+
+    Ok(Told {
+        out,
+        outcome,
+        given,
+    })
+}
+
+/// The files the review in `dir` gave its agents, each by its path there.
+///
+/// # Errors
+///
+/// Fails naming the directory of [`GIVEN`] it cannot list or the file it
+/// cannot read.
+fn given_in(dir: &Path) -> Result<BTreeMap<String, String>, String> {
+    let mut given = BTreeMap::new();
+    for rel in GIVEN {
+        let entries: Vec<fs::DirEntry> = fs::read_dir(dir.join(rel))
+            .and_then(Iterator::collect)
+            .map_err(|e| format!("list {rel}: {e}"))?;
+        for entry in entries {
+            let name = format!("{rel}/{}", entry.file_name().display());
+            given.insert(name, read(entry.path())?);
+        }
+    }
+
+    Ok(given)
 }
 
 /// The interdiff round whose blocking finding was on the changed file and

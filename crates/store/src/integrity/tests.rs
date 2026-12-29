@@ -64,7 +64,12 @@ fn a_store_made_by_this_build_holds_no_foreign_object() {
 fn every_lazily_made_table_is_shipped_too() {
     let dir = TempDir::new().unwrap();
     let store = with_events(&dir, &["one"]);
-    for schema in [origin::SCHEMA, refusal::SCHEMA, purge::SCHEMA] {
+    for schema in [
+        origin::SCHEMA,
+        refusal::SCHEMA,
+        purge::SCHEMA,
+        outbox::SCHEMA,
+    ] {
         store.conn.execute_batch(schema).unwrap();
     }
     for schema in repository::schemas() {

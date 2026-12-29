@@ -186,7 +186,10 @@ fn a_failed_write_says_why_and_leaves_no_payload() {
 
     let err = payloads.write(&name, b"content").unwrap_err();
 
-    assert_eq!(err.to_string(), "the disk is full");
+    assert_eq!(
+        err.to_string(),
+        "the disk is full; its temporary file stays: no remove"
+    );
     assert!(!dir.path().join("payloads").join(&name).exists());
     assert!(Failing.rename(dir.path(), dir.path()).is_err());
     assert!(Failing.sync_dir(dir.path()).is_err());
@@ -277,6 +280,68 @@ fn a_file_that_cannot_be_removed_says_why() {
 
     assert!(payloads.remove(&name(&key(1))).is_err());
     assert!(Failing.remove(dir.path()).is_err());
+}
+
+#[test]
+fn a_payload_written_and_read_a_piece_at_a_time_takes_the_same_steps() {
+    let dir = TempDir::new().unwrap();
+    let ops = Recording::default();
+    let fake = Payloads::new(dir.path().join("a"), Box::new(ops.clone()));
+    let real = Payloads::new(dir.path().join("b"), Box::new(OsDisk));
+    let name = name(&key(1));
+
+    for payloads in [&fake, &real] {
+        payloads
+            .write_with(&name, &mut |file| {
+                file.write_all(b"con")?;
+                file.write_all(b"tent")
+            })
+            .unwrap();
+        let mut read = Vec::new();
+        payloads
+            .open(&name)
+            .unwrap()
+            .read_to_end(&mut read)
+            .unwrap();
+        assert_eq!(read, b"content");
+        assert!(payloads.open("no").is_err());
+        let gone = payloads.open(&"0".repeat(64)).err().unwrap();
+        assert_eq!(gone.kind(), io::ErrorKind::NotFound);
+    }
+    assert_eq!(
+        *ops.0.lock().unwrap(),
+        [
+            format!("write+sync .tmp-{name}"),
+            format!("rename .tmp-{name} {name}"),
+            "sync a".to_owned(),
+        ]
+    );
+    let failed = real
+        .write_with(&name, &mut |_| Err(io::Error::other("no")))
+        .unwrap_err();
+    assert_eq!(
+        (failed.kind(), failed.to_string()),
+        (io::ErrorKind::Other, "no".to_owned())
+    );
+}
+
+/// No purge finds a temporary file, so a write that fails leaves none.
+#[test]
+fn a_payload_half_written_when_its_write_fails_is_removed() {
+    let dir = TempDir::new().unwrap();
+    let payloads = Payloads::new(dir.path().join("payloads"), Box::new(OsDisk));
+    let half = |file: &mut dyn Write| {
+        file.write_all(&vec![b'x'; 1 << 20])?;
+        Err(io::Error::other("no"))
+    };
+
+    let failed = payloads
+        .write_with(&name(&key(1)), &mut { half })
+        .unwrap_err();
+    let left = std::fs::read_dir(dir.path().join("payloads")).unwrap();
+
+    assert_eq!(failed.to_string(), "no");
+    assert_eq!(left.count(), 0);
 }
 
 #[test]

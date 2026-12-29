@@ -55,22 +55,21 @@ Feature: Security (SEC)
       | *prefix                   | rejected: leading wildcard                         |
       | a query running past 2 s  | cancelled at the 2 s deadline and audited          |
 
-  @SEC-05 @P0 @I9 @pending
+  @SEC-05 @P0 @I1 @I9
   Scenario Outline: oversized or deeply nested hook input is refused and large transcript lines stream
     Given an isolated ParleyInn home
     When the hook "UserPromptSubmit" runs with <input>
     Then the hook handler exits 0 with no injection
     And <expected>
 
-    @runs
     Examples:
-      | input                                               | expected                                                                     |
-      | stdin of 1 MiB plus one byte                        | an audit entry records "hook input exceeds 1 MiB"                            |
-      | a JSON object nested 65 levels deep                 | an audit entry records "hook input nesting exceeds depth 64"                 |
-
-    Examples:
-      | input                                               | expected                                                                     |
-      | a transcript line larger than the payload threshold | the line is streamed to the payload store without being kept whole in memory |
+      | input                                                                                                                                     | expected                                                                                                             |
+      | stdin of 1 MiB plus one byte                                                                                                              | an audit entry records "hook input exceeds 1 MiB"                                                                    |
+      | a JSON object nested 65 levels deep                                                                                                       | an audit entry records "hook input nesting exceeds depth 64"                                                         |
+      | the path of a transcript with a line of 8 MiB plus one byte, its newline included                                                         | live ingest and `parinn ingest` each stream the line to the payload store without keeping it whole in memory         |
+      | the path of a transcript with a line longer than 8 MiB                                                                                    | live ingest and `parinn ingest` each stream the line to the payload store without keeping it whole in memory         |
+      | the path of a transcript with a line longer than 8 MiB that holds a string longer than 6 MiB of 262,145 secrets                           | `parinn ingest` records the redaction scan limit's marker for that string alone, counted as "redaction_scan_limited" |
+      | the path of a transcript with a line longer than 8 MiB that holds a string longer than 6 MiB that a redaction rule reads again nine times | `parinn ingest` records the redaction scan limit's marker for that string alone, counted as "redaction_scan_limited" |
 
   @SEC-06 @P0 @I2
   Scenario: recalled content cannot alter the envelope structure
@@ -158,7 +157,7 @@ Feature: Security (SEC)
       | redaction.extra_patterns         | []          |
       | pin_budget.max_model_tokens      | 100         |
 
-  @SEC-12 @P0 @I5 @pending
+  @SEC-12 @P0 @I5 @I10 @pending
   Scenario Outline: quarantine takes effect immediately on the recording node and is recorded
     Given an isolated ParleyInn home
     And a store whose events match the quarantine selector <selector>
@@ -166,6 +165,13 @@ Feature: Security (SEC)
     Then an "operator" event records the quarantine with the reason "suspect content"
     And the matched events are absent from every later recall, landmark, injection and trusted-only export on this node
     And a quarantine that would remove a pin, a pin version or a landmark from a restore block takes effect only as a confirmed widening principal act
+    # Each of the next four steps pins and quarantines what it names itself, and
+    # damages it where it says so. It checks the act, or which version
+    # `parinn pin list` says restores.
+    And a pin version or landmark recorded after a cut quarantine, in whichever room, leaves a restore block only through a widening one
+    And a cut quarantine names, for each other room holding a pin with a version its selector matches, the newest version of those pins it had seen
+    And a cut quarantine whose named versions do not read counts as having seen every version
+    And a widening quarantine whose selector does not read keeps every pin version out of a restore block until a release names the address of its act
     And releasing the quarantine, a widening principal act, is recorded as an "operator" event the same way
 
     @runs
@@ -317,13 +323,13 @@ Feature: Security (SEC)
     And running that command shows the diff before it applies the change
 
   @SEC-24 @P2 @I4 @I8 @pending
-  Scenario: peer traffic is mutually authenticated and carries only sealed ranges and presence hints
+  Scenario: peer traffic is mutually authenticated and carries only sealed ranges, asks for them, holdings and presence hints
     Given an isolated ParleyInn home
     And the peer component configured to listen on "127.0.0.1:7400" with an enrolled peer
     When the peer component starts and the peers exchange data
     Then it listens only on "127.0.0.1:7400", it listens on nothing when no network address is configured, and it refuses a wildcard network address
     And every connection is encrypted and mutually authenticated with each peer's device key, or a token-key-only node's token key
-    And the traffic carries only sealed ranges, in both directions whichever side dialled, and ephemeral signed presence hints
+    And the traffic carries only sealed ranges, in both directions whichever side dialled, the holdings and the asks for sealed ranges of PEER-03, and ephemeral signed presence hints
     And local discovery advertises only a random per-boot instance id and a port, never a principal, host or room name
 
   @SEC-25 @P2 @I2 @I6 @I8 @pending

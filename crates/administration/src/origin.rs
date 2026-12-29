@@ -3,9 +3,12 @@
 //! and never changed by a quarantine or its release (I10). In PRV-13's
 //! order an event is `bundle` or `peer` when an arrival event this node
 //! recorded names it, `ingested` in the writer of an ingest seat, then
-//! `witnessed`, else `peer`. M1 records no arrival event (backup restore
-//! M3, peers M8, bundles M9), so only `ingested`, `witnessed` and the
-//! `peer` fallback arise; [`Origin::Bundle`] is reserved for arrival.
+//! `witnessed`, else `peer`. A backup restore records arrival events, but
+//! nothing here reads one yet: no key of this node's own certified a
+//! writer it reinstates, so each reads `peer` without them. So only
+//! `ingested`, `witnessed` and the `peer` fallback arise. The reading
+//! comes with reinstating this node's own writers (M3), then with peers
+//! (M8) and bundles (M9), for which [`Origin::Bundle`] is reserved.
 //!
 //! A writer reads `ingested` or `witnessed` only when a key of this
 //! node's own certified its seat and that key's device seat holds the
@@ -14,6 +17,9 @@
 //! change replaced: after a node identity change (REC-24) the replaced
 //! key's writers read `peer`, and so do the new key's until a confirm
 //! counted under PRV-16 names its inception, which no M1 command makes.
+//! Only a change that begins a device seat of the personal room replaces
+//! a key, as REC-24 records it there. What a device seat in any other
+//! room says, such as another node's a copy brings, replaces none.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,7 +28,7 @@ use key::key_event::NodeIdentityChange;
 use key::signing::PublicKey;
 use record::digest::Digest;
 use record::event::EventKind;
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, RoomId, Seq, WriterId};
 use store::{Store, StoreError, Stored, StoredSeat};
 
 use crate::node::{begins_genesis, first_events, holds_inception};
@@ -64,9 +70,9 @@ pub struct KeySet {
 impl KeySet {
     /// The key set `store` holds for the node whose device key is
     /// `node_key`: that key alone, and only while its device seat begins
-    /// with its `minted` and no node identity change replaced it. A
-    /// device log of another node's, held in the store, is no key of
-    /// this one's.
+    /// with its `minted` and no node identity change that begins a device
+    /// seat of the same room, the personal room, replaced it. A device
+    /// log of another node's, held in the store, is no key of this one's.
     ///
     /// # Errors
     ///
@@ -74,8 +80,9 @@ impl KeySet {
     pub fn load(store: &Store, node_key: &PublicKey) -> Result<Self, StoreError> {
         let fingerprint = node_key.fingerprint();
         let mut device = None;
-        let mut replaced = false;
-        for seat in store.seats()? {
+        // The rooms whose device seats begin with a change from the key.
+        let mut replaced_in = BTreeSet::new();
+        for seat in store.device_seats()? {
             let Some(cert) = SeatCertificate::from_value(&seat.certificate)
                 .ok()
                 .filter(|c| c.seat_kind == SeatKind::Device && c.check().is_ok())
@@ -84,15 +91,18 @@ impl KeySet {
             };
             let first = store.event(Address::new(seat.writer, Seq::FIRST))?;
             if cert.certifying_key == *node_key && begins_genesis(first.as_ref(), node_key) {
-                device = Some(seat.writer);
+                device = Some((seat.writer, cert.room));
             }
-            replaced |= identity_change(first.as_ref())
-                .is_some_and(|change| change.replaces == fingerprint);
+            if identity_change(first.as_ref()).is_some_and(|c| c.replaces == fingerprint) {
+                replaced_in.insert(cert.room);
+            }
         }
         let mut records = BTreeMap::new();
-        let device = device.filter(|_| !replaced);
+        let device = device
+            .filter(|(_, room)| !replaced_in.contains(room))
+            .map(|(writer, _)| writer);
         if let Some(writer) = device {
-            records.insert(fingerprint, certificate_records(&store.log(writer)?));
+            records.insert(fingerprint, certificate_records(store, writer)?);
         }
 
         Ok(Self { device, records })
@@ -145,7 +155,8 @@ pub struct DeviceKeys {
 /// A device seat whose log holds its key's inception.
 struct DeviceSeat {
     writer: WriterId,
-    key: Digest,
+    room: RoomId,
+    key: PublicKey,
     /// The key its log's node identity change event says it replaced.
     replaces: Option<Digest>,
 }
@@ -162,18 +173,19 @@ impl DeviceKeys {
         let fingerprint = node_key.fingerprint();
         let seats = device_seats(store)?;
         let mut found = Self::default();
-        let seat_of = |key| seats.iter().find(|s| s.key == key);
+        let seat_of = |key| seats.iter().find(|s| s.key.fingerprint() == key);
         let chain =
             std::iter::successors(seat_of(fingerprint), |seat| seat.replaces.and_then(seat_of));
         // Each step takes one seat, so a chain that loops ends too.
         for seat in chain.take(seats.len()) {
-            let records = certificate_records(&store.log(seat.writer)?);
-            if seat.key == fingerprint {
+            let records = certificate_records(store, seat.writer)?;
+            let key = seat.key.fingerprint();
+            if key == fingerprint {
                 found.current.device = Some(seat.writer);
-                found.current.records.insert(seat.key, records);
+                found.current.records.insert(key, records);
             } else {
                 found.replaced_devices.push(seat.writer);
-                found.replaced.records.insert(seat.key, records);
+                found.replaced.records.insert(key, records);
             }
         }
 
@@ -186,10 +198,12 @@ impl DeviceKeys {
         self.current.device
     }
 
-    /// The writers of the device seats of the replaced keys.
-    #[must_use]
-    pub fn replaced_key_device_writers(&self) -> &[WriterId] {
-        &self.replaced_devices
+    /// The writers of the device seats of the node's device key and of
+    /// each key it replaced, the latest key's first.
+    pub fn device_writers(&self) -> impl Iterator<Item = WriterId> {
+        let replaced = self.replaced_devices.iter().copied();
+
+        self.device_writer().into_iter().chain(replaced)
     }
 
     /// Whether the node's device key certified `seat`, and its device
@@ -207,10 +221,71 @@ impl DeviceKeys {
     }
 }
 
+/// The fingerprints of the device keys `store` shows to be other nodes':
+/// each whose device seat, its log beginning with the key's inception,
+/// lies in a room other than the personal room of the node whose device
+/// key is `node_key`. The inception matters: a device seat of that node's
+/// may lie in any room it joined, but each whose log begins with a key's
+/// inception lies in the personal room, and so does a node clone's
+/// (REC-24), so no key of theirs is among these. The set is empty where
+/// that key's own device seat is not found: no room is then known to be
+/// another node's. It reads no whole log.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn device_keys_of_other_nodes(
+    store: &Store,
+    node_key: &PublicKey,
+) -> Result<BTreeSet<Digest>, StoreError> {
+    let seats = device_seats(store)?;
+    let Some(own) = seats.iter().find(|seat| seat.key == *node_key) else {
+        return Ok(BTreeSet::new());
+    };
+
+    Ok(seats
+        .iter()
+        .filter(|seat| seat.room != own.room)
+        .map(|seat| seat.key.fingerprint())
+        .collect())
+}
+
+/// The personal room of the node whose device key is `node_key`: the one
+/// the key's device seat lies in, its log holding the key's inception.
+/// None where that seat is not found.
+pub(crate) fn personal_room(
+    store: &Store,
+    node_key: &PublicKey,
+) -> Result<Option<RoomId>, StoreError> {
+    let seats = device_seats(store)?;
+
+    Ok(seats
+        .iter()
+        .find(|seat| seat.key == *node_key)
+        .map(|seat| seat.room))
+}
+
+/// The device keys whose inception a device seat in `store` holds: this
+/// node's own, and those of each node whose backup was reinstated.
+pub(crate) fn device_keys(store: &Store) -> Result<Vec<PublicKey>, StoreError> {
+    Ok(device_seats(store)?.into_iter().map(|s| s.key).collect())
+}
+
+/// The device seats in `store` that lie in their node's personal room, by
+/// writer id: each whose log holds its key's inception. One in a room its
+/// principal created holds none (LANE-35).
+pub(crate) fn personal_device_seats(store: &Store) -> Result<Vec<StoredSeat>, StoreError> {
+    let personal: BTreeSet<WriterId> = device_seats(store)?.iter().map(|s| s.writer).collect();
+    let mut seats = store.device_seats()?;
+    seats.retain(|seat| personal.contains(&seat.writer));
+
+    Ok(seats)
+}
+
 /// The device seats in `store` whose logs hold their key's inception.
 fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
     let mut found = Vec::new();
-    for seat in store.seats()? {
+    for seat in store.device_seats()? {
         let Some(cert) = SeatCertificate::from_value(&seat.certificate)
             .ok()
             .filter(|c| c.seat_kind == SeatKind::Device && c.check().is_ok())
@@ -223,7 +298,8 @@ fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
         }
         found.push(DeviceSeat {
             writer: seat.writer,
-            key: cert.certifying_key.fingerprint(),
+            room: cert.room,
+            key: cert.certifying_key,
             replaces: identity_change(first.as_ref()).map(|c| c.replaces),
         });
     }
@@ -232,7 +308,7 @@ fn device_seats(store: &Store) -> Result<Vec<DeviceSeat>, StoreError> {
 }
 
 /// The node identity change event `event` holds, when it is one.
-fn identity_change(event: Option<&Stored>) -> Option<NodeIdentityChange> {
+pub(crate) fn identity_change(event: Option<&Stored>) -> Option<NodeIdentityChange> {
     event
         .filter(|s| s.link.header.kind == EventKind::NodeIdentityChange)
         .and_then(|s| s.content.as_ref())
@@ -247,15 +323,26 @@ pub fn is_device_seat(seat: &StoredSeat) -> bool {
     SeatCertificate::from_value(&seat.certificate).is_ok_and(|c| c.seat_kind == SeatKind::Device)
 }
 
-/// The certificate records `log` holds: each one's certificate digest
-/// and writer.
-fn certificate_records(log: &[Stored]) -> BTreeSet<(String, String)> {
-    log.iter()
-        .filter(|s| s.link.header.kind == EventKind::CertificateRecord)
-        .filter_map(|s| s.content.as_ref())
-        .filter_map(|c| Some((c["certificate"].as_str()?, c["writer"].as_str()?)))
-        .map(|(digest, writer)| (digest.to_owned(), writer.to_owned()))
-        .collect()
+/// The certificate records the device seat of the writer `device` holds:
+/// each one's certificate digest and writer. It reads no other event of
+/// its log.
+fn certificate_records(
+    store: &Store,
+    device: WriterId,
+) -> Result<BTreeSet<(String, String)>, StoreError> {
+    let mut held = BTreeSet::new();
+    store.visit_log(
+        device,
+        &|kind, _| kind == EventKind::CertificateRecord,
+        &mut |event| {
+            held.extend(event.content.as_ref().and_then(|c| {
+                let (digest, writer) = (c["certificate"].as_str()?, c["writer"].as_str()?);
+                Some((digest.to_owned(), writer.to_owned()))
+            }));
+        },
+    )?;
+
+    Ok(held)
 }
 
 /// The origin of every writer with a seat in `store`, for the node whose

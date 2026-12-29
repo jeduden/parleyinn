@@ -324,7 +324,9 @@ pub(super) fn toml_cases() -> Vec<Case> {
 /// `restore_block` constructing `TrustedText`. The drift of
 /// `restore_block` building it from other text gets its case when that
 /// crate lands (plan 2609292013): a case creates one file, and a crate
-/// needs a manifest too.
+/// needs a manifest too. The last two are the drifts INJ-03's check of
+/// qualifying pins exists to catch: pins that do not qualify reaching a
+/// restore block.
 pub(super) fn trusted_text_cases() -> Vec<Case> {
     const GATE: &str = "restore_content_is_built_from_trusted_text_alone";
     let gate = || cargo_test("engineering", "static_analysis", GATE);
@@ -378,6 +380,28 @@ pub(super) fn trusted_text_cases() -> Vec<Case> {
             ),
             gate(),
             "crates/store/src/grow_mut.rs:1: TrustedText is changed by a &mut TrustedText, though trusted text is built whole by its four constructors and never added to",
+        ),
+        case(
+            "the restore builder taking any pins, qualifying or not",
+            GATE,
+            Injection::replace(
+                "crates/restore_block/src/lib.rs",
+                "pub fn pin_lines(pins: &QualifyingPins,",
+                "pub fn pin_lines(pins: &[Pin],",
+            ),
+            gate(),
+            "pin_lines names Pin, which any pin is, qualifying or not: take the pins of a restore block as &QualifyingPins",
+        ),
+        case(
+            "qualifying pins that any crate can make from a pin list",
+            GATE,
+            Injection::replace(
+                "crates/administration/src/pin/qualifying.rs",
+                "pub struct QualifyingPins(Vec<Pin>);",
+                "pub struct QualifyingPins(pub Vec<Pin>);",
+            ),
+            gate(),
+            "QualifyingPins is not defined as `pub struct QualifyingPins(Vec<Pin>);`, whose private field keeps other modules from making one",
         ),
     ]
 }
@@ -536,17 +560,39 @@ pub(super) fn release_budget_cases() -> Vec<Case> {
     ]
 }
 
+/// The benchmark job passing a run with no samples, unless it saw the
+/// two sides' programs match.
+fn unsampled_cases() -> Vec<Case> {
+    vec![case(
+        "the benchmark gate passing unsampled without comparing the two sides' programs",
+        "ci_gates_on_the_benchmark_job",
+        Injection::replace(
+            "scripts/benchmark-gate.sh",
+            "if [ -d \"$base\" ] && diff -rq \"$head\" \"$base\"; then",
+            "if true; then",
+        ),
+        cargo_test(
+            "engineering",
+            "benchmark_gate",
+            "ci_gates_on_the_benchmark_job",
+        ),
+        "scripts/benchmark-gate.sh does not run",
+    )]
+}
+
 /// The drifts ENG-15's gate tests exist to catch while its scenario is
 /// pending: an NFR id ENG-15 names dropped from the benchmark suite's
 /// registry, and the benchmark job no longer gating CI.
 pub(super) fn benchmark_cases() -> Vec<Case> {
     const SUITE: &str = "tooling/benchmark/src/suite.rs";
     const CI: &str = ".github/workflows/ci.yml";
+    const SCRIPT: &str = "scripts/benchmark-gate.sh";
     const REGISTERED: &str = "the_benchmark_suite_registers_every_nfr_id_eng_15_names";
     const GATED: &str = "ci_gates_on_the_benchmark_job";
     [
         release_budget_cases(),
         calibration_cases(),
+        unsampled_cases(),
         vec![
             case(
                 "an NFR id ENG-15 names dropped from the benchmark suite",
@@ -562,9 +608,9 @@ pub(super) fn benchmark_cases() -> Vec<Case> {
             case(
                 "the benchmark job no longer running the gate",
                 GATED,
-                Injection::replace(CI, "\"$head/benchmark\" gate --base", "true --base"),
+                Injection::replace(SCRIPT, "\"$head/benchmark\" gate --base", "true --base"),
                 cargo_test("engineering", "benchmark_gate", GATED),
-                "job benchmark does not run",
+                "scripts/benchmark-gate.sh does not run",
             ),
             case(
                 "the suite's run dropped from the shards the gate job needs",

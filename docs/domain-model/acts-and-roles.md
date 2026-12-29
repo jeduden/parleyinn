@@ -81,6 +81,14 @@ exactly one kind (LANE-31).
   Applying a quarantine request takes the class of the quarantine it applies
   (PEER-11). Every principal act a requirement names is classed here, and
   OWN-11 follows and classes the rest.
+- **Owed audit entry**: An audit entry recorded together with the principal act
+  it names, for the audit log that [Counter](trust-and-flow.md) defines: one for
+  an act, or one for each range a purge purged (ADM-07). It stays owed until it
+  is struck off, once the audit log holds it, flushed to disk; `parinn doctor`
+  fails while there is one (OPS-07).
+- **Unfinished entry**: What a file of the audit log keeps after its last line
+  break, as a crash or a full disk leaves it. It stays as it is, outside the
+  hash chain; the next whole entry, first in a new file, names it (OPS-02).
 - **Forge reply**: A widening principal act of a person, taken after a
   principal surface shows the exact post their own device seat wrote, the
   target forge review or issue item, and the forge account that will send it.
@@ -115,11 +123,13 @@ exactly one kind (LANE-31).
 - **Join**: The act that adds a seat to a room under its admission, or without
   it for a device seat whose principal has a member seat there. A run joins only
   when its principal asks for the join or accepts it, a subagent under its main
-  run's join (Subagent, LANE-23). That ask or acceptance covers every subagent
-  of the run's harness session, later ones included, and the branches the room
-  names later by branch links, whose runs' events then go there (LANE-01), so a
-  branch link stays a room act. **Leave** is a seat's room act ending its own
-  add.
+  run's join (Subagent, LANE-23). Such an ask, taken on its own, is a widening
+  act that names the room and the run's personal-room seat, the run seat whose
+  key its MCP server then holds; a purge removes neither from it (ADM-07). Ask
+  and acceptance each cover every subagent of the run's harness session, later
+  ones included, and the branches the room names later by branch links, whose
+  runs' events then go there (LANE-01), so a branch link stays a room act.
+  **Leave** is a seat's room act ending its own add.
 - **Kick**: Revokes a seat's current add (LANE-25).
 - **Bar**: Once PRV-10 ships (Principal), names a principal key and keeps every
   key that chains to it out, until an unbar or an expire act (LANE-25).

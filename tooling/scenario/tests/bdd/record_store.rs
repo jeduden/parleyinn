@@ -15,6 +15,7 @@
 //! migrate` and its backup are M3's. Those steps are unbound.
 
 use std::fs;
+use std::mem::MaybeUninit;
 use std::path::{Path, PathBuf};
 
 use ::record::commitment::{CommitmentKey, commit};
@@ -381,8 +382,8 @@ fn quarantine_act_payload_deleted(w: &mut World) -> Result<(), String> {
 fn unread_quarantine_is_an_error(w: &mut World) -> Result<(), String> {
     let writer = writers_of(w, "main-run")?[0];
     let answer = call_tool(w, "event_get", json!({"address": format!("{writer}:1")}))?;
-    if !answer.is_error {
-        return Err(format!("recall returned {}", answer.text));
+    if !answer.is_error || answer.text != "the quarantine set cannot be read: run parinn verify" {
+        return Err(format!("recall answered {}", answer.text));
     }
     let unread = steps(w).unread.ok_or("no step deleted a payload file")?;
     run_core(w, &["quarantine", "list"], None)?;
@@ -493,15 +494,16 @@ fn no_timestamp(w: &mut World, line: u64) -> Result<(), String> {
 struct Seeded(u64);
 
 impl Entropy for Seeded {
-    fn fill(&mut self, buf: &mut [u8]) -> Result<(), KeyError> {
-        for byte in buf {
+    fn fill<'b>(&mut self, buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
+        let next = |_| {
             self.0 = self
                 .0
                 .wrapping_mul(6_364_136_223_846_793_005)
                 .wrapping_add(1);
-            *byte = (self.0 >> 33) as u8;
-        }
-        Ok(())
+            (self.0 >> 33) as u8
+        };
+        let bytes: Vec<u8> = (0..buf.len()).map(next).collect();
+        Ok(buf.write_copy_of_slice(&bytes))
     }
 }
 

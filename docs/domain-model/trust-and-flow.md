@@ -178,17 +178,17 @@ version
   template, or a new run from a worktree checkpoint, whose join to the room the
   retry itself asks for (OWN-28, LANE-23).
 - **Counter**: A count of dropped, rejected, redacted, truncated, coalesced,
-  timed-out or failed operations of one kind, each written to the node's
-  append-only **audit log** of ParleyInn's own operations (OPS-01), shown by
-  `parinn status` (ADM-11), failing `parinn doctor` until acknowledged
-  (`parinn counter ack`, I6, OPS-03). The audit log also records every purge
-  (ADM-07).
-- **Structured log**: A line for each operation ParleyInn's components perform,
-  one JSON object a line in `logs/parinn.jsonl` or, where the
-  `structured_log.destination` settings key says so, on stderr, a hook handler's
+  timed-out or failed operations of one kind, each, or many alike in one entry
+  (I6), written to the node's append-only **audit log** of ParleyInn's own
+  operations (OPS-01), shown by `parinn status` (ADM-11), failing
+  `parinn doctor` until acknowledged (`parinn counter ack`, OPS-03). The audit
+  log also notes, uncounted, each principal act (OPS-07) and purge (ADM-07).
+- **Structured log**: One JSON line for each operation ParleyInn's components
+  perform, in `logs/parinn.jsonl` or, where the `structured_log.destination`
+  settings key says so, on stderr, a hook handler's
   only in the file, every field redacted first (ENG-05, OPS-05). It is
   neither the audit log nor a writer log: it holds no counter and no hash
-  chain, and nothing derived is built from it.
+  chain, and nothing derives from it.
 - **Canary**: `parinn canary`'s end-to-end test: it writes a **canary event**
   through capture's ingest path and recalls it through the MCP server (OPS-04).
 - **Stat**: A count derived from the record within a recall scope, such as

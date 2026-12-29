@@ -56,10 +56,11 @@ fn ingested_paths(p: &Process) -> Vec<String> {
         .collect()
 }
 
+/// What the audit log of `p` counted; a note of an act counts nothing.
 fn refusals(p: &Process) -> Vec<(String, String)> {
     audited(p)
         .into_iter()
-        .map(|e| (e.counter.unwrap_or_default(), e.detail))
+        .filter_map(|e| Some((e.counter?, e.detail)))
         .collect()
 }
 

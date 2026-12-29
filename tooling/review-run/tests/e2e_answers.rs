@@ -64,7 +64,7 @@ const AGENTS: [&str; 5] = [
 ];
 
 /// A work directory as the review job prepares it, with the checkout's
-/// definitions of the dispatched agents.
+/// definitions of the dispatched agents and the skills they name.
 fn workdir(root: &Path) {
     let write = |rel: &str, body: &str| {
         let path = root.join(rel);
@@ -80,13 +80,12 @@ fn workdir(root: &Path) {
     write("class.txt", "class=standard\ntouched=1\n");
     write("pr.diff", "diff --git a/src/a.rs b/src/a.rs\n+fn a() {}\n");
     write("pr-head/src/a.rs", "fn a() {}\n");
-    let agents = testkit::repo_root().join(".claude/agents");
+    let repo = testkit::repo_root();
     for name in AGENTS {
-        let file = format!("{name}.md");
-        write(
-            &format!(".claude/agents/{file}"),
-            &fs::read_to_string(agents.join(&file)).unwrap(),
-        );
+        let file = format!(".claude/agents/{name}.md");
+        let text = fs::read_to_string(repo.join(&file)).unwrap();
+        write(&file, &text);
+        review_eval::skill::place_named(&repo, &text, root).unwrap();
     }
 }
 

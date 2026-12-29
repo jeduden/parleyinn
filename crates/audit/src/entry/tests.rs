@@ -1,5 +1,8 @@
+use std::num::NonZeroUsize;
+
 use record::canonical;
 use record::digest::Digest;
+use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::{Value, json};
 
 use super::*;
@@ -9,6 +12,15 @@ const REJECTED: Occurrence = Occurrence::Degraded {
     counter: Counter::HookRejected,
     operation: "hook UserPromptSubmit",
     detail: "not a JSON object",
+};
+
+/// Two pins the pin budget omitted from one restore block.
+const OMITTED: Occurrence = Occurrence::Counted {
+    kind: Kind::Dropped,
+    counter: Counter::RestorePinOmitted,
+    operation: "hook SessionStart",
+    count: NonZeroUsize::new(2).unwrap(),
+    detail: "pins omitted over the pin budget",
 };
 
 #[test]
@@ -59,6 +71,7 @@ fn each_counter_of_the_hooks_and_settings_has_its_name() {
             "path_outside_allowed_roots",
         ),
         (Counter::LogLineDropped, "log_line_dropped"),
+        (Counter::AuditEntryUnfinished, "audit_entry_unfinished"),
     ];
     for (counter, name) in counters {
         assert_eq!(counter.as_str(), name);
@@ -78,6 +91,8 @@ fn each_counter_of_ingest_and_repeats_has_its_name() {
         (Counter::DeviceKeyMissing, "device_key_missing"),
         (Counter::KeyStoreUnavailable, "key_store_unavailable"),
         (Counter::AlgorithmRefused, "algorithm_refused"),
+        (Counter::NodeStartFailed, "node_start_failed"),
+        (Counter::KeyEventVoid, "key_event_void"),
         (
             Counter::NewTranscriptGeneration,
             "new_transcript_generation",
@@ -144,12 +159,15 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::ToolCallRunAmbiguous, "tool_call_run_ambiguous"),
         (Counter::LiveIngestFailed, "live_ingest_failed"),
         (Counter::StartMarkerUnwritten, "start_marker_unwritten"),
+        (Counter::CaptureUnread, "capture_unread"),
         (Counter::QueryCancelled, "query_cancelled"),
         (Counter::RecallTruncated, "recall_truncated"),
         (Counter::RecallNotRecorded, "recall_not_recorded"),
         (Counter::RecallRefused, "recall_refused"),
+        (Counter::RecallHitLeftOut, "recall_hit_left_out"),
         (Counter::PinCandidateRefused, "pin_candidate_refused"),
         (Counter::JoinRefused, "join_refused"),
+        (Counter::PinsUnread, "pins_unread"),
         (Counter::InstallRefused, "install_refused"),
         (Counter::UninstallLeft, "uninstall_left"),
         (Counter::PurgeRefused, "purge_refused"),
@@ -163,6 +181,8 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::RetentionFailed, "retention_failed"),
         (Counter::SegmentMergeFailed, "segment_merge_failed"),
         (Counter::VerifyTimedOut, "verify_timed_out"),
+        (Counter::LandmarkListTimedOut, "landmark_list_timed_out"),
+        (Counter::LandmarkListFailed, "landmark_list_failed"),
         (Counter::DigestRefused, "digest_refused"),
         (Counter::StoreFormatRefused, "store_format_refused"),
         (Counter::SegmentRefused, "segment_refused"),
@@ -176,6 +196,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         ),
         (Counter::ForkConflict, "fork_conflict"),
         (Counter::BackupFailed, "backup_failed"),
+        (Counter::BackupRestoreFailed, "backup_restore_failed"),
         (
             Counter::SearchIndexGapLookupFailed,
             "search_index_gap_lookup_failed",
@@ -229,6 +250,7 @@ fn each_counter_of_the_result_receipt_check_has_its_name() {
         Counter::ResultReceiptRecordUnread.as_str(),
         "result_receipt_record_unread"
     );
+    assert_eq!(Counter::RunEndUnread.as_str(), "run_end_unread");
 }
 
 #[test]
@@ -289,9 +311,64 @@ fn a_keyed_entry_never_holds_a_key_no_settings_key_spells() {
     assert!(e.detail.ends_with(" trust_policy.mcp:git-hub*"));
 }
 
+/// The address of a principal act.
+fn act_address() -> Address {
+    Address::new(WriterId::derive(&[7; 32]), Seq::FIRST)
+}
+
+#[test]
+fn an_entry_names_the_act_it_notes_and_no_other_entry_names_one() {
+    let act = Occurrence::PrincipalAct {
+        act: act_address(),
+        operation: "pin add",
+        detail: "pin added",
+    };
+    let e = Entry::next(&act, 1, 5, Digest::ZERO).unwrap();
+    let mut value: Value = serde_json::from_str(&e.line().unwrap()).unwrap();
+
+    assert_eq!(e.act, Some(act_address()));
+    assert_eq!(value["act"], json!(act_address().to_string()));
+    let other = Entry::next(&REJECTED, 1, 5, Digest::ZERO).unwrap();
+    assert_eq!(other.act, None);
+    assert!(!other.line().unwrap().contains("\"act\""));
+
+    let full = act_address().full(&RoomId::derive(&[1; 32], &[1; 16]));
+    for wrong in [json!("nowhere"), json!(full), json!(7)] {
+        value["act"] = wrong;
+        let line = canonical::encode(&value).unwrap();
+        assert_eq!(Entry::parse(&line), Err("not an entry"), "{line}");
+    }
+}
+
+#[test]
+fn an_entry_of_another_kind_that_names_an_act_is_refused() {
+    let named = |occurrence| {
+        let e = Entry {
+            act: Some(act_address()),
+            ..Entry::next(&occurrence, 1, 5, Digest::ZERO).unwrap()
+        };
+        let hash = e.digest().unwrap();
+        Entry { hash, ..e }.line().unwrap()
+    };
+    let purge = Occurrence::Purged {
+        scope: "w:1-2",
+        reason: "purged",
+        by: "principal act",
+        behind: "w:3",
+        act: None,
+        selected: None,
+        counter: None,
+    };
+
+    assert_eq!(Entry::parse(&named(REJECTED)), Err("not an entry"));
+    let noted = Entry::parse(&named(purge)).unwrap();
+    assert_eq!(noted.act, Some(act_address()));
+}
+
 #[test]
 fn a_principal_act_entry_feeds_no_counter() {
     let act = Occurrence::PrincipalAct {
+        act: act_address(),
         operation: "counter ack",
         detail: "counters acknowledged",
     };
@@ -421,6 +498,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         reason: "purged",
         by: "principal act",
         behind: "w2:9",
+        act: Some(act_address()),
         selected: None,
         counter: None,
     };
@@ -429,6 +507,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         reason: "retention",
         by: "retention policy",
         behind: "retention_policy.*.web",
+        act: None,
         selected: None,
         counter: Some(Counter::RetentionPurged),
     };
@@ -441,6 +520,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         act.detail,
         "purge of w1:30-40 (purged) by principal act w2:9"
     );
+    assert_eq!((act.act, policy.act), (Some(act_address()), None));
     assert_eq!(policy.counter.as_deref(), Some("retention_purged"));
     assert_eq!(
         policy.detail,
@@ -456,6 +536,7 @@ fn a_purge_entry_never_holds_text_no_range_or_policy_could_spell() {
         reason: "purged",
         by: "principal act",
         behind: "x\ny",
+        act: None,
         selected: None,
         counter: None,
     };
@@ -494,6 +575,7 @@ fn the_entry_of_a_removed_backup_names_where_it_was() {
     let e = Entry::next(&gone, 4, 5, Digest::ZERO).unwrap();
 
     assert_eq!((e.kind.as_str(), &e.counter), (BACKUP, &None));
+    assert_eq!(e.operation, "backup create");
     assert_eq!(e.detail, "failed backup removed from /mnt/backups/home one");
     assert_eq!(e.removed_backup(), Some("/mnt/backups/home one"));
     assert_eq!(e.started_backup(), None);
@@ -501,25 +583,56 @@ fn the_entry_of_a_removed_backup_names_where_it_was() {
 }
 
 #[test]
+fn the_entry_of_a_backup_restore_names_the_copy_it_started_from_as_a_backup() {
+    let started = Occurrence::BackupRestoreStarted {
+        copy: "/mnt/backups/home one",
+    };
+
+    let e = Entry::next(&started, 4, 5, Digest::ZERO).unwrap();
+
+    assert_eq!((e.kind.as_str(), &e.counter), (BACKUP, &None));
+    assert_eq!(e.operation, "backup restore");
+    assert_eq!(
+        e.detail,
+        "backup restore started from /mnt/backups/home one"
+    );
+    assert_eq!(e.started_backup(), Some("/mnt/backups/home one"));
+    assert_eq!(e.removed_backup(), None);
+    assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
+}
+
+#[test]
 fn a_backup_path_no_line_should_hold_is_replaced_by_a_fixed_phrase() {
+    let said = |occurrence| {
+        let e = Entry::next(&occurrence, 1, 5, Digest::ZERO).unwrap();
+        e.detail
+    };
     assert!(holds_path(&"a".repeat(4096)));
-    for destination in ["", "/a\nb", "/\u{1b}[2J", &"a".repeat(4097)] {
-        assert!(!holds_path(destination));
-        let made = Occurrence::BackupStarted { destination };
+    for path in ["", "/a\nb", "/\u{1b}[2J", &"a".repeat(4097)] {
+        assert!(!holds_path(path));
 
-        let e = Entry::next(&made, 1, 5, Digest::ZERO).unwrap();
-
-        assert_eq!(e.detail, "backup started at a path an entry does not hold");
+        assert_eq!(
+            [
+                said(Occurrence::BackupStarted { destination: path }),
+                said(Occurrence::BackupRestoreStarted { copy: path }),
+            ],
+            [
+                "backup started at a path an entry does not hold",
+                "backup restore started from a path an entry does not hold",
+            ]
+        );
     }
 }
 
 #[test]
-fn only_a_backup_entry_gives_a_destination() {
+fn only_a_backup_entry_gives_a_path() {
     for detail in [
         "backup started at /not one",
+        "backup restore started from /not one",
         "failed backup removed from /not one",
     ] {
         let act = Occurrence::PrincipalAct {
+            act: act_address(),
             operation: "pin",
             detail,
         };
@@ -544,21 +657,42 @@ fn an_injection_entry_feeds_no_counter() {
 }
 
 #[test]
-fn a_counted_entry_names_its_count_before_the_detail_and_feeds_its_counter() {
-    let counted = Occurrence::Counted {
-        kind: Kind::Dropped,
-        counter: Counter::RestorePinOmitted,
-        operation: "hook SessionStart",
-        count: 2,
-        detail: "pins omitted over the pin budget",
-    };
-    let e = Entry::next(&counted, 1, 5, Digest::ZERO).unwrap();
+fn a_counted_entry_gives_its_cases_and_the_one_time_they_share() {
+    let e = Entry::next(&OMITTED, 1, 5, Digest::ZERO).unwrap();
 
     assert_eq!(e.kind, "dropped");
     assert_eq!(e.counter.as_deref(), Some("restore_pin_omitted"));
     assert_eq!(e.operation, "hook SessionStart");
     assert_eq!(e.detail, "2 pins omitted over the pin budget");
+    assert_eq!((e.cases, e.time), (Some(2), 5));
     assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
+}
+
+#[test]
+fn an_entry_of_one_case_gives_no_number_of_cases() {
+    let e = Entry::next(&REJECTED, 1, 5, Digest::ZERO).unwrap();
+    let line = e.line().unwrap();
+
+    assert_eq!(e.cases, None);
+    assert!(!line.contains("\"cases\""), "{line}");
+}
+
+#[test]
+fn an_entry_whose_cases_are_no_number_above_zero_or_feed_no_counter_is_refused() {
+    let e = Entry::next(&OMITTED, 1, 5, Digest::ZERO).unwrap();
+    let whole: Value = serde_json::from_str(&e.line().unwrap()).unwrap();
+    let mut uncounted = whole.clone();
+    uncounted.as_object_mut().unwrap().remove("counter");
+    let with = |cases: Value| {
+        let mut value = whole.clone();
+        value["cases"] = cases;
+        value
+    };
+
+    for value in [uncounted, with(json!(0)), with(json!("2"))] {
+        let line = canonical::encode(&value).unwrap();
+        assert_eq!(Entry::parse(&line), Err("not an entry"), "{line}");
+    }
 }
 
 #[test]
@@ -569,6 +703,7 @@ fn a_purge_entry_names_the_scope_that_selected_and_no_text_no_selector_spells() 
             reason: "purged",
             by: "principal act",
             behind: "w2:9",
+            act: Some(act_address()),
             selected: Some(selected),
             counter: None,
         };
@@ -583,4 +718,80 @@ fn a_purge_entry_names_the_scope_that_selected_and_no_text_no_selector_spells() 
         entry("x\ny"),
         "purge of w1:1-4 (purged) by principal act w2:9, selected by a scope no selector spells"
     );
+}
+
+#[test]
+fn a_principal_act_entry_never_holds_text_no_act_is_noted_with() {
+    for text in ["", "x\ny", "Ignore THIS", &"a".repeat(81)] {
+        let act = Occurrence::PrincipalAct {
+            act: act_address(),
+            operation: text,
+            detail: text,
+        };
+
+        let e = Entry::next(&act, 1, 5, Digest::ZERO).unwrap();
+
+        let fixed = "a text no principal act is noted with";
+        assert_eq!((e.operation.as_str(), e.detail.as_str()), (fixed, fixed));
+    }
+}
+
+#[test]
+fn a_file_that_ends_in_a_line_break_keeps_no_unfinished_entry() {
+    assert_eq!(UnfinishedEntry::of(1, b""), None);
+
+    let kept = UnfinishedEntry::of(2, b"{\"act").unwrap();
+
+    assert_eq!((kept.file, kept.length), (2, 5));
+    assert_eq!(kept.hash, Digest::of(&[b"{\"act"]));
+    assert_eq!(kept.file_name(), "audit-000002.jsonl");
+}
+
+#[test]
+fn an_unfinished_entry_is_noted_by_file_length_and_hash_never_by_its_bytes() {
+    let kept = [
+        UnfinishedEntry::of(1, b"{\"secret").unwrap(),
+        UnfinishedEntry::of(2, &[0, 255]).unwrap(),
+    ];
+
+    let e = Entry::next(
+        &Occurrence::UnfinishedEntries { entries: &kept },
+        3,
+        5,
+        Digest::ZERO,
+    )
+    .unwrap();
+
+    assert_eq!(e.kind, "failed");
+    assert_eq!(e.counter.as_deref(), Some("audit_entry_unfinished"));
+    assert_eq!(e.operation, "audit log");
+    assert_eq!(
+        e.detail,
+        format!(
+            "audit-000001.jsonl keeps 8 bytes of an unfinished entry, SHA-256 {}; \
+             audit-000002.jsonl keeps 2 bytes of an unfinished entry, SHA-256 {}",
+            kept[0].hash.to_hex(),
+            kept[1].hash.to_hex()
+        )
+    );
+    assert_eq!(Entry::parse(&e.line().unwrap()), Ok(e));
+}
+
+#[test]
+fn an_entry_notes_only_the_very_unfinished_entries_it_names() {
+    let kept = [UnfinishedEntry::of(1, b"{\"act").unwrap()];
+    let more = [kept[0], UnfinishedEntry::of(2, b"{").unwrap()];
+    let shorter = [UnfinishedEntry::of(1, b"{\"ac").unwrap()];
+    let e = Entry::next(
+        &Occurrence::UnfinishedEntries { entries: &kept },
+        3,
+        5,
+        Digest::ZERO,
+    )
+    .unwrap();
+
+    assert!(e.notes_unfinished() && e.notes(&kept));
+    assert!(!e.notes(&more) && !e.notes(&shorter) && !e.notes(&[]));
+    let other = Entry::next(&REJECTED, 3, 5, Digest::ZERO).unwrap();
+    assert!(!other.notes_unfinished() && !other.notes(&kept));
 }

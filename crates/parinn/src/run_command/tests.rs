@@ -16,7 +16,7 @@ use store::Store;
 use testkit::TempDir;
 
 use super::*;
-use crate::tests::{DEV, Process, audited};
+use crate::tests::{DEV, Process, audited, break_the_audit_log};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 pub(super) const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000e1";
@@ -68,6 +68,7 @@ pub(super) fn ingest_into(p: &Process, path: &Path, seats: &mut RunSeats) {
         seats,
         None,
         &mut OsEntropy,
+        &|| false,
     )
     .unwrap()
     .unwrap();
@@ -288,12 +289,10 @@ pub(super) const WAITED: [&str; 3] = [
      key it holds while the ask waited",
 ];
 
-/// What a join that cannot be read back is audited as.
-pub(super) const UNREAD: [&str; 3] = [
-    "failed",
-    "run join",
-    "a join in the record could not be read back, so a run may have a seat the listing leaves out",
-];
+/// What `count` joins left out of a listing are audited as.
+pub(super) fn left_out(count: usize) -> [String; 3] {
+    ["failed", OP, &format!("{count} {LEFT_OUT}")].map(str::to_owned)
+}
 
 /// What a person reads of such a join.
 pub(super) const UNREAD_WARNING: &str = "parinn run join: a join in the record cannot be read \
@@ -424,6 +423,42 @@ fn an_ask_its_server_has_not_taken_up_yet_is_recorded_says_so_and_is_counted() {
     assert_eq!(v["seat"], Value::Null);
 }
 
+/// OPS-07: the ask stands, so the run joins and the command says so, and
+/// fails naming the act.
+#[test]
+fn an_ask_the_audit_log_takes_no_note_of_still_joins_the_run_and_fails() {
+    let s = served_run(None);
+    break_the_audit_log(&s.p);
+
+    let (code, out, err) = s.join(&[SESSION, &s.room], true);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(
+        out.starts_with(&format!("run {SESSION} joined room ")),
+        "{out}"
+    );
+    let act = &s.asks()[0];
+    let said = format!(
+        "parinn run join: the act is recorded at {}, but the audit log took no note of it: ",
+        Address::new(act.writer, act.seq)
+    );
+    assert!(err.starts_with(&said), "{err}");
+}
+
+#[test]
+fn an_ask_is_noted_in_the_audit_log() {
+    let s = served_run(None);
+
+    s.join(&[SESSION, &s.room], true);
+
+    let acts = audited(&s.p)
+        .into_iter()
+        .filter(|e| e.kind == audit::entry::PRINCIPAL_ACT);
+    let noted: Vec<_> = acts.map(|e| (e.operation, e.detail)).collect();
+    let ask = ("run join".to_owned(), "join of a run asked for".to_owned());
+    assert_eq!(noted.last(), Some(&ask));
+}
+
 #[test]
 fn a_run_with_a_seat_in_the_room_takes_no_second_ask() {
     let s = served_run(None);
@@ -514,6 +549,29 @@ fn an_ask_for_a_run_no_running_server_holds_a_run_seat_of_is_refused() {
 
     let unserved = "refused: no running MCP server holds the key of a run seat of that run";
     assert_eq!(refused_details(&s.p), [unserved; 2]);
+    assert!(s.asks().is_empty());
+}
+
+/// I6: the refusal's audit entry says that the start marker may have named
+/// the run's own run seat.
+#[test]
+fn a_run_whose_server_s_start_marker_does_not_read_is_refused_with_that_cause() {
+    let s = served_run(None);
+    let named = std::fs::read_to_string(marker_of(&s.p)).unwrap();
+    let damaged = named.replace("run-seat writer ", "run-seat writer x");
+    assert_ne!(damaged, named);
+    std::fs::write(marker_of(&s.p), damaged).unwrap();
+
+    let (code, _, err) = s.join(&[SESSION, &s.room], true);
+
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(
+        err.contains("a start marker names one by a writer id that does not read"),
+        "{err}"
+    );
+    let cause = "refused: a running MCP server's start marker names a run seat by a writer id \
+                 that does not read, and no other it names is of that run";
+    assert_eq!(refused_details(&s.p), [cause]);
     assert!(s.asks().is_empty());
 }
 
@@ -624,11 +682,12 @@ fn the_first_line_shows_the_run_asked_for_with_placeholders() {
     };
     for (seat, act) in [(Some(seat), None), (Some(seat), Some(act)), (None, None)] {
         let subagents = Vec::new();
-        let unread = Vec::new();
+        let left_out = Vec::new();
         let found = Found {
             seat,
             subagents,
-            unread,
+            room: RoomId::parse(&asked.room).unwrap(),
+            left_out,
         };
 
         let line = Outcome { act, found }.first_line(&asked);
@@ -737,7 +796,7 @@ fn an_ask_warns_once_of_a_main_runs_join_that_cannot_be_read_back() {
 
     assert_eq!((code, err.as_str()), (EXIT_OK, UNREAD_WARNING));
     assert!(out.starts_with("your ask is recorded, but run "), "{out}");
-    assert_eq!(joins_refused(&s.p), [WAITED, UNREAD]);
+    assert_eq!(joins_refused(&s.p), [left_out(1)]);
 }
 
 #[test]
@@ -754,4 +813,47 @@ fn a_look_that_fails_after_the_ask_says_that_the_ask_is_recorded() {
     assert!(err.starts_with(&recorded), "{err}");
     assert!(err.contains("the store is corrupt"), "{err}");
     assert_eq!(s.asks().len(), 1);
+}
+
+/// I6: a join left out while the ask waited may be this run's, so the wait
+/// is not told as a timeout alone.
+#[test]
+fn a_wait_that_ends_with_a_join_left_out_says_so_in_the_audit_log() {
+    let s = served_run(None);
+    let (code, ..) = s.join(&[SESSION, &s.room], true);
+    assert_eq!(code, EXIT_OK);
+    let damage = "UPDATE events SET content = '{' WHERE kind = 'join'";
+    let conn = rusqlite::Connection::open(home(&s.p).store()).unwrap();
+    assert_eq!(conn.execute(damage, []).unwrap(), 1);
+
+    let (_, out, _) = s.join(&[SESSION, &s.room], false);
+
+    assert!(out.contains(" has not joined room "), "{out}");
+    assert_eq!(joins_refused(&s.p), [left_out(1)]);
+}
+
+/// I6: the seat of a join that cannot be read back counts as a run's own,
+/// and the principal is told so where the open residual risks are shown.
+#[test]
+fn risk_acceptance_show_tells_the_joins_that_cannot_be_read_back() {
+    let s = served_run(None);
+    s.join(&[SESSION, &s.room], true);
+    let shown = |json: &[&str]| {
+        let args = [&["risk-acceptance", "show"], json].concat();
+        s.p.invoke(&args, &DEV).1
+    };
+    assert!(!shown(&[]).contains("read back"));
+    let damage = "UPDATE events SET content = '{' WHERE kind = 'join'";
+    let conn = rusqlite::Connection::open(home(&s.p).store()).unwrap();
+    assert_eq!(conn.execute(damage, []).unwrap(), 1);
+
+    let said = shown(&[]);
+
+    assert!(
+        said.contains("joins that cannot be read back, the seat of each counted as a run: 1;"),
+        "{said}"
+    );
+    let told: Value = serde_json::from_str(&shown(&["--json"])).unwrap();
+    assert_eq!(told["unreadable_joins"], 1);
+    assert_eq!(told["runs"].as_array().unwrap().len(), 2);
 }

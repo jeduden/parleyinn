@@ -207,6 +207,37 @@ fn finished(home: &Path, after: Duration, label: &str) {
     assert!(left.is_empty(), "{label}: rebuild left {left:?} unfinished");
 }
 
+/// Asserts that every principal act the store of `home` records has one
+/// entry in the audit log, once `parinn rebuild` wrote those a kill left
+/// owed (OPS-07).
+fn noted_once(home: &Path, label: &str) {
+    let parinn = home.join(".parinn");
+    let conn = rusqlite::Connection::open(parinn.join("store.db")).unwrap();
+    let owed: i64 = conn
+        .query_row("SELECT count(*) FROM audit_outbox", [], |r| r.get(0))
+        .unwrap();
+    if owed > 0 {
+        let out = core().run(program(), &["rebuild"], home).unwrap();
+        assert!(out.status.success(), "{label}: rebuild {}", out.status);
+    }
+    let mut acts: Vec<String> = conn
+        .prepare("SELECT writer || ':' || seq FROM events WHERE kind = 'principal_act'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let mut noted: Vec<String> = audit::log::Log::new(parinn.join("audit"))
+        .entries()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e.act.map(|act| act.to_string()))
+        .collect();
+    acts.sort();
+    noted.sort();
+    assert_eq!(noted, acts, "{label}: one entry for each act");
+}
+
 /// A fresh home that ingested the transcript whole and recorded the
 /// standing risk acceptance a purge needs (OWN-22), and the writer of
 /// the transcript's run.
@@ -295,6 +326,7 @@ fn iterate_act(act: Act, first: u64, threads: u64, iterations: u64, seed: u64) -
             unfinished += 1;
             finished(home.0.path(), after, &label);
         }
+        noted_once(home.0.path(), &label);
     }
 
     (killed, unfinished)

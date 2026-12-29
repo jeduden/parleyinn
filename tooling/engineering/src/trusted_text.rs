@@ -608,6 +608,6 @@ fn char_literal_len(rest: &[char]) -> Option<usize> {
     }
 }
 
-mod impl_blocks;
+pub(crate) mod impl_blocks;
 #[cfg(test)]
 mod tests;

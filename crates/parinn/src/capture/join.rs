@@ -2,14 +2,20 @@
 //!
 //! Every poll reads the principal acts recorded since the last. An ask
 //! naming a run seat this server holds joins that run at once; one whose
-//! join cannot be recorded is tried again at the next poll. An ask naming
-//! a run seat it does not hold is another server's, or names a seat whose
-//! key went with a server that stopped: only a new ask joins that run.
+//! join cannot be recorded is tried again a second later, and each try that
+//! fails is audited and counted (I6). An ask naming a run seat it does not
+//! hold is another server's, or names a seat whose key went with a server
+//! that stopped: only a new ask joins that run. The command that took the
+//! ask counts it when no join follows (I6).
 //!
 //! Once the asks are taken up, each poll joins every subagent whose run
 //! seat this server holds to the rooms its main run joined under it. So a
 //! subagent that started before the ask joins with its main run, and a
-//! later one at its first poll, with no further principal act.
+//! later one at its first poll, with no further principal act. A join of
+//! one that cannot be recorded is tried again, audited and counted as a
+//! main run's is.
+
+use std::error::Error;
 
 use administration::AdminError;
 use administration::join::{self, Ask};
@@ -25,26 +31,32 @@ use super::*;
 pub(super) struct Asks {
     read: RecordedTo,
     waiting: Vec<Waiting>,
-    /// Whether the last look failed: audited once, until one succeeds.
-    unread: bool,
-    /// The subagents, each with the room, whose join failed: audited once,
-    /// until it is recorded.
-    failed: BTreeSet<(RunKey, RoomId)>,
+    /// When a look last failed.
+    unread: Tried,
+    /// When the join of each subagent, with its room, last failed, until it
+    /// is recorded.
+    failed: BTreeMap<(RunKey, RoomId), Tried>,
 }
 
 /// An ask for a run seat held here that has not taken effect.
 #[derive(Debug)]
 struct Waiting {
     ask: Address,
-    /// Whether an audit entry says that its join failed.
-    audited: bool,
+    /// When its join last failed.
+    failed: Tried,
 }
 
 const UNREAD: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
     counter: Counter::JoinRefused,
     operation: "mcp",
-    detail: "the asks for runs to join a room could not be read; the next look tries again",
+    detail: "the asks for runs to join a room could not be read; a look a second later tries again",
+};
+const NO_END: Occurrence = Occurrence::Degraded {
+    kind: Kind::Failed,
+    counter: Counter::JoinRefused,
+    operation: "mcp",
+    detail: "how far the record goes could not be read; every ask in it is looked at",
 };
 const UNREAD_ACT: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
@@ -56,13 +68,19 @@ const FAILED: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
     counter: Counter::JoinRefused,
     operation: "mcp",
-    detail: "a join its principal asked for could not be recorded; the next look tries again",
+    detail: "a join this node's principal asked for could not be recorded; a look a second later tries again",
+};
+const UNREAD_ASK: Occurrence = Occurrence::Degraded {
+    kind: Kind::Rejected,
+    counter: Counter::JoinRefused,
+    operation: "mcp",
+    detail: "refused: an ask for a run's join does not say which run, which room or what it covers",
 };
 const SUBAGENT_FAILED: Occurrence = Occurrence::Degraded {
     kind: Kind::Failed,
     counter: Counter::JoinRefused,
     operation: "mcp",
-    detail: "a subagent's join under its main run's could not be recorded; the next look tries again",
+    detail: "a subagent's join under its main run's could not be recorded; a look a second later tries again",
 };
 const REFUSED: Occurrence = Occurrence::Degraded {
     kind: Kind::Rejected,
@@ -77,40 +95,43 @@ impl Running {
     /// cannot tell where that is.
     pub(super) fn begin_asks(&mut self) {
         let end = Store::open(&self.capture.home.store()).and_then(|s| s.recorded_to());
-        self.asks.read = end.unwrap_or_default();
+        self.asks.read = end.unwrap_or_else(|why| {
+            tracing::warn!(error = %why, "find where the record ends");
+            self.audit(&NO_END);
+            RecordedTo::default()
+        });
     }
 
     /// Joins each run an ask recorded since the last look names, whose
     /// run seat this server holds, and each whose join failed before, then
     /// the subagents of the runs that joined. A server that holds no run
-    /// seat has nothing to look for.
+    /// seat has nothing to look for. After a look that failed the next is a
+    /// second later.
     pub(super) fn take_up_asks(&mut self) {
         if self.seats.runs().is_empty() {
             return;
         }
-        let looked = self.look_for_asks();
-        if let Err(why) = &looked {
-            tracing::warn!(error = why.as_str(), "look for asks to join a room");
-            if !self.asks.unread {
-                self.audit(&UNREAD);
-            }
+        let now = self.now();
+        if !self.asks.unread.is_due(now) {
+            return;
         }
-        self.asks.unread = looked.is_err();
+        if let Err(why) = self.look_for_asks() {
+            let cause: &dyn Error = &why;
+            tracing::warn!(error = cause, "look for asks to join a room");
+            self.asks.unread.failed(now);
+            self.audit(&UNREAD);
+        }
     }
 
-    fn look_for_asks(&mut self) -> Result<(), String> {
+    fn look_for_asks(&mut self) -> Result<(), AdminError> {
         let home = &self.capture.home;
         let threshold = self.capture.inputs.payload.payload_threshold;
-        let mut store = Store::open(&home.store())
-            .map_err(|e| e.to_string())?
-            .with_payload_threshold(threshold);
-        let (acts, read) = store
-            .recorded_past(self.asks.read, EventKind::PrincipalAct)
-            .map_err(|e| e.to_string())?;
+        let mut store = Store::open(&home.store())?.with_payload_threshold(threshold);
+        let (acts, read) = store.recorded_past(self.asks.read, EventKind::PrincipalAct)?;
         let to_join = !self.asks.waiting.is_empty() || !self.seats.subagents_to_join().is_empty();
         if !acts.is_empty() || to_join {
-            let node = Node::find(home, &store).map_err(|e| e.to_string())?;
-            let asks = asks_among(&store, node.this(), &acts).map_err(|e| e.to_string())?;
+            let node = Node::find(home, &store)?;
+            let asks = asks_among(&store, node.this(), &acts)?;
             let ours = asks
                 .iter()
                 .filter(|ask| {
@@ -119,7 +140,7 @@ impl Running {
                 })
                 .map(|ask| Waiting {
                     ask: ask.address,
-                    audited: false,
+                    failed: Tried::default(),
                 });
             self.asks.waiting.extend(ours);
             self.join_waiting(&mut store, &node);
@@ -131,63 +152,83 @@ impl Running {
         Ok(())
     }
 
-    /// Audits each act of `acts` that cannot be read back: it may ask for
-    /// the join of a run whose run seat this server holds.
+    /// Audits each act of `acts` that cannot be read back, and each ask
+    /// that does not read as one: it may ask for the join of a run whose
+    /// run seat this server holds.
     fn audit_unread(&self, acts: &[AddressedContent]) {
+        let read = acts
+            .iter()
+            .filter_map(|(at, act)| Some((*at, act.as_ref().ok()?.as_ref()?)));
+        for _ in read.filter(|(at, act)| join::is_ask(act) && Ask::read(*at, act).is_none()) {
+            self.audit(&UNREAD_ASK);
+        }
         for why in acts.iter().filter_map(|(_, read)| read.as_ref().err()) {
             tracing::warn!(error = %why, "read a principal act");
             self.audit(&UNREAD_ACT);
         }
     }
 
-    /// Joins the run each waiting ask names; one whose join fails waits
-    /// on, audited once.
+    /// Joins the run each waiting ask names; one whose join fails is
+    /// audited, and waits on for a try a second later.
     fn join_waiting(&mut self, store: &mut Store, node: &Node) {
+        let now = self.now();
         for mut waiting in std::mem::take(&mut self.asks.waiting) {
+            if !waiting.failed.is_due(now) {
+                self.asks.waiting.push(waiting);
+                continue;
+            }
             let Err(why) = self.take_up(store, node, waiting.ask) else {
                 continue;
             };
-            tracing::warn!(error = why.as_str(), "record a run's join");
-            if !waiting.audited {
-                self.audit(&FAILED);
-            }
-            waiting.audited = true;
+            let cause: &dyn Error = &why;
+            tracing::warn!(error = cause, "record a run's join");
+            self.audit(&FAILED);
+            waiting.failed.failed(now);
             self.asks.waiting.push(waiting);
         }
     }
 
-    /// Joins each subagent to each room its main run joined; one whose
-    /// join fails is tried again at the next poll, audited once.
+    /// Joins each subagent to each room its main run joined; one whose join
+    /// fails is audited, and tried again a second later.
     fn join_subagents(&mut self, store: &mut Store, node: &Node) {
-        for (run, room) in self.seats.subagents_to_join() {
+        let now = self.now();
+        for place in self.seats.subagents_to_join() {
+            let failed = self.asks.failed.get(&place).copied();
+            if !failed.unwrap_or_default().is_due(now) {
+                continue;
+            }
+            let (run, room) = &place;
             let joined = self
                 .seats
-                .join_under(store, node, &run, room, &mut OsEntropy);
-            let place = (run, room);
+                .join_under(store, node, run, *room, &mut OsEntropy);
             let Err(why) = joined else {
                 self.asks.failed.remove(&place);
                 continue;
             };
-            tracing::warn!(error = %why, "record a subagent's join");
-            if self.asks.failed.insert(place) {
-                self.audit(&SUBAGENT_FAILED);
-            }
+            let cause: &dyn Error = &why;
+            tracing::warn!(error = cause, "record a subagent's join");
+            self.audit(&SUBAGENT_FAILED);
+            self.asks.failed.entry(place).or_default().failed(now);
         }
     }
 
     /// Joins the run the ask at `address` names, unless it is no principal
     /// act of this node's principal in the room, which is refused.
-    fn take_up(&mut self, store: &mut Store, node: &Node, address: Address) -> Result<(), String> {
-        let Some(ask) = join::ask_at(store, node.this(), address).map_err(|e| e.to_string())?
-        else {
+    fn take_up(
+        &mut self,
+        store: &mut Store,
+        node: &Node,
+        address: Address,
+    ) -> Result<(), IngestError> {
+        let ask = join::ask_at(store, node.this(), address).map_err(IngestError::Admin)?;
+        let Some(ask) = ask else {
             self.audit(&REFUSED);
             return Ok(());
         };
 
-        self.seats
-            .join(store, node, &ask, &mut OsEntropy)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        self.seats.join(store, node, &ask, &mut OsEntropy)?;
+
+        Ok(())
     }
 }
 

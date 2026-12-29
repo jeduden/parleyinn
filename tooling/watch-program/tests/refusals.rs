@@ -9,23 +9,10 @@
 
 mod support;
 
-use support::World;
+use support::{World, ended};
 
 fn shell(world: &World, script: &str) -> support::Watched {
     world.watch(&["sh", "-c", script])
-}
-
-/// Whether the process `pid` ends soon; one not yet reaped has ended.
-fn gone(pid: &str) -> bool {
-    (0..200).any(|_| {
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
-        let ended = stat.is_ok_and(|s| s.contains(") Z "));
-        let ended = ended || !std::path::Path::new(&format!("/proc/{pid}")).exists();
-        if !ended {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        ended
-    })
 }
 
 #[test]
@@ -75,12 +62,12 @@ fn a_check_past_its_time_is_stopped() {
 #[test]
 fn a_check_that_leaves_a_process_behind_is_stopped() {
     let world = World::new();
-    let report = shell(&world, "sleep 60 >/dev/null 2>&1 & echo $! > data/pid");
+    let report = shell(&world, "sleep 300 >/dev/null 2>&1 & echo $! > data/pid");
 
     assert_eq!(report.status, Some(0), "{report:?}");
     assert_eq!(report.reasons(), ["process-left-behind"]);
     let pid = std::fs::read_to_string(world.checkout().join("data/pid")).unwrap();
-    assert!(gone(pid.trim()), "{pid} still runs");
+    assert!(ended(pid.trim()), "{pid} still runs");
 }
 
 #[test]
@@ -137,8 +124,15 @@ fn a_check_that_traces_is_not_stored() {
 
 #[test]
 fn only_the_variables_asked_for_reach_the_check() {
+    assert!(
+        std::env::var_os("CARGO_PKG_NAME").is_some(),
+        "run it through cargo, or the check has nothing to inherit"
+    );
     let world = World::new();
-    let check = ["sh", "-c", "test \"$ASKED\" = yes && test -z \"$OTHER\""];
+    // Neither of the last two may reach it: `OTHER` was not asked for,
+    // and Cargo set the other one for this process.
+    let script = "test \"$ASKED\" = yes && test -z \"$OTHER$CARGO_PKG_NAME\"";
+    let check = ["sh", "-c", script];
     let report = world.run(
         &["--env", "ASKED"],
         &check,

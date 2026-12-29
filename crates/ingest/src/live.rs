@@ -29,11 +29,11 @@ use key::random::Entropy;
 use key::signing::SeatKey;
 use record::id::{RoomId, SeatId, WriterId};
 use redaction::Redactor;
-use store::source::prefix_digest;
 use store::{Position, Store};
 
 use crate::observed::Observed;
 use crate::run::{Defaults, RunKey};
+use crate::survey::Survey;
 use crate::{IngestError, Ingested, Inputs, read, reading};
 
 /// The run seats of the runs one MCP server serves, each key held here
@@ -45,7 +45,11 @@ pub struct RunSeats {
     /// Each run's seat in the personal room.
     seats: BTreeMap<RunKey, SeatKey>,
     /// The key of the seat each run joined another room with, and that
-    /// seat (LANE-23).
+    /// seat (LANE-23). They are here for the keys, no table of a run's
+    /// seats: those derive from the record. A server that starts again
+    /// holds no key of an earlier run seat, so no ask for one adds a second
+    /// seat: the run goes on on a new run seat, and joins again only on an
+    /// ask naming that one, and its subagents under it.
     joined: BTreeMap<(RunKey, RoomId), (SeatKey, JoinedSeat)>,
 }
 
@@ -220,13 +224,28 @@ impl RunSeats {
 /// stops it at that many lines of the transcript: a development build's
 /// seam for the tests, never set in a release build.
 ///
+/// The deadline, or any other reason to stop, is looked at between the
+/// pieces it reads. Once it has `passed`, a read that is still finding
+/// where to go on fails, and one that records stops after a window as if
+/// the lines ended there ([`Ingested::cut`]), so what that window told is
+/// still reported. The next ingest goes on from the position it left. A
+/// read that comes to a new line before the deadline records that window,
+/// so reads cut again and again still get through a transcript.
+///
 /// None when it gained nothing: no complete line past its position and
 /// no hook observation held for it, so no run seat starts for nothing.
 ///
 /// # Errors
 ///
-/// As [`crate::ingest_with`], and [`IngestError::Partial`] holding
-/// [`store::StoreError::PositionMoved`] when another ingest got ahead.
+/// As [`crate::ingest_with`], [`IngestError::DeadlinePassed`], and
+/// [`IngestError::Partial`] holding [`store::StoreError::PositionMoved`]
+/// when another ingest got ahead. A transcript not found at first fails as
+/// [`IngestError::Read`], one that disappears after that as
+/// [`IngestError::Gone`].
+#[expect(
+    clippy::too_many_arguments,
+    reason = "what to read, how, into which seats, and the two ways to stop it early"
+)]
 pub fn ingest_live(
     home: &Home,
     path: &Path,
@@ -235,35 +254,44 @@ pub fn ingest_live(
     seats: &mut RunSeats,
     limit: Option<usize>,
     entropy: &mut dyn Entropy,
+    passed: &dyn Fn() -> bool,
 ) -> Result<Option<Ingested>, IngestError> {
-    let bytes = read::transcript(path).map_err(|source| IngestError::Read {
+    let failed = |source| IngestError::Read {
         path: path.to_path_buf(),
         source,
-    })?;
-    let complete = complete_lines(&bytes, limit);
-    if !gained(home, path, &bytes, complete as u64)? {
-        return Ok(None);
-    }
-    let text = String::from_utf8(bytes[..complete].to_vec())
-        .map_err(|_| IngestError::NotUtf8(path.to_path_buf()))?;
+    };
+    let complete = read::complete_end(path, limit).map_err(failed)?;
+    let mut ingest_gained = || {
+        if !gained(home, path, complete, passed)? {
+            return Ok(None);
+        }
+        let survey = Survey::of(path, inputs.window(), complete, passed)?;
 
-    reading::ingest(
-        home,
-        path,
-        &text,
-        redactor,
-        inputs,
-        &mut reading::Recorder::Live(seats),
-        entropy,
-    )
-    .map(Some)
+        reading::ingest(
+            home,
+            &survey,
+            redactor,
+            inputs,
+            &mut reading::Recorder::Live(seats),
+            entropy,
+            passed,
+        )
+        .map(Some)
+    };
+
+    ingest_gained().map_err(IngestError::once_found)
 }
 
-/// Whether the transcript source at `path`, whose bytes are `bytes` and
-/// whose complete lines take `complete` of them, gained a line past its
+/// Whether the transcript source at `path`, whose complete lines take
+/// `complete` bytes, gained a line past its
 /// ingest position, was rewritten, or holds a hook observation not yet
 /// in the record.
-fn gained(home: &Home, path: &Path, bytes: &[u8], complete: u64) -> Result<bool, IngestError> {
+fn gained(
+    home: &Home,
+    path: &Path,
+    complete: u64,
+    passed: &dyn Fn() -> bool,
+) -> Result<bool, IngestError> {
     home.create().map_err(IngestError::Admin)?;
     let store = Store::open(&home.store())?;
     let source = store.source(&path.to_string_lossy())?;
@@ -277,28 +305,19 @@ fn gained(home: &Home, path: &Path, bytes: &[u8], complete: u64) -> Result<bool,
             .pending(&session.harness_session)
             .iter()
             .any(|h| h.observation.offset.is_none_or(|o| o <= complete));
+    // A line past the position is gain enough: the prefix is not read
+    // to say so.
+    if position.offset < complete {
+        return Ok(true);
+    }
     // A position past the complete lines is another ingest's, ahead,
     // unless what it consumed changed: a new transcript generation.
     // The bytes of each purged line count as zeros (SEC-31).
     let purged = source.as_ref().map_or(&[][..], |s| &s.purged[..]);
-    let rewritten = prefix_digest(bytes, position.offset, purged) != Some(position.prefix);
+    let prefix = read::prefix_digest(path, position.offset, purged, passed)?;
+    let rewritten = prefix != Some(position.prefix);
 
-    Ok(position.offset < complete || rewritten || (held && position.offset == complete))
-}
-
-/// How many of `bytes` its complete lines take: up to the last line
-/// break, and no further than the end of line `limit` when given.
-fn complete_lines(bytes: &[u8], limit: Option<usize>) -> usize {
-    let ends = bytes
-        .iter()
-        .enumerate()
-        .filter(|(_, b)| **b == b'\n')
-        .map(|(i, _)| i + 1);
-    match limit {
-        Some(n) => ends.take(n).fold(None, |_, end| Some(end)),
-        None => bytes.iter().rposition(|b| *b == b'\n').map(|i| i + 1),
-    }
-    .unwrap_or(0)
+    Ok(rewritten || (held && position.offset == complete))
 }
 
 #[cfg(test)]

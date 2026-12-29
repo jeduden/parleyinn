@@ -82,6 +82,22 @@ fn ingest_says_when_it_cannot_audit_a_path_outside_the_roots() {
     );
 }
 
+/// Puts a file where `p`'s audit log is, so it takes no entry; the log
+/// itself is kept beside it.
+pub(crate) fn break_the_audit_log(p: &Process) {
+    let (audit, kept) = (p.parinn_home().join("audit"), p.parinn_home().join("kept"));
+    std::fs::rename(&audit, kept).unwrap();
+    std::fs::write(&audit, "").unwrap();
+    set_mode(&audit, 0o600);
+}
+
+/// Puts back the audit log [`break_the_audit_log`] kept beside its place.
+pub(crate) fn mend_the_audit_log(p: &Process) {
+    let audit = p.parinn_home().join("audit");
+    std::fs::remove_file(&audit).unwrap();
+    std::fs::rename(p.parinn_home().join("kept"), audit).unwrap();
+}
+
 /// Breaks the chain of `p`'s audit log at its first entry; a log with
 /// more of them still takes an append.
 pub(crate) fn break_audit_chain(p: &Process) {
@@ -206,7 +222,7 @@ fn ingest_fails_on_a_store_the_node_cannot_be_found_in_and_audits_no_key_failure
 }
 
 /// Runs `statement` on the store in `p`'s home.
-pub(super) fn store_sql(p: &Process, statement: &str) {
+pub(crate) fn store_sql(p: &Process, statement: &str) {
     rusqlite::Connection::open(p.parinn_home().join("store.db"))
         .unwrap()
         .execute_batch(statement)
@@ -317,20 +333,21 @@ fn status_and_verify_exit_3_naming_a_newer_store_and_leave_it_unchanged() {
     let path = p.parinn_home().join("store.db");
     let before = std::fs::read(&path).unwrap();
 
-    for command in ["status", "verify"] {
-        let (code, out, err) = p.invoke(&[command], &DEV);
+    // Whether capture is on does not read either, which a status says too.
+    let newer = "the store is schema version 2, newer than this parinn's 1\n";
+    let unread = "parinn status: whether capture is on could not be read: ";
+    for (command, also) in [
+        ("status", format!("{unread}{newer}")),
+        ("verify", String::new()),
+    ] {
+        let said = format!("parinn {command}: {newer}{also}");
         assert_eq!(
-            (code, out.as_str(), err.as_str()),
-            (
-                EXIT_INTEGRITY,
-                "",
-                format!(
-                    "parinn {command}: the store is schema version 2, newer than this parinn's 1\n"
-                )
-                .as_str()
-            )
+            p.invoke(&[command], &DEV),
+            (EXIT_INTEGRITY, String::new(), said)
         );
     }
+    let counted = |e: &audit::entry::Entry| e.counter.as_deref() == Some("capture_unread");
+    assert_eq!(audited(&p).iter().filter(|e| counted(e)).count(), 1);
     let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript(CLEAN_LINE)], &DEV);
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("the store is schema version 2"), "{err}");
@@ -947,51 +964,4 @@ fn limited_log_fields_are_audited_one_entry_each() {
         Some("redaction_scan_limited")
     );
     assert_eq!(entries[before].detail, crate::SCAN_LIMITED_DETAIL);
-}
-
-#[test]
-fn verify_shows_each_void_create_room_act_by_its_full_address() {
-    let writer = record::id::WriterId::derive(&[1; 32]);
-    let room = record::id::RoomId::derive(&[2; 32], &[3; 16]);
-    let at = record::id::Address::new(writer, record::id::Seq::FIRST);
-    let report = administration::verify::Report {
-        writers: 1,
-        events: 1,
-        order: vec![at],
-        rooms: std::collections::BTreeMap::from([(writer, room)]),
-        seats: Vec::new(),
-        open_segments: Vec::new(),
-        void_create_room_acts: vec![at],
-    };
-    let checked = audit::log::Checked {
-        files: 1,
-        entries: 0,
-    };
-    let line = |as_json| {
-        crate::verify_command::verified_line(
-            as_json,
-            &report,
-            false,
-            &checked,
-            &crate::sources::Completeness::default(),
-            crate::verify_command::Checks {
-                shape: administration::verify::Shape::Checked,
-                unfinished: &[],
-            },
-        )
-    };
-
-    let v: serde_json::Value = serde_json::from_str(&line(true)).unwrap();
-    assert_eq!(
-        v["void_create_room_acts"],
-        serde_json::json!([at.full(&room)])
-    );
-    assert!(
-        line(false).contains(&format!(
-            "; void create room acts, each naming a room id its seat's first key does not derive: {}",
-            at.full(&room)
-        )),
-        "{}",
-        line(false)
-    );
 }

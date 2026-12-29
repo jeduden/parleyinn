@@ -4,8 +4,8 @@
 # in a minute. By default it runs the fast gates on what the diff
 # against origin/main touches: formatting, clippy, the tests and the
 # unit-line coverage floor of each touched crate (with a warning naming
-# the added lines its unit layer leaves uncovered), the markdown, TOML and
-# workflow checks, the srs and scenario gate tests, the cucumber
+# the added lines its own unit tests leave uncovered), the markdown, TOML
+# and workflow checks, the srs and scenario gate tests, the cucumber
 # scenarios of the requirement ids the diff names, the ENG-34 line
 # limits and the drift cases the touched files inject. --full adds the
 # gates that need room or the network and runs the crate gates on the
@@ -15,8 +15,9 @@
 # a core not built, a CI runner, too slow) or failed, and the exit
 # status is 1 when one failed. Builds go to target/ci-local with no debug
 # information and no incremental cache, which keep a sandbox's disk free
-# and its checkout's own target intact; a build step is refused below
-# PARINN_CI_MIN_FREE_GB (8 for a heavy gate, half that for a fast one).
+# and its checkout's own builds intact; coverage reports go to
+# target/coverage. A build step is refused below PARINN_CI_MIN_FREE_GB
+# (8 for a heavy gate, half that for a fast one).
 #
 # usage: scripts/ci-local.sh [--changed] [--base REF] [--full] [--list]
 #        [--gate NAME...]
@@ -95,10 +96,6 @@ echo "ci-local: target $CARGO_TARGET_DIR, debug=$CARGO_PROFILE_DEV_DEBUG increme
 report=() failed=0
 note() { report+=("$(printf '%-22s %-8s %s' "$1" "$2" "$3")"); echo "ci-local: $1 $2: $3"; }
 free_gb() { df -Pk "$CARGO_TARGET_DIR" | awk 'NR == 2 { print int($4 / 1048576) }'; }
-floor_of() {
-  awk -v c="$1" '$0 ~ "^\\[workspace.metadata.coverage.crates." c "\\.floors\\]" { on = 1; next } /^\[/ { on = 0 } on && /^unit *=/ { print $3; exit }' Cargo.toml
-}
-default_floor=$(sed -n 's/^floors = .*unit = \([0-9.]*\).*/\1/p' Cargo.toml | head -1)
 
 size_check() {
   local d out nits
@@ -112,25 +109,29 @@ size_check() {
 }
 
 # Runs command $2 as gate $1, in the log; a failure shows the log's end.
+# The percentage is from the line `coverage --crate` prints, such as
+# "store: 99.6% of its lines (3451/3464) run by its unit tests", known by
+# its ending: the tool's errors start like the line for the crate `coverage`.
 execute() {
   local start=$SECONDS
   echo "ci-local: running $1 ..."
   # The tests look under target/release for the release builds, not here.
   [ ! -x "$CARGO_TARGET_DIR/release/parinn" ] || export PARINN_RELEASE_CORE="$CARGO_TARGET_DIR/release/parinn"
   [ ! -x "$CARGO_TARGET_DIR/release/calibrate" ] || export PARINN_CALIBRATE="$CARGO_TARGET_DIR/release/calibrate"
-  if [ "$2" = @size ]; then size_check > "$logs/$1.log" 2>&1; else run ${tree[@]+"${tree[@]}"} bash -c "$2" < /dev/null > "$logs/$1.log" 2>&1; fi && { note "$1" ran "$((SECONDS - start)) s $(awk '/^TOTAL/ { print "lines " $10 }' "$logs/$1.log")"; grep '^  nit:' "$logs/$1.log" || true; return 0; }
+  if [ "$2" = @size ]; then size_check > "$logs/$1.log" 2>&1; else run ${tree[@]+"${tree[@]}"} bash -c "$2" < /dev/null > "$logs/$1.log" 2>&1; fi && { note "$1" ran "$((SECONDS - start)) s $(awk '/ run by its unit tests$/ { lines = "lines " $2 } END { print lines }' "$logs/$1.log")"; grep '^  nit:' "$logs/$1.log" || true; return 0; }
   tail -n 40 "$logs/$1.log"; note "$1" FAILED "see $logs/$1.log"; failed=1
 }
 
 # CI's merge counts a line covered by any layer, which a unit-only run
-# cannot see: names the lines the diff adds in crate dir $2 that crate $1's
-# unit layer leaves uncovered, as a warning that never fails the gate.
+# cannot see: names the lines the diff adds in crate dir $2 that $3, the
+# unit coverage report of crate $1, shows uncovered, as a warning that
+# never fails the gate.
 warn_uncovered() {
-  local lcov="$logs/$1.lcov" diff="$logs/$1.diff" lines
+  local diff="$logs/$1.diff" lines
   git diff -U0 "$mb" -- "$2" > "$diff"
-  run cargo llvm-cov report --lcov --output-path "$lcov" -p "$1" --ignore-filename-regex "/tests[./]" > /dev/null 2>&1 || { note "$1" WARNING "no unit coverage report, so the lines the diff adds were not checked"; return 0; }
-  lines=$(scripts/uncovered-added.sh "$diff" "$lcov" "$repo" | paste -sd' ' -)
-  [ -z "$lines" ] || note "$1" WARNING "CI also counts the integration and e2e layers; these added lines are uncovered by the unit layer: $lines"
+  [ -f "$3" ] || { note "$1" WARNING "no unit coverage report, so the lines the diff adds were not checked"; return 0; }
+  lines=$(scripts/uncovered-added.sh "$diff" "$3" "$repo" | paste -sd' ' -)
+  [ -z "$lines" ] || note "$1" WARNING "CI also counts other crates' unit tests and the integration and e2e layers; these added lines are uncovered by the crate's own unit tests: $lines"
 }
 
 while IFS='|' read -r name fit needs scope ci loc <&3; do
@@ -156,9 +157,11 @@ while IFS='|' read -r name fit needs scope ci loc <&3; do
     crate)
       [ "${#crates[@]}" -gt 0 ] || { note "$name" skipped "no touched crate"; continue; }
       for i in "${!crates[@]}"; do
-        c=${crates[$i]}; floor=$(floor_of "$c"); floor="${floor:-$default_floor}"; cmd="${loc//\{crate\}/$c}"
-        execute "$name:$c" "${cmd//\{floor\}/$floor}"
-        [ "$name" != coverage-unit ] || warn_uncovered "$c" "${dirs[$i]}"
+        c=${crates[$i]}; lcov="target/coverage/crate-$c.lcov"
+        # A unit coverage report already here must not pass for this gate's.
+        [ "$name" != coverage-unit ] || rm -f "$lcov"
+        execute "$name:$c" "${loc//\{crate\}/$c}"
+        [ "$name" != coverage-unit ] || warn_uncovered "$c" "${dirs[$i]}" "$lcov"
       done ;;
     tags)
       [ -n "$tags" ] || { note "$name" skipped "no requirement id in the diff (NFR ids need a release core)"; continue; }

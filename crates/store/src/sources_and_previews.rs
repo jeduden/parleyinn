@@ -4,7 +4,7 @@
 use super::*;
 
 /// The record hashes of the events in one range of a writer.
-const SEGMENT_HASHES: &str =
+const RANGE_HASHES: &str =
     "SELECT hash FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq";
 
 impl Store {
@@ -208,19 +208,47 @@ impl Store {
     ///
     /// Fails when SQLite does.
     pub fn segment_digest(&self, segment: &Segment) -> Result<RecordDigest, StoreError> {
-        let mut statement = self.conn.prepare(SEGMENT_HASHES)?;
-        let range = (
-            segment.writer.to_string(),
-            sql(segment.first),
-            sql(segment.last),
-        );
-        let hashes = statement.query_map(range, |r| r.get::<_, String>(0))?;
-        let hashes: Vec<String> = hashes.collect::<Result<_, _>>()?;
-        let head = format!(
+        let label = format!(
             "parinn segment {} {} {} {}",
             segment.writer, segment.first, segment.last, segment.format_version
         );
-        let mut parts = vec![head.as_bytes()];
+
+        self.hashes_digest(&label, segment.writer, segment.first, segment.last)
+    }
+
+    /// The digest of the chained headers of `writer`'s events `first` to
+    /// `last`: of the writer, the range and each event's record hash,
+    /// which an arrival event names (PRV-13). It reads no content, and
+    /// never coincides with a segment's digest, whose label is another.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn headers_digest(
+        &self,
+        writer: WriterId,
+        first: Seq,
+        last: Seq,
+    ) -> Result<RecordDigest, StoreError> {
+        let label = format!("parinn headers {writer} {first} {last}");
+
+        self.hashes_digest(&label, writer, first, last)
+    }
+
+    /// The digest of `label` and the record hash of each event of
+    /// `writer` from `first` to `last`, in seq order.
+    fn hashes_digest(
+        &self,
+        label: &str,
+        writer: WriterId,
+        first: Seq,
+        last: Seq,
+    ) -> Result<RecordDigest, StoreError> {
+        let mut statement = self.conn.prepare(RANGE_HASHES)?;
+        let range = (writer.to_string(), sql(first), sql(last));
+        let hashes = statement.query_map(range, |r| r.get::<_, String>(0))?;
+        let hashes: Vec<String> = hashes.collect::<Result<_, _>>()?;
+        let mut parts = vec![label.as_bytes()];
         parts.extend(hashes.iter().map(String::as_bytes));
 
         Ok(RecordDigest::of(&parts))
@@ -604,12 +632,48 @@ impl Store {
         keep: &dyn Fn(EventKind, &Provenance) -> bool,
         visit: &mut dyn FnMut(Stored),
     ) -> Result<(), StoreError> {
+        self.visit_rows(writer, 0, i64::MAX, keep, visit)?;
+
+        Ok(())
+    }
+
+    /// What [`Store::visit_log`] does, of the `limit` events after seq
+    /// `after`, 0 for the log's start, at most: a page of what a reader
+    /// that keeps its place reads. The seq of the page's last event, kept
+    /// or not; none past the log's end.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does or a kept row does not parse.
+    pub fn visit_page(
+        &self,
+        writer: WriterId,
+        after: u64,
+        limit: u32,
+        keep: &dyn Fn(EventKind, &Provenance) -> bool,
+        visit: &mut dyn FnMut(Stored),
+    ) -> Result<Option<Seq>, StoreError> {
+        let after = i64::try_from(after).unwrap_or(i64::MAX);
+
+        self.visit_rows(writer, after, i64::from(limit), keep, visit)
+    }
+
+    fn visit_rows(
+        &self,
+        writer: WriterId,
+        after: i64,
+        limit: i64,
+        keep: &dyn Fn(EventKind, &Provenance) -> bool,
+        visit: &mut dyn FnMut(Stored),
+    ) -> Result<Option<Seq>, StoreError> {
         refuse_unsupported(&self.conn, writer)?;
         let mut statement = self.conn.prepare(&format!(
-            "{ROW_COLUMNS} FROM events WHERE writer = ?1 ORDER BY seq"
+            "{ROW_COLUMNS} FROM events WHERE writer = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3"
         ))?;
-        let mut rows = statement.query([writer.to_string()])?;
+        let mut rows = statement.query(params![writer.to_string(), after, limit])?;
+        let mut last = None;
         while let Some(r) = rows.next()? {
+            last = seq_of(r.get(0)?);
             let (kind, provenance): (String, String) = (r.get(1)?, r.get(2)?);
             let class = EventKind::parse(&kind).zip(Provenance::parse(&provenance));
             if class.is_none_or(|(kind, provenance)| keep(kind, &provenance)) {
@@ -617,7 +681,7 @@ impl Store {
             }
         }
 
-        Ok(())
+        Ok(last)
     }
 
     fn stored(&self, writer: WriterId, mut row: Row) -> Result<Stored, StoreError> {
@@ -707,28 +771,10 @@ impl Store {
     /// The heads the event at `address` cites.
     fn heads(&self, address: Address) -> Result<Vec<SeenHead>, StoreError> {
         let mut statement = self.conn.prepare(CITED)?;
-        let rows =
-            statement.query_map(params![address.writer.to_string(), sql(address.seq)], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
+        let rows = statement
+            .query_map(params![address.writer.to_string(), sql(address.seq)], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })?;
-        rows.map(|row| {
-            let (writer, seq, hash) = row?;
-            let corrupt = |what: &str| StoreError::Corrupt {
-                address: Some(address),
-                what: format!("cited head {what}"),
-            };
-            let writer = WriterId::parse(&writer).map_err(|_| corrupt("writer"))?;
-            let seq = seq_of(seq).ok_or_else(|| corrupt("seq"))?;
-            let head = RecordDigest::from_text(&hash).map_err(|error| StoreError::Digest {
-                address: Some(address),
-                error: Box::new(error),
-            })?;
-            Ok(SeenHead::new(Address::new(writer, seq), head))
-        })
-        .collect()
+        rows.map(|row| recall::seen_head(address, row?)).collect()
     }
 }

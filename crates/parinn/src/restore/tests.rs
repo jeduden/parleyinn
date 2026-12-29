@@ -3,37 +3,21 @@ use serde_json::Value;
 use administration::home::Home;
 
 use std::error::Error;
+use std::num::NonZeroUsize;
 
 use super::*;
+use crate::tests::unread_acts::{counted, with_an_unread_act_of_a_replaced_seat};
+use crate::tests::{DEV, Process};
 use administration::act;
+use record::event::{EventKind, Provenance};
+use record::id::{RoomId, SeatId, WriterId};
+use store::{CommitmentKey, NewEvent, StoredSeat};
 
 pub(super) mod runs;
 
-/// The rooms of a run with a seat in its personal room, `personal`,
-/// alone.
-fn in_personal(personal: RoomId) -> restore_block::RunRooms {
-    restore_block::RunRooms {
-        personal,
-        seated: [].into(),
-        earlier: [].into(),
-        of_some_runs: [].into(),
-    }
-}
-
 #[test]
 fn the_answer_is_the_harness_s_session_start_output_carrying_the_block() {
-    let room = record::id::RoomId::derive(&[1; 32], &[0; 16]);
-    let pin = administration::pin::Pin {
-        writer: record::id::WriterId::derive(&[0; 32]),
-        earlier: Vec::new(),
-        current: record::id::Seq::new(1).unwrap(),
-        seq: record::id::Seq::new(1).unwrap(),
-        room: room.to_string(),
-        pin_type: "constraint".to_owned(),
-        priority: 1,
-        text: "b".to_owned(),
-    };
-    let block = block(&pin_lines(&[pin], &in_personal(room), 1_000).lines, &[]);
+    let block = block(&[], &[]);
     let answer: Value = serde_json::from_str(&answer(At::Compaction, &block)).unwrap();
 
     assert_eq!(
@@ -64,6 +48,55 @@ fn a_record_that_does_not_read_gives_no_block_and_is_audited_and_counted() {
     assert_eq!(entries[0].detail, "node not found");
 }
 
+/// I6: a run seat whose certificate hides its seat kind is not skipped.
+/// Each hook that restores gives no block and counts the failure.
+#[test]
+fn a_run_seat_whose_certificate_does_not_read_gives_no_block_and_is_audited() {
+    let dir = testkit::TempDir::new().unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    home.create().unwrap();
+    let mut store = Store::open(&home.store()).unwrap();
+    let mut entropy = key::random::OsEntropy;
+    let node = Node::open(&home, &mut store, &mut entropy).unwrap();
+    let run = node
+        .certify_ingest_seat(&home, &mut store, &mut entropy)
+        .unwrap();
+    drop(store);
+    let conn = rusqlite::Connection::open(home.store()).unwrap();
+    let sql = "UPDATE seats SET certificate = '{' WHERE writer = ?1";
+    assert_eq!(conn.execute(sql, [run.writer.to_string()]).unwrap(), 1);
+    drop(conn);
+    let store = Store::open(&home.store()).unwrap();
+    assert!(has_history(&store, &node).is_err());
+
+    for at in [At::Compaction, At::Start, At::Prompt] {
+        assert_eq!(of(&home, &sources(dir.path()), at, None, 7), "", "{at:?}");
+    }
+
+    let entries = Log::new(home.audit()).entries().unwrap();
+    let counters: Vec<_> = entries.iter().map(|e| e.counter.as_deref()).collect();
+    assert_eq!(counters, [Some("restore_failed"); 3]);
+}
+
+/// SEC-12, I6: a quarantine of a replaced device seat may exclude a pin
+/// version, so no block is built without reading it.
+#[test]
+fn an_act_of_a_replaced_device_seat_that_does_not_read_gives_no_block_and_is_audited() {
+    let (p, _) = with_an_unread_act_of_a_replaced_seat();
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let store = Store::open(&home.store()).unwrap();
+    let node = Node::find(&home, &store).unwrap();
+    let own = act::acts(&store, &node).unwrap();
+    assert_eq!(pin::pins(&own).len(), 1, "the node's own acts read");
+    drop(store);
+
+    let answer = of(&home, &sources(p.dir.path()), At::Compaction, None, 7);
+
+    assert_eq!(answer, "");
+    let failure = ("hook SessionStart".to_owned(), "acts not read".to_owned());
+    assert_eq!(counted(&p, "restore_failed"), [failure]);
+}
+
 /// Settings layers under `dir`, where no file is yet.
 fn sources(dir: &std::path::Path) -> configuration::Sources {
     configuration::Sources {
@@ -81,6 +114,10 @@ fn budget(sources: &configuration::Sources) -> u64 {
     limit(&in_force, "pin_budget.max_model_tokens")
 }
 
+fn cases(n: usize) -> NonZeroUsize {
+    NonZeroUsize::new(n).unwrap()
+}
+
 fn noted(built: Result<Built, RestoreError>) -> (String, Vec<Note>) {
     let seen = std::cell::RefCell::new(Vec::new());
     let answer = report(built, &|note| seen.borrow_mut().push(note));
@@ -95,7 +132,10 @@ fn each_pin_left_out_is_noted_and_the_answer_is_kept() {
         refused: 2,
         omitted: 0,
         ambiguous: 0,
-        unread_joins: 0,
+        unplaced: 0,
+        joins_left_out: 0,
+        subagents_unlisted: 0,
+        unreadable_quarantine_acts: 0,
         over_limit: false,
     };
     let (answer, seen) = noted(Ok(built));
@@ -112,7 +152,10 @@ fn a_block_with_nothing_refused_notes_nothing_and_a_failure_is_noted_once() {
         refused: 0,
         omitted: 0,
         ambiguous: 0,
-        unread_joins: 0,
+        unplaced: 0,
+        joins_left_out: 0,
+        subagents_unlisted: 0,
+        unreadable_quarantine_acts: 0,
         over_limit: false,
     };
 
@@ -185,11 +228,17 @@ fn pins_omitted_over_the_budget_are_noted_once_with_their_count() {
         refused: 0,
         omitted: 3,
         ambiguous: 0,
-        unread_joins: 0,
+        unplaced: 0,
+        joins_left_out: 0,
+        subagents_unlisted: 0,
+        unreadable_quarantine_acts: 0,
         over_limit: false,
     };
 
-    assert_eq!(noted(Ok(built)), ("a".to_owned(), vec![Note::Omitted(3)]));
+    assert_eq!(
+        noted(Ok(built)),
+        ("a".to_owned(), vec![Note::Omitted(cases(3))])
+    );
 }
 
 #[test]
@@ -199,19 +248,62 @@ fn pins_only_some_candidate_runs_qualify_for_are_noted_once_with_their_count() {
         refused: 0,
         omitted: 0,
         ambiguous: 2,
-        unread_joins: 0,
+        unplaced: 0,
+        joins_left_out: 0,
+        subagents_unlisted: 0,
+        unreadable_quarantine_acts: 0,
         over_limit: false,
     };
 
-    assert_eq!(noted(Ok(built)), ("a".to_owned(), vec![Note::Ambiguous(2)]));
     assert_eq!(
-        Note::Ambiguous(2).occurrence("hook SessionStart"),
+        noted(Ok(built)),
+        ("a".to_owned(), vec![Note::Ambiguous(cases(2))])
+    );
+    assert_eq!(
+        Note::Ambiguous(cases(2)).occurrence("hook SessionStart"),
         Occurrence::Counted {
             kind: Kind::Dropped,
             counter: Counter::RestoreRunAmbiguous,
             operation: "hook SessionStart",
-            count: 2,
+            count: cases(2),
             detail: "pins omitted as they qualify for only some of the runs the block may be for",
+        }
+    );
+}
+
+/// I6: one entry stands for the like cases of one build, and gives how
+/// many they are.
+#[test]
+fn what_a_block_lacks_is_noted_once_for_each_cause_with_its_count() {
+    let built = Built {
+        answer: "a".to_owned(),
+        refused: 0,
+        omitted: 0,
+        ambiguous: 0,
+        unplaced: 4,
+        joins_left_out: 2,
+        subagents_unlisted: 1,
+        unreadable_quarantine_acts: 3,
+        over_limit: false,
+    };
+
+    let joins = Note::LeftOut(cases(2), JOINS_LEFT_OUT);
+    let quarantines = Note::LeftOut(cases(3), QUARANTINES_UNREAD);
+    let wanted = [
+        Note::Unplaced(cases(4)),
+        joins,
+        Note::LeftOut(cases(1), SUBAGENTS_UNLISTED),
+        quarantines,
+    ];
+    assert_eq!(noted(Ok(built)).1, wanted);
+    assert_eq!(
+        joins.occurrence("hook SessionStart"),
+        Occurrence::Counted {
+            kind: Kind::Failed,
+            counter: Counter::RestoreFailed,
+            operation: "hook SessionStart",
+            count: cases(2),
+            detail: JOINS_LEFT_OUT,
         }
     );
 }
@@ -253,6 +345,21 @@ fn a_refused_pin_is_counted_as_rejected() {
             counter: Counter::RestorePinRefused,
             operation: "hook SessionStart",
             detail: "pin text no longer passes the pin bounds",
+        }
+    );
+}
+
+/// OPS-01: a pin whose room id does not read has a cause of its own.
+#[test]
+fn pins_whose_room_id_does_not_read_are_counted_as_rejected() {
+    assert_eq!(
+        Note::Unplaced(cases(2)).occurrence("hook SessionStart"),
+        Occurrence::Counted {
+            kind: Kind::Rejected,
+            counter: Counter::RestorePinRefused,
+            operation: "hook SessionStart",
+            count: cases(2),
+            detail: "pins omitted as their room id does not read",
         }
     );
 }
@@ -371,6 +478,8 @@ fn a_node_with_nothing_to_restore_gets_the_hint_after_a_compaction_and_no_block_
     home.create().unwrap();
     let mut store = Store::open(&home.store()).unwrap();
     let node = Node::open(&home, &mut store, &mut key::random::OsEntropy).unwrap();
+    let rooms = restore_block::RunRooms::personal_alone(node.personal_room());
+    let none = pin::QualifyingPins::default();
 
     assert_eq!(
         build(&store, &node, &sources(dir.path()), At::Start, None)
@@ -384,10 +493,7 @@ fn a_node_with_nothing_to_restore_gets_the_hint_after_a_compaction_and_no_block_
             .answer,
         answer(
             At::Compaction,
-            &block(
-                &pin_lines(&[], &in_personal(node.personal_room()), 0).lines,
-                &[]
-            )
+            &block(&pin_lines(&none, &rooms, 0).lines, &[])
         )
     );
 }
@@ -403,22 +509,20 @@ fn a_prompt_with_no_block_is_neither_audited_nor_counted() {
 
 #[test]
 fn a_block_holds_the_hint_only_with_history_and_is_none_with_neither() {
-    let room = RoomId::derive(&[1; 32], &[0; 16]);
-    let rooms = in_personal(room);
-    let pin = administration::pin::Pin {
-        writer: record::id::WriterId::derive(&[0; 32]),
-        earlier: Vec::new(),
-        current: record::id::Seq::new(1).unwrap(),
-        seq: record::id::Seq::new(1).unwrap(),
-        room: room.to_string(),
-        pin_type: "constraint".to_owned(),
-        priority: 1,
-        text: "b".to_owned(),
-    };
-    let pins = pin_lines(std::slice::from_ref(&pin), &rooms, 1_000);
-    let none = pin_lines(&[], &rooms, 1_000);
-    let omitted = pin_lines(&[pin], &rooms, 1);
+    let p = Process::new();
+    pinned(&p, "b");
+    let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
+    let (store, node) = open(&home, At::Compaction).unwrap().unwrap();
+    let acts = act::acts(&store, &node).unwrap();
+    let qualifying = pin::qualifying(&store, &node, &acts).unwrap();
+    let rooms = restore_block::RunRooms::personal_alone(node.personal_room());
+    let of =
+        |pins: &pin::QualifyingPins, max_model_tokens| pin_lines(pins, &rooms, max_model_tokens);
+    let pins = of(&qualifying, 1_000);
+    let none = of(&pin::QualifyingPins::default(), 1_000);
+    let omitted = of(&qualifying, 0);
     let (lines, named) = (&pins.lines, &omitted.omitted);
+    assert_eq!((pins.held, omitted.omitted_count), (1, 1));
 
     assert_eq!(block_of(&pins, true), Some(block(lines, &[])));
     assert_eq!(block_of(&pins, false), Some(pins_block(lines, &[])));
@@ -441,23 +545,30 @@ fn only_a_run_seat_of_the_personal_room_is_history_and_only_once_it_holds_an_eve
     let run = node
         .certify_ingest_seat(&home, &mut store, &mut entropy)
         .unwrap();
-    let room = node.personal_room();
-    let device = store
-        .seats()
-        .unwrap()
-        .into_iter()
-        .find(|s| s.writer == node.device_writer())
-        .unwrap();
     let elsewhere = StoredSeat {
+        writer: WriterId::derive(&[1; 32]),
+        seat: SeatId::derive(&RoomId::derive(&[0; 32], &[0; 16]), &[1; 32]),
         room: RoomId::derive(&[0; 32], &[0; 16]),
         ..run.clone()
     };
+    store.add_seat(&elsewhere).unwrap();
+    let event = |n: u8| NewEvent {
+        kind: EventKind::UnparsedLine,
+        provenance: Provenance::Unparsed,
+        content: serde_json::json!({"text": "hi"}),
+        commitment_key: CommitmentKey::from_bytes([n; 32]),
+        transcript_timestamp: None,
+    };
 
-    assert!(counts_as_history(&run, room));
-    assert!(!counts_as_history(&device, room));
-    assert!(!counts_as_history(&elsewhere, room));
-    // The run seat holds no event yet.
+    // The device seat holds events, and the run seat none yet.
+    let first = |writer| store.event(Address::new(writer, Seq::FIRST)).unwrap();
+    assert!(first(node.device_writer()).is_some());
+    assert!(first(run.writer).is_none());
     assert!(!has_history(&store, &node).unwrap());
+    store.append(elsewhere.writer, &[event(1)]).unwrap();
+    assert!(!has_history(&store, &node).unwrap());
+    store.append(run.writer, &[event(2)]).unwrap();
+    assert!(has_history(&store, &node).unwrap());
 }
 
 #[test]
@@ -478,12 +589,12 @@ fn each_hook_and_source_has_its_restore_point_or_none() {
 #[test]
 fn omitted_pins_are_counted_as_dropped() {
     assert_eq!(
-        Note::Omitted(2).occurrence("hook SessionStart"),
+        Note::Omitted(NonZeroUsize::new(2).unwrap()).occurrence("hook SessionStart"),
         Occurrence::Counted {
             kind: Kind::Dropped,
             counter: Counter::RestorePinOmitted,
             operation: "hook SessionStart",
-            count: 2,
+            count: NonZeroUsize::new(2).unwrap(),
             detail: "pins omitted over the pin budget",
         }
     );
@@ -505,7 +616,7 @@ fn a_build_counts_the_pins_the_budget_in_force_omits() {
             priority: 1,
             text: text.to_owned(),
         };
-        act::record(&mut store, &node, &pin, &mut entropy).unwrap();
+        act::record(&mut store, &node, &pin, &[], &mut entropy).unwrap();
     }
     let sources = sources(dir.path());
 
@@ -515,29 +626,56 @@ fn a_build_counts_the_pins_the_budget_in_force_omits() {
     assert_eq!((built.omitted, built.refused), (1, 0));
 }
 
-#[test]
-fn a_restore_block_carries_a_pin_s_current_version_and_no_unpinned_pin() {
-    let p = crate::tests::Process::new();
-    let dev = crate::tests::DEV;
-    let add = |text: &str| {
-        let (_, out, _) = p.invoke(&["pin", "add", text], &dev);
-        out.trim().strip_prefix("pinned at ").unwrap().to_owned()
-    };
-    let (edited, gone) = (add("first words"), add("unpinned words"));
-    p.invoke(&["pin", "edit", &edited, "second words"], &dev);
-    p.invoke(&["pin", "unpin", &gone], &dev);
+/// Adds `text` as a pin of `p`'s node and returns the pin's address.
+fn pinned(p: &Process, text: &str) -> String {
+    let (_, out, _) = p.invoke(&["pin", "add", text], &DEV);
+
+    out.trim().strip_prefix("pinned at ").unwrap().to_owned()
+}
+
+/// The answer with the restore block `p`'s node returns after a
+/// compaction.
+fn restored(p: &Process) -> String {
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
     let (store, node) = open(&home, At::Compaction).unwrap().unwrap();
-
     let sources = sources(p.parinn_home().as_path());
 
-    let block = build(&store, &node, &sources, At::Compaction, None)
+    build(&store, &node, &sources, At::Compaction, None)
         .unwrap()
-        .answer;
+        .answer
+}
+
+#[test]
+fn a_restore_block_carries_a_pin_s_newest_version_and_no_unpinned_pin() {
+    let p = Process::new();
+    let (edited, gone) = (pinned(&p, "first words"), pinned(&p, "unpinned words"));
+    p.invoke(&["pin", "edit", &edited, "second words"], &DEV);
+    p.invoke(&["pin", "unpin", &gone], &DEV);
+
+    let block = restored(&p);
 
     assert!(block.contains("- [constraint] second words"), "{block}");
     assert!(!block.contains("first words"), "{block}");
     assert!(!block.contains("unpinned words"), "{block}");
+}
+
+/// PIN-10, SEC-12: the address of the edit is the one after the pin's.
+#[test]
+fn a_restore_block_carries_no_quarantined_version_of_a_pin() {
+    let p = Process::new();
+    let pin = pinned(&p, "first words");
+    p.invoke(&["pin", "edit", &pin, "second words"], &DEV);
+    let (first, _) = Address::parse(&pin).unwrap();
+    let edit = Address::new(first.writer, first.seq.next().unwrap()).to_string();
+
+    p.invoke(&["quarantine", "add", "--range", &edit], &DEV);
+    let block = restored(&p);
+    assert!(block.contains("- [constraint] first words"), "{block}");
+    assert!(!block.contains("second words"), "{block}");
+
+    p.invoke(&["quarantine", "add", "--range", &pin], &DEV);
+    let block = restored(&p);
+    assert!(!block.contains("words"), "{block}");
 }
 
 #[test]
@@ -547,7 +685,10 @@ fn a_block_over_its_limit_is_noted_once_as_failed_and_the_answer_is_kept() {
         refused: 0,
         omitted: 0,
         ambiguous: 0,
-        unread_joins: 0,
+        unplaced: 0,
+        joins_left_out: 0,
+        subagents_unlisted: 0,
+        unreadable_quarantine_acts: 0,
         over_limit: true,
     };
 
@@ -598,6 +739,33 @@ fn a_pin_of_a_joined_room_restores_under_its_id_and_one_of_another_room_never() 
             "{at:?}: {block}"
         );
         assert_eq!(ambiguous, 0, "{at:?}");
+    }
+}
+
+/// PIN-10, SEC-12: a quarantined version is absent, of a joined room's pin
+/// as of the personal room's.
+#[test]
+fn a_quarantined_pin_version_of_a_joined_room_leaves_the_block() {
+    let mut runs = runs::Runs::new();
+    let (main, room) = (runs.run(runs::SESSION, None), runs.room());
+    let pin = runs.pin(&room, "Use the staging database.");
+    let edited = runs.edit(&room, pin, "Use the production database.");
+    runs.join(&main, &room);
+
+    for (quarantined, held) in [
+        (None, Some("production")),
+        (Some(edited), Some("staging")),
+        (Some(pin), None),
+    ] {
+        quarantined.into_iter().for_each(|v| runs.quarantine(v));
+
+        for at in [At::Compaction, At::Start, At::Prompt] {
+            let (block, _) = block_at(&runs, at);
+            let found = ["production", "staging"]
+                .into_iter()
+                .find(|t| block.contains(t));
+            assert_eq!(found, held, "{at:?}: {block}");
+        }
     }
 }
 
@@ -716,7 +884,7 @@ fn a_join_that_cannot_be_read_back_costs_no_other_run_its_pins_and_is_counted() 
     let mut runs = runs::Runs::new();
     let (main, room) = (runs.run(runs::SESSION, None), runs.room());
     let other = runs.run("s2", None);
-    runs.pin(&room, "Use the staging database.");
+    let pin = runs.pin(&room, "Use the staging database.");
     runs.join(&other, &room);
     runs.damage_joins();
     runs.join(&main, &room);
@@ -725,8 +893,85 @@ fn a_join_that_cannot_be_read_back_costs_no_other_run_its_pins_and_is_counted() 
 
     assert!(block.contains("staging"), "{block}");
     assert_eq!(counters(&runs), ["restore_failed"]);
-    // Its own run's block lacks the room, which is what is counted.
+    // Its own run's block names the pin it may lack, by id and room id.
     let block = compacted(&runs, Some("s2"));
-    assert!(!block.contains(&room.room.to_string()), "{block}");
-    assert_eq!(counters(&runs), ["restore_failed"; 2]);
+    assert!(!block.contains("staging"), "{block}");
+    assert!(
+        block.contains(&format!("{pin} in room {}", room.room)),
+        "{block}"
+    );
+    let counted = ["restore_failed", "restore_run_ambiguous", "restore_failed"];
+    assert_eq!(counters(&runs), counted);
+}
+
+/// I6: a join that names no ask of this node's principal gives the run no
+/// room, and is counted, as the run may miss that room's pins.
+#[test]
+fn a_join_on_no_ask_gives_a_run_no_room_and_is_counted() {
+    let mut runs = runs::Runs::new();
+    let (main, room) = (runs.run(runs::SESSION, None), runs.room());
+    runs.pin(&room, "Use the staging database.");
+    runs.join(&main, &room);
+    runs.change_asks();
+
+    let block = compacted(&runs, Some(runs::SESSION));
+
+    assert!(!block.contains("staging"), "{block}");
+    assert_eq!(counters(&runs), ["restore_failed"]);
+}
+
+/// I5, I6: a quarantine that does not read whole is counted, as the block
+/// may lack a pin it was not to exclude.
+#[test]
+fn a_quarantine_that_does_not_read_whole_is_counted_once_for_a_block() {
+    let mut runs = runs::Runs::new();
+    runs.run(runs::SESSION, None);
+    let room = runs.room();
+    let pin = runs.pin(&room, "Use the staging database.");
+    runs.quarantine(pin);
+    runs.damage_quarantines();
+
+    compacted(&runs, Some(runs::SESSION));
+
+    let entries = Log::new(runs.home.audit()).entries().unwrap();
+    let said: Vec<_> = entries.iter().map(|e| e.detail.as_str()).collect();
+    assert_eq!(said, [format!("1 {QUARANTINES_UNREAD}")]);
+    assert_eq!(counters(&runs), ["restore_failed"]);
+}
+
+/// I3: a hook that names no harness session may be of a run the record
+/// does not hold yet, so it restores no created room's pins and names them.
+#[test]
+fn a_compaction_of_no_named_harness_session_names_a_joined_rooms_pins() {
+    let mut runs = runs::Runs::new();
+    let (main, room) = (runs.run(runs::SESSION, None), runs.room());
+    let pin = runs.pin(&room, "Use the staging database.");
+    runs.join(&main, &room);
+
+    let block = compacted(&runs, None);
+
+    assert!(!block.contains("staging"), "{block}");
+    assert!(block.contains(&pin.to_string()), "{block}");
+}
+
+/// I6: subagents that cannot be listed leave a compaction ambiguous, and
+/// that failure is counted beside the pins it has the block name.
+#[test]
+fn subagents_that_cannot_be_listed_are_noted_as_a_failure() {
+    let mut runs = runs::Runs::new();
+    let (main, room) = (runs.run(runs::SESSION, None), runs.room());
+    runs.pin(&room, "Use the staging database.");
+    runs.join(&main, &room);
+    let transcript = runs.transcript(runs::SESSION, Some("a1"));
+    let directory = transcript.parent().unwrap();
+    std::fs::create_dir_all(directory.parent().unwrap()).unwrap();
+    std::fs::write(directory, "no directory").unwrap();
+
+    compacted(&runs, Some(runs::SESSION));
+
+    let entries = Log::new(runs.home.audit()).entries().unwrap();
+    let said: Vec<_> = entries.iter().map(|e| e.detail.as_str()).collect();
+    let unlisted = format!("1 {SUBAGENTS_UNLISTED}");
+    assert!(said.contains(&unlisted.as_str()), "{said:?}");
+    assert!(counters(&runs).contains(&"restore_failed".to_owned()));
 }

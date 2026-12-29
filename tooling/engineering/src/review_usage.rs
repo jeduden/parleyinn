@@ -15,6 +15,7 @@ use std::path::Path;
 
 use crate::Checkout;
 use crate::review_previous::steps;
+use crate::review_spend::listing_problems;
 use crate::review_workflow::load;
 
 /// The workflow the check reads.
@@ -247,7 +248,8 @@ fn upload_problems(step: &str) -> Vec<String> {
 
 /// What is wrong with the script that fetches the previous report: it
 /// must pick it with `review-run previous select --of usage`, so main's
-/// review workflow's artifacts alone, and never fail the review.
+/// review workflow's artifacts alone, ask for them by name (ENG-37), and
+/// never fail the review.
 fn previous_problems(script: &str) -> Vec<String> {
     [
         (
@@ -279,6 +281,7 @@ fn previous_problems(script: &str) -> Vec<String> {
             l.trim()
         )
     }))
+    .chain(listing_problems(script))
     .collect()
 }
 

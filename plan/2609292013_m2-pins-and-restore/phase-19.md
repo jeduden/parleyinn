@@ -22,14 +22,14 @@ of the ask it names the main run's seat in that room. It adds the seat only
 when the join of the seat it names rests on an ask of this node's principal
 in the same room. A seat that itself names a main run's seat lets no other
 join, so a subagent that a subagent started names the main run's seat too.
-The ask's own content stays as it is, but for what it covers.
 
 The run's MCP server looks at each poll, once it took up the asks, for each
 subagent whose run-seat key it holds and that has no seat in a room the main
 run joined under that server. One transaction records the join and its seat's
-certificate record, and no join request. A join that fails is audited once,
-counted as `join_refused`, and tried again at the next poll. So a subagent
-that started before the ask joins with the run, and a later one at its start.
+certificate record, and no join request. A join that fails is audited,
+counted as `join_refused`, and tried again a second later, as a main run's is.
+While capture is off no subagent joins. So a subagent that started before the
+ask joins with the run, and a later one at its start.
 
 A subagent whose run-seat key went with an earlier MCP server joins once the
 harness continues it, as it then has a new run seat. Until then `parinn run

@@ -799,35 +799,3 @@ fn build_takes_each_named_skill_from_the_evaluated_tree_and_no_other() {
     assert!(!skills.join("checks/old.md").exists());
     assert!(!skills.join("other").exists());
 }
-
-#[test]
-fn place_skill_names_what_it_cannot_replace_or_read() {
-    let (tree, main) = (TempDir::new().unwrap(), TempDir::new().unwrap());
-    let skills = main.path().join(".claude/skills");
-    fs::create_dir_all(&skills).unwrap();
-    fs::write(skills.join("a"), "a file\n").unwrap();
-
-    let err = place_skill(tree.path(), main.path(), "a").unwrap_err();
-
-    assert!(err.starts_with("remove "), "{err}");
-    fs::create_dir_all(tree.path().join(".claude/skills")).unwrap();
-    fs::write(tree.path().join(".claude/skills/b"), "a file\n").unwrap();
-    let err = place_skill(tree.path(), main.path(), "b").unwrap_err();
-    assert!(err.starts_with("read .claude/skills/b: "), "{err}");
-}
-
-#[cfg(unix)]
-#[test]
-fn place_skill_names_a_file_it_cannot_copy() {
-    let (tree, main) = (TempDir::new().unwrap(), TempDir::new().unwrap());
-    fs::create_dir_all(tree.path().join(".claude/skills/a")).unwrap();
-    fs::write(tree.path().join(".claude/skills/a/SKILL.md"), "s\n").unwrap();
-    std::os::unix::fs::symlink("/nonexistent/x", main.path().join(".claude")).unwrap();
-
-    let err = place_skill(tree.path(), main.path(), "a").unwrap_err();
-
-    assert!(
-        err.starts_with("copy .claude/skills/a/SKILL.md to "),
-        "{err}"
-    );
-}

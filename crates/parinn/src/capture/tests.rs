@@ -9,7 +9,11 @@ use testkit::TempDir;
 use super::marker::tests::naming;
 use super::*;
 
+mod capture_off;
 mod roots;
+mod rounds;
+mod run_ends;
+mod unscanned;
 
 pub(super) const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000d1";
 pub(super) const HARNESS: u32 = 77;
@@ -21,7 +25,19 @@ pub(super) struct Fixture {
 }
 
 impl Fixture {
+    /// A home whose node has started, as an MCP server starts it before
+    /// its live ingest.
     pub(super) fn new() -> Self {
+        let fixture = Self::unstarted();
+        let mut store = Store::open(&fixture.home.store()).unwrap();
+        administration::node::Node::open(&fixture.home, &mut store, &mut key::random::OsEntropy)
+            .unwrap();
+
+        fixture
+    }
+
+    /// A home in which no node has started.
+    pub(super) fn unstarted() -> Self {
         let dir = TempDir::new().unwrap();
         let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
         home.create().unwrap();
@@ -68,8 +84,12 @@ impl Fixture {
             unscanned: BTreeSet::new(),
             waiting: BTreeSet::new(),
             asks: join::Asks::default(),
+            unread: BTreeSet::new(),
+            ends: run_ends::ends_without_deadline(),
             marker: None,
-            unmarked: false,
+            unmarked: Tried::default(),
+            state: CaptureState::default(),
+            untaken: false,
             closed: now_instant(),
             close_every: SEGMENT_EVERY,
         }
@@ -101,6 +121,11 @@ impl Fixture {
             worktree_match: None,
         };
         store.hold_observation(&observation, None).unwrap();
+    }
+
+    /// Has each server of the home read `now` as the time.
+    pub(super) fn at(&self, now: u64) {
+        std::fs::write(self.home.root().join(TEST_CLOCK), now.to_string()).unwrap();
     }
 
     /// The counter of each audit entry.
@@ -444,18 +469,6 @@ fn a_transcript_not_written_yet_waits_and_one_that_fails_is_audited() {
 }
 
 #[test]
-fn without_a_harness_process_nothing_is_taken() {
-    let f = Fixture::new();
-    f.bind(SESSION, &f.main(), HARNESS);
-    let mut running = f.running(None, None);
-
-    running.bind();
-
-    assert!(running.sessions.is_empty());
-    assert!(!f.shared.serving.load(Ordering::SeqCst));
-}
-
-#[test]
 fn what_live_ingest_found_is_audited_entry_by_entry() {
     let f = Fixture::new();
     std::fs::write(
@@ -520,21 +533,6 @@ fn a_witnessed_line_repeating_another_transcript_is_audited() {
 }
 
 #[test]
-fn a_start_marker_rewritten_keeps_its_path_and_one_it_cannot_write_keeps_the_old() {
-    let f = Fixture::new();
-    let first = StartMarker::leave(&f.home, naming(&[f.main()]), None).unwrap();
-    let (path, both) = (first.path.clone(), naming(&[f.main(), f.subagent("a")]));
-    let second = StartMarker::leave(&f.home, both, Some(first)).unwrap();
-    assert_eq!(second.path, path);
-    assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 2);
-
-    std::fs::remove_dir_all(f.home.root().join(MARKERS)).unwrap();
-    let unwritten = StartMarker::leave(&f.home, naming(&[f.main()]), Some(second)).unwrap_err();
-    assert_eq!(unwritten.old.unwrap().path, path);
-    assert!(StartMarker::leave(&f.home, naming(&[]), None).is_ok());
-}
-
-#[test]
 fn live_ingest_starts_bound_and_stops_when_told() {
     let f = Fixture::new();
     std::fs::write(f.main(), line(1, None)).unwrap();
@@ -552,7 +550,7 @@ fn live_ingest_starts_bound_and_stops_when_told() {
         shared: f.shared.clone(),
     };
 
-    let started = capture.start();
+    let started = capture.start_with(run_ends::ends_without_deadline());
     assert_eq!(started.seats.runs().len(), 1, "bound before the first call");
     f.shared.stop();
     started.run();
@@ -624,27 +622,6 @@ fn a_transcript_in_the_run_s_worktree_is_read() {
 }
 
 #[test]
-fn a_store_that_cannot_open_takes_no_binding_and_stops_auditing_no_remainder() {
-    let f = Fixture::new();
-    std::fs::write(f.main(), line(1, None)).unwrap();
-    let store = f.home.store();
-    std::fs::write(&store, "not a database, and longer than its header").unwrap();
-    #[cfg(unix)]
-    std::fs::set_permissions(&store, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
-    let mut running = f.running(Some(HARNESS), None);
-
-    running.bind();
-    assert!(running.sessions.is_empty());
-    assert!(!f.shared.serving.load(Ordering::SeqCst));
-
-    running.transcripts.insert(f.main(), 0);
-    running.stop();
-    // No remainder it could not read; the merge it could not run is
-    // counted (REC-25, I6).
-    assert_eq!(f.counted(), ["segment_merge_failed"]);
-}
-
-#[test]
 fn a_transcript_gone_after_its_ingest_gives_no_tool_uses_and_is_read_again_later() {
     let f = Fixture::new();
     std::fs::write(f.main(), line(1, Some("toolu_m"))).unwrap();
@@ -654,7 +631,7 @@ fn a_transcript_gone_after_its_ingest_gives_no_tool_uses_and_is_read_again_later
     let mut running = f.running(Some(HARNESS), None);
     running.transcripts.insert(f.main(), 0);
 
-    running.read_line_fields(&f.main());
+    running.read_line_fields(&f.main(), &|| false);
 
     assert!(f.shared.runs_of("toolu_m").is_empty());
     assert_eq!(running.transcripts.get(&f.main()), Some(&0));
@@ -827,9 +804,6 @@ fn a_gap_of_the_search_index_is_audited_once_by_the_live_ingest() {
 #[test]
 fn a_session_binding_taken_after_the_server_started_binds_the_repository_it_showed() {
     let f = Fixture::new();
-    let mut store = Store::open(&f.home.store()).unwrap();
-    administration::node::Node::open(&f.home, &mut store, &mut key::random::OsEntropy).unwrap();
-    drop(store);
     let app = f.dir.path().join("app");
     std::fs::create_dir_all(app.join(".git/refs/heads")).unwrap();
     std::fs::write(app.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
@@ -853,9 +827,6 @@ fn a_session_binding_taken_after_the_server_started_binds_the_repository_it_show
 #[test]
 fn a_clone_a_taken_binding_shows_unreadable_is_counted_by_the_server() {
     let f = Fixture::new();
-    let mut store = Store::open(&f.home.store()).unwrap();
-    administration::node::Node::open(&f.home, &mut store, &mut key::random::OsEntropy).unwrap();
-    drop(store);
     let app = f.dir.path().join("app");
     std::fs::create_dir_all(app.join(".git/refs/heads")).unwrap();
     std::fs::write(app.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
@@ -929,7 +900,7 @@ fn a_rewritten_transcript_left_waiting_for_parinn_ingest_is_audited_once_per_wai
     let (_, writer) = running.seats.runs().remove(0);
     let mut store = Store::open(&f.home.store())
         .unwrap()
-        .with_transcripts(ingest::read::transcript);
+        .with_transcripts(ingest::read::prefix_digests);
     let device = administration::node::Node::find(&f.home, &store)
         .unwrap()
         .device_writer();

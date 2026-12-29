@@ -639,26 +639,29 @@ fn a_second_history_of_one_writer_is_refused_and_the_first_head_stays() {
     let (_da, mut a, _db, b) = two_histories(2, 3, 2);
     let first = links(&a, writer(1));
 
-    let new = a.refuse_forks(&links(&b, writer(1))).unwrap();
+    let refused = a.refuse_forks(&links(&b, writer(1))).unwrap();
 
-    assert_eq!(new.len(), 1);
-    let fork = new[0];
+    assert_eq!(refused.len(), 1);
+    let fork = refused[0];
     assert_eq!(fork.writer, writer(1));
     assert_eq!((fork.first.get(), fork.last.get()), (3, 4));
     assert_eq!(fork.held, first[2].hash);
     assert_eq!(fork.offered, links(&b, writer(1))[2].hash);
     assert_eq!(links(&a, writer(1)), first);
-    assert_eq!(a.refused_forks().unwrap(), new);
+    assert_eq!(a.refused_forks().unwrap(), refused);
 }
 
 #[test]
-fn a_fork_refused_twice_is_new_once() {
+fn a_fork_refused_again_is_returned_again_and_recorded_once() {
     let (_da, mut a, _db, b) = two_histories(1, 2, 2);
     let offered = links(&b, writer(1));
 
-    assert_eq!(a.refuse_forks(&offered).unwrap().len(), 1);
-    assert_eq!(a.refuse_forks(&offered).unwrap(), vec![]);
-    assert_eq!(a.refused_forks().unwrap().len(), 1);
+    let first = a.refuse_forks(&offered).unwrap();
+    let again = a.refuse_forks(&offered).unwrap();
+
+    assert_eq!(first.len(), 1);
+    assert_eq!(again, first, "for the caller to audit and count");
+    assert_eq!(a.refused_forks().unwrap(), first);
 }
 
 #[test]
@@ -825,6 +828,46 @@ fn a_segment_digest_covers_its_range_version_and_hashes() {
         .execute_batch("UPDATE events SET hash = 'sha384:other' WHERE seq = 2")
         .unwrap();
     assert_ne!(store.segment_digest(&segments[0]).unwrap(), digest);
+}
+
+#[test]
+fn a_headers_digest_names_its_writer_and_range_and_covers_each_event_s_hash() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.append(writer(1), &new_events(2)).unwrap();
+    store.append(writer(1), &new_events(1)).unwrap();
+    let seq = |n| Seq::new(n).unwrap();
+    let digest =
+        |store: &Store, first, last| store.headers_digest(writer(1), seq(first), seq(last));
+
+    let two = digest(&store, 1, 2).unwrap();
+
+    let hashes: Vec<String> = links(&store, writer(1))
+        .iter()
+        .map(|l| l.hash.to_string())
+        .collect();
+    let label = format!("parinn headers {} 1 2", writer(1));
+    let parts = [&label, &hashes[0], &hashes[1]].map(|p| p.as_bytes());
+    assert_eq!(two, RecordDigest::of(&parts));
+    assert_ne!(two, digest(&store, 1, 3).unwrap());
+    // The segment of the same two events has another digest.
+    let segment = store.segments(writer(1)).unwrap().remove(0);
+    assert_ne!(two, store.segment_digest(&segment).unwrap());
+
+    // It holds no content, so a purge changes nothing of it.
+    let erased = Erase {
+        writer: writer(1),
+        first: seq(1),
+        last: seq(1),
+    };
+    store.purge(writer(2), &[], &[erased]).unwrap();
+    assert_eq!(digest(&store, 1, 2).unwrap(), two);
+
+    store
+        .conn
+        .execute_batch("ALTER TABLE events RENAME TO gone")
+        .unwrap();
+    assert!(matches!(digest(&store, 1, 2), Err(StoreError::Sqlite(_))));
 }
 
 /// REC-09: once, whether its content is held inline or in the payload

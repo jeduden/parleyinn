@@ -9,33 +9,40 @@ use std::path::{Path, PathBuf};
 use administration::home::Home;
 use administration::node::Node;
 use key::random::{Entropy, draw};
-use provenance::{Classified, Classifier, Session};
+use provenance::{Classified, Classifier};
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use record::id::WriterId;
 use redaction::Redactor;
+use redaction::rule_names::RuleNames;
 use serde_json::{Value, json};
-use store::{NewEvent, Place, Source, Store};
-use transcript::shape::Shapes;
+use store::{HeldContent, NewEvent, Place, Source, Store};
 
 use super::{Named, Runs, with_causes};
 use crate::completion::{self, Ending};
+use crate::held::{self, Text};
+use crate::long_text::LongText;
 use crate::prompt::{self, Outcome, PromptLine};
 use crate::read::{self, Line};
 use crate::repeat::{self, Decision, Facts, Owner, Rule};
 use crate::run::{Defaults, RunKey};
-use crate::{IngestError, Inputs, content, turn_end, well_formed};
+use crate::{IngestError, Inputs, content, in_time, place_of, turn_end, well_formed};
 
-/// What one ingest reads.
-pub(super) struct Read<'r, 'a> {
+/// What every window of one ingest is read with.
+pub(super) struct Read<'r> {
     pub(super) node: &'r Node,
     pub(super) home: &'r Home,
-    pub(super) lines: &'r [Line<'a>],
-    pub(super) parsed: &'r [Value],
-    /// The index of the first line to read.
-    pub(super) from: usize,
     pub(super) defaults: &'r Defaults,
     pub(super) redactor: &'r Redactor,
+    /// The source's transcript generation.
+    pub(super) generation: u64,
+    /// The offset of each run's last line in the source.
+    pub(super) last_of_run: &'r BTreeMap<RunKey, u64>,
+    /// The source's path, and where its long lines are spooled.
+    pub(super) path: &'r Path,
+    pub(super) spools: &'r Path,
+    /// Whether the ingest's deadline has passed (ENG-03).
+    pub(super) passed: &'r dyn Fn() -> bool,
 }
 
 /// What an ingest will append, line by line, with what reading found.
@@ -43,8 +50,9 @@ pub(super) struct Read<'r, 'a> {
 pub(super) struct Plan {
     pub(super) events: Vec<NewEvent>,
     pub(super) places: Vec<Place>,
-    /// For each event: its writer, whether a segment closes after it,
-    /// and the byte offset just past its line.
+    /// For each event: its writer, whether a segment closes after it (a
+    /// turn end, a subagent end or its run's last line), and the byte
+    /// offset just past its line.
     pub(super) ends: Vec<(WriterId, bool, u64)>,
     /// Whether an ingest marker holds the line after the last.
     pub(super) hold: bool,
@@ -67,7 +75,7 @@ pub(super) struct Plan {
     /// Each (owner, repeating) pair of writers whose repeat owner no
     /// fork observation chose.
     pub(super) chosen: BTreeSet<(WriterId, WriterId)>,
-    pub(super) redactions: Vec<String>,
+    pub(super) redactions: RuleNames,
     /// How many lines' redaction scan limit was reached (I9).
     pub(super) scan_limited: usize,
     pub(super) unparsed: usize,
@@ -84,9 +92,23 @@ pub(super) struct Plan {
     /// The transcripts of the directory that could not be read to learn
     /// the `uuid`s they hold, by redacted name, with why (I6).
     pub(super) unread: Vec<crate::UnreadSource>,
+    /// The redacted text of each long line's event, by its index.
+    pub(super) long: BTreeMap<usize, LongText>,
 }
 
 impl Plan {
+    /// Takes out the lines it planned, once they are appended or refused.
+    /// What it counted, and the repeat owners it chose, are the whole
+    /// source's and stay.
+    pub(super) fn clear(&mut self) {
+        self.events.clear();
+        self.places.clear();
+        self.ends.clear();
+        self.refused_places.clear();
+        self.refused_to = None;
+        self.long.clear();
+    }
+
     /// Notes what the parsed line `parsed`, just added as its own event,
     /// ends when it is a background-end line: the call whose tool-use id
     /// its opening field names, or, when its opening fields do not read,
@@ -99,15 +121,6 @@ impl Plan {
                 .push(completion::drift(parsed).describe(&|t| redactor.redact_text(t).text)),
             None => {}
         }
-    }
-
-    /// How many events it appends to each writer.
-    pub(super) fn events_by_writer(&self) -> BTreeMap<WriterId, usize> {
-        let mut out = BTreeMap::new();
-        for (writer, _, _) in &self.ends {
-            *out.entry(*writer).or_insert(0) += 1;
-        }
-        out
     }
 }
 
@@ -171,30 +184,49 @@ impl<'a> Planner<'a> {
         })
     }
 
-    /// Plans the lines `read` reads, in order, until one is held.
+    /// Plans `lines`, the lines after line `before` of the source, in
+    /// order, until one is held, into `plan`. Whether the deadline passed
+    /// first, as a fork's line needed the directory's other transcripts:
+    /// that line and those after it are left to the next ingest.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one window's lines, what every window is read with, and what they are planned with"
+    )]
     pub(super) fn plan(
         &mut self,
         store: &mut Store,
         runs: &mut Runs<'_>,
-        session: &Session,
-        read: Read<'_, '_>,
+        classifier: &mut Classifier<'_>,
+        read: &Read<'_>,
+        lines: &[Line<'_>],
+        before: u64,
+        plan: &mut Plan,
         entropy: &mut dyn Entropy,
-    ) -> Result<Plan, IngestError> {
-        let shapes = Shapes::supported();
-        let mut classifier = Classifier::new(&shapes, *session, read.redactor);
-        // The lines read before, replayed, so a result finds its call.
-        for line in &read.lines[..read.from] {
-            classifier.line(line.text);
-        }
-        let mut plan = Plan::default();
-        for (i, line) in read.lines.iter().enumerate().skip(read.from) {
-            let key = read.defaults.key(&read.parsed[i]);
+    ) -> Result<bool, IngestError> {
+        let mut cut = false;
+        for (number, line) in (before + 1..).zip(lines) {
+            let parsed: Value = serde_json::from_str(line.text).unwrap_or(Value::Null);
+            let key = read.defaults.key(&parsed);
             let writer = runs.ensure(store, read.node, read.home, &key, entropy)?;
             self.forked
                 .insert(writer, self.inputs.forks.contains(&key.harness_session));
             let classified = classifier.line(line.text);
-            let redacted = read.redactor.redact_line(line.text);
-            let decision = self.decide(store, &read.parsed[i], &key, &redacted.text)?;
+            let (mut long, redacted) = match &line.long {
+                Some(long) => {
+                    let (text, head) =
+                        LongText::redact(read.path, read.spools, long, read.redactor)?;
+                    (Some(text), head)
+                }
+                None => (None, read.redactor.redact_line(line.text)),
+            };
+            let text = (redacted.text.as_str(), long.as_mut());
+            let decision = match self.decide(store, &parsed, &key, text, read.passed) {
+                Err(IngestError::DeadlinePassed) => {
+                    cut = true;
+                    break;
+                }
+                decided => decided?,
+            };
             if decision == Decision::Hold {
                 plan.hold = true;
                 break;
@@ -202,37 +234,43 @@ impl<'a> Planner<'a> {
             if decision == Decision::Refused {
                 plan.refused += 1;
                 plan.refused_places.push(Place {
-                    line: i as u64 + 1,
+                    line: number,
                     offset: line.offset,
                     length: line.end - line.offset,
-                    uuid: kept_uuid(&read.parsed[i], read.redactor),
+                    uuid: kept_uuid(&parsed, read.redactor),
                 });
-                plan.refused_to = Some((i as u64 + 1, line.end));
+                plan.refused_to = Some((number, line.end));
                 continue;
             }
-            plan.unchecked += usize::from(self.unchecked(line, &read.parsed[i], read.redactor));
+            plan.unchecked += usize::from(self.unchecked(line, &parsed, read.redactor));
             let user = matches!(classified, Classified::Line(Provenance::User, _));
             let referenced = matches!(decision, Decision::Reference { .. });
-            let prompt = self.prompt(store, &read.parsed[i], &key, user, &decision, &read)?;
+            let prompt = self.prompt(store, &parsed, &key, user, &decision, read)?;
+            let last = read.last_of_run.get(&key) == Some(&line.offset);
             let at = Planned {
                 writer,
-                number: i as u64 + 1,
+                last,
+                generation: read.generation,
+                number,
                 line,
-                parsed: &read.parsed[i],
+                parsed: &parsed,
             };
             plan.add(at, classified, redacted, decision, read.redactor, entropy)?;
+            if let Some(text) = long.filter(|_| !referenced) {
+                plan.long.insert(plan.events.len() - 1, text);
+            }
             if let Some((prompt_id, outcome)) = prompt {
                 plan.prompts
                     .push((plan.events.len() - 1, prompt_id, outcome));
             }
             if !referenced {
-                plan.ending(&read.parsed[i], read.redactor);
+                plan.ending(&parsed, read.redactor);
             }
         }
         plan.witnessed_repeats = self.witnessed_repeats;
         plan.unread = self.unread(read.redactor);
 
-        Ok(plan)
+        Ok(cut)
     }
 
     /// What the parsed line `line` of the run `key`, classed `user` when
@@ -245,7 +283,7 @@ impl<'a> Planner<'a> {
         key: &RunKey,
         user: bool,
         decision: &Decision,
-        read: &Read<'_, '_>,
+        read: &Read<'_>,
     ) -> Result<Option<(String, Outcome)>, IngestError> {
         if matches!(decision, Decision::Reference { .. }) {
             return Ok(None);
@@ -271,13 +309,16 @@ impl<'a> Planner<'a> {
     }
 
     /// What becomes of the parsed line `line` of the run `key`, whose
-    /// redacted text is `redacted` (REC-04).
+    /// redacted text is `redacted`, or, for a long line, in `long`
+    /// (REC-04). Fails with [`IngestError::DeadlinePassed`] rather than
+    /// decide by a part of what the other transcripts hold.
     fn decide(
         &mut self,
         store: &Store,
         line: &Value,
         key: &RunKey,
-        redacted: &str,
+        (redacted, long): (&str, Option<&mut LongText>),
+        passed: &dyn Fn() -> bool,
     ) -> Result<Decision, IngestError> {
         let Some(uuid) = line["uuid"].as_str() else {
             return Ok(Decision::Own);
@@ -286,11 +327,23 @@ impl<'a> Planner<'a> {
             return Ok(Decision::Refused);
         }
         if self.live {
-            return self.decide_witnessed(store, uuid, key, redacted);
+            return self.decide_witnessed(store, uuid, key, passed);
         }
-        let owner = self.owner(store, uuid)?;
+        let mut owner = self.owner(store, uuid)?;
+        // What the two are compared by, when either is too long to hold.
+        let mut compared = redacted.to_owned();
+        if let Some((owner, skeletal)) = owner.as_mut() {
+            if let Some(long) = long {
+                compared = long.comparable()?;
+                owner.text = comparable(&owner.text, *skeletal)?;
+            } else if *skeletal {
+                compared = comparable(redacted, false)?;
+            }
+        }
+        let owner = owner.map(|(owner, _)| owner);
         let fork = self.inputs.forks.contains(&key.harness_session);
-        let in_other_transcript = fork && owner.is_none() && self.siblings().all.contains(uuid);
+        let in_other_transcript =
+            fork && owner.is_none() && self.siblings(passed)?.all.contains(uuid);
         let facts = Facts {
             owner,
             harness_fork: fork,
@@ -299,7 +352,7 @@ impl<'a> Planner<'a> {
             now: self.inputs.now_ms,
         };
 
-        Ok(repeat::decide(&facts, redacted))
+        Ok(repeat::decide(&facts, &compared))
     }
 
     /// Whether the recorded line `line`, parsed as `parsed`, may repeat a
@@ -323,7 +376,7 @@ impl<'a> Planner<'a> {
         store: &Store,
         uuid: &str,
         key: &RunKey,
-        redacted: &str,
+        passed: &dyn Fn() -> bool,
     ) -> Result<Decision, IngestError> {
         let named = self.named;
         let held = if self.others {
@@ -332,7 +385,9 @@ impl<'a> Planner<'a> {
             None
         };
         if let Some(address) = held {
-            let purged = store.event(address)?.is_some_and(|e| e.content.is_none());
+            let purged = store
+                .held_line(address)?
+                .is_some_and(|line| matches!(line.content, HeldContent::Erased));
             if purged {
                 return Ok(Decision::Refused);
             }
@@ -340,15 +395,16 @@ impl<'a> Planner<'a> {
             return Ok(Decision::Own);
         }
         let fork = self.inputs.forks.contains(&key.harness_session);
-        let repeated = fork && self.siblings().all.contains(uuid);
+        let repeated = fork && self.siblings(passed)?.all.contains(uuid);
         let facts = Facts {
             owner: None,
             harness_fork: fork,
-            in_other_transcript: repeated && self.siblings().served.contains(uuid),
+            in_other_transcript: repeated && self.siblings(passed)?.served.contains(uuid),
             held_since: self.held_since,
             now: self.inputs.now_ms,
         };
-        let decision = repeat::decide(&facts, redacted);
+        // No event owns it, so no text is compared.
+        let decision = repeat::decide(&facts, "");
         // A fork's line recorded at once, though another transcript
         // holds its `uuid`, is counted for the caller to audit.
         self.witnessed_repeats += usize::from(repeated && decision == Decision::Own);
@@ -357,32 +413,39 @@ impl<'a> Planner<'a> {
     }
 
     /// The event of another transcript of the directory that first
-    /// recorded the line `uuid` names, if an ingested run holds one.
-    fn owner(&self, store: &Store, uuid: &str) -> Result<Option<Owner>, IngestError> {
+    /// recorded the line `uuid` names, if an ingested run holds one, and
+    /// whether its text is what a long line is compared by.
+    fn owner(&self, store: &Store, uuid: &str) -> Result<Option<(Owner, bool)>, IngestError> {
         let named = self.named;
         if !self.others {
             return Ok(None);
         }
-        let Some(address) = store.line_owner(&named.directory, uuid, &named.path)? else {
-            return Ok(None);
-        };
         // An event a place names is an ingested run's, and holds its
         // line until purge removes it.
-        let fork = self.forked.get(&address.writer).copied();
-        let event = store.event(address)?;
+        let found = store
+            .line_owner(&named.directory, uuid, &named.path)?
+            .map(|address| {
+                let fork = self.forked.get(&address.writer).copied();
+                store.held_line(address).map(|line| (address, fork, line))
+            })
+            .transpose()?;
+        let Some((address, Some(fork), Some(line))) = found else {
+            return Ok(None);
+        };
+        let text = held::text(address, line.content, self.inputs.longest())?;
+        let purged = text.is_none();
+        let (text, skeletal) = text.map_or_else(Default::default, |t| (t.text, t.skeletal));
 
-        Ok(fork.zip(event).map(|(fork, event)| Owner {
-            purged: event.content.is_none(),
-            address,
-            provenance: event.link.header.provenance.clone(),
-            text: event
-                .content
-                .as_ref()
-                .and_then(|c| c["text"].as_str())
-                .unwrap_or_default()
-                .to_owned(),
-            harness_fork: fork,
-        }))
+        Ok(Some((
+            Owner {
+                purged,
+                address,
+                provenance: line.provenance,
+                text,
+                harness_fork: fork,
+            },
+            skeletal,
+        )))
     }
 
     /// What the planner could not read of the directory's other
@@ -403,11 +466,20 @@ impl<'a> Planner<'a> {
             .collect()
     }
 
-    /// The `uuid`s the directory's other transcripts hold.
-    fn siblings(&mut self) -> &Siblings {
-        let (named, inputs) = (self.named, self.inputs);
-        self.siblings
-            .get_or_insert_with(|| sibling_uuids(&named.directory, &named.path, &inputs.served))
+    /// The `uuid`s the directory's other transcripts hold, kept once all
+    /// are read; fails when the deadline has `passed` before.
+    fn siblings(&mut self, passed: &dyn Fn() -> bool) -> Result<&Siblings, IngestError> {
+        let read = match self.siblings.take() {
+            Some(read) => read,
+            None => sibling_uuids(
+                &self.named.directory,
+                &self.named.path,
+                &self.inputs.served,
+                passed,
+            )?,
+        };
+
+        Ok(self.siblings.insert(read))
     }
 }
 
@@ -427,10 +499,17 @@ struct Siblings {
 /// Every `uuid` the transcripts in `directory` but `path` hold, and
 /// those of the transcripts in `served`. What cannot be read holds none,
 /// and is kept in [`Siblings::unread`] for the caller to count (I6, I9).
-fn sibling_uuids(directory: &str, path: &str, served: &BTreeSet<PathBuf>) -> Siblings {
+/// Fails when the deadline has `passed` before all are read, looked at
+/// before each transcript and after each of its lines (ENG-03).
+fn sibling_uuids(
+    directory: &str,
+    path: &str,
+    served: &BTreeSet<PathBuf>,
+    passed: &dyn Fn() -> bool,
+) -> Result<Siblings, IngestError> {
     let listing = std::fs::read_dir(directory).map(|e| e.map(|entry| entry.map(|e| e.path())));
 
-    sibling_uuids_of(listing, directory, path, served)
+    sibling_uuids_of(listing, directory, path, served, passed)
 }
 
 /// [`sibling_uuids`] of the entries `listing` gives for `directory`.
@@ -439,7 +518,8 @@ fn sibling_uuids_of(
     directory: &str,
     path: &str,
     served: &BTreeSet<PathBuf>,
-) -> Siblings {
+    passed: &dyn Fn() -> bool,
+) -> Result<Siblings, IngestError> {
     let mut found = Siblings::default();
     let entries = match listing {
         Ok(entries) => entries,
@@ -447,7 +527,7 @@ fn sibling_uuids_of(
             found
                 .unread
                 .push((PathBuf::from(directory), with_causes(&e)));
-            return found;
+            return Ok(found);
         }
     };
     let served: BTreeSet<PathBuf> = served.iter().map(|p| canonical(p)).collect();
@@ -464,27 +544,53 @@ fn sibling_uuids_of(
         if other.to_string_lossy() == path || other.extension().is_none_or(|e| e != "jsonl") {
             continue;
         }
-        let bytes = match read::transcript(&other) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                found.unread.push((other, with_causes(&e)));
-                continue;
-            }
-        };
-        let text = String::from_utf8_lossy(&bytes);
+        in_time(passed)?;
         let bound = served.contains(&canonical(&other));
-        for line in read::lines(&text) {
-            let parsed: Value = serde_json::from_str(line.text).unwrap_or(Value::Null);
-            if let Some(uuid) = parsed["uuid"].as_str() {
-                found.all.insert(uuid.to_owned());
-                if bound {
-                    found.served.insert(uuid.to_owned());
-                }
-            }
+        match uuids(&other, bound, &mut found, passed) {
+            Ok(true) => {}
+            Ok(false) => return Err(IngestError::DeadlinePassed),
+            Err(e) => found.unread.push((other, with_causes(&e))),
         }
     }
 
-    found
+    Ok(found)
+}
+
+/// What `text` is compared by, `skeletal` when it is that already.
+fn comparable(text: &str, skeletal: bool) -> Result<String, IngestError> {
+    let text = Text {
+        text: text.to_owned(),
+        skeletal,
+    };
+
+    Ok(text.comparable()?)
+}
+
+/// Adds to `found` each `uuid` the transcript at `path` holds, a line at a
+/// time; `bound` when an MCP server holds a session binding for it.
+/// Whether it read on to the end: it stops once the deadline has `passed`.
+fn uuids(
+    path: &Path,
+    bound: bool,
+    found: &mut Siblings,
+    passed: &dyn Fn() -> bool,
+) -> std::io::Result<bool> {
+    let mut in_time = true;
+    read::each_line(path, 0, u64::MAX, &mut |line, _| {
+        let parsed: Value = serde_json::from_str(line).unwrap_or(Value::Null);
+        if let Some(uuid) = parsed["uuid"].as_str() {
+            found.all.insert(uuid.to_owned());
+            if bound {
+                found.served.insert(uuid.to_owned());
+            }
+        }
+        in_time = !passed();
+
+        in_time
+    })
+    // A line with no skeleton holds no `uuid` to find, and is counted
+    // `unparsed` where it is recorded.
+    .map(|_| in_time)
 }
 
 /// The line's `uuid`, kept beside its place only when redaction leaves
@@ -503,6 +609,9 @@ fn canonical(path: &Path) -> PathBuf {
 /// One line a plan takes.
 struct Planned<'p, 'a> {
     writer: WriterId,
+    /// Whether it is its run's last line.
+    last: bool,
+    generation: u64,
     number: u64,
     line: &'p Line<'a>,
     parsed: &'p Value,
@@ -535,7 +644,8 @@ impl Plan {
         };
         self.drifts.extend(drift.map(|d| d.describe(&describe)));
         self.scan_limited += limited.get();
-        let end = turn_end(at.parsed) || provenance == Provenance::SubagentResult;
+        let end = at.last || turn_end(at.parsed) || provenance == Provenance::SubagentResult;
+        let mut place = place_of(at.generation, at.number);
         let (kind, provenance, content) = match decision {
             Decision::Reference {
                 owner,
@@ -546,14 +656,14 @@ impl Plan {
                 if rule == Rule::FirstRecorded {
                     self.chosen.insert((owner.writer, at.writer));
                 }
-                let content = json!({"line": at.number, "repeats": owner.to_string()});
-                (EventKind::RepeatReference, provenance, content)
+                place["repeats"] = json!(owner.to_string());
+                (EventKind::RepeatReference, provenance, place)
             }
             other => {
                 self.conflicts += usize::from(other == Decision::Conflict);
                 self.released += usize::from(other == Decision::Released);
-                let content = content(at.number, &redacted.text, redacted.rules.len());
-                self.redactions.extend(redacted.rules);
+                let content = content(place, &redacted.text, redacted.rules.len());
+                self.redactions.append(redacted.rules);
                 self.scan_limited += usize::from(redacted.limited);
                 (kind, provenance, content)
             }

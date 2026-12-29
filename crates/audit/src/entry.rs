@@ -3,15 +3,35 @@
 //! encoding of its fields (§8.3); its hash is SHA-256 over the encoding
 //! of every field but the hash, the previous entry's hash among them.
 
+use std::num::NonZeroUsize;
+
 use record::canonical;
 use record::digest::Digest;
+use record::id::Address;
 use serde_json::{Map, Value, json};
 
 use crate::AuditError;
 
+mod detail;
+
+use detail::{act_of, fixed, purged, shown};
+
+mod unfinished;
+
+pub use unfinished::UnfinishedEntry;
+use unfinished::unfinished_fields;
+
+mod kind;
+
+pub use kind::Kind;
+
 /// The fields of an entry, the hash included; `counter` only on an
-/// entry that feeds one.
-const FIELDS: [&str; 8] = [
+/// entry that feeds one, `act` only on one that notes a principal act or
+/// a purge, and `cases` only on one that stands for many like cases of one
+/// second.
+const FIELDS: [&str; 10] = [
+    "act",
+    "cases",
     "counter",
     "detail",
     "entry",
@@ -21,34 +41,6 @@ const FIELDS: [&str; 8] = [
     "prev_hash",
     "time",
 ];
-
-/// How an operation degraded (OPS-01).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Failed,
-    Dropped,
-    Rejected,
-    Redacted,
-    TimedOut,
-    Truncated,
-    Coalesced,
-}
-
-impl Kind {
-    /// Its name in an entry.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Failed => "failed",
-            Self::Dropped => "dropped",
-            Self::Rejected => "rejected",
-            Self::Redacted => "redacted",
-            Self::TimedOut => "timed-out",
-            Self::Truncated => "truncated",
-            Self::Coalesced => "coalesced",
-        }
-    }
-}
 
 /// A named counter (OPS-01).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +95,10 @@ pub enum Counter {
     PathOutsideAllowedRoots,
     /// A structured log line could not be written (ENG-05, I6).
     LogLineDropped,
+    /// An append to the audit log was cut short, by a crash or a full
+    /// disk: the log keeps what was written of the entry and continues in
+    /// its next file (OPS-02, I6).
+    AuditEntryUnfinished,
     /// An ingest was refused while the principal's configuration or the
     /// repository configuration failed, so the redaction patterns it
     /// needs were unknown; the transcript stays for a later ingest
@@ -126,6 +122,13 @@ pub enum Counter {
     /// algorithm, or one not registered or not implemented, or its
     /// signature list lacks one (ADR-2612061900, I6).
     AlgorithmRefused,
+    /// The node could not start, for a cause with no counter of its own:
+    /// its store could not be opened or read, say, or holds no device
+    /// seat the node's device key certified (OPS-01, I6).
+    NodeStartFailed,
+    /// A key event in the record is void, or a node identity change
+    /// event does not check (PRV-12, PRV-18, I6).
+    KeyEventVoid,
     /// A transcript source shrank or its consumed prefix changed, and a
     /// new transcript generation started (REC-07).
     NewTranscriptGeneration,
@@ -168,15 +171,17 @@ pub enum Counter {
     /// the injection could not be audited, or the answer could not be
     /// written (I6, INJ-01, INJ-02, INJ-04).
     RestoreFailed,
-    /// A pin that restores was left out of a restore block because its
-    /// text no longer passes the pin bounds (I3, I6).
+    /// A qualifying pin was left out of a restore block because its
+    /// text no longer passes the pin bounds, or because its room id does not
+    /// read; the entry's detail says which (PIN-10, I3, I6).
     RestorePinRefused,
     /// The pin budget left pins out of a restore block, which names
-    /// them; once per block (PIN-08, I6).
+    /// them; once per pin, in one entry as a block omits them
+    /// together (PIN-08, I6).
     RestorePinOmitted,
     /// A restore block after an ambiguous compaction names the pins that
     /// qualify for only some of its candidate runs, restoring none of
-    /// them; once per block (INJ-05, I6).
+    /// them; once per pin, in one entry (INJ-05, I6).
     RestoreRunAmbiguous,
     /// A restore block was over its total limit with nothing left that
     /// the limit may remove, and was kept whole; once per block (INJ-07,
@@ -219,6 +224,10 @@ pub enum Counter {
     /// The MCP server could not write its start marker, so no ask names a
     /// run seat it holds; its next poll tries again (LANE-23, I6).
     StartMarkerUnwritten,
+    /// Whether capture is on could not be read: a hook handler then holds
+    /// nothing, an MCP server goes by what it read last and records nothing
+    /// before it read it once, and `parinn install` says so (ADM-02, I6).
+    CaptureUnread,
     /// A search ran past its deadline and was cancelled (SEC-04).
     QueryCancelled,
     /// The search index leaves out the events of a writer whose slot a
@@ -230,6 +239,10 @@ pub enum Counter {
     /// A backup could not be written, or what was written does not pass
     /// `parinn verify` (ADM-06, I6).
     BackupFailed,
+    /// A backup restore was refused, once per cause, or failed: the copy
+    /// could not be read or does not pass `parinn verify`, or the home
+    /// would not pass it with the copy reinstated (ADM-06, I6).
+    BackupRestoreFailed,
     /// A history held two different events at one (writer, seq): the
     /// later head was refused, the first kept (PEER-10, REC-21).
     ForkConflict,
@@ -263,12 +276,21 @@ pub enum Counter {
     RecallNotRecorded,
     /// A recall call was refused: its scope was not served, the record
     /// holds a gap inside the range it asked for, the writer labels could
-    /// not be read or assigned, or the record could not be read for its
-    /// scope or for `stat_list` (RCL-04, RCL-05, RCL-08, I6).
+    /// not be read or assigned, or the search index, the quarantine set
+    /// or the record could not be read (RCL-04, RCL-05, RCL-06, RCL-08,
+    /// I6).
     RecallRefused,
+    /// A search was served without an event its text matched, whose trust
+    /// level or quarantine could not be derived, so its hits may fall
+    /// short; once per search (RCL-02, RCL-06, I6).
+    RecallHitLeftOut,
     /// A pin candidate an agent proposed was refused, or its event could
     /// not be appended to the record (PIN-02, PIN-03, I6).
     PinCandidateRefused,
+    /// A pin act was recorded, but the pins could not be read after it,
+    /// so whether a quarantine keeps its pin version out of a restore
+    /// block went unsaid (SEC-12, I6).
+    PinsUnread,
     /// An install was refused: the harness's managed settings are in
     /// force, or a settings file could not be read or written (ADM-02,
     /// ADM-03, I6).
@@ -304,6 +326,12 @@ pub enum Counter {
     /// the index was left unchecked, neither passed nor failed (ADM-09,
     /// ENG-03, I6).
     VerifyTimedOut,
+    /// `parinn landmark list` passed its deadline before it had read the
+    /// record, and listed no span (LMK-01, I6).
+    LandmarkListTimedOut,
+    /// `parinn landmark list` found no record or could not read it, and
+    /// listed no span (LMK-01, I6).
+    LandmarkListFailed,
     /// A command refused a stored chain digest whose hash it does not
     /// know or that the store does not record (REC-31, I6).
     DigestRefused,
@@ -348,6 +376,9 @@ pub enum Counter {
     /// which it leaves out so it can only leave a result unbound or a gap
     /// (ENG-42, REC-29, I6).
     ResultReceiptRecordUnread,
+    /// `parinn landmark list` or an MCP server left out a recorded run
+    /// end that does not read, so it closes no span (LMK-01, I6).
+    RunEndUnread,
 }
 
 impl Counter {
@@ -374,6 +405,7 @@ impl Counter {
             Self::HookInputTooDeep => "hook_input_too_deep",
             Self::PathOutsideAllowedRoots => "path_outside_allowed_roots",
             Self::LogLineDropped => "log_line_dropped",
+            Self::AuditEntryUnfinished => "audit_entry_unfinished",
             Self::IngestRefusedSettingsInvalid => "ingest_refused_settings_invalid",
             Self::EventsUnparsed => "events_unparsed",
             Self::FormatDrift => "format_drift",
@@ -381,6 +413,8 @@ impl Counter {
             Self::DeviceKeyMissing => "device_key_missing",
             Self::KeyStoreUnavailable => "key_store_unavailable",
             Self::AlgorithmRefused => "algorithm_refused",
+            Self::NodeStartFailed => "node_start_failed",
+            Self::KeyEventVoid => "key_event_void",
             Self::NewTranscriptGeneration => "new_transcript_generation",
             Self::RepeatConflicts => "repeat_conflicts",
             Self::RepeatOwnerChosen => "repeat_owner_chosen",
@@ -410,6 +444,7 @@ impl Counter {
             Self::ToolCallRunAmbiguous => "tool_call_run_ambiguous",
             Self::LiveIngestFailed => "live_ingest_failed",
             Self::StartMarkerUnwritten => "start_marker_unwritten",
+            Self::CaptureUnread => "capture_unread",
             Self::QueryCancelled => "query_cancelled",
             Self::SearchIndexWriterUnindexed => "search_index_writer_unindexed",
             Self::SearchIndexSeqBeyondLimit => "search_index_seq_beyond_limit",
@@ -423,7 +458,9 @@ impl Counter {
             Self::RecallTruncated => "recall_truncated",
             Self::RecallNotRecorded => "recall_not_recorded",
             Self::RecallRefused => "recall_refused",
+            Self::RecallHitLeftOut => "recall_hit_left_out",
             Self::PinCandidateRefused => "pin_candidate_refused",
+            Self::PinsUnread => "pins_unread",
             Self::InstallRefused => "install_refused",
             Self::UninstallLeft => "uninstall_left",
             Self::PurgeRefused => "purge_refused",
@@ -434,10 +471,13 @@ impl Counter {
             Self::RetentionFailed => "retention_failed",
             Self::SegmentMergeFailed => "segment_merge_failed",
             Self::VerifyTimedOut => "verify_timed_out",
+            Self::LandmarkListTimedOut => "landmark_list_timed_out",
+            Self::LandmarkListFailed => "landmark_list_failed",
             Self::DigestRefused => "digest_refused",
             Self::StoreFormatRefused => "store_format_refused",
             Self::SegmentRefused => "segment_refused",
             Self::BackupFailed => "backup_failed",
+            Self::BackupRestoreFailed => "backup_restore_failed",
             Self::ResultReceiptRefused => "result_receipt_refused",
             Self::ResultReceiptGap => "result_receipt_gap",
             Self::ResultReceiptNotReused => "result_receipt_not_reused",
@@ -447,13 +487,14 @@ impl Counter {
             Self::HookOrderNotTaken => "hook_order_not_taken",
             Self::ResultReceiptOtherTree => "result_receipt_other_tree",
             Self::ResultReceiptRecordUnread => "result_receipt_record_unread",
+            Self::RunEndUnread => "run_end_unread",
         }
     }
 }
 
 /// What one entry reports. Every field is text ParleyInn ships, a
-/// settings key's name or a backup's destination, so no record content
-/// or secret can reach the log.
+/// settings key's name or a backup's path, so no record content or
+/// secret can reach the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Occurrence<'a> {
     Degraded {
@@ -473,20 +514,26 @@ pub enum Occurrence<'a> {
         detail: &'static str,
         key: &'a str,
     },
-    /// An operation degraded over a number of items: its detail is
-    /// `count` followed by `detail`.
+    /// Many like cases of one operation degraded in the same second, such
+    /// as the pins one restore block omits: its detail is `count` followed
+    /// by `detail`, and the entry's one time is the time of every case.
+    /// Cases of different seconds take an entry each second, so that no
+    /// case's time is lost (OPS-01, I6).
     Counted {
         kind: Kind,
         counter: Counter,
         operation: &'static str,
-        count: usize,
+        count: NonZeroUsize,
         detail: &'static str,
     },
-    /// A principal act was taken, such as acknowledging the counters;
-    /// it feeds no counter.
+    /// The principal act recorded at `act` was taken, such as
+    /// acknowledging the counters; it feeds no counter (OPS-07). Its
+    /// texts are ones ParleyInn ships, shown only when they hold nothing
+    /// but the characters those do, as they come from the outbox.
     PrincipalAct {
-        operation: &'static str,
-        detail: &'static str,
+        act: Address,
+        operation: &'a str,
+        detail: &'a str,
     },
     /// A recall call whose scope extends past the calling run was served
     /// (RCL-05); it feeds no counter, as nothing degraded.
@@ -507,9 +554,16 @@ pub enum Occurrence<'a> {
     /// caller refuses one redaction changes or [`holds_path`] does not
     /// take.
     BackupStarted { destination: &'a str },
+    /// A backup restore starts from the copy at `copy`, recorded before
+    /// anything is reinstated, so that a purge lists the copy as a
+    /// backup it did not erase, whichever node made it (ADM-06, SEC-31);
+    /// it feeds no counter, as nothing degraded. The caller refuses a
+    /// path as it does one of [`BackupStarted`](Self::BackupStarted).
+    BackupRestoreStarted { copy: &'a str },
     /// A backup that failed was removed from `destination` again, so a
-    /// purge no longer lists it; its failure has an entry of its own,
-    /// which feeds the counter.
+    /// purge no longer lists it; the entry is of the same operation as
+    /// the start it undoes. Its failure has an entry of its own, which
+    /// feeds the counter.
     BackupRemoved { destination: &'a str },
     /// A purge erased the content of the range `scope`, for `reason`,
     /// `by` the principal act or retention policy `behind` it; a
@@ -520,10 +574,35 @@ pub enum Occurrence<'a> {
         reason: &'static str,
         by: &'static str,
         behind: &'a str,
+        /// The address of the principal act behind it, when one is.
+        act: Option<Address>,
         /// What chose the range, when it was not named itself.
         selected: Option<&'a str>,
         counter: Option<Counter>,
     },
+    /// The log continued after the unfinished `entries`, oldest first,
+    /// which it keeps as they are (OPS-02). The detail gives each one's
+    /// file, length and hash, never its bytes.
+    UnfinishedEntries { entries: &'a [UnfinishedEntry] },
+}
+
+impl Occurrence<'_> {
+    /// The principal act it notes; none for any other occurrence.
+    fn act(&self) -> Option<Address> {
+        match *self {
+            Self::PrincipalAct { act, .. } => Some(act),
+            Self::Purged { act, .. } => act,
+            _ => None,
+        }
+    }
+
+    /// How many like cases it stands for; none for an occurrence of one.
+    fn cases(&self) -> Option<u64> {
+        match *self {
+            Self::Counted { count, .. } => Some(count.get() as u64),
+            _ => None,
+        }
+    }
 }
 
 /// The kind of an entry noting a principal act.
@@ -536,46 +615,31 @@ pub const RECALL_EXTENDED: &str = "recall_extended";
 /// The kind of an entry noting an injected restore block.
 pub const INJECTION: &str = "injection";
 
-/// The kind of an entry recording a backup, or that a failed one was
-/// removed.
+/// The kind of an entry recording a backup, a backup restore, or that a
+/// failed backup was removed.
 pub const BACKUP: &str = "backup";
 
-/// What a backup entry's detail says before the destination.
-const BACKUP_STARTED: &str = "backup started at ";
-const BACKUP_REMOVED: &str = "failed backup removed from ";
+/// The operation of each backup entry, and what its detail says before
+/// the path it names.
+const BACKUP_STARTED: (&str, &str) = ("backup create", "backup started at ");
+const BACKUP_REMOVED: (&str, &str) = ("backup create", "failed backup removed from ");
+const BACKUP_RESTORE: (&str, &str) = ("backup restore", "backup restore started from ");
 
 /// The kind of an entry noting a purge.
 pub const PURGE: &str = "purge";
 
-/// What chose a purge's ranges, as an entry says it: never text a
-/// selector cannot spell.
-fn selecting(scope: &str) -> String {
-    let plain = !scope.is_empty()
-        && scope.len() <= 220
-        && scope
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || " _.:*-/+".contains(c));
-    let scope = if plain {
-        scope
-    } else {
-        "a scope no selector spells"
-    };
-
-    format!(", selected by {scope}")
-}
-
-/// Whether a backup entry holds the destination `path` as it is: a line
-/// of at most 4096 bytes. An entry shows a fixed phrase in place of any
-/// other, which names no backup a person could find.
+/// Whether a backup entry holds `path` as it is: a line of at most 4096
+/// bytes. An entry shows a fixed phrase in place of any other, which
+/// names no backup a person could find.
 #[must_use]
 pub fn holds_path(path: &str) -> bool {
     !path.is_empty() && path.len() <= 4096 && !path.chars().any(char::is_control)
 }
 
-/// A backup entry's kind, no counter, its operation and its detail,
-/// which says `said` of the destination `path`.
+/// A backup entry's kind, no counter, its `operation` and its detail,
+/// which says `said` of `path`.
 fn backup_fields(
-    said: &str,
+    (operation, said): (&'static str, &str),
     path: &str,
 ) -> (&'static str, Option<&'static str>, &'static str, String) {
     let shown = if holds_path(path) {
@@ -584,24 +648,21 @@ fn backup_fields(
         "a path an entry does not hold"
     };
 
-    (BACKUP, None, "backup create", format!("{said}{shown}"))
+    (BACKUP, None, operation, format!("{said}{shown}"))
 }
 
-/// `key` as an entry may hold it: as it is when it holds only the
-/// characters a settings key or a provenance class can, else a fixed
-/// phrase. The audit log owns this filter, so it trusts no caller to
-/// have checked the key (T5).
-fn shown(key: &str) -> &str {
-    let plain = !key.is_empty()
-        && key.len() <= 160
-        && key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_.:*-".contains(c));
-    if plain {
-        key
-    } else {
-        "a key no settings key spells"
-    }
+/// The kind, no counter, the operation and the detail of an entry that
+/// notes a principal act.
+fn act_fields<'a>(
+    operation: &'a str,
+    detail: &str,
+) -> (&'static str, Option<&'static str>, &'a str, String) {
+    (
+        PRINCIPAL_ACT,
+        None,
+        fixed(operation),
+        fixed(detail).to_owned(),
+    )
 }
 
 /// One entry of the audit log.
@@ -611,6 +672,11 @@ pub struct Entry {
     pub time: u64,
     pub kind: String,
     pub counter: Option<String>,
+    /// How many like cases it stands for, all of them at `time`; none on an
+    /// entry of one case.
+    pub cases: Option<u64>,
+    /// The principal act it notes (OPS-07, ADM-07).
+    pub act: Option<Address>,
     pub operation: String,
     pub detail: String,
     pub prev_hash: Digest,
@@ -667,9 +733,9 @@ impl Entry {
                 operation,
                 format!("{count} {detail}"),
             ),
-            Occurrence::PrincipalAct { operation, detail } => {
-                (PRINCIPAL_ACT, None, operation, detail.to_owned())
-            }
+            Occurrence::PrincipalAct {
+                operation, detail, ..
+            } => act_fields(operation, detail),
             Occurrence::RecallExtended { operation, detail } => {
                 (RECALL_EXTENDED, None, operation, detail.to_owned())
             }
@@ -677,6 +743,7 @@ impl Entry {
                 (INJECTION, None, operation, detail.to_owned())
             }
             Occurrence::BackupStarted { destination } => backup_fields(BACKUP_STARTED, destination),
+            Occurrence::BackupRestoreStarted { copy } => backup_fields(BACKUP_RESTORE, copy),
             Occurrence::BackupRemoved { destination } => backup_fields(BACKUP_REMOVED, destination),
             Occurrence::Purged {
                 scope,
@@ -685,23 +752,22 @@ impl Entry {
                 behind,
                 selected,
                 counter,
+                ..
             } => (
                 PURGE,
                 counter.map(Counter::as_str),
                 "purge",
-                format!(
-                    "purge of {} ({reason}) by {by} {}{}",
-                    shown(scope),
-                    shown(behind),
-                    selected.map(selecting).unwrap_or_default()
-                ),
+                purged(scope, reason, (by, behind), selected),
             ),
+            Occurrence::UnfinishedEntries { entries } => unfinished_fields(entries),
         };
         let mut entry = Self {
             number,
             time,
             kind: kind.to_owned(),
             counter: counter.map(str::to_owned),
+            cases: occurrence.cases(),
+            act: occurrence.act(),
             operation: operation.to_owned(),
             detail,
             prev_hash,
@@ -712,11 +778,28 @@ impl Entry {
         Ok(entry)
     }
 
-    /// The destination of the backup this entry records as started;
-    /// none for any other entry.
+    /// Whether it is the entry that notes unfinished entries (OPS-02).
+    #[must_use]
+    pub fn notes_unfinished(&self) -> bool {
+        self.counter.as_deref() == Some(Counter::AuditEntryUnfinished.as_str())
+    }
+
+    /// Whether it notes the unfinished `entries`, all of them and as the
+    /// log keeps them.
+    #[must_use]
+    pub fn notes(&self, entries: &[UnfinishedEntry]) -> bool {
+        let note = Occurrence::UnfinishedEntries { entries };
+
+        Self::next(&note, self.number, self.time, self.prev_hash).is_ok_and(|e| e == *self)
+    }
+
+    /// The path of the backup this entry records a start at: the
+    /// destination of one that is written, or the copy a backup restore
+    /// started from; none for any other entry.
     #[must_use]
     pub fn started_backup(&self) -> Option<&str> {
         self.backup(BACKUP_STARTED)
+            .or_else(|| self.backup(BACKUP_RESTORE))
     }
 
     /// The destination this entry records a failed backup as removed
@@ -726,8 +809,8 @@ impl Entry {
         self.backup(BACKUP_REMOVED)
     }
 
-    /// The destination a backup entry's detail names after `said`.
-    fn backup(&self, said: &str) -> Option<&str> {
+    /// The path a backup entry's detail names after `said`.
+    fn backup(&self, (_, said): (&str, &str)) -> Option<&str> {
         (self.kind == BACKUP)
             .then(|| self.detail.strip_prefix(said))
             .flatten()
@@ -776,13 +859,26 @@ impl Entry {
             None => None,
             Some(c) => Some(c.as_str()?.to_owned()),
         };
+        let act = match object.get("act") {
+            None => None,
+            Some(a) => Some(act_of(a.as_str()?)?),
+        };
+        let cases = match object.get("cases") {
+            None => None,
+            Some(n) => Some(n.as_u64().filter(|n| *n > 0)?),
+        };
         let number = object.get("entry")?.as_u64().filter(|n| *n > 0)?;
+        let kind = text("kind")?;
+        let names_an_act = act.is_none() || [PRINCIPAL_ACT, PURGE].contains(&kind.as_str());
+        let counts = cases.is_none() || counter.is_some();
 
-        fields.then_some(Self {
+        (fields && names_an_act && counts).then_some(Self {
             number,
             time: object.get("time")?.as_u64()?,
-            kind: text("kind")?,
+            kind,
             counter,
+            cases,
+            act,
             operation: text("operation")?,
             detail: text("detail")?,
             prev_hash: digest("prev_hash")?,
@@ -798,6 +894,12 @@ impl Entry {
         body.insert("kind".to_owned(), json!(self.kind));
         if let Some(counter) = &self.counter {
             body.insert("counter".to_owned(), json!(counter));
+        }
+        if let Some(cases) = &self.cases {
+            body.insert("cases".to_owned(), json!(cases));
+        }
+        if let Some(act) = &self.act {
+            body.insert("act".to_owned(), json!(act.to_string()));
         }
         body.insert("operation".to_owned(), json!(self.operation));
         body.insert("detail".to_owned(), json!(self.detail));

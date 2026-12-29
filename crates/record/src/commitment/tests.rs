@@ -71,3 +71,16 @@ fn a_commitment_reads_as_sha384_and_96_hex_digits() {
     assert_eq!(hex.len(), 96);
     assert!(hex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
 }
+
+#[test]
+fn a_commitment_taken_a_piece_at_a_time_is_that_of_the_whole() {
+    let key = CommitmentKey::from_bytes([7; 32]);
+    let canonical = r#"{"line":1,"text":"é and more"}"#;
+
+    let mut piecewise = Committing::new(&key);
+    for piece in [&canonical[..3], "", &canonical[3..]] {
+        piecewise.update(piece);
+    }
+
+    assert_eq!(piecewise.finish(), commit_encoded(&key, canonical));
+}

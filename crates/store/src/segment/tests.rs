@@ -94,3 +94,19 @@ fn segments_are_cut_before_the_first_unsupported_one() {
     assert_eq!(cut_unsupported(&mut segments), None);
     assert_eq!(segments, [segment(1, 1)]);
 }
+
+#[test]
+fn a_segment_is_recorded_as_it_is_and_once() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(SCHEMA).unwrap();
+    let closed = Segment {
+        closed: true,
+        ..parse(row(4, 5, 1)).unwrap()
+    };
+
+    insert(&conn, &closed).unwrap();
+
+    let held = select(&conn, "WHERE ?1 = ?1 AND ?2 = ?2", "").unwrap();
+    assert_eq!(held, [Ok(closed.clone())]);
+    assert!(insert(&conn, &closed).is_err());
+}

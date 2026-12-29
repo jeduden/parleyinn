@@ -120,9 +120,9 @@ cucumber:
 - **Off `@pending` and passing:** ENG-09 (10,000 events per PR, 1M
   nightly), SEC-18, REC-04, REC-08, REC-12, REC-26, RCL-02 (10 of 10), REC-17
   extended.
-- **SEC-05 and windowed ingest are M5's (user's final ruling):** ingest and
-  live capture read a transcript whole; only SEC-05's hook rows pass.
-  Blockers: I1 and an oversize line, quadratic cost, poll latency.
+- **SEC-05 lands whole in M1:** its transcript rows and windowed ingest,
+  first deferred to M5 (user's final ruling), are built and pass. Quadratic
+  cost and poll latency stay M5's.
 - **Purge residue (ruled):** only each purged line's position, length and
   the harness's own `uuid` remain (beside the tombstone, REC-04); SEC-31
   and ADM-07 stay `@pending` (M3). NFR-03..05 land in part (benchmarks,
@@ -281,7 +281,7 @@ footer: |
 
 - [x] Every scenario of a row M1 lands in full passes, off `@pending`
 - [x] Every M1 part is proven. Remainders: REC-02 → M2; ADM-07/09, SEC-31 → M3;
-  SEC-12, NFR-04/05, SEC-05's transcript rows, PRV-14 → M5; REC-22/24, LANE-02
+  SEC-12, NFR-04/05, PRV-14 → M5; REC-22/24, LANE-02
   → M7; PRV-09's peer rows → M8; REC-27..29, ENG-42/44 → plan 2611280904
 - [x] CI `eval` recalls 216/216 within ten hits at one to three
   compactions (§11.1)

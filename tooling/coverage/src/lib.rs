@@ -3,13 +3,15 @@
 //! the floors in `[workspace.metadata.coverage]` (ENG-11). It runs
 //! cargo-llvm-cov once per test layer over one instrumented build, so
 //! each layer's number counts only what that layer's tests ran, and
-//! adds the layers up for the whole. It is repository tooling and never
-//! links into a shipped executable.
+//! adds the layers up for the whole. With `--crate` it holds one crate
+//! to its unit floor, by that crate's own unit tests alone. It is
+//! repository tooling and never links into a shipped executable.
 
 pub mod cli;
 mod host;
 pub mod lcov;
 pub mod measure;
+mod partial;
 pub mod plan;
 pub mod report;
 pub mod shape;
@@ -39,6 +41,18 @@ pub trait Host {
     ///
     /// Fails when cargo cannot start or exits unsuccessfully.
     fn cargo_output(&self, args: &[String]) -> Result<String, String>;
+
+    /// Runs cargo with `args` and returns what it prints on stdout and
+    /// on stderr, passing neither through.
+    ///
+    /// # Errors
+    ///
+    /// Fails when cargo cannot start or exits unsuccessfully.
+    fn cargo_captured(&self, args: &[String]) -> Result<(String, String), String>;
+
+    /// Tells whoever runs the measurement of something it got past: on
+    /// stderr, and in GitHub Actions as an annotation of the run.
+    fn warn(&self, text: &str);
 
     /// Writes `text` to `path`, creating its directory.
     ///

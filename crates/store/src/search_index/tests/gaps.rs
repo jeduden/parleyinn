@@ -149,3 +149,57 @@ fn each_class_of_gap_has_its_counter_name() {
     assert_eq!(GapClass::WriterUnindexed.name(), "writer_unindexed");
     assert_eq!(GapClass::SeqBeyondLimit.name(), "seq_beyond_limit");
 }
+
+#[test]
+fn two_writers_share_a_slot_when_their_ids_start_alike() {
+    let (small, large) = colliding();
+
+    assert_eq!(slot_of(small), slot_of(large));
+    assert_ne!(slot_of(small), slot_of(writer(2)));
+}
+
+#[test]
+fn the_holder_of_a_slot_is_the_other_writer_that_has_it() {
+    let (small, large) = colliding();
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    seat(&mut store, large, room());
+    assert_eq!(
+        store.search_index_slot_holder(small).unwrap(),
+        None,
+        "a writer with no events holds no slot"
+    );
+
+    store.append(large, &texts(&["shared word"])).unwrap();
+    assert_eq!(store.search_index_slot_holder(small).unwrap(), Some(large));
+    assert_eq!(store.search_index_slot_holder(large).unwrap(), None);
+    assert_eq!(store.search_index_slot_holder(writer(2)).unwrap(), None);
+
+    seat(&mut store, small, room());
+    store.append(small, &texts(&["shared word"])).unwrap();
+    assert_eq!(store.search_index_slot_holder(large).unwrap(), Some(small));
+}
+
+#[test]
+fn a_slot_s_holder_is_not_told_without_an_index_nor_when_it_is_no_id() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    seat(&mut store, writer(1), room());
+    store.append(writer(1), &texts(&["a"])).unwrap();
+    store
+        .conn
+        .execute("UPDATE search_writers SET writer = 'bad'", [])
+        .unwrap();
+
+    let err = store.search_index_slot_holder(writer(1)).unwrap_err();
+    assert!(
+        matches!(&err, StoreError::Corrupt { address: None, what } if what == "writer id \"bad\""),
+        "{err}"
+    );
+
+    store.conn.execute_batch("DETACH DATABASE idx").unwrap();
+    assert!(matches!(
+        store.search_index_slot_holder(writer(1)),
+        Err(StoreError::NoIndex)
+    ));
+}

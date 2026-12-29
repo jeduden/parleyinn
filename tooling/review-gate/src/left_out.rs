@@ -17,7 +17,7 @@ pub const OVER_BUDGET: &str = "over budget:";
 /// What the gate adds for a review the pull request's cost cap
 /// stopped: how what its reviews spent is reset.
 pub const RESET: &str = "the pull request's cost cap is reached, and deleting its \
-                         review-spend-pr-<N>-a* artifacts resets what its reviews spent \
+                         review-spend-pr-<N> artifacts resets what its reviews spent \
                          (docs/ci.md)";
 
 /// How a finding that names an agent that did not run goes on after

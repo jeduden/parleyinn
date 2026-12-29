@@ -54,7 +54,7 @@ pub(super) fn review_late_cases() -> Vec<Case> {
             "ENG-28",
             Injection::replace(
                 REVIEW_WORKFLOW,
-                "          cargo run --locked --quiet --offline -p review-run -- --workdir . --parallel 32 \\\n            --credential \"$RUNNER_TEMP/claude-credential\" --spent-before \"$SPENT\" \\\n            --head-sha \"$HEAD_SHA\" ${PREVIOUS:+--previous \"$PREVIOUS\"} $ROUND_ARGS > review/run.txt\n",
+                "          cargo run --locked --quiet --offline -p review-run -- --workdir . --parallel 32 \\\n            --credential \"$RUNNER_TEMP/claude-credential\" --rulings \"$RUNNER_TEMP/rulings.json\" --spent-before \"$SPENT\" \\\n            --head-sha \"$HEAD_SHA\" ${PREVIOUS:+--previous \"$PREVIOUS\"} $ROUND_ARGS > review/run.txt\n",
                 "          claude -p review > review/run.txt\n",
             ),
             scenario("ENG-28"),
@@ -87,8 +87,8 @@ pub(super) fn review_late_cases() -> Vec<Case> {
 
 /// The drift the evaluation plan's model exists to catch (ENG-32): a
 /// plan that groups the components a shared section change reaches by
-/// their sections alone, so a persona on the default model stands for
-/// the one on haiku, which reads the same text its own way.
+/// their sections alone, so a generalist on sonnet stands for its deep
+/// instance on opus, which reads the same text its own way.
 pub(super) fn review_plan_model_cases() -> Vec<Case> {
     vec![case(
         "the evaluation planning one component for a set of sections on two models",
@@ -99,7 +99,7 @@ pub(super) fn review_plan_model_cases() -> Vec<Case> {
             "                let model = String::new();\n",
         ),
         scenario("ENG-32"),
-        "on haiku, want one",
+        "on opus, want one",
     )]
 }
 

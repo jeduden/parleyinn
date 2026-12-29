@@ -1,21 +1,25 @@
 use std::collections::BTreeSet;
+use std::mem::MaybeUninit;
 
 use key::KeyError;
+use key::key_event::KeyEvent;
 use key::random::{Entropy, OsEntropy};
-use key::signing::SeatKey;
+use key::recovery_key::RecoveryKey;
+use key::signing::{DeviceKey, SeatKey};
 use record::digest::Digest;
 use record::event::{EventKind, Provenance};
 use record::id::{RoomId, SeatId};
 use serde_json::json;
-use store::Store;
+use store::{Store, StoredSeat};
 use testkit::TempDir;
 
 use super::*;
 use crate::home::Home;
 use crate::node::Node;
+use crate::node_identity::IdentitySource;
 
 struct Started {
-    _dir: TempDir,
+    dir: TempDir,
     home: Home,
     store: Store,
     node: Node,
@@ -23,12 +27,16 @@ struct Started {
 
 fn started() -> Started {
     let dir = TempDir::new().unwrap();
-    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+    let machine = dir.path().join("machine-id");
+    std::fs::write(&machine, "first").unwrap();
+    let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None)
+        .unwrap()
+        .with_identity(IdentitySource::Files(vec![machine]));
     home.create().unwrap();
     let mut store = Store::open(&home.store()).unwrap();
     let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
     Started {
-        _dir: dir,
+        dir,
         home,
         store,
         node,
@@ -49,7 +57,7 @@ fn gate() -> Gate {
 struct Dry;
 
 impl Entropy for Dry {
-    fn fill(&mut self, _buf: &mut [u8]) -> Result<(), KeyError> {
+    fn fill<'b>(&mut self, _buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], KeyError> {
         Err(KeyError::Entropy("no entropy".to_owned()))
     }
 }
@@ -75,6 +83,17 @@ fn each_act_has_its_class_and_an_unnamed_one_is_widening() {
     assert_eq!(
         Act::CaptureOff.content(),
         json!({"act": "capture_off", "class": "widening", "principal_surface": "cli"})
+    );
+}
+
+#[test]
+fn turning_capture_on_is_a_cut_act_with_no_field_of_its_own() {
+    assert_eq!(class_of("capture_on"), Class::Cut);
+    assert_eq!(Act::CaptureOn.class(), Class::Cut);
+    assert_eq!(Act::CaptureOn.name(), "capture_on");
+    assert_eq!(
+        Act::CaptureOn.content(),
+        json!({"act": "capture_on", "class": "cut", "principal_surface": "cli"})
     );
 }
 
@@ -136,6 +155,26 @@ fn an_acts_content_names_it_its_class_and_its_principal_surface() {
     );
 }
 
+/// SEC-12: a cut quarantine names what it had seen, and a widening one,
+/// which spares no version, nothing.
+#[test]
+fn a_quarantine_names_the_versions_it_had_seen_only_as_a_cut_act() {
+    let writer = WriterId::derive(&[4; 32]);
+    let seen = Address::new(writer, Seq::new(3).unwrap());
+    let named = |class| {
+        let add = Act::QuarantineAdd {
+            selector: crate::quarantine::Selector::Writer(writer),
+            reason: String::new(),
+            class,
+            seen: vec![seen],
+        };
+        add.content().get("seen").cloned()
+    };
+
+    assert_eq!(named(Class::Cut), Some(json!([seen.to_string()])));
+    assert_eq!(named(Class::Widening), None);
+}
+
 #[test]
 fn a_join_ask_names_its_room_the_run_seat_the_role_and_what_it_covers() {
     let room = RoomId::derive(&[1; 32], &[2; 16]);
@@ -168,6 +207,7 @@ fn record_appends_an_operator_event_to_the_device_seat() {
         &Act::CounterAck {
             through: Some((3, Digest::ZERO)),
         },
+        &[],
         &mut OsEntropy,
     )
     .unwrap();
@@ -193,6 +233,7 @@ fn record_fails_when_no_commitment_key_can_be_drawn() {
         &mut s.store,
         &s.node,
         &Act::RiskAcceptanceWithdraw,
+        &[],
         &mut Dry,
     );
     assert!(matches!(got, Err(AdminError::Key(_))), "{got:?}");
@@ -221,7 +262,7 @@ fn the_last_acknowledgement_and_accepted_settings_are_read_from_the_record() {
             settings: json!({"b": 2}),
         },
     ] {
-        record(&mut s.store, &s.node, &act, &mut OsEntropy).unwrap();
+        record(&mut s.store, &s.node, &act, &[], &mut OsEntropy).unwrap();
     }
     let acts = acts(&s.store, &s.node).unwrap();
     assert_eq!(acknowledged(&acts), Some((5, Digest::of(&[b"5"]))));
@@ -242,7 +283,7 @@ fn an_accepted_configuration_in_the_payload_store_is_read_from_the_record() {
         settings: Value::Object(settings.clone()),
     };
 
-    let at = record(&mut s.store, &s.node, &act, &mut OsEntropy).unwrap();
+    let at = record(&mut s.store, &s.node, &act, &[], &mut OsEntropy).unwrap();
 
     assert!(s.store.event(at).unwrap().unwrap().payload.is_some());
     let acts = acts(&s.store, &s.node).unwrap();
@@ -255,7 +296,7 @@ fn an_accepted_configuration_in_the_payload_store_is_read_from_the_record() {
 fn the_standing_risk_acceptance_is_the_last_unless_withdrawn() {
     let mut s = started();
     let mut take = |act: Act| {
-        record(&mut s.store, &s.node, &act, &mut OsEntropy).unwrap();
+        record(&mut s.store, &s.node, &act, &[], &mut OsEntropy).unwrap();
         standing_risk_acceptance(&acts(&s.store, &s.node).unwrap())
     };
     take(Act::RiskAcceptanceRecord {
@@ -273,6 +314,104 @@ fn the_standing_risk_acceptance_is_the_last_unless_withdrawn() {
         Some([ResidualRisk::R3].into())
     );
     assert_eq!(standing_risk_acceptance(&[]), None);
+}
+
+/// ADM-02: capture is on until the act turning it off, which stands
+/// until the act turning it on, whatever other act lies between them.
+#[test]
+fn capture_is_on_unless_the_later_of_its_two_acts_turned_it_off() {
+    let mut s = started();
+    let device = s.node.device_writer();
+    assert!(capture_is_on(&[]));
+    assert!(capture_is_on_in(&s.store, device).unwrap());
+    let mut after = |act: &Act| {
+        record(&mut s.store, &s.node, act, &[], &mut OsEntropy).unwrap();
+        let on = capture_is_on(&acts(&s.store, &s.node).unwrap());
+        assert_eq!(capture_is_on_in(&s.store, device).unwrap(), on, "{act:?}");
+        on
+    };
+
+    assert!(after(&Act::CounterAck { through: None }));
+    assert!(!after(&Act::CaptureOff));
+    assert!(!after(&Act::RiskAcceptanceWithdraw));
+    assert!(!after(&Act::CaptureOff));
+    assert!(after(&Act::CaptureOn));
+    assert!(after(&Act::CounterAck { through: None }));
+    assert!(!after(&Act::CaptureOff));
+}
+
+/// REC-09: a payload threshold may send the content of every act to the
+/// payload store. The log itself still holds the ones that turn capture
+/// off and on whole, so whether it is on reads there, also once the payload
+/// store is lost.
+#[test]
+fn whether_capture_is_on_reads_where_every_act_went_to_the_payload_store() {
+    let mut s = started();
+    s.store = s.store.with_payload_threshold(1);
+    let device = s.node.device_writer();
+    for (act, on) in [
+        (Act::CaptureOff, false),
+        (Act::CaptureOn, true),
+        (Act::CaptureOff, false),
+    ] {
+        record(&mut s.store, &s.node, &act, &[], &mut OsEntropy).unwrap();
+        assert_eq!(capture_is_on_in(&s.store, device).unwrap(), on, "{act:?}");
+    }
+
+    std::fs::remove_dir_all(s.home.root().join("payloads")).unwrap();
+
+    assert!(acts(&s.store, &s.node).is_err());
+    assert!(!capture_is_on_in(&s.store, device).unwrap());
+}
+
+/// REC-09: the content of a large act lies in the payload store. Once it
+/// is lost there no act reads, but the log itself holds the ones that turn
+/// capture off and on whole, so whether it is on still does.
+#[test]
+fn the_lost_content_of_a_large_act_does_not_hide_whether_capture_is_on() {
+    let mut s = started();
+    let device = s.node.device_writer();
+    let large = Act::PinAdd {
+        room: "r".to_owned(),
+        pin_type: "constraint".to_owned(),
+        priority: 1,
+        text: "x".repeat(9000),
+    };
+    record(&mut s.store, &s.node, &large, &[], &mut OsEntropy).unwrap();
+    std::fs::remove_dir_all(s.home.root().join("payloads")).unwrap();
+    assert!(acts(&s.store, &s.node).is_err());
+
+    assert!(capture_is_on_in(&s.store, device).unwrap());
+    for (act, on) in [(Act::CaptureOff, false), (Act::CaptureOn, true)] {
+        record(&mut s.store, &s.node, &act, &[], &mut OsEntropy).unwrap();
+        assert_eq!(capture_is_on_in(&s.store, device).unwrap(), on, "{act:?}");
+    }
+}
+
+/// ADM-06: a device seat's acts decide for it alone, so the ones before
+/// a node identity change leave the new seat's capture on.
+#[test]
+fn capture_off_before_a_node_identity_change_leaves_the_new_device_seat_s_on() {
+    let mut s = started();
+    let earlier = s.node.device_writer();
+    record(&mut s.store, &s.node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
+    std::fs::write(s.dir.path().join("machine-id"), "second").unwrap();
+    s.node = Node::open(&s.home, &mut s.store, &mut OsEntropy).unwrap();
+    assert_ne!(s.node.device_writer(), earlier);
+
+    assert!(capture_is_on_in(&s.store, s.node.device_writer()).unwrap());
+    assert!(!capture_is_on_in(&s.store, earlier).unwrap());
+}
+
+#[test]
+fn a_content_that_names_no_act_is_none() {
+    let writer = WriterId::parse(&"0".repeat(64)).unwrap();
+    let held = [json!({}), json!({"act": 1}), Act::CaptureOff.content()];
+
+    let read = recorded(writer, held.map(|content| (Seq::FIRST, content)).into());
+
+    let named: Vec<_> = read.iter().map(|act| act.name.as_str()).collect();
+    assert_eq!(named, ["capture_off"]);
 }
 
 #[test]
@@ -305,12 +444,12 @@ fn an_act_is_recorded_in_no_writer_but_one_of_this_node_s_device_seats() {
 
     for writer in [run.writer, WriterId::derive(&[9; 32])] {
         let before = s.store.head(writer).unwrap();
-        let refused = record_in(&mut s.store, &s.node, writer, &act, &mut OsEntropy);
+        let refused = record_in(&mut s.store, &s.node, writer, &act, &[], &mut OsEntropy);
         assert!(matches!(refused, Err(AdminError::Node(_))), "{refused:?}");
         assert_eq!(s.store.head(writer).unwrap(), before);
     }
     for writer in [s.node.device_writer(), created.writer] {
-        let at = record_in(&mut s.store, &s.node, writer, &act, &mut OsEntropy).unwrap();
+        let at = record_in(&mut s.store, &s.node, writer, &act, &[], &mut OsEntropy).unwrap();
         assert_eq!(
             (at.writer, Some(at.seq)),
             (writer, s.store.head(writer).unwrap())
@@ -334,7 +473,15 @@ fn a_run_that_joined_a_room_leaves_its_risks_open_once() {
         room: created.room,
         personal_room_seat: run.seat,
     };
-    let address = record_in(&mut s.store, &s.node, created.writer, &act, &mut OsEntropy).unwrap();
+    let address = record_in(
+        &mut s.store,
+        &s.node,
+        created.writer,
+        &act,
+        &[],
+        &mut OsEntropy,
+    )
+    .unwrap();
     let ask = join::ask_at(&s.store, s.node.this(), address)
         .unwrap()
         .unwrap();
@@ -345,6 +492,48 @@ fn a_run_that_joined_a_room_leaves_its_risks_open_once() {
 
     assert_eq!(open.runs, [writer]);
     assert_eq!(open.risks, all());
+}
+
+/// A seat of `kind` in `room` that `device` certified.
+fn seat_of(device: &DeviceKey, room: RoomId, kind: SeatKind) -> StoredSeat {
+    let seat = SeatKey::mint(&mut OsEntropy).unwrap();
+    let cert = SeatCertificate::issue(device, &seat, room, kind, false).unwrap();
+
+    StoredSeat {
+        writer: cert.writer_id(),
+        seat: cert.seat_id(),
+        room,
+        certificate: cert.to_value(),
+    }
+}
+
+/// OWN-22: every run held here leaves every risk open, also one that
+/// another node's device seat shows to be that node's.
+#[test]
+fn a_run_another_node_s_key_certified_leaves_every_risk_open_here_too() {
+    let mut s = started();
+    let other = DeviceKey::mint(&mut OsEntropy).unwrap();
+    let recovery = RecoveryKey::mint(&mut OsEntropy).unwrap();
+    let room = RoomId::derive(&[9; 32], &[9; 16]);
+    let device = seat_of(&other, room, SeatKind::Device);
+    let minted = NewEvent {
+        kind: EventKind::KeyEvent,
+        provenance: Provenance::Structural,
+        content: KeyEvent::minted(&other, recovery.public())
+            .unwrap()
+            .to_value(),
+        commitment_key: CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    s.store
+        .add_seat_and_append(&device, device.writer, &[minted])
+        .unwrap();
+    let run = seat_of(&other, room, SeatKind::Run);
+    s.store.add_seat(&run).unwrap();
+
+    let open = open_residual_risks(&s.store).unwrap();
+
+    assert_eq!((open.risks, open.runs), (all(), vec![run.writer]));
 }
 
 #[test]
@@ -371,6 +560,7 @@ fn cut_and_neutral_acts_need_nothing_more() {
         open: OpenRisks {
             risks: all(),
             runs: Vec::new(),
+            unreadable_joins: 0,
         },
         standing: None,
     };
@@ -421,6 +611,7 @@ fn a_widening_act_is_refused_while_a_risk_is_open_that_no_acceptance_names() {
     let open = OpenRisks {
         risks: all(),
         runs: vec![writer],
+        unreadable_joins: 0,
     };
     let refused = Gate {
         open: open.clone(),
@@ -447,6 +638,7 @@ fn a_risk_acceptance_is_exempt_from_open_risks_but_not_from_a_forbidding_policy(
         open: OpenRisks {
             risks: all(),
             runs: Vec::new(),
+            unreadable_joins: 0,
         },
         ..gate()
     };
@@ -528,13 +720,40 @@ fn a_repository_bind_is_a_widening_act_that_records_the_identity_it_names() {
     assert_eq!(provisional.content()["repository_provisional"], "ab");
 }
 
-#[test]
-fn a_quarantine_is_a_cut_act_and_its_release_and_a_purge_are_widening() {
-    let selector = Selector::run("session-1").unwrap();
-    let add = Act::QuarantineAdd {
+/// A quarantine of `selector` taken as an act of `class`.
+fn quarantine_add(selector: &Selector, class: Class) -> Act {
+    Act::QuarantineAdd {
         selector: selector.clone(),
         reason: "suspect content".to_owned(),
-    };
+        class,
+        seen: Vec::new(),
+    }
+}
+
+#[test]
+fn a_quarantine_has_the_class_it_is_taken_as_and_is_widening_by_its_name_alone() {
+    let selector = Selector::run("session-1").unwrap();
+
+    assert_eq!(class_of("quarantine_add"), Class::Widening);
+    for (class, name) in [(Class::Cut, "cut"), (Class::Widening, "widening")] {
+        let add = quarantine_add(&selector, class);
+
+        assert_eq!((add.name(), add.class()), ("quarantine_add", class));
+        let mut content = json!({
+            "act": "quarantine_add", "class": name, "principal_surface": "cli",
+            "selector": selector.to_value(), "reason": "suspect content",
+        });
+        // What a cut one had seen, as it spares each later version.
+        if class == Class::Cut {
+            content["seen"] = json!([]);
+        }
+        assert_eq!(add.content(), content);
+    }
+}
+
+#[test]
+fn a_quarantine_s_release_and_a_purge_are_widening() {
+    let selector = Selector::run("session-1").unwrap();
     let release = Act::QuarantineRelease {
         selector: selector.clone(),
     };
@@ -544,19 +763,10 @@ fn a_quarantine_is_a_cut_act_and_its_release_and_a_purge_are_widening() {
         reason: Some("a secret".to_owned()),
     };
 
-    assert_eq!(class_of("quarantine_add"), Class::Cut);
     assert_eq!(class_of("quarantine_release"), Class::Widening);
     assert_eq!(class_of("purge"), Class::Widening);
-    assert_eq!((add.name(), add.class()), ("quarantine_add", Class::Cut));
     assert_eq!(release.class(), Class::Widening);
     assert_eq!((purge.name(), purge.class()), ("purge", Class::Widening));
-    assert_eq!(
-        add.content(),
-        json!({
-            "act": "quarantine_add", "class": "cut", "principal_surface": "cli",
-            "selector": selector.to_value(), "reason": "suspect content",
-        })
-    );
     assert_eq!(release.content()["selector"], selector.to_value());
     assert_eq!(purge.content()["ranges"], json!(["w:1-2"]));
     assert_eq!(purge.content()["reason"], "a secret");
@@ -568,12 +778,35 @@ fn a_quarantine_is_a_cut_act_and_its_release_and_a_purge_are_widening() {
     assert!(silent.content().get("reason").is_none());
 }
 
+/// SEC-12, OWN-11: only an act taken as widening removes anything from a
+/// restore block, so a quarantine whose content does not say it was one
+/// counts as cut.
 #[test]
-fn a_cut_quarantine_needs_a_terminal_alone_and_a_purge_the_risk_acceptance_too() {
-    let add = Act::QuarantineAdd {
-        selector: Selector::flag("instruction_like").unwrap(),
-        reason: String::new(),
+fn a_recorded_quarantine_is_widening_only_when_its_content_says_so() {
+    let mut s = started();
+    let added = |class: Value| NewEvent {
+        kind: EventKind::PrincipalAct,
+        provenance: Provenance::Operator,
+        content: json!({"act": "quarantine_add", "class": class}),
+        commitment_key: CommitmentKey::from_bytes([7; 32]),
+        transcript_timestamp: None,
     };
+    let classes = ["widening", "cut", "neutral"].map(|c| added(json!(c)));
+    let writer = s.node.device_writer();
+    s.store.append(writer, &classes).unwrap();
+    s.store.append(writer, &[added(json!(null))]).unwrap();
+
+    let read = acts(&s.store, &s.node).unwrap();
+
+    assert_eq!(
+        read.iter().map(|a| a.class).collect::<Vec<_>>(),
+        [Class::Widening, Class::Cut, Class::Cut, Class::Cut]
+    );
+}
+
+#[test]
+fn a_cut_quarantine_needs_a_terminal_alone_and_a_widening_one_the_risk_acceptance_too() {
+    let selector = Selector::flag("instruction_like").unwrap();
     let purge = Act::Purge {
         ranges: vec![],
         scope: None,
@@ -583,15 +816,38 @@ fn a_cut_quarantine_needs_a_terminal_alone_and_a_purge_the_risk_acceptance_too()
         open: OpenRisks {
             risks: all(),
             runs: vec![],
+            unreadable_joins: 0,
         },
         ..gate()
     };
 
-    assert_eq!(permit(&add, &open), Ok(()));
-    assert!(matches!(
-        permit(&purge, &open),
-        Err(Refusal::OpenRisks { .. })
-    ));
+    assert_eq!(
+        permit(&quarantine_add(&selector, Class::Cut), &open),
+        Ok(())
+    );
+    for act in [quarantine_add(&selector, Class::Widening), purge] {
+        assert!(matches!(
+            permit(&act, &open),
+            Err(Refusal::OpenRisks { .. })
+        ));
+    }
+}
+
+#[test]
+fn the_acts_of_an_earlier_device_seat_are_read_by_its_writer() {
+    let mut s = started();
+    let earlier = s.node.device_writer();
+    record(&mut s.store, &s.node, &Act::CaptureOff, &[], &mut OsEntropy).unwrap();
+    std::fs::write(s.dir.path().join("machine-id"), "second").unwrap();
+    s.node = Node::open(&s.home, &mut s.store, &mut OsEntropy).unwrap();
+    let devices = quarantine::device_writers(&s.store, s.node.personal_room()).unwrap();
+    let kept = KeptActs::read(&s.store, &devices).unwrap();
+
+    let read = acts_in(&s.store, &kept, earlier).unwrap();
+
+    let named: Vec<_> = read.iter().map(|a| (a.writer, a.name.as_str())).collect();
+    assert_eq!(named, [(earlier, "capture_off")]);
+    assert!(acts(&s.store, &s.node).unwrap().is_empty());
 }
 
 #[test]
@@ -608,6 +864,23 @@ fn an_ingest_of_a_named_path_is_a_widening_act_that_names_the_path_by_digest() {
         json!({
             "act": "ingest_path", "class": "widening", "principal_surface": "cli",
             "path_digest": digest.to_hex(),
+        })
+    );
+}
+
+#[test]
+fn a_backup_restore_is_a_widening_act_that_names_the_ranges_it_reinstates() {
+    let act = Act::BackupRestore {
+        ranges: vec!["w:1-2".to_owned(), "v:3-9".to_owned()],
+    };
+
+    assert_eq!(act.name(), "backup_restore");
+    assert_eq!(act.class(), Class::Widening);
+    assert_eq!(
+        act.content(),
+        json!({
+            "act": "backup_restore", "class": "widening", "principal_surface": "cli",
+            "ranges": ["w:1-2", "v:3-9"],
         })
     );
 }
@@ -637,12 +910,13 @@ fn a_pin_add_is_a_widening_act_with_its_text_verbatim() {
 #[test]
 fn a_recorded_pin_add_reads_back_as_a_qualifying_pin() {
     let mut s = started();
-    record(&mut s.store, &s.node, &pin_add(), &mut OsEntropy).unwrap();
+    record(&mut s.store, &s.node, &pin_add(), &[], &mut OsEntropy).unwrap();
+    let acts = acts(&s.store, &s.node).unwrap();
 
-    let pins = crate::pin::pins(&acts(&s.store, &s.node).unwrap());
+    let qualifying = crate::pin::qualifying(&s.store, &s.node, &acts).unwrap();
 
-    assert_eq!(pins.len(), 1);
-    assert!(pins[0].qualifies());
+    assert_eq!(qualifying.len(), 1);
+    assert_eq!(*qualifying, *crate::pin::pins(&acts));
 }
 
 #[test]

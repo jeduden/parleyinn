@@ -73,11 +73,22 @@ s).
 
 - Pri: P0
 - Ver: T
-- Traces: I9
+- Traces: I1, I9
 
 ParleyInn MUST enforce input limits: hook stdin ≤ 1 MiB, JSON nesting depth ≤
-64, and transcript lines above the payload threshold MUST be streamed to the
-payload store rather than kept in memory.
+64, and a transcript line longer than 8 MiB MUST be streamed to the payload
+store rather than kept whole in memory. While it streams one, ParleyInn MAY hold
+up to 16 MiB of the line's structure, a string of up to 6 MiB whole with every
+match in it, and up to 32 MiB to redact a longer one.
+Such a longer string also counts as reaching the redaction scan limit (SEC-08)
+when it has more than 262,144 matches, or when a redaction rule cannot be matched
+over it piece by piece without reading it again more than eight times over.
+The limit's marker then stands for the whole string, counted: what was not
+searched may hold a secret, and SEC-08 lets nothing be written before it is
+redacted.
+A transcript line has no length ceiling, because refusing it would lose it (I1).
+[ADR-2612231630](../adr/ADR-2612231630-long-transcript-lines-streamed-past-8-mib.md)
+records this decision.
 
 ### SEC-06
 
@@ -124,7 +135,8 @@ keyed under this node's own at-rest key (SEC-09, SEC-10), so that no one off
 this node can confirm a guess at a secret from it; that index MUST NOT be
 replicated, exported, backed up off the node or published, and its entries MUST
 be erased with their event on purge (SEC-31).
-Redaction MUST write nothing past the **redaction scan limit**.
+Redaction MUST write nothing past the **redaction scan limit**: eight times a
+text's length, the most one redaction scans of it.
 
 ### SEC-09
 
@@ -198,7 +210,7 @@ change the trust policy (PRV-05) or make a change ADM-04 holds for acceptance.
 
 - Pri: P0
 - Ver: T
-- Traces: I5
+- Traces: I5, I10
 
 Quarantine MUST be available by room, run, span, author seat, writer, address
 range, time window, provenance class, flag and derived artifact, and a seat or
@@ -220,6 +232,13 @@ refused, audited and counted; and release, a widening principal act, MUST be
 equally recorded, one carried over (ADM-06) taking no effect.
 A quarantine and its release MUST NOT change room state or the key set, but for
 which pin version PIN-10 restores.
+A cut quarantine MUST name, for each other room holding a pin with a version its
+selector matches, the newest version of those pins it had seen; a pin version of
+that room later than the one it names, or of a room it names none of, counts as
+recorded after it, in whatever order the logs arrive (I10), and one whose named
+versions do not read counts as having seen every version.
+A widening quarantine whose selector does not read MUST keep every pin version
+out of a restore block until a release names the address of its act (I5).
 A quarantine reaches peers only as a quarantine request that each peer's
 principal applies (PEER-11).
 
@@ -420,8 +439,9 @@ B2 traffic MUST be encrypted and mutually authenticated with each peer's or
 paired phone's device key, or a token-key-only node's token key.
 The peer listener MUST bind only to the network addresses its configuration
 names, none by default, and MUST refuse a wildcard network address.
-B2 MUST carry only sealed ranges (PEER-03), in both directions whichever side
-dialled, and the ephemeral, signed presence hints of PEER-09.
+B2 MUST carry only sealed ranges, in both directions whichever side dialled, the
+holdings and the asks for sealed ranges of PEER-03, and the ephemeral, signed
+presence hints of PEER-09.
 Local discovery MUST advertise only a random per-boot instance id and a port,
 never a principal, host or room name.
 

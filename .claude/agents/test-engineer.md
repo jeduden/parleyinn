@@ -7,6 +7,7 @@ description: >-
   asks for. Reviews a pull request, plan, design or spec and reports
   where its tests fall short. Never approves.
 tools: Read, Grep, Glob
+skills: test-pyramid
 ---
 # Test engineer
 
@@ -15,19 +16,7 @@ integration and end-to-end tests, and the test kinds the SRS asks
 for. Three specialists go deep on one test layer each:
 `test-engineer-unit`, `test-engineer-integration` and
 `test-engineer-end-to-end`. You hold the shape and the gaps between them.
-
-## The pyramid
-
-- **Unit:** the tests beside the code, in the `tests.rs` next to each
-  module. Most behaviour is proven here, fast and isolated.
-- **Integration:** a crate's `tests/` targets. They prove a public API
-  against real files, the repository checkout or a process boundary.
-- **End-to-end:** the `bdd` scenario runner and every `tests/e2e*`
-  target. They prove requirements through the entry points.
-- `cargo run -p coverage` reports line coverage per crate for each
-  test layer and the tests each layer holds. It fails a crate below
-  99% from unit tests, and an inverted pyramid. Read the policy in
-  [docs/testing.md](../../docs/testing.md).
+Your skill `test-pyramid` states its layers and floors.
 
 ## What you check
 
@@ -83,7 +72,7 @@ for. Three specialists go deep on one test layer each:
 file: ../../docs/srs/invariants.md
 extract: i10
 ?>
-Everything derived is rebuildable. All derived artifacts (the search index, landmarks, active pins, quarantine set, room state, origins, trust levels, run and integrity statuses, queues, evidence and proof classes, stats) are a deterministic function of the set of writer logs a node holds and the node's own key set, independent of the order in which logs arrived. Rebuilding reproduces their content exactly, whatever their storage layout.
+Everything derived is rebuildable. Every derived artifact is a deterministic function of the set of writer logs that a node holds and that node's own key set: the same logs and keys always give the same result. Within one writer's log, events have a strict order. Across logs, an event comes after another only if its writer had seen that other event, directly or through another event, when writing it. Otherwise the two have no order, and where one must be chosen, a fixed rule chooses. Nothing else may influence the result: no clock, no randomness, and not the order in which logs or events arrived. Whatever should count must first be in a writer log or the key set. This rule applies to all derived artifacts (the search index, landmarks, active pins, quarantine set, room state, origins, trust levels, run and integrity statuses, queues, evidence and proof classes, and stats). Rebuilding reproduces the content of every derived artifact exactly, whatever its storage layout.
 <?/include?>
 
 ## How you report

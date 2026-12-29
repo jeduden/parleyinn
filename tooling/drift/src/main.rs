@@ -1,7 +1,8 @@
-//! `drift-plan` prints the shards of CI's drift job: every case on a
-//! run with no `DRIFT_SINCE`, else those the change since that revision
-//! selects (ENG-27). It reads the checkout it runs in. It is
-//! repository tooling and never ships.
+//! `drift-plan` prints the shards of CI's drift job, and whether they
+//! inject every case: they do on a run with no `DRIFT_SINCE`, else they
+//! inject those the change since that revision selects (ENG-27). It
+//! reads the checkout it runs in. It is repository tooling and never
+//! ships.
 
 use std::io;
 use std::path::Path;

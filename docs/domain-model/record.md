@@ -17,7 +17,7 @@ summary: >-
   and held by any node, named by its **writer id**, derived from the seat's
   first key. Its events are hash-chained; the **chain head** at a seq is the
   hash over every event up to it.
-- **Retire a writer**: Mark a writer retired at its last accepted seq, by a
+- **Retire a writer**: Mark it retired at its last accepted seq, by a
   principal act of the principal its seat key chains to, or by the expire act
   ending the access token whose token key certified its seat key (PEER-05).
 - **Event**: One immutable entry in a writer, such as a message, tool call,
@@ -29,7 +29,7 @@ summary: >-
 - **Address**: (writer, seq), shown as short `A2·4812` (its writer label and
   seq), range `A2·4812–5025` or full `parinn:room/<room>/w/<writer>/<seq>`. One
   ASCII input form, `<label>:<seq>` or `<label>:<from>-<to>`, the writer id
-  allowed in place of the label, is accepted with them (RCL-08). A **writer
+  allowed in place of the label, is accepted too (RCL-08). A **writer
   label** is a writer's short display alias, unique per node, each
   **writer-label assignment** a structural event (RCL-08). An address range
   lies in one writer; "range" on its own means an address range. The only
@@ -78,9 +78,9 @@ summary: >-
   launcher's is trusted, never a hook handler's or a transcript line's (PRV-08,
   PRV-15).
   `operator` is the class of principal acts, expire acts and device-seat pins,
-  and `assistant` of run-seat pins; posts are `post`, room summaries `summary`,
+  `assistant` of run-seat pins; posts are `post`, room summaries `summary`,
   and every other room act takes its seat's **pin class**, `operator` for a
-  device seat and `assistant` for a run seat (PRV-01, OWN-02). REC-20, RCL-07,
+  device seat, `assistant` for a run seat (PRV-01, OWN-02). REC-20, RCL-07,
   OWN-18 and PEER-11 class the events they name; PRV-01 lists the structural
   ones.
 - **Origin**: Where and how an event entered this node's record (RCL-09),
@@ -98,10 +98,12 @@ summary: >-
   range, a digest of the range's chained headers, never of its content, and how
   it arrived. A **witnessed run** is one this node's
   capture recorded live. Every event but one from a peer or a bundle also
-  records its **recorder**, the part that recorded it: the hook handlers, CLI,
-  TUI, MCP server, launcher, room-view component or bridge component.
+  records its **recorder**: the hook handlers, CLI, TUI, MCP server, launcher,
+  room-view component or bridge component.
 - **Span**: A contiguous range of one run's events in one writer, bounded as
-  LMK-01 says.
+  LMK-01 says. Its **span start**, why it starts there, is `user_turn`,
+  `tool_turn`, `turn`, `compaction`, `subagent_start`, `subagent_end`,
+  `transcript_generation`, `after_run_end` or `writer_start`.
 - **Landmark**: A structural headline over one span, bound to its address range
   (LMK-02). A **natural-language headline** is one LMK-06 may add to a span
   whose every event is trusted; it is no structural field and never reaches a
@@ -116,8 +118,7 @@ from
 - **Structural event**: An event of provenance `structural`, whose meaning lies
   only in structural fields. A hook observation keeps only a hook's structural
   fields; content a hook carries is recorded under its own class. An act's
-  structural fields count as structural fields, never the text it carries; the
-  act keeps its own class.
+  own fields are structural too, never its text; it keeps its own class.
 - **Capture**: This node's MCP servers and hook handlers recording its runs'
   events; turning it off is widening (OWN-11, ADM-02).
 - **Ingest marker**: What ingest leaves when it stops short of a transcript's
@@ -142,19 +143,19 @@ from
 - **Worktree checkpoint**: An event recording a worktree's commit, branch and
   redacted diff since the previous worktree checkpoint (REC-20).
 - **Derived artifact**: Anything computed from the record and the node's key
-  set, such as those I10 lists, the **search index** over event text among them.
+  set, such as the **search index** over event text (I10).
   A derived artifact is its content, never its storage layout: two copies are
   the same when their **canonical digest**, a digest of their content, schema
-  and the stored settings that decide what a read returns, that no storage
+  and the values that decide what a read returns, that no storage
   layout, insertion history or arrival order affects (§8.3), matches
   (ADM-08). Unqualified, "content" is an event's content. The **quarantine
   set** is what a node holds quarantined.
 - **Redaction**: Removing secrets from content before it is stored, on import,
   or from what an export's, a publish's or an invite's review step sends,
   recorded (I1, SEC-08). Three kinds of **redaction rule** apply: the
-  **redaction rule set**, ParleyInn's maintained and versioned rules for known
+  **redaction rule set**, ParleyInn's maintained, versioned rules for known
   secret shapes; the **harness account identifiers**, the account email and
-  organization id a transcript's own harness fields name, learnt from each
+  organization id a transcript's harness fields name, learnt from each
   transcript; and the principal's **redaction patterns**
   (`redaction.extra_patterns`). Each match becomes a marker naming its rule.
 - **Retention policy**: A rule (`retention_policy.*`), set by the node's
@@ -162,10 +163,10 @@ from
   provenance class after a time (I1, SEC-22).
 - **Flag**: A mark ParleyInn sets on an event whose text matches an injection
   pattern (PRV-07); flagged text contributes only counts to landmarks (LMK-04).
-- **Quarantine**: Recorded, reversible exclusion of an event, span, run, writer
-  or derived artifact from every path that carries content to an agent and from
-  trusted-only exports (SEC-12), on the node that records it or carries it over
-  (ADM-06), without deletion (I5).
+- **Quarantine**: Recorded, reversible exclusion of events, spans, runs, writers
+  or derived artifacts from trusted-only exports and every path carrying content
+  to agents, a cut quarantine removing nothing from restore blocks (SEC-12), on
+  nodes recording or carrying it over (ADM-06), without deletion (I5).
 - **Purge**: Deletion of content, appending a **tombstone** naming the purged
   range, which views show in its place (ADM-07): by a principal act, or by the
   node under a retention policy (REC-15), which ages events by **time marks**,
@@ -188,30 +189,28 @@ from
   receipt**, a commit's check results (Git and forge).
 - **Backup**: A copy of a home's store and audit log, with none of its keys
   (`parinn backup create`, ADM-06, SEC-10); reading it back is a backup
-  restore (Node). Creating one records no principal act, only an audited event
-  (§9.5), and a copy the principal takes off the machine is its own tool,
-  outside ParleyInn's components (I4).
-- **At-rest key**: The key that encrypts the store when encryption at rest is on
-  (SEC-09).
+  restore (Node). Creating one records no principal act (§9.5), only a
+  **backup event**, a structural event in this node's device seat in its
+  personal room (PRV-01), and an audit entry, and a copy the principal takes
+  off the machine is its own tool, outside ParleyInn's components (I4).
+- **At-rest key**: The key of the store's encryption at rest, when on (SEC-09).
 - **Bundle**: A reviewed export of a room, signed by the device key of the
   device that exported it, its **exporter**, which chains to the **bundle's
   principal key**, carried as a file or a git ref.
 - **Trusted-only export**: The JSONL of the events trusted for the principal's
   agents, with full provenance, that downstream memory systems read (ADM-12,
-  MEM-02); an export like a bundle (SEC-26).
+  MEM-02).
 - **Export**: Writing a bundle, a rendering or a trusted-only export (`parinn
   export`), a widening principal act under SEC-26. To **publish** is to serve a
   room's bundle read-only through the publish component, only as the room's
   visibility allows; it is widening, and stopping it cut (OWN-11).
-- **Rendering**: A room rendered for people to read, with no keys or commitments
+- **Rendering**: A room rendered for people, with no keys or commitments
   (`parinn export --rendering`, SEC-26).
 - **Import**: Reading a bundle into this node's record (`parinn import`,
 REC-23).
-  A transcript is ingested and a peer's segments are received; neither is
-  imported.
+  A transcript is ingested, a peer's segments received; neither is imported.
 - **Kernel**: The hermetic environment where an agent runs code over
   the record: SQL by default (CMP-01, ADR-04), Python only as CMP-08's
-  opt-in. Each run's **kernel variables** (in the SQL kernel, the
-  temporary tables and views its SQL creates) live in its own **kernel
-  namespace** (CMP-02), reset when what it read is quarantined or purged
-  (CMP-07).
+  opt-in. Each run's **kernel variables** (in SQL, the temporary tables and
+  views it creates) live in its own **kernel namespace** (CMP-02), reset when
+  what it read is quarantined or purged (CMP-07).

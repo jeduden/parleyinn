@@ -106,3 +106,21 @@ fn carried_work_logs_where_the_thread_that_handed_it_on_does() {
 
     assert_eq!(logged_lines(&p)[0]["msg"], "from a thread");
 }
+
+/// `tracing` keeps the answer it got when a callsite was first reached,
+/// and the thread that reaches it first may be another test's.
+#[test]
+fn a_log_has_the_line_of_a_callsite_a_thread_without_a_log_reached_first() {
+    let (p, ..) = homed();
+    let say = || tracing::info!("reached twice");
+    crate::tests::log_with(&p, None, || {
+        std::thread::scope(|threads| {
+            threads.spawn(say);
+        });
+        say();
+    });
+
+    let logged = logged_lines(&p);
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert_eq!(logged[0]["msg"], "reached twice");
+}

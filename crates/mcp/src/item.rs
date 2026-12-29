@@ -5,15 +5,19 @@
 //! as one JSON string inside the envelope (I2).
 
 use administration::origin::{KeySet, is_device_seat};
+use administration::quarantine::Quarantine;
+use administration::trust_policy::TrustLevel as Level;
 use envelope::{Continuation, IntegrityStatus, Item, Run, TrustLevel};
 use record::commitment::commit;
 use record::digest::RecordDigest;
+use record::event::{EventKind, Provenance};
 use record::id::{Address, Seq, WriterId};
 use serde_json::Value;
 use store::{Hit, Stored, StoredSeat};
 
+use crate::refusal::{Refusal, unread};
 use crate::scope::Scope;
-use crate::{NO_INDEX, Seated, Seats, Server, UNREADABLE, shown_origin, trust_of};
+use crate::{Seated, Seats, Server, Unread, shown_origin, trust_of};
 
 const NO_SEAT: &str = "the event's writer has no seat";
 
@@ -25,12 +29,12 @@ impl Server {
         keys: &KeySet,
         writer: WriterId,
         seats: &'s mut Seats,
-    ) -> Result<&'s Seated, String> {
+    ) -> Result<&'s Seated, Refusal> {
         if let std::collections::btree_map::Entry::Vacant(vacant) = seats.entry(writer) {
             let seat = self
                 .store
                 .seat(writer)
-                .map_err(|_| NO_INDEX.to_owned())?
+                .map_err(unread(Unread::Record))?
                 .ok_or(NO_SEAT)?;
             vacant.insert(Seated {
                 author: seat.seat.to_string(),
@@ -40,24 +44,54 @@ impl Server {
             });
         }
 
-        seats.get(&writer).ok_or_else(|| NO_SEAT.to_owned())
+        seats.get(&writer).ok_or_else(|| NO_SEAT.into())
+    }
+
+    /// Whether a search may return the event at `address`: one of the
+    /// trust level `wanted`, when the call names one, that no quarantine
+    /// holds (RCL-06).
+    pub(crate) fn may_return(
+        &self,
+        address: Address,
+        wanted: Option<Level>,
+        keys: &KeySet,
+        quarantine: &Quarantine<'_>,
+        seats: &mut Seats,
+    ) -> Result<bool, Refusal> {
+        if let Some(wanted) = wanted
+            && self.trust_at(address, keys, seats)?.as_str() != wanted.as_str()
+        {
+            return Ok(false);
+        }
+        let held = quarantine.holds(address).map_err(unread(Unread::Record))?;
+
+        Ok(!held)
     }
 
     /// The trust level of the event at `address`.
-    pub(crate) fn trust_at(
+    fn trust_at(
         &self,
         address: Address,
         keys: &KeySet,
         seats: &mut Seats,
-    ) -> Result<TrustLevel, String> {
-        let (kind, provenance) = self
-            .store
-            .kind_and_provenance(address)
-            .map_err(|_| NO_INDEX.to_owned())?
-            .ok_or_else(|| format!("no event at {address}"))?;
+    ) -> Result<TrustLevel, Refusal> {
+        let (kind, provenance) = self.kind_and_provenance(address)?;
         let seated = self.seated(keys, address.writer, seats)?;
 
         Ok(trust_of(&provenance, kind, seated.origin, seated.device))
+    }
+
+    /// The kind and provenance class of the event at `address`, which the
+    /// search index names. That the record has none there is a failed read
+    /// too: the index derives from the record (I10).
+    fn kind_and_provenance(&self, address: Address) -> Result<(EventKind, Provenance), Refusal> {
+        self.store
+            .kind_and_provenance(address)
+            .map_err(unread(Unread::Record))?
+            .ok_or_else(|| Refusal::Unread {
+                what: Unread::Record,
+                cause: format!("the search index names {address}, where the record has no event"),
+            })
     }
 
     /// The item for one hit: the event's closed fields, its score and
@@ -68,18 +102,13 @@ impl Server {
         keys: &KeySet,
         scope: &Scope,
         seats: &mut Seats,
-    ) -> Result<Item, String> {
-        let unreadable = |_| NO_INDEX.to_owned();
+    ) -> Result<Item, Refusal> {
         let address = hit.address;
-        let (kind, provenance) = self
-            .store
-            .kind_and_provenance(address)
-            .map_err(unreadable)?
-            .ok_or_else(|| format!("no event at {address}"))?;
+        let (kind, provenance) = self.kind_and_provenance(address)?;
         let preview = self
             .store
             .preview(address)
-            .map_err(unreadable)?
+            .map_err(unread(Unread::Record))?
             .unwrap_or_default();
         let seated = self.seated(keys, address.writer, seats)?;
 
@@ -110,16 +139,19 @@ impl Server {
         keys: &KeySet,
         scope: &Scope,
         offset: usize,
-    ) -> Result<Item, String> {
+    ) -> Result<Item, Refusal> {
         let header = &stored.link.header;
         let full = header.address.full(&seat.room);
         let Some(content) = &stored.content else {
-            return Err(format!("the content at {full} was removed"));
+            return Err(Refusal::Text(format!("the content at {full} was removed")));
         };
-        if !self.checks(stored).map_err(|_| UNREADABLE.to_owned())? {
-            return Err(format!(
+        let checked = self
+            .checks(stored)
+            .map_err(unread(Unread::RecordAtAddress))?;
+        if !checked {
+            return Err(Refusal::Text(format!(
                 "the event at {full} does not check against the record: run parinn verify"
-            ));
+            )));
         }
         let origin = shown_origin(keys.origin_of(seat));
         let text = content_text(content);

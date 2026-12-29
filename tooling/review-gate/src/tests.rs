@@ -1,6 +1,7 @@
 use super::*;
 
 mod render;
+mod replaced;
 
 const REVIEWED: &str = "206b0a76a81abb510e53d87ef187e83b5aacbcbb";
 const MOVED: &str = "490efa734617788d1dc1f831b26d0e23888e90fa";

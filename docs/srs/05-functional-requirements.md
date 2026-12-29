@@ -181,10 +181,13 @@ Order across writers is causal, never wall-clock.
 
 - Pri: P0
 - Ver: T
-- Traces: —
+- Traces: I10
 
-Event text, including payload text up to an indexing cap (default 1 MiB per
-event), MUST be full-text indexed with ranked search.
+Event text, including payload text, MUST be full-text indexed with ranked search,
+up to an indexing cap of 1 MiB per event, by SQLite FTS5's `unicode61` tokenizer
+with `remove_diacritics 2`.
+This specification fixes both values: no settings key and no state of a node MAY
+change either, so the same writer logs always give the same search index.
 
 ### REC-12
 
@@ -603,8 +606,8 @@ logs and the node's key set, never a clock or the disk (I10).
 A long-term seal MUST be a seal (REC-18) holding two signatures over the same
 bytes, Ed25519 and a post-quantum one, in a list that names each signature's
 algorithm; its signed bytes MUST name the algorithm set, so that no signature
-can be stripped, and its seat key MUST declare that set in an event its
-writer records, signed by that key and outside every seat certificate.
+can be stripped, and the seat certificate of its seat key, or a seat-key
+rotation (PRV-19), MUST name that set and cover every public key in it.
 A writer MUST make a long-term seal at its run's stop, at a seat-key rotation
 and before a range leaves the node in a peer offer, a bundle, a backup or an
 export, and, while it is active, at an interval a setting names: 5 min† by

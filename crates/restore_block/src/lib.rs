@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use administration::pin::{self, Pin};
+use administration::pin::{self, Pin, QualifyingPins};
 use envelope::tokens::estimate;
 use record::id::{Address, RoomId};
 
@@ -21,6 +21,9 @@ const OMITTED_HEADING: &str = "Pins omitted over the pin budget, by id and room 
 /// Fixed text ahead of the count of the pins that qualify for only some
 /// candidate runs (INJ-05), which are named under it.
 const AMBIGUOUS_HEADING: &str = "Pins omitted as they qualify for only some of the runs this block may be for, by id and room id: ";
+/// Fixed text ahead of the count of the pins whose room id does not read,
+/// which are named under it (I3).
+const UNPLACED_HEADING: &str = "Pins omitted as their room id does not read, by id: ";
 /// Fixed text after the id of a room that has no pin in the block.
 const NO_PINS: &str = ": no pins restored";
 /// The recall hint (INJ-01), ahead of the closing delimiter.
@@ -72,12 +75,12 @@ impl TrustedText {
         Self(text.to_owned())
     }
 
-    /// A pin's line: none unless the pin qualifies and its text passes
-    /// the pin bounds again as it is read, so no restore delimiter is in
-    /// it. The text is verbatim (I3).
+    /// A pin's line: none unless the pin's type restores and its text
+    /// passes the pin bounds again as it is read, so no restore delimiter
+    /// is in it. The text is verbatim (I3).
     #[must_use]
     fn pin(pin: &Pin) -> Option<Self> {
-        (pin.qualifies() && pin::check_text(&pin.text).is_ok())
+        (pin::restores(&pin.pin_type) && pin::check_text(&pin.text).is_ok())
             .then(|| Self(format!("- [{}] {}", pin.pin_type, pin.text)))
     }
 
@@ -152,6 +155,18 @@ enum RoomOrder {
 }
 
 impl RunRooms {
+    /// The rooms of a run that has had a seat in its personal room,
+    /// `personal`, alone.
+    #[must_use]
+    pub fn personal_alone(personal: RoomId) -> Self {
+        Self {
+            personal,
+            seated: BTreeSet::new(),
+            earlier: BTreeSet::new(),
+            of_some_runs: BTreeSet::new(),
+        }
+    }
+
     /// The rooms besides the personal one whose pins a block holds or
     /// names.
     #[must_use]
@@ -186,7 +201,9 @@ impl RunRooms {
             .filter(move |room| named.insert(*room))
     }
 
-    /// The line that names `room`, ended by `end`.
+    /// The line that names `room`, ended by `end`. LANE-30 wants the run's
+    /// seat id on it too, while that seat is a member, which waits for OQ-62: a block that may be for one
+    /// of several runs has no one seat to name. `@LANE-30` stays `@pending`.
     fn line(&self, room: RoomId, end: TrustedText) -> TrustedText {
         let personal = if room == self.personal {
             TrustedText::fixed(" (personal)")
@@ -214,26 +231,37 @@ impl Placed<'_> {
     /// The line that names it as omitted, by its id and its room id.
     fn omitted_line(&self) -> TrustedText {
         concat(&[
-            TrustedText::fixed("- "),
-            TrustedText::field(Field::Pin(Address::new(self.pin.writer, self.pin.seq))),
+            id_line(self.pin),
             TrustedText::fixed(" in room "),
             TrustedText::field(Field::Room(self.room)),
         ])
     }
 }
 
+/// The line that names `pin` by its id.
+fn id_line(pin: &Pin) -> TrustedText {
+    concat(&[
+        TrustedText::fixed("- "),
+        TrustedText::field(Field::Pin(Address::new(pin.writer, pin.seq))),
+    ])
+}
+
 /// The qualifying pins of `pins` whose room is one of `rooms`, in
 /// PIN-08's order: by what the room is to the run, then intents, then
-/// lower pin priority numbers, then creating addresses.
-fn in_order<'a>(pins: &'a [Pin], rooms: &RunRooms) -> Vec<Placed<'a>> {
-    let qualifying = pins.iter().filter(|p| p.qualifies());
-    let mut placed: Vec<Placed<'a>> = qualifying
-        .filter_map(|pin| {
-            let room = RoomId::parse(&pin.room).ok()?;
-            let order = rooms.order(room)?;
-            Some(Placed { order, room, pin })
-        })
-        .collect();
+/// lower pin priority numbers, then creating addresses. Then a line for
+/// each that names a room that is no room id, by creating address: none can
+/// say whether it is one of `rooms`, and what it names is never repeated
+/// (I2).
+fn in_order<'a>(pins: &'a [Pin], rooms: &RunRooms) -> (Vec<Placed<'a>>, Vec<TrustedText>) {
+    let (mut placed, mut unplaced) = (Vec::new(), Vec::new());
+    for pin in pins.iter().filter(|p| pin::restores(&p.pin_type)) {
+        let Ok(room) = RoomId::parse(&pin.room) else {
+            unplaced.push(pin);
+            continue;
+        };
+        let order = rooms.order(room);
+        placed.extend(order.map(|order| Placed { order, room, pin }));
+    }
     placed.sort_by_key(|p| {
         (
             p.order,
@@ -244,7 +272,9 @@ fn in_order<'a>(pins: &'a [Pin], rooms: &RunRooms) -> Vec<Placed<'a>> {
         )
     });
 
-    placed
+    unplaced.sort_by_key(|p| (p.writer, p.seq));
+
+    (placed, unplaced.into_iter().map(id_line).collect())
 }
 
 /// The restore block's lines for pins, and which restoring pins have
@@ -265,22 +295,56 @@ pub struct PinLines {
     /// How many pins it omits as they qualify for only some candidate
     /// runs (INJ-05).
     pub ambiguous_count: usize,
+    /// How many pins it omits as their room id does not read (I3).
+    pub unplaced_count: usize,
     /// The pins that restore but whose text fails the pin bounds as
     /// they are read; each is counted by the caller (I3, I6).
     pub refused: usize,
 }
 
-/// The lines of the qualifying pins of `pins` in `rooms`, within
+/// The lines of `pins`, qualifying pins, in `rooms`, within
 /// `max_model_tokens`, the pin budget (PIN-08). A pin whose estimate
 /// does not fit what is left of the budget is omitted whole and named,
 /// and later smaller ones are still taken. One that qualifies for only
 /// some candidate runs takes none of it and is named too (INJ-05).
+///
+/// ```
+/// use administration::pin::QualifyingPins;
+/// use record::id::RoomId;
+/// use restore_block::{RunRooms, pin_lines};
+///
+/// let rooms = RunRooms::personal_alone(RoomId::derive(&[0; 32], &[0; 16]));
+/// assert_eq!(pin_lines(&QualifyingPins::default(), &rooms, 1).held, 0);
+/// ```
+///
+/// It takes no other pins, so a pin list, which may hold a quarantined
+/// version, is refused as the caller compiles (INJ-03):
+///
+/// ```compile_fail,E0308
+/// use administration::pin::Pin;
+/// use record::id::RoomId;
+/// use restore_block::{RunRooms, pin_lines};
+///
+/// let rooms = RunRooms::personal_alone(RoomId::derive(&[0; 32], &[0; 16]));
+/// let listed: Vec<Pin> = Vec::new();
+/// pin_lines(&listed, &rooms, 1);
+/// ```
 #[must_use]
-pub fn pin_lines(pins: &[Pin], rooms: &RunRooms, max_model_tokens: u64) -> PinLines {
+pub fn pin_lines(pins: &QualifyingPins, rooms: &RunRooms, max_model_tokens: u64) -> PinLines {
+    lines_within(pins, rooms, max_model_tokens)
+}
+
+/// [`pin_lines`] of `pins`, which its one caller takes from qualifying
+/// pins. A pin that does not qualify is not among them, so it never
+/// restores; PIN-10's statement of those pins is not built yet, and its
+/// scenario stays `@pending` for it.
+fn lines_within(pins: &[Pin], rooms: &RunRooms, max_model_tokens: u64) -> PinLines {
     let mut left = max_model_tokens;
     let (mut held, mut over_budget) = (Vec::new(), Vec::new());
-    let (mut ambiguous, mut refused) = (Vec::new(), 0);
-    for placed in in_order(pins, rooms) {
+    let mut ambiguous = Vec::new();
+    let mut refused = 0;
+    let (placed, unplaced) = in_order(pins, rooms);
+    for placed in placed {
         let Some(line) = TrustedText::pin(placed.pin) else {
             refused += 1;
             continue;
@@ -302,11 +366,13 @@ pub fn pin_lines(pins: &[Pin], rooms: &RunRooms, max_model_tokens: u64) -> PinLi
         held: held.len(),
         omitted_count: over_budget.len(),
         ambiguous_count: ambiguous.len(),
+        unplaced_count: unplaced.len(),
         refused,
         lines: under_rooms(held, rooms),
         omitted: [
             counted(TrustedText::fixed(OMITTED_HEADING), over_budget),
             counted(TrustedText::fixed(AMBIGUOUS_HEADING), ambiguous),
+            counted(TrustedText::fixed(UNPLACED_HEADING), unplaced),
         ]
         .concat(),
     }

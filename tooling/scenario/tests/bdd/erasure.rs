@@ -7,9 +7,9 @@
 //! The person's commands are run at a terminal, as an act needs, and a
 //! widening act on a node with a run needs the standing risk acceptance
 //! (OWN-22): the first erasing command of a scenario records it, as a
-//! person would before a purge. M1 has no landmark, restore block or
-//! export, so the steps that name them show that nothing is there to
-//! carry a quarantined event, and say so.
+//! person would before a purge. No landmark and no trusted-only export
+//! is built yet, so the steps that name them show that nothing is there
+//! to carry a quarantined event, and say so.
 //!
 //! `@SEC-12` stays pending on its `--flag` row: no event carries a flag
 //! before PRV-07 (M5), so its store cannot be built.

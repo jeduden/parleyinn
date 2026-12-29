@@ -92,6 +92,10 @@ pub struct CheckRun {
     /// The GitHub App that posted it, by id; 0 when unknown.
     #[serde(deserialize_with = "null_as_default")]
     pub app: i64,
+    /// The check suite it belongs to, by id; 0 when unknown. The check
+    /// runs of one CI run share a suite, and each CI run has its own.
+    #[serde(deserialize_with = "null_as_default")]
+    pub suite: i64,
 }
 
 /// Everything the gate decides from.
@@ -458,13 +462,33 @@ fn check_agents(input: &Input) -> Result<(), Error> {
     Ok(())
 }
 
+/// The check suites of the CI runs on the commit that a newer one
+/// replaced. A pull request pushed and marked ready within seconds
+/// starts CI twice, and the newer run cancels the older. A run's own
+/// [`CI_CHECK`] exists only once its other jobs ended, so a CI run counts
+/// as replaced once a newer check of that name, by the same app, stands
+/// in another suite. A check of an unknown suite neither replaces nor is
+/// replaced.
+fn replaced_suites(runs: &[CheckRun]) -> BTreeSet<i64> {
+    let ci = || runs.iter().filter(|r| r.name == CI_CHECK && r.suite != 0);
+
+    ci().filter(|old| ci().any(|r| r.app == old.app && r.suite != old.suite && newer(r, old)))
+        .map(|old| old.suite)
+        .collect()
+}
+
 /// Keeps the newest run of each check, in the order the checks first
-/// appear. An older run that a newer one replaced, cancelled or failed,
-/// says nothing about the head as it stands.
+/// appear: an older one says nothing about the head as it stands. A
+/// check cancelled in a replaced CI run ([`replaced_suites`]) is left out
+/// first, for the newest run may have none of its name: a matrix
+/// cancelled before it expanded leaves `drift (shard ${{ matrix.shard }})`.
+/// One that failed there still counts until a newer run of it exists.
 fn latest(runs: &[CheckRun]) -> Vec<&CheckRun> {
+    let replaced = replaced_suites(runs);
+    let left_out = |r: &CheckRun| r.conclusion == "cancelled" && replaced.contains(&r.suite);
     let mut out: Vec<&CheckRun> = Vec::new();
     let mut at: BTreeMap<&str, usize> = BTreeMap::new();
-    for r in runs {
+    for r in runs.iter().filter(|r| !left_out(r)) {
         match at.get(r.name.as_str()) {
             None => {
                 at.insert(&r.name, out.len());

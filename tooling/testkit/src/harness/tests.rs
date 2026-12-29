@@ -242,3 +242,34 @@ fn forwarding_ends_when_nothing_receives_any_more() {
 
     forward("{\"id\":1}\n{\"id\":2}\n".as_bytes(), &tx);
 }
+
+#[test]
+fn a_nested_harness_runs_under_another_stand_in_harness_and_serves_alike() {
+    let (home, core) = world();
+    // The stub hook notes the names of the processes above it.
+    let ancestry = home.path().join("ancestry");
+    write_executable(
+        &ancestry,
+        "#!/bin/sh\np=$PPID\nwhile [ \"$p\" -gt 1 ]; do\n  cat \"/proc/$p/comm\" >> above\n  \
+         p=$(sed -n 's/^PPid:[[:space:]]*//p' \"/proc/$p/status\")\ndone\n",
+    )
+    .unwrap();
+
+    let mut served = Harness::start_nested(home.path(), &core, true, &[]).unwrap();
+    served.request("tools/list", json!({})).unwrap();
+    served.stop().unwrap();
+    // The test may itself run below a harness, so its own are counted
+    // past those above a harness that is not nested.
+    let above = home.path().join("above");
+    let harnesses = |mut harness: Harness| {
+        harness.hook("SessionStart", &json!({})).unwrap();
+        harness.stop().unwrap();
+        let names = fs::read_to_string(&above).unwrap();
+        fs::remove_file(&above).unwrap();
+        names.lines().filter(|name| *name == "claude").count()
+    };
+    let alone = harnesses(Harness::start(home.path(), &ancestry, false, &[]).unwrap());
+    let nested = harnesses(Harness::start_nested(home.path(), &ancestry, false, &[]).unwrap());
+    assert!(alone >= 1);
+    assert_eq!(nested, alone + 1);
+}

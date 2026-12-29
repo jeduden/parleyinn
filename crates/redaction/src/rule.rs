@@ -3,13 +3,18 @@
 //! a redaction ran under. A change to a pattern, or a rule added or
 //! taken away, raises [`REDACTION_RULE_SET_VERSION`].
 
-use regex::{Regex, RegexBuilder};
+use std::sync::{Arc, OnceLock};
+
+use regex_automata::Input;
+use regex_automata::meta::Regex;
+
+use crate::PatternError;
+use crate::walk::Program;
 
 /// The version of [`RULE_SET`].
 pub const REDACTION_RULE_SET_VERSION: u32 = 1;
 
-/// The most a pattern may compile to, in bytes: `regex`'s own default,
-/// stated so a principal's redaction pattern can never raise it.
+/// The most a pattern may compile to, in bytes, stated so a principal's redaction pattern can never raise it.
 const SIZE_LIMIT: usize = 10 * (1 << 20);
 
 /// The rule set: each rule's name, which its marker carries, and its
@@ -43,7 +48,12 @@ pub const RULE_SET: [(&str, &str); 9] = [
 #[derive(Debug, Clone)]
 pub struct RedactionRule {
     name: String,
+    pattern: String,
     regex: Regex,
+    /// What a long text is walked with, compiled when one first asks and
+    /// shared by its clones; none when it does not compile, though the
+    /// pattern did.
+    program: Arc<OnceLock<Option<Program>>>,
 }
 
 impl RedactionRule {
@@ -52,15 +62,20 @@ impl RedactionRule {
     /// # Errors
     ///
     /// Fails when `pattern` does not compile or exceeds the limit.
-    pub fn new(name: &str, pattern: &str) -> Result<Self, regex::Error> {
-        let regex = RegexBuilder::new(pattern)
-            .size_limit(SIZE_LIMIT)
-            .dfa_size_limit(SIZE_LIMIT)
-            .build()?;
+    pub fn new(name: &str, pattern: &str) -> Result<Self, PatternError> {
+        let config = Regex::config()
+            .nfa_size_limit(Some(SIZE_LIMIT))
+            .hybrid_cache_capacity(SIZE_LIMIT);
+        let regex = Regex::builder()
+            .configure(config)
+            .build(pattern)
+            .map_err(Box::new)?;
 
         Ok(Self {
             name: name.to_owned(),
+            pattern: pattern.to_owned(),
             regex,
+            program: Arc::default(),
         })
     }
 
@@ -69,8 +84,8 @@ impl RedactionRule {
     /// # Errors
     ///
     /// Fails when the escaped literal exceeds the size limit.
-    pub fn literal(name: &str, literal: &str) -> Result<Self, regex::Error> {
-        Self::new(name, &format!("(?i){}", regex::escape(literal)))
+    pub fn literal(name: &str, literal: &str) -> Result<Self, PatternError> {
+        Self::new(name, &format!("(?i){}", escaped(literal)))
     }
 
     /// Its name, which its marker carries.
@@ -79,13 +94,59 @@ impl RedactionRule {
         &self.name
     }
 
-    /// The byte ranges it matches in `text`, empty matches left out.
-    pub(crate) fn spans<'a>(&'a self, text: &'a str) -> impl Iterator<Item = (usize, usize)> + 'a {
-        self.regex
-            .find_iter(text)
-            .filter(|m| !m.is_empty())
-            .map(|m| (m.start(), m.end()))
+    /// What a long text is walked with for it.
+    pub(crate) fn program(&self) -> Option<&Program> {
+        self.program
+            .get_or_init(|| Program::new(&self.pattern, SIZE_LIMIT))
+            .as_ref()
     }
+
+    /// The byte ranges it matches in `text` from `from` to `to`, in order,
+    /// what lies around them read only as what stands before and after;
+    /// empty matches left out.
+    pub(crate) fn spans<'a>(
+        &'a self,
+        text: &'a str,
+        from: usize,
+        to: usize,
+    ) -> impl Iterator<Item = (usize, usize)> + 'a {
+        let mut at = from;
+        std::iter::from_fn(move || {
+            let (start, end) = self.next_span(text, at, to)?;
+            at = end;
+            Some((start, end))
+        })
+    }
+
+    /// The first non-empty match in `text` from `from` that ends by `to`,
+    /// what lies past `to` read only as what follows it.
+    fn next_span(&self, text: &str, mut from: usize, to: usize) -> Option<(usize, usize)> {
+        while from <= to {
+            let ahead = Input::new(text).span(from..to);
+            let found = self.regex.search(&ahead)?;
+            if !found.is_empty() {
+                return Some((found.start(), found.end()));
+            }
+            from = found.end() + text.get(found.end()..)?.chars().next()?.len_utf8();
+        }
+
+        None
+    }
+}
+
+/// The pattern that matches `literal` alone: each ASCII punctuation
+/// character escaped, but `<` and `>`, which mean themselves and are word
+/// boundaries escaped.
+fn escaped(literal: &str) -> String {
+    let mut out = String::with_capacity(literal.len());
+    for c in literal.chars() {
+        if c.is_ascii_punctuation() && !matches!(c, '<' | '>') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+
+    out
 }
 
 /// The rule set, compiled.
@@ -93,7 +154,7 @@ impl RedactionRule {
 /// # Errors
 ///
 /// Fails when a rule does not compile, which its unit test rules out.
-pub fn rule_set() -> Result<Vec<RedactionRule>, regex::Error> {
+pub fn rule_set() -> Result<Vec<RedactionRule>, PatternError> {
     RULE_SET
         .iter()
         .map(|(name, pattern)| RedactionRule::new(name, pattern))
@@ -101,4 +162,4 @@ pub fn rule_set() -> Result<Vec<RedactionRule>, regex::Error> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

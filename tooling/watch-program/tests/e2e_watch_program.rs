@@ -12,21 +12,17 @@ mod support;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use support::World;
+use support::{Watched, World, listed};
 
 /// Runs `script` in a shell that names the built executable `$0`, with
 /// `arguments` after it, in this world's home.
 fn through_a_shell(world: &World, script: &str, arguments: &[String]) -> Output {
-    // A hung watch program fails the test, it does not stall it.
+    // A hung watch program fails the test, it does not stall it. Only
+    // KILL ends the first process of a PID namespace.
     let mut command = Command::new("timeout");
     command
-        .args([
-            "60",
-            "bash",
-            "-c",
-            script,
-            env!("CARGO_BIN_EXE_watch-program"),
-        ])
+        .args(["-s", "KILL", "60"])
+        .args(["bash", "-c", script, env!("CARGO_BIN_EXE_watch-program")])
         .args(arguments);
     testkit::isolate(&mut command, Path::new(&world.path("home")));
     command.current_dir(world.checkout());
@@ -39,6 +35,19 @@ fn through_a_shell(world: &World, script: &str, arguments: &[String]) -> Output 
 /// hands down ones far above 9.
 const CLOSE: &str = "for f in /proc/$$/fd/*; do n=${f##*/}; \
 [ \"$n\" -gt 2 ] && eval \"exec $n>&-\"; done\n";
+
+/// Runs `check` in a PID namespace of its own, where ids are small,
+/// restricted to the input list of the report [`listed`] kept. `options`
+/// go to `unshare`.
+fn in_a_pid_namespace(world: &World, options: &str, check: &str) -> Watched {
+    let earlier = world.path("earlier.json");
+    let arguments = world.args(&["--restrict-to", &earlier], &["sh", "-c", check]);
+    let namespace = format!("unshare --map-current-user --pid --fork {options}");
+    let script = format!("{CLOSE}exec {namespace} \"$0\" \"$@\"");
+    let output = through_a_shell(world, &script, &arguments);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    world.watched(output.status.code(), stderr)
+}
 
 #[test]
 fn case_10_a_file_handed_over_already_open_is_refused() {
@@ -103,4 +112,32 @@ fn a_wrong_command_line_ends_with_status_2() {
 
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("usage: watch-program"), "{stderr}");
+}
+
+#[test]
+fn a_process_left_behind_under_a_small_id_is_stopped() {
+    let world = World::new();
+    // An input list that names `sleep`.
+    listed(&world, "sleep 0");
+
+    let check = "sleep 60 >/dev/null 2>&1 & exit 0";
+    let report = in_a_pid_namespace(&world, "--mount-proc", check);
+
+    assert_eq!(report.status, Some(0), "{report:?}");
+    assert_eq!(report.reasons(), ["process-left-behind"], "{report:?}");
+}
+
+#[test]
+fn a_restricted_check_does_not_run_where_its_processes_go_unseen() {
+    let world = World::new();
+    listed(&world, ":");
+
+    // `/proc` stays that of the namespace outside.
+    let report = in_a_pid_namespace(&world, "", "echo ran > data/ran");
+
+    assert_eq!(report.status, Some(125), "{report:?}");
+    let why = "/proc shows the ids of another PID namespace";
+    assert!(report.stderr.contains(why), "{report:?}");
+    assert!(!Path::new(&world.path("report.json")).exists());
+    assert!(!world.checkout().join("data/ran").exists());
 }

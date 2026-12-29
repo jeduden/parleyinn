@@ -870,7 +870,7 @@ fn another_line_of_the_file_or_a_place_that_only_starts_alike_weighs_nothing() {
     for answer in [
         "src/a.rs:40 — nit — same file, another line — lang-rust\nDone.",
         "dropped — src/a.rs:31 — fine — lang-rust\nDone.",
-        "dropped — lib/src/a.rs:3 — fine — lang-rust\nDone.",
+        "dropped — lib_src/a.rs:3 — fine — lang-rust\nDone.",
         "src/b.rs:1 — nit — see src/a.rs:30 — lang-rust\nDone.",
         "src/a.rs:4-9 — nit — the block after it — lang-rust\nDone.",
     ] {

@@ -6,10 +6,9 @@ use std::collections::BTreeMap;
 
 use administration::AdminError;
 use administration::home::Home;
-use administration::join;
-use record::id::{SeatId, WriterId};
+use administration::join::{self, LeftOut};
+use record::id::{RoomId, SeatId, WriterId};
 use serde_json::{Value, json};
-use store::StoreError;
 
 use super::Named;
 use crate::act::Taking;
@@ -24,9 +23,11 @@ pub(super) struct Found {
     /// Every subagent the record holds of that harness session, by run
     /// name.
     pub(super) subagents: Vec<Subagent>,
-    /// Why each join of the record that cannot be read back cannot be: it
-    /// may be any of these runs'.
-    pub(super) unread: Vec<StoreError>,
+    /// The room looked at.
+    pub(super) room: RoomId,
+    /// Each join left out that may be one of these runs', or names one of
+    /// them but adds no seat.
+    pub(super) left_out: Vec<LeftOut>,
 }
 
 impl Found {
@@ -43,7 +44,7 @@ impl Found {
         let own = named.run_seat.seat;
         let of_subagents = runs.values().flatten().map(|run_seat| run_seat.seat);
         let personal_room_seats = of_subagents.chain([own]).collect();
-        let (joined, unread) = join::readable_joined_seats(store, node, &personal_room_seats)?;
+        let (joined, left_out) = join::readable_joined_seats(store, node, &personal_room_seats)?;
         let in_room = |seat: SeatId| {
             let mut joined = joined.iter().filter(|j| j.room == named.room);
             joined
@@ -57,7 +58,8 @@ impl Found {
             subagents: subagents
                 .map(|(run, seats)| Subagent::new(run, &seats, &in_room))
                 .collect(),
-            unread,
+            room: named.room,
+            left_out,
         })
     }
 
@@ -70,6 +72,11 @@ impl Found {
                 .subagents
                 .iter()
                 .all(|s| s.seat.is_some() || !s.key_held)
+    }
+
+    /// Whether the run and each of its subagents has a seat in the room.
+    pub(super) fn seats_all(&self) -> bool {
+        self.seat.is_some() && self.subagents.iter().all(|s| s.seat.is_some())
     }
 }
 
@@ -157,8 +164,8 @@ impl Subagent {
 /// The writers of every run seat whose key the running MCP server holds
 /// that holds the one of `writer`: none once it stopped.
 fn held_beside(home: &Home, writer: WriterId) -> Vec<WriterId> {
-    let servers = capture::held_run_seats(home).into_iter();
-    let mut of_run = servers.filter(|held| held.contains(&writer));
+    let (servers, _) = capture::held_run_seats(home);
+    let mut of_run = servers.into_iter().filter(|held| held.contains(&writer));
 
     of_run.next().unwrap_or_default()
 }

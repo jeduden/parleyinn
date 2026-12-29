@@ -166,8 +166,8 @@ fn assembled(lines: &str) -> String {
 const DISPATCH: &str = r#"{"review-code":["lang-rust"]}"#;
 
 /// What [`gate_outcome`] names for a row whose `dispatch`, `consulted`,
-/// `specialist` or `own check` cell holds a value it does not define, so a
-/// mistyped row fails rather than reads as the default.
+/// `specialist`, `other check` or `own check` cell holds a value it does
+/// not define, so a mistyped row fails rather than reads as the default.
 pub const UNKNOWN_CELL: &str = "a cell value the table does not define";
 
 /// The dispatch file a row hands the gate: [`DISPATCH`] for `given` or
@@ -210,6 +210,46 @@ fn own_check(cell: &str) -> Option<String> {
     }
 }
 
+/// The check suite of the newest CI run a row describes, and of the
+/// older one it replaced.
+const NEWEST_RUN: i64 = 2;
+const REPLACED_RUN: i64 = 1;
+
+/// The check run line for the completed check `name` of the CI run whose
+/// suite is `suite`; a run of a higher suite started later.
+fn ci_run_check(suite: i64, name: &str, conclusion: &str) -> String {
+    format!(
+        "{{\"name\":{name:?},\"status\":\"completed\",\"conclusion\":{conclusion:?},\
+         \"started_at\":\"2026-01-01T00:0{suite}:00Z\",\"suite\":{suite}}}\n"
+    )
+}
+
+/// The check run lines beside the newest run's `CI` check a row names:
+/// that run's `lint` check, passed for `passed` and failed for `failed`;
+/// for `replaced` it passed, and an older CI run the newest replaced left
+/// its failed `CI` check and a matrix job cancelled before it expanded;
+/// `None` for any other value.
+fn other_check(cell: &str) -> Option<String> {
+    let lint = |conclusion| ci_run_check(NEWEST_RUN, "lint", conclusion);
+    match cell {
+        "passed" => Some(lint("success")),
+        "failed" => Some(lint("failure")),
+        "replaced" => Some(
+            [
+                lint("success"),
+                ci_run_check(REPLACED_RUN, "CI", "failure"),
+                ci_run_check(
+                    REPLACED_RUN,
+                    "drift (shard ${{ matrix.shard }})",
+                    "cancelled",
+                ),
+            ]
+            .concat(),
+        ),
+        _ => None,
+    }
+}
+
 /// Runs the review gate's command line, as the review workflow does,
 /// on the files one table row describes, and names what it does: the
 /// review event it prints, "nothing" for a head that moved, or "an
@@ -219,32 +259,40 @@ fn own_check(cell: &str) -> Option<String> {
 /// list, `nit` or `blocking` one deterministic finding of that
 /// severity, `malformed` a file that is no list, and `missing` no file.
 /// It always gets `--dispatch`, `--consulted`, `--reports` and
-/// `--answers` (see [`dispatch`], [`consulted`] and [`specialist`]), and a
-/// row whose cell for any of them, or for `own check`, it does not
-/// define gives [`UNKNOWN_CELL`].
+/// `--answers` (see [`dispatch`], [`consulted`] and [`specialist`]). The
+/// check runs are the `CI` check of the newest CI run, passed or failed
+/// as the `CI` column says, and those of `other check` and `own check`
+/// (see [`other_check`] and [`own_check`]). A row whose cell for any of
+/// these but `CI` it does not define gives [`UNKNOWN_CELL`].
 #[must_use]
 pub fn gate_outcome(row: &BTreeMap<String, String>) -> &'static str {
     const REVIEWED: &str = "206b0a76a81abb510e53d87ef187e83b5aacbcbb";
     const MOVED: &str = "490efa734617788d1dc1f831b26d0e23888e90fa";
     let cell = |name: &str| row.get(name).map(String::as_str).unwrap_or_default();
-    let (Some(dispatched), Some(consulted), Some((report, answers)), Some(own)) = (
+    let (
+        Some(dispatched),
+        Some(consulted),
+        Some((report, answers)),
+        Some(other_check),
+        Some(own_check),
+    ) = (
         dispatch(row),
         consulted(row),
         specialist(row),
+        other_check(cell("other check")),
         own_check(cell("own check")),
-    ) else {
+    )
+    else {
         return UNKNOWN_CELL;
     };
     let findings = match cell("finding") {
         "none" => "[]".to_owned(),
         severity => format!(r#"[{{"path":"a.rs","line":1,"severity":{severity:?},"body":"b"}}]"#),
     };
-    let conclusion = |cell: &str| {
-        if cell == "passed" {
-            "success"
-        } else {
-            "failure"
-        }
+    let ci = if cell("CI") == "passed" {
+        "success"
+    } else {
+        "failure"
     };
     let check = match row.get("check finding").map_or("none", String::as_str) {
         "none" => Some("[]".to_owned()),
@@ -256,13 +304,7 @@ pub fn gate_outcome(row: &BTreeMap<String, String>) -> &'static str {
     };
     let mut files = BTreeMap::from([(
         "check-runs.jsonl",
-        format!(
-            "{{\"name\":\"CI\",\"status\":\"completed\",\"conclusion\":{:?}}}\n\
-             {{\"name\":\"lint\",\"status\":\"completed\",\"conclusion\":{:?}}}\n{}",
-            conclusion(cell("CI")),
-            conclusion(cell("other check")),
-            own
-        ),
+        [ci_run_check(NEWEST_RUN, "CI", ci), other_check, own_check].concat(),
     )]);
     if cell("verdict") != "missing" {
         files.insert(

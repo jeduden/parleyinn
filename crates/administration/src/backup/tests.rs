@@ -1,8 +1,11 @@
 use std::fs;
 
+use key::random::OsEntropy;
+use store::StoreError;
 use testkit::TempDir;
 
 use super::*;
+use crate::verify::verify;
 
 fn home(dir: &TempDir) -> Home {
     let root = dir.path().join(".parinn");
@@ -23,6 +26,44 @@ fn a_destination_is_a_new_directory_only_its_owner_reads() {
     assert_eq!(made, fs::canonicalize(dir.path().join("copy")).unwrap());
     let mode = fs::metadata(made).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
+}
+
+/// PRV-01: a seat that holds no event is a writer of the copy too, as
+/// `parinn verify` counts it. What the home gains after the copy is not.
+#[test]
+fn a_backup_event_says_how_much_the_copy_holds_and_the_copy_lacks_it() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let mut store = Store::open(&home.store()).unwrap();
+    let node = Node::open(&home, &mut store, &mut OsEntropy).unwrap();
+    let ingest = node
+        .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
+        .unwrap();
+    let dest = destination(&home, &dir.path().join("copy")).unwrap();
+    store.copy_to(&dest, || Ok::<_, StoreError>(())).unwrap();
+    let copy = Store::open_read_only(&dest.join("store.db")).unwrap();
+    let later = NewEvent {
+        kind: EventKind::TranscriptLine,
+        provenance: Provenance::Web,
+        content: json!({"text": "later"}),
+        commitment_key: CommitmentKey::from_bytes([7; 32]),
+        transcript_timestamp: None,
+    };
+    store.append(ingest.writer, &[later]).unwrap();
+
+    let at = record(&mut store, &node, &copy, &mut OsEntropy).unwrap();
+
+    let event = store.event(at).unwrap().unwrap();
+    let report = verify(&copy, &node.device().public()).unwrap();
+    assert_eq!(at.writer, node.device_writer());
+    assert_eq!(event.link.header.kind, EventKind::Backup);
+    assert_eq!(event.link.header.provenance, Provenance::Structural);
+    assert_eq!(
+        event.content.unwrap(),
+        json!({"writers": report.writers, "events": report.events})
+    );
+    assert_eq!(report.writers, 2);
+    assert_eq!(copy.event(at).unwrap(), None);
 }
 
 #[test]

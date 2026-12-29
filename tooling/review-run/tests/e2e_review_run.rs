@@ -20,6 +20,9 @@ use std::process::{Command, Output};
 
 use testkit::TempDir;
 
+#[path = "e2e_review_run/rulings.rs"]
+mod rulings;
+
 /// A `claude` that answers as the agent it runs as: a specialist reads
 /// the whole diff its prompt names, but those `UNREAD_AGENT` names,
 /// states one linked finding in its text and answers its outcome line; a
@@ -107,7 +110,8 @@ const DISPATCH: &str = r#"{
 
 /// A work directory as the review job prepares it: the bundle's
 /// output, the pull request's tree and diff, and main's definitions of
-/// the dispatched agents; and a directory holding the stand-in.
+/// the dispatched agents with the skills they name; and a directory
+/// holding the stand-in.
 fn workdir(root: &Path) {
     let write = |rel: &str, body: &str| {
         let path = root.join(rel);
@@ -133,7 +137,7 @@ fn workdir(root: &Path) {
     );
     write("pr.diff", "diff --git a/src/a.rs b/src/a.rs\n+fn a() {}\n");
     write("pr-head/src/a.rs", "fn a() {}\n");
-    let agents = testkit::repo_root().join(".claude/agents");
+    let repo = testkit::repo_root();
     for name in [
         "lang-rust",
         "test-engineer-unit",
@@ -141,11 +145,10 @@ fn workdir(root: &Path) {
         "review-code",
         "review-security",
     ] {
-        let file = format!("{name}.md");
-        write(
-            &format!(".claude/agents/{file}"),
-            &fs::read_to_string(agents.join(&file)).unwrap(),
-        );
+        let file = format!(".claude/agents/{name}.md");
+        let text = fs::read_to_string(repo.join(&file)).unwrap();
+        write(&file, &text);
+        review_eval::skill::place_named(&repo, &text, root).unwrap();
     }
 }
 
@@ -373,7 +376,7 @@ fn the_gate_approves_what_the_run_wrote() {
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
         "verdict=approve\nround=full\nround_unreadable=0\ndispatched=5\nconsulted=5\nfindings=1\ncost=0.1300\nreused=0\n\
-         store_failed=0\nstalled=0\nover_budget=0\naborted=0\nignored=0\n"
+         store_failed=0\nstalled=0\nover_budget=0\naborted=0\nignored=0\nsettled=0\nrulings_ignored=0\n"
     );
     assert_eq!(stderr.lines().count(), 5, "{stderr}");
     for name in ["lang-rust", "review-security"] {
@@ -402,10 +405,13 @@ fn the_gate_approves_what_the_run_wrote() {
         body.contains("5 of 5 dispatched agents ran and their logs were read"),
         "{body}"
     );
-    assert!(
-        body.contains("- nit `src/a.rs:3`: a long line — lang-rust"),
-        "{body}"
+    let kept = fs::read_to_string(dir.join(review_run::findings::FINDINGS)).unwrap();
+    let handle = review_run::findings::parse(&kept).unwrap()[0].handle();
+    let shown = format!(
+        "- nit `src/a.rs:3`: [{}] a long line — lang-rust",
+        handle.unwrap()
     );
+    assert!(body.lines().any(|line| line == shown), "{shown}\n{body}");
 }
 
 #[test]
@@ -878,7 +884,10 @@ fn a_mass_failure_of_the_specialists_starts_no_generalist_and_names_the_abort() 
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(0), "{stdout}");
     assert!(stdout.starts_with("verdict=request_changes\n"), "{stdout}");
-    assert!(stdout.ends_with("aborted=2\nignored=0\n"), "{stdout}");
+    assert!(
+        stdout.ends_with("\naborted=2\nignored=0\nsettled=0\nrulings_ignored=0\n"),
+        "{stdout}"
+    );
     for name in ["review-code", "review-security"] {
         assert!(
             !dir.join(format!("review/logs/{name}.jsonl")).exists(),

@@ -1,3 +1,4 @@
+use std::mem::MaybeUninit;
 use std::path::PathBuf;
 
 use administration::act::{Act, record_in};
@@ -10,6 +11,8 @@ use serde_json::{Value, json};
 use testkit::TempDir;
 
 use super::*;
+
+mod cut;
 
 const SESSION: &str = "5e55a0de-0000-4000-8000-00000000000a";
 
@@ -49,6 +52,7 @@ fn ingest(
         seats,
         limit,
         &mut OsEntropy,
+        &|| false,
     )
     .unwrap()
 }
@@ -62,17 +66,6 @@ fn contents(home: &Home, writer: WriterId) -> Vec<Value> {
         .into_iter()
         .map(|e| e.content.unwrap())
         .collect()
-}
-
-#[test]
-fn complete_lines_end_at_the_last_line_break_or_the_limit() {
-    let bytes = b"{\"a\":1}\n{\"b\":2}\n{\"c\":";
-
-    assert_eq!(complete_lines(bytes, None), 16);
-    assert_eq!(complete_lines(bytes, Some(1)), 8);
-    assert_eq!(complete_lines(bytes, Some(5)), 16);
-    assert_eq!(complete_lines(bytes, Some(0)), 0);
-    assert_eq!(complete_lines(b"{\"c\":", None), 0);
 }
 
 #[test]
@@ -308,6 +301,7 @@ fn a_link_swapped_in_for_a_transcript_is_refused() {
         &mut seats,
         None,
         &mut OsEntropy,
+        &|| false,
     )
     .unwrap_err();
 
@@ -329,6 +323,7 @@ fn a_transcript_that_is_not_utf8_records_nothing() {
         &mut RunSeats::default(),
         None,
         &mut OsEntropy,
+        &|| false,
     )
     .unwrap_err();
 
@@ -362,7 +357,17 @@ fn held_for(served: &[&Path], now_ms: u64) -> Inputs {
 }
 
 fn live(home: &Home, path: &Path, inputs: &Inputs, seats: &mut RunSeats) -> Option<Ingested> {
-    ingest_live(home, path, &redactor(), inputs, seats, None, &mut OsEntropy).unwrap()
+    ingest_live(
+        home,
+        path,
+        &redactor(),
+        inputs,
+        seats,
+        None,
+        &mut OsEntropy,
+        &|| false,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -479,7 +484,7 @@ fn a_purged_line_of_a_served_transcript_does_not_read_as_a_rewrite() {
     let first = ingest(&home, &path, &mut seats, None).unwrap();
     let mut store = Store::open(&home.store())
         .unwrap()
-        .with_transcripts(crate::read::transcript);
+        .with_transcripts(crate::read::prefix_digests);
     let device = administration::node::Node::find(&home, &store)
         .unwrap()
         .device_writer();
@@ -534,7 +539,7 @@ fn an_ingest_reports_the_sibling_transcript_it_could_not_read() {
 fn purge_event(home: &Home, writer: WriterId, seq: u64) {
     let mut store = Store::open(&home.store())
         .unwrap()
-        .with_transcripts(crate::read::transcript);
+        .with_transcripts(crate::read::prefix_digests);
     let device = administration::node::Node::find(home, &store)
         .unwrap()
         .device_writer();
@@ -568,6 +573,7 @@ fn a_rewritten_transcript_with_a_purged_line_that_kept_no_uuid_waits_for_parinn_
             &mut seats,
             None,
             &mut OsEntropy,
+            &|| false,
         )
     };
     let waits = read().unwrap_err();
@@ -670,7 +676,15 @@ impl Asked {
             personal_room_seat: seat,
         };
         let writer = self.created.writer;
-        let at = record_in(&mut self.store, &self.node, writer, &act, &mut OsEntropy).unwrap();
+        let at = record_in(
+            &mut self.store,
+            &self.node,
+            writer,
+            &act,
+            &[],
+            &mut OsEntropy,
+        )
+        .unwrap();
 
         ask_at(&self.store, self.node.this(), at).unwrap().unwrap()
     }
@@ -773,7 +787,7 @@ fn an_ask_naming_a_run_seat_not_held_here_joins_no_run() {
 struct Dry;
 
 impl Entropy for Dry {
-    fn fill(&mut self, _buf: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(&mut self, _: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
         Err(key::KeyError::Entropy("no entropy".to_owned()))
     }
 }
@@ -861,4 +875,58 @@ fn a_subagents_join_that_fails_records_nothing_and_can_be_tried_again() {
     assert_eq!(a.store.seats().unwrap(), seats);
     assert_eq!(a.seats.subagents_to_join(), [(run.clone(), room)]);
     assert!(a.join_under(&run).is_some());
+}
+
+#[test]
+fn a_source_gone_before_its_prefix_is_hashed_fails_as_a_read() {
+    let dir = TempDir::new().unwrap();
+
+    let err = gained(&home(&dir), &dir.path().join("gone.jsonl"), 0, &|| false).unwrap_err();
+
+    assert!(matches!(err, IngestError::Read { .. }), "{err}");
+}
+
+/// Random bytes, the transcript at the path deleted before the first are
+/// drawn: once the ingest surveyed it.
+struct Deletes(PathBuf);
+
+impl Entropy for Deletes {
+    fn fill<'b>(&mut self, buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
+        let _ = std::fs::remove_file(&self.0);
+        OsEntropy.fill(buf)
+    }
+}
+
+/// Capture is silent on a transcript not written yet, so one that
+/// disappears while it is read fails as that (REC-08, I6).
+#[test]
+fn a_transcript_that_disappears_while_it_is_read_is_not_one_not_written_yet() {
+    let dir = TempDir::new().unwrap();
+    let home = home(&dir);
+    let path = main_transcript(&dir, &line(1));
+    let read = |entropy: &mut dyn Entropy| {
+        ingest_live(
+            &home,
+            &path,
+            &redactor(),
+            &Inputs::default(),
+            &mut RunSeats::default(),
+            None,
+            entropy,
+            &|| false,
+        )
+        .unwrap_err()
+    };
+
+    let gone = read(&mut Deletes(path.clone()));
+    let absent = read(&mut OsEntropy);
+
+    let said = format!(
+        "the transcript {} disappeared while it was read: ",
+        path.display()
+    );
+    assert!(gone.to_string().starts_with(&said), "{gone}");
+    assert!(std::error::Error::source(&gone).is_some());
+    assert!(!gone.position_moved(), "read again on its own");
+    assert!(matches!(absent, IngestError::Read { .. }), "{absent}");
 }

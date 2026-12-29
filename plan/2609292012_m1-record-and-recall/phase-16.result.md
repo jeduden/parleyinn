@@ -92,7 +92,7 @@ what that misses. PRV-14 stays
 By the user's final ruling SEC-05 (its transcript rows) and windowed ingest are
 M5's; ingest and live capture read a transcript whole, as on main. The review
 gate's blockers: I1 against an oversize line, quadratic cost of a resumed
-source, capture poll latency. SEC-05 is `@pending` again by that ruling.
+source, capture poll latency. Superseded: both are built, SEC-05 whole in M1.
 
 - [x] 18 of ADM-09's 19 rows pass; it stays `@pending` (landmark, M3)
 

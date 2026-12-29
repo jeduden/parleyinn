@@ -1,4 +1,5 @@
 use std::fs;
+use std::mem::MaybeUninit;
 
 use super::*;
 use key::key_store::FileKeyStore;
@@ -51,6 +52,7 @@ fn the_first_start_mints_the_device_key_and_records_the_personal_room() {
     let minted = KeyEvent::from_value(log[0].content.as_ref().unwrap()).unwrap();
     assert!(minted.check_minted(&device.public()).is_ok());
     let seat = store.seat(node.device_writer()).unwrap().unwrap();
+    assert_eq!(node.device_seat(), seat.seat);
     let cert = SeatCertificate::from_value(&seat.certificate).unwrap();
     assert_eq!(
         (cert.seat_kind, cert.ingest_seat, cert.room),
@@ -162,6 +164,21 @@ fn what_only_reads_the_record_tells_this_nodes_seats_without_its_secret_key() {
         ..this
     };
     assert!(!other.certified(&run, SeatKind::Run));
+    // The device seat's signatures, of the same device key, are not over
+    // the run seat's certificate, so it does not check (I8).
+    let mut forged = run.clone();
+    forged.certificate["signatures"] = device.certificate["signatures"].clone();
+    assert!(!this.certified(&forged, SeatKind::Run));
+    // One stored under another writer than its certificate names.
+    let elsewhere = StoredSeat {
+        writer: device.writer,
+        ..run
+    };
+    assert!(!this.certified(&elsewhere, SeatKind::Run));
+    let ingest = node
+        .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
+        .unwrap();
+    assert!(!this.certified(&ingest, SeatKind::Run), "an ingest seat");
 }
 
 #[test]
@@ -280,6 +297,16 @@ fn a_run_seat_is_certified_as_a_run_seat_and_no_ingest_seat_and_its_key_is_not_k
         seat.seat,
         SeatId::derive(&node.personal_room(), key.public().as_bytes())
     );
+    // The store tells the two seats apart by their certificates' kind.
+    let devices = store.device_seats().unwrap();
+    assert_eq!(
+        devices.iter().map(|s| s.writer).collect::<Vec<_>>(),
+        [node.device_writer()]
+    );
+    assert_eq!(
+        store.run_seat_writers(node.personal_room()).unwrap(),
+        [seat.writer]
+    );
     assert!(
         SeatKey::fetch(&files(&home), &Entry::seat(seat.seat))
             .unwrap_err()
@@ -316,7 +343,7 @@ fn a_failure_on_the_way_is_returned() {
 struct Failing;
 
 impl key::random::Entropy for Failing {
-    fn fill(&mut self, _: &mut [u8]) -> Result<(), key::KeyError> {
+    fn fill<'b>(&mut self, _: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
         Err(key::KeyError::Entropy("none".into()))
     }
 }

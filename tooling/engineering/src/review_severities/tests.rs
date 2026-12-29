@@ -24,6 +24,71 @@ fn the_checkout_s_review_run_reads_a_none_or_dropped_line_as_dropped_and_stores_
 }
 
 #[test]
+fn the_checkout_s_review_run_reads_a_finding_that_gives_its_severity_first() {
+    let work = TempDir::new().unwrap();
+
+    let problems = review_run_reads_severity_first(&repo(), work.path());
+
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[test]
+fn a_finding_not_read_for_its_severity_standing_first_is_named() {
+    let work = TempDir::new().unwrap();
+    let problems = || stated_problems(work.path(), "blocking", "request_changes");
+    assert_eq!(
+        problems(),
+        ["review-run wrote no review outcome that reads"]
+    );
+    write_outcome(
+        work.path(),
+        r#"{"verdict": "approve", "summary": "s", "findings": [
+            {"path": "src/a.rs", "line": 1, "severity": "nit", "body": "a hook panics"}]}"#,
+    );
+
+    assert_eq!(
+        problems(),
+        [
+            "a blocking finding that gives its severity first is not read: the review is \
+             approve, not request_changes",
+            "the blocking finding review-code answered with its severity first is not kept at \
+             src/a.rs:1",
+        ]
+    );
+}
+
+#[test]
+fn an_unread_line_left_out_is_named() {
+    let work = TempDir::new().unwrap();
+    assert_eq!(
+        unread_problems(work.path()),
+        ["review-run wrote no review outcome that reads"]
+    );
+    write_outcome(
+        work.path(),
+        r#"{"verdict": "approve", "summary": "s", "findings": []}"#,
+    );
+
+    assert_eq!(
+        unread_problems(work.path()),
+        [
+            "a finding line it cannot read does not request changes: approve",
+            "no blocking finding names the line `blocking — src/b.rs — a panic stops the hook`",
+        ]
+    );
+}
+
+#[test]
+fn a_severity_first_review_that_cannot_run_is_named() {
+    let (_dir, c) = checkout(&[]);
+    let work = TempDir::new().unwrap();
+
+    let problems = review_run_reads_severity_first(&c, work.path());
+
+    assert_eq!(problems.len(), 1, "{problems:?}");
+}
+
+#[test]
 fn a_dropping_line_not_read_as_dropped_is_named() {
     let work = TempDir::new().unwrap();
     write_outcome(

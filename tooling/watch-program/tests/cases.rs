@@ -1,4 +1,4 @@
-//! The thirteen ways a check can read a file that the watch program has
+//! The fifteen ways a check can read a file that the watch program has
 //! to see or refuse (ADR-2612231100, ENG-48). A case the watch program
 //! sees puts the path in the report; a case it cannot see puts a reason
 //! in `not_stored`, so no pass is stored.
@@ -87,12 +87,13 @@ fn case_04_a_mapped_file_is_seen() {
 }
 
 #[test]
-fn case_05_a_file_only_stated_is_seen() {
+fn case_05_a_file_only_stated_is_seen_with_its_size() {
     let world = World::new();
     let probe = world.probe(PROBE, &[]);
     let report = world.watch(&[&probe, "statx"]);
 
     assert_eq!(report.kind("data/statx.txt"), "file", "{report:?}");
+    assert_eq!(report.size("data/statx.txt"), Some(5), "{report:?}");
 }
 
 #[test]
@@ -205,4 +206,42 @@ fn case_13_a_service_that_reads_for_the_check_is_refused() {
         "{report:?}"
     );
     assert!(!report.complete(), "{report:?}");
+}
+
+#[test]
+fn case_14_a_file_read_through_a_link_of_proc_is_seen() {
+    let world = World::new();
+    let checkout = world.checkout().display().to_string();
+    let script = format!(
+        "cat /proc/self/cwd/data/open.txt '/proc/self/root{checkout}/data/raw.txt' \
+         && cat /dev/fd/3 3>>data/statx.txt"
+    );
+    let report = world.watch(&["sh", "-c", &script]);
+
+    for name in ["open", "raw", "statx"] {
+        let name = format!("data/{name}.txt");
+        assert!(report.digested(&name), "{name}: {report:?}");
+        assert_eq!(report.kind(&name), "file", "{name}: {report:?}");
+    }
+    assert_eq!(report.reasons(), Vec::<String>::new(), "{report:?}");
+}
+
+#[test]
+fn case_15_a_name_used_through_such_a_link_is_seen_or_refused() {
+    let world = World::new();
+    let report = world.watch(&["sh", "-c", "test ! -e /proc/self/cwd/data/new.txt"]);
+
+    assert_eq!(report.kind("data/new.txt"), "absent", "{report:?}");
+    assert_eq!(report.reasons(), Vec::<String>::new(), "{report:?}");
+
+    // The trace does not tell which folder the descriptor holds.
+    for used in ["test ! -e", "cat"] {
+        let name = if used == "cat" { "open.txt" } else { "new.txt" };
+        let script = format!("{used} /proc/self/fd/3/{name} 3<data");
+        let report = world.watch(&["sh", "-c", &script]);
+
+        assert_eq!(report.status, Some(0), "{report:?}");
+        assert_eq!(report.reasons(), ["trace-unreadable"], "{report:?}");
+        assert!(!report.complete(), "{report:?}");
+    }
 }

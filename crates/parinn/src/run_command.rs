@@ -14,6 +14,7 @@
 //! on in a run's name as a placeholder (SEC-06).
 
 use std::io::Write;
+use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use administration::AdminError;
@@ -22,11 +23,11 @@ use administration::join;
 use audit::entry::{Counter, Kind, Occurrence};
 use record::id::{Address, RoomId, WriterId};
 use serde_json::{Value, json};
-use store::{IngestedRun, StoreError, StoredSeat};
+use store::{IngestedRun, StoredSeat};
 
 use crate::act::{Taking, at_terminal, refused};
 use crate::event::inline;
-use crate::{Context, EXIT_USAGE, capture, failed, logged, written};
+use crate::{Context, EXIT_OK, EXIT_USAGE, capture, failed, logged, written};
 
 mod subagents;
 use subagents::{Found, Subagent};
@@ -55,15 +56,19 @@ const TIMED_OUT: Occurrence = Occurrence::Degraded {
              run-seat key it holds while the ask waited",
 };
 
-/// Joins the last look could not read back, each of which may be one of
-/// the runs the command lists: audited once, however many (I6).
-const UNREAD: Occurrence = Occurrence::Degraded {
-    kind: Kind::Failed,
-    counter: Counter::JoinRefused,
-    operation: OP,
-    detail: "a join in the record could not be read back, so a run may have a seat the listing \
-             leaves out",
-};
+/// What a listing with a run without a seat in the room is audited as where
+/// the record has `count` joins it leaves out ([`join::LeftOut`]).
+const fn left_out_joins(count: NonZeroUsize) -> Occurrence<'static> {
+    Occurrence::Counted {
+        kind: Kind::Failed,
+        counter: Counter::JoinRefused,
+        operation: OP,
+        count,
+        detail: LEFT_OUT,
+    }
+}
+
+const LEFT_OUT: &str = "joins in the record that could not be read, rest on no ask of this node's principal or are of a seat its device key did not certify, and a run of the harness session was found with no seat in the room";
 
 /// What `parinn run join` was asked.
 #[derive(Debug)]
@@ -131,34 +136,45 @@ fn run_with(
     }
 
     match ask(ctx, &parsed, wait, stderr) {
-        Ok(outcome) => {
-            report_unread(ctx, &outcome.found.unread, stderr);
+        Ok((outcome, code)) => {
+            report_wait(ctx, &outcome, stderr);
             let line = match parsed.as_json {
                 true => outcome.json(&parsed),
                 false => outcome.text(&parsed),
             };
-            written(writeln!(stdout, "{line}"), stderr)
+            written(writeln!(stdout, "{line}"), stderr).max(code)
         }
         Err(code) => code,
     }
 }
 
-/// Reports the joins that could not be read back, for the reasons `unread`,
-/// if there are any: each to the log, and all of them at once to the audit
-/// log and to the person (I6).
-fn report_unread(ctx: &Context, unread: &[StoreError], stderr: &mut dyn Write) {
-    for why in unread {
-        tracing::warn!(error = %why, "read a run's join");
-    }
-    if unread.is_empty() {
+/// Reports to the audit log a wait that ended with a join missing (I6), and
+/// the joins left out wherever the listing has a run without a seat, as one
+/// of them may be its own: each to the log, and all of them in one audit
+/// entry, which then stands for the wait's end too.
+fn report_wait(ctx: &Context, outcome: &Outcome, stderr: &mut dyn Write) {
+    let Outcome { act, found } = outcome;
+    if found.seats_all() {
         return;
     }
-    logged("audit a join not read", ctx.audit(&UNREAD));
-    let _ = writeln!(
-        stderr,
-        "parinn {OP}: a join in the record cannot be read back, so a run listed without a seat \
-         may have one; run parinn verify"
-    );
+    let left_out = &found.left_out;
+    for join in left_out {
+        tracing::warn!(why = %join, "leave a run's join out");
+    }
+    let timed_out = act.is_some() && !found.is_complete();
+    let came_to = NonZeroUsize::new(left_out.len())
+        .map(left_out_joins)
+        .or(timed_out.then_some(TIMED_OUT));
+    if let Some(came_to) = came_to {
+        logged("audit an ask's wait", ctx.audit(&came_to));
+    }
+    if left_out.iter().any(|join| join.room() == Some(found.room)) {
+        let _ = writeln!(
+            stderr,
+            "parinn {OP}: a join in the record cannot be read back, so a run listed without a \
+             seat may have one; run parinn verify"
+        );
+    }
 }
 
 /// What the command did, and what its last look found.
@@ -248,8 +264,15 @@ struct Named {
 }
 
 /// Takes the ask, once what it names is checked, and waits for the run and
-/// the subagents its MCP server joins with it.
-fn ask(ctx: &Context, asked: &Join, wait: &Wait, stderr: &mut dyn Write) -> Result<Outcome, u8> {
+/// the subagents its MCP server joins with it. With what that came to it
+/// gives the exit code: a failure when the audit log took no note of the
+/// ask, which stands (OPS-07).
+fn ask(
+    ctx: &Context,
+    asked: &Join,
+    wait: &Wait,
+    stderr: &mut dyn Write,
+) -> Result<(Outcome, u8), u8> {
     let mut taking = Taking::open(ctx).map_err(|e| failed(OP, &e, stderr))?;
     let named = checked(&taking, asked).map_err(|no| match no {
         No::Refused { detail, why } => refused(ctx, OP, detail, &why, stderr),
@@ -258,23 +281,21 @@ fn ask(ctx: &Context, asked: &Join, wait: &Wait, stderr: &mut dyn Write) -> Resu
     let look = |taking: &Taking| Found::look(taking, &asked.run, &named);
     let found = look(&taking).map_err(|e| failed(OP, &e, stderr))?;
     if found.seat.is_some() {
-        return Ok(Outcome { act: None, found });
+        return Ok((Outcome { act: None, found }, EXIT_OK));
     }
     let act = Act::JoinAsk {
         room: named.room,
         personal_room_seat: named.run_seat.seat,
     };
     let act = Some(taking.take_in(ctx, OP, named.device_seat, &act, stderr)?);
+    let code = taking.all_noted().err().unwrap_or(EXIT_OK);
     let found = last_look(wait, &|| look(&taking)).map_err(|e| {
         let run = inline(&asked.run);
         let why = format!("your ask is recorded, but whether run {run} joined cannot be read: {e}");
         failed(OP, &why, stderr)
     })?;
-    if !found.is_complete() {
-        logged("audit an ask's wait", ctx.audit(&TIMED_OUT));
-    }
 
-    Ok(Outcome { act, found })
+    Ok((Outcome { act, found }, code))
 }
 
 /// What the last `look` finds: the first that misses no join, or the last
@@ -323,14 +344,27 @@ fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
             ),
         });
     }
-    let Some(run_seat) = served_run_seat(taking, &rows)? else {
-        return Err(No::Refused {
-            detail: "refused: no running MCP server holds the key of a run seat of that run",
-            why: format!(
-                "no running MCP server holds the key of a run seat of run {}, so none could \
-                 record its join; ask again once the run goes on in its harness session",
-                inline(&asked.run)
+    let (held, unread) = served_run_seat(taking, &rows)?;
+    let Some(run_seat) = held else {
+        let (detail, cause) = match unread {
+            0 => (
+                "refused: no running MCP server holds the key of a run seat of that run",
+                format!(
+                    "no running MCP server holds the key of a run seat of run {}, so none could record its join",
+                    inline(&asked.run)
+                ),
             ),
+            _ => (
+                "refused: a running MCP server's start marker names a run seat by a writer id that does not read, and no other it names is of that run",
+                format!(
+                    "no running MCP server is known to hold the key of a run seat of run {}, as a start marker names one by a writer id that does not read",
+                    asked.run
+                ),
+            ),
+        };
+        return Err(No::Refused {
+            detail,
+            why: format!("{cause}; ask again once the run goes on in its harness session"),
         });
     };
 
@@ -361,18 +395,26 @@ fn room(taking: &Taking, id: &str) -> Result<(RoomId, WriterId), No> {
 }
 
 /// The newest run seat, of the run recorded in `rows`, whose key a running
-/// MCP server holds: none when none does. A server that started again
-/// ingests the run's transcript, but holds the key of a run seat of it
-/// only once the run goes on.
+/// MCP server holds: none when none does. Then how many run seats the
+/// servers' start markers name by a writer id that does not read. A server
+/// that started again ingests the run's transcript, but holds the key of a
+/// run seat of it only once the run goes on.
+///
+/// Which seats are the run's comes from the record alone. A start marker
+/// says only which keys its server holds, as an ask covers no other run seat
+/// (LANE-23): it names no run, so it is no run-to-seat table.
 fn served_run_seat(
     taking: &Taking,
     rows: &[IngestedRun],
-) -> Result<Option<StoredSeat>, AdminError> {
-    let held = capture::held_run_seats(&taking.home).concat();
+) -> Result<(Option<StoredSeat>, usize), AdminError> {
+    let (held, unread) = capture::held_run_seats(&taking.home);
+    let held = held.concat();
     let mut writers: Vec<WriterId> = rows.iter().map(|row| row.writer).collect();
     writers.retain(|writer| held.contains(writer));
 
-    join::newest_personal_room_seat(&taking.store, taking.node.this(), &writers)
+    let newest = join::newest_personal_room_seat(&taking.store, taking.node.this(), &writers)?;
+
+    Ok((newest, unread))
 }
 
 #[cfg(test)]

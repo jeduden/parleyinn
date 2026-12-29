@@ -1,6 +1,8 @@
 //! A generalist's line at a place it gives `dropped` or `none` as its
 //! severity is read as the dropped line it states and counted; a
-//! finding of any other severity is kept as blocking, the safe side.
+//! finding of any other severity is kept as blocking, the safe side. A
+//! finding that gives its severity before its place is decided as one
+//! that gives it after, and one whose place does not read blocks.
 
 use super::*;
 
@@ -123,4 +125,59 @@ fn the_dropped_lines_off_their_form_are_counted_over_every_generalist() {
 
     assert_eq!(dropped_off_form(&weighings), 2);
     assert_eq!(dropped_off_form(&BTreeMap::new()), 0);
+}
+
+#[test]
+fn a_finding_that_gives_its_severity_before_its_place_is_decided_as_one_that_gives_it_after() {
+    for severity in ["blocking", "nit"] {
+        let decided = |line: &str| {
+            let (runs, reports) = all_answered(&format!("{line} — an unwrap — lang-rust\nDone."));
+            decide(&plan(DISPATCH), &runs, &reports, &known()).outcome
+        };
+
+        let before = decided(&format!("{severity} — src/a.rs:3"));
+
+        assert_eq!(before, decided(&format!("src/a.rs:3 — {severity}")));
+        let approves = before.verdict == "approve";
+        assert_eq!(approves, severity == "nit", "{before:?}");
+    }
+}
+
+#[test]
+fn a_finding_line_with_its_severity_first_and_no_line_number_blocks_beside_a_whole_weighing() {
+    let (runs, reports) = all_answered(
+        "src/a.rs:3 — nit — tidy — lang-rust\nblocking — src/a.rs — an unwrap — review-code\nDone.",
+    );
+
+    let d = decide(&plan(DISPATCH), &runs, &reports, &known());
+
+    assert_eq!(d.outcome.verdict, "request_changes");
+    assert!(
+        d.outcome.findings.contains(&blocking(
+            "review/",
+            "review-code answered a finding line the review cannot read, so its weighing \
+             cannot be read: blocking — src/a.rs — an unwrap — review-code"
+                .to_owned()
+        )),
+        "{:?}",
+        d.outcome.findings
+    );
+}
+
+#[test]
+fn the_lines_written_again_in_form_are_counted_in_the_summary() {
+    let (mut runs, reports) = all_answered("src/a.rs:3 — nit — a long line — lang-rust\nDone.");
+    let said = "Written again in form when asked once more: 1 line of the generalists' answers.";
+    let d = decide(&plan(DISPATCH), &runs, &reports, &known());
+    assert!(!d.outcome.summary.contains(said), "{}", d.outcome.summary);
+
+    let run = runs.iter_mut().find(|r| r.name == "review-code").unwrap();
+    run.restated = 1;
+    run.weighed_late = 2;
+    let d = decide(&plan(DISPATCH), &runs, &reports, &known());
+
+    assert!(d.outcome.summary.contains(said), "{}", d.outcome.summary);
+    let said = "Weighed at places first skipped when asked once more: 2 lines of the \
+                generalists' answers.";
+    assert!(d.outcome.summary.contains(said), "{}", d.outcome.summary);
 }

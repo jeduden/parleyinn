@@ -31,12 +31,10 @@ const HAS_TABLE: &str = "SELECT count(*) FROM sqlite_master WHERE name = 'fork_r
 /// One refusal row as SQLite returns it.
 type Row = (String, i64, i64, String, String);
 
-/// Records `forks`, those not recorded yet; returns the ones that were
-/// new.
-pub(crate) fn record(conn: &Connection, forks: &[Fork]) -> rusqlite::Result<Vec<Fork>> {
-    let mut new = Vec::new();
+/// Records each of `forks` once.
+pub(crate) fn record(conn: &Connection, forks: &[Fork]) -> rusqlite::Result<()> {
     for fork in forks {
-        let added = conn.execute(
+        conn.execute(
             "INSERT OR IGNORE INTO fork_refusals (writer, first_seq, last_seq, held, offered)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
@@ -47,12 +45,9 @@ pub(crate) fn record(conn: &Connection, forks: &[Fork]) -> rusqlite::Result<Vec<
                 fork.offered.to_string()
             ],
         )?;
-        if added > 0 {
-            new.push(*fork);
-        }
     }
 
-    Ok(new)
+    Ok(())
 }
 
 /// Every refusal, by writer then first seq; none while no table.

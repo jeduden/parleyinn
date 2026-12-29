@@ -1,17 +1,19 @@
 //! ENG-37: a stakeholder's comment on a head the agents already reviewed
 //! pays for no second review. The review job keeps each review's verdict
-//! with what it was decided on, the run id, gaps, dispatch, outcome and
-//! consulted agents, among its reports; after a comment,
+//! with what it was decided on, the run id, gaps, dispatch, outcome as
+//! raised and consulted agents, among its reports; after a comment,
 //! `scripts/review-verdict.sh` looks through the runs behind the spend
 //! `review-run previous select --of spend` trusted, runs of main's
 //! review workflow alone, and `review-run previous verdict`, the
 //! checkout's, reuses a verdict only for the same head under the same
-//! dispatch from a review that left no gap. Reused, no agent runs; a
-//! verdict that cannot be found or weighed is never an error, so the
-//! agents run. A comment's review waits for a running one and cancels
-//! none.
+//! dispatch from a review that left no gap and, the stakeholder rulings
+//! applied, needs no full round. Reused, no agent runs; a verdict that
+//! cannot be found or weighed is never an error, so the agents run. A
+//! comment's review waits for a running one and cancels none.
 
+use review_run::rulings::Rulings;
 use review_run::verdict::{Kept, Verdict};
+use serde_json::json;
 
 use crate::Checkout;
 use crate::review_previous::steps;
@@ -23,7 +25,7 @@ pub const WORKFLOW: &str = ".github/workflows/review.yml";
 const JOB: &str = "review";
 /// What a review keeps for a comment's review of the same head.
 const KEPT: [&str; 5] = [
-    "review/outcome.json",
+    "review/raised.json",
     "review/consulted.json",
     "review/run-id.json",
     "review/gaps.json",
@@ -144,7 +146,7 @@ pub fn workflow_problems(job: &str) -> Vec<String> {
 /// `previous verdict`'s weighing, or what stands in for it: what an
 /// earlier review kept, this review's head and dispatch in, the verdict
 /// out.
-type Weigh<'a> = &'a dyn Fn(&Kept, &str, &str) -> Verdict;
+type Weigh<'a> = &'a dyn Fn(&Kept, &str, &str, &Rulings) -> Verdict;
 
 /// The head of the earlier review the weighing is tried on.
 const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -160,19 +162,43 @@ fn kept() -> Kept {
         run_id: format!(r#"{{"head":"{HEAD}","inputs":"i","split":1,"agents":{{}}}}"#),
         gaps: "[]".to_owned(),
         dispatch: DISPATCH.to_owned(),
-        outcome: r#"{"verdict":"approve","summary":"fine","findings":[]}"#.to_owned(),
+        raised: r#"{"outcome":{"verdict":"approve","summary":"fine","findings":[]},"rulable":[]}"#
+            .to_owned(),
         consulted: r#"["lang-rust","review-code"]"#.to_owned(),
+    }
+}
+
+/// A stakeholder ruling on the one finding of [`blocked`].
+const RULED: &str = r#"{"comments": [{"at": "2026-01-01T00:00:00Z",
+    "body": "ruling: 0a1b2c3d4e5f6071 rejected — it is wrong"}], "refused": 0}"#;
+
+/// What an earlier review whose one finding blocks kept: an interdiff
+/// round when `interdiff`, and a full round otherwise.
+fn blocked(interdiff: bool) -> Kept {
+    let raised = json!({
+        "outcome": {"verdict": "request_changes", "summary": "s", "interdiff": interdiff},
+        "rulable": [{
+            "handle": "0a1b2c3d4e5f6071",
+            "finding": {"path": "a.rs", "line": 3, "severity": "blocking", "body": "x"},
+        }],
+    });
+
+    Kept {
+        raised: raised.to_string(),
+        ..kept()
     }
 }
 
 /// What is wrong with `previous verdict`: it must reuse a verdict for
 /// the same head under the same dispatch and no other: not for a head
-/// that moved, a dispatch that changed, a review that left a gap, or an
-/// outcome that does not read.
+/// that moved, a dispatch that changed, a review that left a gap, an
+/// outcome that does not read, or an interdiff round the stakeholder
+/// rulings leave with nothing blocking, whose head is due a full round
+/// (ENG-47).
 #[must_use]
 pub fn weighing_problems(weigh: Weigh) -> Vec<String> {
     let mut problems = Vec::new();
-    if weigh(&kept(), HEAD, DISPATCH) != Verdict::Reused {
+    if weigh(&kept(), HEAD, DISPATCH, &Rulings::default()) != Verdict::Reused {
         problems.push(
             "previous verdict did not reuse a verdict for the same head and dispatch".to_owned(),
         );
@@ -182,7 +208,7 @@ pub fn weighing_problems(weigh: Weigh) -> Vec<String> {
         ..kept()
     };
     let unread = Kept {
-        outcome: "{".to_owned(),
+        raised: "{".to_owned(),
         ..kept()
     };
     for (what, kept, head, dispatch) in [
@@ -196,8 +222,35 @@ pub fn weighing_problems(weigh: Weigh) -> Vec<String> {
         ("of a review that left a gap", gap, HEAD, DISPATCH),
         ("whose outcome does not read", unread, HEAD, DISPATCH),
     ] {
-        if weigh(&kept, head, dispatch) == Verdict::Reused {
+        if weigh(&kept, head, dispatch, &Rulings::default()) == Verdict::Reused {
             problems.push(format!("previous verdict reused a verdict {what}"));
+        }
+    }
+    let ruled = Rulings::parse(RULED).unwrap_or_default();
+    for (interdiff, rulings, reuse, wrong) in [
+        (
+            true,
+            &ruled,
+            false,
+            "reused an interdiff round the stakeholder rulings leave with nothing blocking, so \
+             the full round due never runs",
+        ),
+        (
+            true,
+            &Rulings::default(),
+            true,
+            "did not reuse an interdiff round that still blocks",
+        ),
+        (
+            false,
+            &ruled,
+            true,
+            "did not reuse a full round the stakeholder rulings leave with nothing blocking",
+        ),
+    ] {
+        let reused = weigh(&blocked(interdiff), HEAD, DISPATCH, rulings) == Verdict::Reused;
+        if reused != reuse {
+            problems.push(format!("previous verdict {wrong}"));
         }
     }
 

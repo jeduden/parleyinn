@@ -309,8 +309,10 @@ fn seats_are_kept_by_writer() {
         certificate: json!({"any": "value"}),
     };
 
+    assert_eq!(store.seat_count().unwrap(), 0);
     store.add_seat(&seat).unwrap();
 
+    assert_eq!(store.seat_count().unwrap(), 1);
     assert_eq!(store.seat(writer(1)).unwrap(), Some(seat.clone()));
     assert_eq!(store.seat(writer(2)).unwrap(), None);
     assert_eq!(store.seats().unwrap(), std::slice::from_ref(&seat));
@@ -734,6 +736,27 @@ fn a_seat_and_the_events_of_two_writers_land_in_one_transaction() {
 }
 
 #[test]
+fn a_snapshot_in_a_transaction_reads_what_it_holds_and_leaves_it_open() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    store.conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+    store
+        .add_seat(&seat_in(RoomId::derive(&[1; 32], &[1; 16]), 1))
+        .unwrap();
+
+    let seen = store.snapshot(Store::writers).unwrap();
+    let err = store
+        .snapshot(|_| -> Result<(), StoreError> { Err(StoreError::Full(writer(1))) })
+        .unwrap_err();
+
+    assert_eq!(seen, [writer(1)], "what the transaction wrote is read");
+    assert!(matches!(err, StoreError::Full(_)), "{err}");
+    assert!(!store.conn.is_autocommit(), "neither snapshot ended it");
+    store.conn.execute_batch("ROLLBACK").unwrap();
+    assert!(store.writers().unwrap().is_empty());
+}
+
+#[test]
 fn a_seat_and_its_writer_s_first_events_land_in_one_transaction() {
     let dir = TempDir::new().unwrap();
     let mut store = open(&dir);
@@ -904,68 +927,6 @@ fn a_payload_goes_through_the_store_s_disk() {
 
 #[cfg(target_os = "linux")]
 mod path_not_utf_8;
+mod seat_kinds;
 mod segments_and_forks;
-
-#[test]
-fn a_visit_of_a_log_reads_only_the_events_it_keeps_in_seq_order() {
-    let dir = TempDir::new().unwrap();
-    let mut store = open(&dir).with_payload_threshold(100);
-    let kept = |n: u64| NewEvent {
-        provenance: Provenance::ToolCall,
-        ..sized_event(n as u8, 10)
-    };
-    store
-        .append(writer(1), &[kept(1), sized_event(2, 900), kept(3)])
-        .unwrap();
-    // The skipped event's payload is gone: reading it would fail.
-    std::fs::remove_dir_all(dir.path().join("payloads")).unwrap();
-
-    let mut seen = Vec::new();
-    store
-        .visit_log(
-            writer(1),
-            &|kind, provenance| {
-                kind == EventKind::TranscriptLine && *provenance == Provenance::ToolCall
-            },
-            &mut |event| seen.push((event.link.header.address.seq.get(), event.content)),
-        )
-        .unwrap();
-
-    assert_eq!(
-        seen,
-        [
-            (1, Some(json!({"line": 1, "text": "x".repeat(10)}))),
-            (3, Some(json!({"line": 3, "text": "x".repeat(10)})))
-        ]
-    );
-    let err = store
-        .visit_log(writer(1), &|_, _| true, &mut |_| ())
-        .unwrap_err();
-    assert!(
-        matches!(&err, StoreError::Payload { address, .. }
-            if address.writer == writer(1) && address.seq.get() == 2),
-        "{err}"
-    );
-}
-
-#[test]
-fn a_visit_of_a_log_reads_a_row_whose_class_does_not_parse_and_names_it_corrupt() {
-    let dir = TempDir::new().unwrap();
-    let mut store = open(&dir);
-    store.append(writer(1), &new_events(2)).unwrap();
-    store
-        .conn
-        .execute(
-            "UPDATE events SET provenance = 'nonsense' WHERE seq = 2",
-            [],
-        )
-        .unwrap();
-    let mut seen = 0;
-
-    let err = store
-        .visit_log(writer(1), &|_, _| false, &mut |_| seen += 1)
-        .unwrap_err();
-
-    assert!(matches!(err, StoreError::Corrupt { .. }), "{err}");
-    assert_eq!(seen, 0);
-}
+mod visits;

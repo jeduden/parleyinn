@@ -85,12 +85,12 @@ impl Host for StoreHost {
     }
 }
 
-/// Runs `review-run` on the prepared `workdir` with `host` and `args`;
-/// returns the agents it started.
-fn reviewed(host: StoreHost, args: Vec<String>) -> Result<BTreeSet<String>, String> {
+/// Runs `review-run` with `host` and `args`, a prepared work directory
+/// among them; returns what it printed.
+fn printed(host: &StoreHost, args: Vec<String>) -> Result<String, String> {
     let mut out = Vec::new();
     let mut err = Vec::new();
-    let code = review_run::cli::run(&host, args, &mut out, &mut err);
+    let code = review_run::cli::run(host, args, &mut out, &mut err);
     if code != review_run::cli::EXIT_OK {
         let err = String::from_utf8_lossy(&err);
         return Err(format!(
@@ -98,7 +98,7 @@ fn reviewed(host: StoreHost, args: Vec<String>) -> Result<BTreeSet<String>, Stri
             err.lines().last().unwrap_or_default()
         ));
     }
-    Ok(host.started())
+    Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
 /// Runs `review-run` on `workdir`, prepared from `checkout` and changed
@@ -123,7 +123,8 @@ fn stored(
         format!("--answers={}", store.display()),
     ];
     args.extend(extra.iter().map(|a| (*a).to_owned()));
-    reviewed(host, args)
+    printed(&host, args)?;
+    Ok(host.started())
 }
 
 /// Agent `name`'s answer key in the run id `review-run` wrote in
@@ -290,8 +291,8 @@ pub fn review_rulings(checkout: &Checkout, work: &Path) -> Vec<String> {
     let mut bodies = Vec::new();
     for at in 0..3 {
         let dir = work.join(format!("run{at}"));
-        let ran = ruling_run(checkout, &dir, previous.as_deref());
-        match ran.and_then(|()| outcome_bodies(&dir)) {
+        let ran = ruling_run(checkout, &dir, previous.as_deref(), &[]);
+        match ran.and_then(|_| outcome_bodies(&dir)) {
             Ok(found) => bodies.push(found),
             Err(e) => return vec![e],
         }
@@ -306,8 +307,14 @@ pub fn review_rulings(checkout: &Checkout, work: &Path) -> Vec<String> {
 }
 
 /// One review under `dir`, whose generalists keep a blocking finding on
-/// the files [`GENERALISTS`] names, given `previous` findings.
-fn ruling_run(checkout: &Checkout, dir: &Path, previous: Option<&str>) -> Result<(), String> {
+/// the files [`GENERALISTS`] names, given `previous` findings and the
+/// flags `extra`; returns what it printed.
+pub(crate) fn ruling_run(
+    checkout: &Checkout,
+    dir: &Path,
+    previous: Option<&str>,
+    extra: &[String],
+) -> Result<String, String> {
     review_runs::prepare(checkout, dir)?;
     for (_, path, _) in review_runs::GENERALISTS {
         let file = dir.join(review_eval::world::PR_HEAD).join(path);
@@ -323,11 +330,12 @@ fn ruling_run(checkout: &Checkout, dir: &Path, previous: Option<&str>) -> Result
         "--breaker-fraction=1".to_owned(),
     ];
     args.extend(previous.map(|p| format!("--previous={p}")));
+    args.extend(extra.iter().cloned());
     let host = StoreHost {
         blocking: true,
         ..StoreHost::default()
     };
-    reviewed(host, args).map(drop)
+    printed(&host, args)
 }
 
 /// The bodies of the findings of the outcome review-run wrote in `dir`.
@@ -349,7 +357,7 @@ fn ruling_problems(bodies: &[Vec<String>]) -> Vec<String> {
     let ruled = |at: usize| {
         bodies[at]
             .iter()
-            .any(|b| b.starts_with(review_run::findings::RULING))
+            .any(|b| b.contains(review_run::findings::RULING))
     };
     let mut problems = Vec::new();
     if ruled(1) {

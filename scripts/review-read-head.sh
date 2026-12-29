@@ -8,4 +8,4 @@ set -e
 
 gh api "repos/$REPO/pulls/$PULL" --jq .head.sha > head.txt
 gh api --paginate "repos/$REPO/commits/$HEAD_SHA/check-runs?per_page=100" \
-  --jq '.check_runs[] | {id, name, status, conclusion, started_at, app: .app.id}' > check-runs.jsonl
+  --jq '.check_runs[] | {id, name, status, conclusion, started_at, app: .app.id, suite: .check_suite.id}' > check-runs.jsonl

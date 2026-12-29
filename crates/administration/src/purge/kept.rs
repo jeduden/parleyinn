@@ -26,7 +26,7 @@ pub const ACTS: [EventKind; 2] = [EventKind::PrincipalAct, EventKind::CreateRoom
 /// as a reason, a pin's text or a room's title, is its text and goes
 /// with it. Only a create room act holds a `nonce`, which its room id
 /// derives from (LANE-35).
-const STRUCTURAL: [&str; 23] = [
+const STRUCTURAL: [&str; 24] = [
     "act",
     "class",
     "principal_surface",
@@ -40,6 +40,7 @@ const STRUCTURAL: [&str; 23] = [
     "replaces_provisional",
     "worktree_digest",
     "selector",
+    "seen",
     "ranges",
     "scope",
     "path_digest",
@@ -51,6 +52,9 @@ const STRUCTURAL: [&str; 23] = [
     "role",
     "covers",
 ];
+
+/// Why the acts of a writer cannot be derived from.
+const NOT_KEPT: &str = "a purged principal act has no tombstone that keeps what it did";
 
 /// The act field that names a pin.
 const PIN: &str = "pin";
@@ -130,7 +134,10 @@ impl KeptAct {
 /// writers whose acts are then read, so their number never multiplies
 /// the tombstones' (NFR-05).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeptActs(BTreeMap<Address, Value>);
+pub struct KeptActs {
+    devices: Vec<WriterId>,
+    fields: BTreeMap<Address, Value>,
+}
 
 impl KeptActs {
     /// What the tombstones in the logs of `devices` keep.
@@ -151,7 +158,10 @@ impl KeptActs {
             }
         }
 
-        Ok(Self(out))
+        Ok(Self {
+            devices: devices.to_vec(),
+            fields: out,
+        })
     }
 
     /// The content of each principal act of `writer`, in seq order, a
@@ -163,17 +173,60 @@ impl KeptActs {
     ///
     /// # Errors
     ///
-    /// Fails when the store does.
+    /// Fails when the store does, and when no tombstone keeps anything of
+    /// a purged act: it may be a quarantine, so nothing is derived without
+    /// it (I5, I6).
     pub fn acts(&self, store: &Store, writer: WriterId) -> Result<Vec<(Seq, Value)>, AdminError> {
         let acts = store.contents_and_erased(writer, EventKind::PrincipalAct)?;
 
-        Ok(acts
-            .into_iter()
-            .filter_map(|(seq, content)| {
-                let kept = || self.0.get(&Address::new(writer, seq)).cloned();
-                Some((seq, content.or_else(kept)?))
+        self.filled(store, writer, acts)
+    }
+
+    /// [`Self::acts`] of those the log itself holds whole
+    /// ([`Store::contents_in_log`]), for what derives only from acts that
+    /// short: another act's content lost from the payload store (REC-09)
+    /// fails no read of theirs. A purged act's fields read wherever its
+    /// tombstone's content lies.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::acts`], but for the lost content of a longer act.
+    pub fn acts_in_log(
+        &self,
+        store: &Store,
+        writer: WriterId,
+    ) -> Result<Vec<(Seq, Value)>, AdminError> {
+        let acts = store.contents_in_log(writer, EventKind::PrincipalAct)?;
+
+        self.filled(store, writer, acts)
+    }
+
+    /// `acts`, the principal acts read in `writer`'s log, each purged one
+    /// holding what its tombstone keeps of it.
+    fn filled(
+        &self,
+        store: &Store,
+        writer: WriterId,
+        acts: Vec<(Seq, Option<Value>)>,
+    ) -> Result<Vec<(Seq, Value)>, AdminError> {
+        let is_kept = |seq| self.fields.contains_key(&Address::new(writer, seq));
+        let mut erased = acts.iter().filter(|(_, content)| content.is_none());
+        // One purged since these tombstones were read has a newer one.
+        let newer = if erased.all(|(seq, _)| is_kept(*seq)) {
+            None
+        } else {
+            Some(Self::read(store, &self.devices)?)
+        };
+        let fields = &newer.as_ref().unwrap_or(self).fields;
+
+        acts.into_iter()
+            .map(|(seq, content)| {
+                let kept = || fields.get(&Address::new(writer, seq)).cloned();
+                let content = content.or_else(kept).ok_or(AdminError::Node(NOT_KEPT))?;
+
+                Ok((seq, content))
             })
-            .collect())
+            .collect()
     }
 }
 
@@ -184,7 +237,8 @@ impl KeptActs {
 ///
 /// # Errors
 ///
-/// Fails when the store does.
+/// Fails when the store does, and when no tombstone keeps anything of a
+/// purged act, as [`KeptActs::acts`] does.
 pub fn principal_acts_at(
     store: &Store,
     room: RoomId,
@@ -204,8 +258,11 @@ pub fn principal_acts_at(
     }
     if !purged.is_empty() {
         let devices = quarantine::device_writers(store, room)?;
-        let mut kept = KeptActs::read(store, &devices)?.0;
-        found.extend(purged.into_iter().filter_map(|a| kept.remove_entry(a)));
+        let mut kept = KeptActs::read(store, &devices)?.fields;
+        for address in purged {
+            let act = kept.remove(address).ok_or(AdminError::Node(NOT_KEPT))?;
+            found.insert(*address, act);
+        }
     }
 
     Ok(found)
@@ -223,7 +280,7 @@ pub fn log(
     devices: &[WriterId],
     writer: WriterId,
 ) -> Result<Vec<Stored>, AdminError> {
-    let kept = KeptActs::read(store, devices)?.0;
+    let kept = KeptActs::read(store, devices)?.fields;
     let mut log = store.log(writer)?;
     for stored in &mut log {
         if stored.content.is_none() && stored.link.header.kind == EventKind::PrincipalAct {

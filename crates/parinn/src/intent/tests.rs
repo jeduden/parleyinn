@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::HAS_INTENT;
-use crate::tests::{DEV, Process, audited};
+use crate::tests::{DEV, Process, audited, break_the_audit_log};
 use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 
 /// A process whose person pinned "Never push to main", and the id of
@@ -64,6 +64,7 @@ fn an_intent_is_the_room_s_first_pin_at_the_highest_priority() {
             "priority": 0,
             "text": "Ship CSV export",
             "qualifying": true,
+            "restoring_version": 1,
         }),
         "{out}"
     );
@@ -334,4 +335,22 @@ fn a_home_it_cannot_open_is_reported() {
 
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("mode 0750 lets other OS users in"), "{err}");
+}
+
+/// The intent stands, so the failure names its act (OPS-07).
+#[test]
+fn an_intent_the_audit_log_takes_no_note_of_fails_naming_the_act() {
+    let (p, room) = with_a_pin();
+    break_the_audit_log(&p);
+
+    let (code, out, err) = p.invoke(&["intent", "set", &room, "Ship it"], &DEV);
+
+    let intent = listed(&p)[0].clone();
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert_eq!(intent["text"], "Ship it");
+    let named = format!(
+        "parinn intent set: the act is recorded at {}, but the audit log took no note of it: ",
+        intent["address"].as_str().unwrap()
+    );
+    assert!(err.starts_with(&named), "{err}");
 }

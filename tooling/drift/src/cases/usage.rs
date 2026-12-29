@@ -145,6 +145,17 @@ fn order_cases() -> Vec<Case> {
             "no deadline (ENG-03)",
         ),
         case(
+            "the previous report looked for among every artifact of the repository",
+            "ENG-37",
+            Injection::replace(
+                "scripts/review-previous-usage.sh",
+                "actions/artifacts?name=review-usage-$PULL&per_page=100",
+                "actions/artifacts?per_page=100",
+            ),
+            check(),
+            "a review lists every artifact of the repository",
+        ),
+        case(
             "the reason a previous report was not fetched kept off the page",
             "ENG-46",
             Injection::replace(

@@ -217,3 +217,42 @@ fn a_record_that_cannot_be_read_refuses_a_join_request_and_keeps_the_cause_for_t
     };
     assert!(cause.contains("no such table: ingested_runs"), "{cause}");
 }
+
+/// I6: a join left out may be this run's, so it is not told as one that has
+/// yet to take effect.
+#[test]
+fn a_join_request_with_a_join_that_cannot_be_read_back_is_refused_with_its_cause() {
+    let mut j = Joining::new();
+    j.joined();
+    j.sql("UPDATE events SET content = '{' WHERE kind = 'join'");
+
+    let (text, is_error, notes) = request(&j, Some(RUN), &|| ());
+
+    assert_eq!((text.as_str(), is_error), (UNREADABLE, true));
+    let [Note::JoinUnread(cause)] = &notes[..] else {
+        panic!("{notes:?}");
+    };
+    assert!(cause.starts_with("a join cannot be read back"), "{cause}");
+}
+
+/// I6: a subagent has no seat in the room while its main run's join cannot
+/// be read back, and its join request says why.
+#[test]
+fn a_subagents_join_request_whose_main_runs_join_cannot_be_read_is_refused_with_its_cause() {
+    let mut j = Joining::new();
+    let subagent = j.add_subagent(RUN, "a1");
+    let main = j.joined();
+    j.join_under(&subagent, &main);
+    let writer = main.writer;
+    j.sql(&format!(
+        "UPDATE events SET content = '{{' WHERE writer = '{writer}'"
+    ));
+
+    let (text, is_error, notes) = request(&j, Some(SUBAGENT), &|| ());
+
+    assert_eq!((text.as_str(), is_error), (UNREADABLE, true));
+    assert!(
+        matches!(&notes[..], [Note::JoinUnread(why)] if why.starts_with("a join cannot be read back")),
+        "{notes:?}"
+    );
+}

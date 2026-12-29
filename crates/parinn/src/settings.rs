@@ -3,9 +3,12 @@
 //! record (I10), and the audit entries for a layer that fails or a key
 //! that is ignored (I6).
 
+use std::io::Write;
 use std::path::PathBuf;
 
-use administration::act::{Recorded, accepted_settings, acts};
+use administration::AdminError;
+use administration::act::{Recorded, accepted_settings, acts, capture_is_on, capture_is_on_in};
+use administration::current_device_seat::current_device_writer;
 use administration::home::Home;
 use administration::node::Node;
 use audit::entry::{Counter, Kind, Occurrence};
@@ -19,6 +22,8 @@ use serde_json::{Map, json};
 use store::Store;
 
 use crate::Context;
+use crate::event::inline;
+use crate::pin::also_unaudited;
 
 /// The settings layers as read, and resolved.
 #[derive(Debug)]
@@ -62,12 +67,87 @@ pub(crate) fn opened_acts(home: &Home) -> Result<(Option<Store>, Vec<Recorded>),
 /// The principal acts `store`, `home`'s open store, holds; none before
 /// the node's first start finished.
 pub(crate) fn acts_in(home: &Home, store: &Store) -> Result<Vec<Recorded>, String> {
-    if home.staged().exists() || store.seats().map_err(|e| e.to_string())?.is_empty() {
+    if home.staged().exists() || store.seat_count().map_err(|e| e.to_string())? == 0 {
         return Ok(Vec::new());
     }
     let node = Node::find(home, store).map_err(|e| e.to_string())?;
 
     acts(store, &node).map_err(|e| e.to_string())
+}
+
+/// Whether capture is on in `home`, whose open store is `store`, by what
+/// [`acts_in`] read there (ADM-02). Where the acts do not read, as when
+/// the content of a large one is lost, the acts [`capture_is_on_in`] needs
+/// of the node's current device seat may still, which the record tells
+/// once `parinn uninstall --remove device-key` removed its device key
+/// ([`current_device_writer`]).
+///
+/// # Errors
+///
+/// Fails with why when those do not read either, so that whether capture
+/// is on is not known (I6).
+pub(crate) fn capture_is_on_by(
+    read: &Result<Vec<Recorded>, String>,
+    home: &Home,
+    store: &Store,
+) -> Result<bool, String> {
+    if let Ok(acts) = read {
+        return Ok(capture_is_on(acts));
+    }
+    let on = || match current_device_writer(home, store)? {
+        Some(device) => capture_is_on_in(store, device),
+        None => Ok(true),
+    };
+
+    on().map_err(|e: AdminError| e.to_string())
+}
+
+/// Whether capture is on in `ctx`'s home, read without changing it, for a
+/// verb that needs neither the home nor its store (ADM-02): on before
+/// there is a store, which would hold the act that turned it off.
+///
+/// # Errors
+///
+/// Fails with why when the home, its store or the acts in it do not read,
+/// for the verb to say (I6).
+pub(crate) fn capture_is_on_in_home(ctx: &Context) -> Result<bool, String> {
+    let home = ctx.home().map_err(|e| e.to_string())?;
+    if !home.store().exists() {
+        return Ok(true);
+    }
+    let store = Store::open_read_only_made(&home.store()).map_err(|e| e.to_string())?;
+
+    store.map_or(Ok(true), |store| {
+        capture_is_on_by(&acts_in(&home, &store), &home, &store)
+    })
+}
+
+/// The audit entry for a failure to read whether capture is on, under
+/// `operation`, which goes on without knowing it (ADM-02, I6).
+pub(crate) fn capture_unread(operation: &'static str) -> Occurrence<'static> {
+    Occurrence::Degraded {
+        kind: Kind::Failed,
+        counter: Counter::CaptureUnread,
+        operation,
+        detail: "whether capture is on could not be read",
+    }
+}
+
+/// Says on `stderr` that `operation` could not read whether capture is on,
+/// and `why`, and audits and counts it; what kept the audit log from taking
+/// it is said too (I6).
+pub(crate) fn say_capture_unread(
+    ctx: &Context,
+    operation: &'static str,
+    why: &str,
+    stderr: &mut dyn Write,
+) {
+    let also = also_unaudited(ctx.audit(&capture_unread(operation)));
+    let why = inline(why);
+    let _ = writeln!(
+        stderr,
+        "parinn {operation}: whether capture is on could not be read: {why}{also}"
+    );
 }
 
 /// The settings the last accepted configuration set, each still a

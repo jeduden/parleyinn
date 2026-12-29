@@ -1,11 +1,13 @@
 use super::*;
+use crate::capture::MARKERS;
+use crate::capture::tests::Fixture;
 
 /// What the start marker names of a server that ingests `transcripts` and
 /// holds no run seat's key.
 pub(in crate::capture) fn naming(transcripts: &[PathBuf]) -> Named {
     Named {
         transcripts: transcripts.to_vec(),
-        run_seats: Vec::new(),
+        ..Named::default()
     }
 }
 
@@ -38,23 +40,38 @@ fn a_start_marker_names_each_transcript_and_run_seat_on_a_line_of_its_own() {
     assert_eq!(Named::default().text(), "");
 }
 
+/// I6: a run seat's line that names no writer is told, never taken for a
+/// transcript's.
 #[test]
-fn a_line_that_names_no_run_seat_names_a_transcript() {
-    let lines = ["run-seat writer 12", "/t/run-seat writer a.jsonl"];
+fn a_run_seat_s_line_that_names_no_writer_is_counted_and_a_path_is_a_transcript() {
+    let path = "/t/run-seat writer a.jsonl";
 
-    let read = Named::read(&lines.join("\n"));
+    let read = Named::read(&["run-seat writer 12", path, "run-seat writer "].join("\n"));
 
-    assert_eq!(read, named(&lines, &[]));
+    let transcript = named(&[path], &[]);
+    assert_eq!(
+        read,
+        Named {
+            unread: 2,
+            ..transcript.clone()
+        }
+    );
+    assert_eq!(read.text(), transcript.text());
 }
 
 #[test]
-fn a_transcript_whose_path_holds_a_line_break_is_left_out_as_it_would_name_more() {
+fn a_transcript_whose_path_holds_a_line_break_or_a_percent_sign_is_on_one_line() {
     let writer = WriterId::derive(&[1; 32]);
     let two = format!("/t/a\nrun-seat writer {writer}\n.jsonl");
+    let both = named(&[&two, "/t/50%0A \r.jsonl"], &[]);
 
-    let text = named(&[&two, "/t/b.jsonl"], &[]).text();
+    let text = both.text();
 
-    assert_eq!(text, "/t/b.jsonl\n");
+    assert_eq!(
+        text,
+        format!("/t/a%0Arun-seat writer {writer}%0A.jsonl\n/t/50%250A \r.jsonl\n")
+    );
+    assert_eq!(Named::read(&text), both, "it names no more, and all of it");
 }
 
 #[test]
@@ -70,4 +87,19 @@ fn a_start_marker_names_all_of_another_when_it_misses_nothing_of_it() {
     ] {
         assert_eq!(marker.names_all_of(&other), all, "{other:?}");
     }
+}
+
+#[test]
+fn a_start_marker_rewritten_keeps_its_path_and_one_it_cannot_write_keeps_the_old() {
+    let f = Fixture::new();
+    let first = StartMarker::leave(&f.home, naming(&[f.main()]), None).unwrap();
+    let (path, both) = (first.path.clone(), naming(&[f.main(), f.subagent("a")]));
+    let second = StartMarker::leave(&f.home, both, Some(first)).unwrap();
+    assert_eq!(second.path, path);
+    assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 2);
+
+    std::fs::remove_dir_all(f.home.root().join(MARKERS)).unwrap();
+    let unwritten = StartMarker::leave(&f.home, naming(&[f.main()]), Some(second)).unwrap_err();
+    assert_eq!(unwritten.old.unwrap().path, path);
+    assert!(StartMarker::leave(&f.home, naming(&[]), None).is_ok());
 }

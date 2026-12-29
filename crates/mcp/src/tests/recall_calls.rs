@@ -3,6 +3,7 @@
 //! cursor, the scopes, the recall event each call leaves and the
 //! labels a range is named by.
 
+use super::unread_calls::unread_by;
 use super::*;
 use crate::cursor::Cursor;
 use envelope::tokens;
@@ -666,15 +667,19 @@ fn recalling_a_pin_outside_the_personal_room_is_refused_and_noted() {
 }
 
 #[test]
-fn recalling_a_pin_whose_seat_cannot_be_read_is_refused() {
-    let f = fixture_of(&lines(1, 5));
-    let writer = f.ingested.writer;
-    let mut server = recording(&f);
-    f.sql(&format!(
-        "UPDATE seats SET room = 'no room' WHERE writer = '{writer}'"
-    ));
+fn recalling_a_pin_whose_seat_or_event_cannot_be_read_is_refused() {
+    for spoilt in [
+        "UPDATE seats SET room = 'no room'",
+        "UPDATE events SET kind = 'not_a_kind'",
+    ] {
+        let f = fixture_of(&lines(1, 5));
+        let writer = f.ingested.writer;
+        let mut server = recording(&f);
+        f.sql(&format!("{spoilt} WHERE writer = '{writer}'"));
 
-    let refused = server.recall_pins(writer, &seqs(&[1]), None);
+        let refused = server.recall_pins(writer, &seqs(&[1]), None);
 
-    assert_eq!(refused.unwrap_err(), UNREADABLE);
+        let what = unread_by(&server, "pin_list", &refused.unwrap_err());
+        assert_eq!(what, Unread::Record, "{spoilt}");
+    }
 }

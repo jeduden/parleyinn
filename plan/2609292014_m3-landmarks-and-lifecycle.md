@@ -20,7 +20,7 @@ phases:
     status: "🔲"
   - n: 4
     title: "Spans"
-    status: "🔲"
+    status: "🔳"
   - n: 5
     title: "Sanitized landmarks"
     status: "🔲"
@@ -38,7 +38,7 @@ phases:
     status: "✅"
   - n: 10
     title: "Backup create, verify and reinstate"
-    status: "🔳"
+    status: "✅"
   - n: 11
     title: "Backup restore keeps every later removal"
     status: "🔲"
@@ -173,6 +173,47 @@ are phase 11's.
 Split each run into spans and record the run's end. `parinn landmark
 list`. LMK-01.
 
+Landed: spans, run ends and the list. `@LMK-01` stays `@pending`: its
+join step needs M2's `parinn run join`. The gate refuses steps no running
+row uses, so none is bound yet; `e2e_landmark` and unit tests in the
+`ingest` and `parinn` crates check what the other steps say until then.
+The envelope and limits of `landmark_list` come with phase 5.
+
+LMK-01 says how spans and run ends are decided. Beyond it:
+
+- A run end is recorded once two passes over the transcripts in a row
+  find the very same one, so a subagent's last lines are in even when
+  read after its report. The first pass that fails to read a transcript
+  does not count.
+- A line's event past its source's first transcript generation says which
+  it is of (§8.2), so a run's lines keep their order (REC-07).
+
+Left for later phases:
+
+- The list derives its spans on every call and asks the store about each
+  event while anything is quarantined, so phase 5's `landmark_list` needs
+  them kept. No requirement sets it a budget yet.
+- Each line's marks are parsed on every read; the ingest benchmark does
+  not measure it yet (NFR-04).
+- The first look for run ends of a resumed harness session reads its
+  runs' logs whole, and each look reads the list of every ingested run.
+  The looks an MCP server makes as it stops share one deadline; past it,
+  a run end still due is counted and not recorded.
+- A writer whose lines name no harness session holds no span.
+- A subagent that ends while its parent is in the middle of a turn gets no
+  background-end line: the harness tells the parent in an attachment line,
+  from which REC-28 records no completion event. Its run ends only with
+  its harness session, as does one that held a call run in the background
+  and stopped in the middle of a turn.
+- A run end recorded before the final background-end line is written
+  names an earlier one, and keeps naming it unless the run gains an event.
+- A transcript that goes on failing to read holds no run end back; lines
+  read later are closed only by a later end.
+- A purged line says nothing of other lines either: a span that starts by
+  one is missing, or starts at an earlier background-end line.
+- When the last span of a run closes whose end no MCP server recorded is
+  open (OQ-50).
+
 ## Phase 5: Sanitized landmarks
 
 One landmark per closed span, structural fields only, sanitized;
@@ -221,30 +262,69 @@ adjacent closed segments into one, so a writer holds far fewer than 48.
 
 `parinn backup create` without keys, and `parinn backup restore` as a
 widening principal act that verifies the copy, then reinstates it as
-received events. It refuses a claimed writer of this node and a second
-event at one seq, each recorded as a segment refusal event (REC-21).
-ADM-06 in part, PRV-09's and PEER-10's restore refusals, SEC-10's backup
-clause.
+received events. ADM-06 in part, PRV-09's and PEER-10's restore refusals,
+the backup clauses of SEC-10 and PRV-08, VIEW-09 in part.
 
-So far `parinn backup create DIR` has landed. It writes the store, its
-search index and payloads included, and the audit log into a new
-directory. None of the home's keys goes with them. It checks the copy
-as `parinn verify` does. Named end-to-end tests compare every event and
-look for keys (SEC-10's and PRV-08's backup clauses). A purge lists each
-backup the audit log records, as it erases nothing from one (SEC-31's
-list clause). Still open are the structural backup event PRV-01 names,
-`parinn backup restore`, the round trip and both restore refusals.
+Done: both commands, and each backup's backup event (PRV-01 in part).
+ADM-06's scenario stays `@pending` until phase 11. The gate's tests are:
+
+- `a_backup_restore_recalls_every_event_identically`
+- `a_backup_holds_no_key_of_the_node`
+
+With them landed the arrival event (PRV-13 in part, moved here from phase
+11), reading any room held here at a terminal (RCL-08), a purge's list of
+backups (SEC-31's list clause) and segment refusal events, each refusal
+counted again (REC-21). Another node's log replaces no key of this node's
+from a room of its own (REC-24 in part).
+
+What refuses a whole backup restore is `Refusal` in the `administration`
+crate. A second event at one seq refuses one segment, as does, until phase
+11, a claimed writer of this node: PRV-09 exempts a writer a backup restore
+reinstates.
+
+Limits the changelog does not name:
+
+- Reinstated events do not age, as no time mark here follows them (REC-15).
+- A line that ingest streams (SEC-05) is held whole in memory to reinstate.
+- If a home set back makes a backup, its first `--yes` can find a second event.
 
 ## Phase 11: Backup restore keeps every later removal
 
 Reapply purges, quarantines, unpins and tightenings, start new seats and
-writers, keep the copy's audit log read-only and record the arrival and
-`minted anew` events. ADM-06, the rest of ADM-07 and SEC-31, ADM-14.
+writers, keep the copy's audit log read-only and record the `minted anew`
+events. ADM-06, the rest of ADM-07 and SEC-31, ADM-14.
+
+It also takes up what phase 10 leaves:
+
+- new seats and writers replace the interim refusals of claimed writers
+  and of this node's personal room, and never reuse a `seq`;
+- cut acts and neutral acts of the copy are kept, so a quarantine in force
+  there stays in force here in place of refusing the whole (SEC-12);
+- the rooms of another node's copy count as foreign (OQ-48, OQ-45);
+- origin is read from arrival events (PRV-13);
+- the run names and the purged transcript line positions of reinstated
+  writers are kept;
+- payloads a failed backup restore could not remove are swept: so far the
+  command names, audits and counts them, and nothing removes them later;
+- an audit entry a copy still owes its own log is neither in that log nor
+  brought over, so its act has no entry anywhere after a backup restore
+  (OPS-07).
+
+Open for the stakeholder: is PRV-09's refusal of a backup restore's events
+(§12.2) meant to last?
 
 ## Phase 12: Uninstall offers purge
 
 `parinn uninstall` lists every artifact and offers purge as the only
 removal of the store's content. ADM-02.
+
+Two of ADM-02's rules landed ahead of this phase: capture off keeps this
+node's hook handlers and MCP servers from recording its runs' events,
+however ParleyInn was installed, until `parinn capture on`; and
+uninstall shows each change before it makes it. `@ADM-02` has steps for
+both, which this phase binds with the rest. `parinn capture off` and
+`parinn capture pause` (§9.5) are not built yet: this phase first
+settles in ADM-02 how a pause ends.
 
 ## Phase 13: Rebuild and the crash test
 

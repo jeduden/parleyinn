@@ -32,15 +32,31 @@
 //! before it is written. The harness account identifiers are learnt
 //! from the whole transcript first, so a line before the one that names
 //! them is redacted too.
+//!
+//! A source is never held whole: each pass reads it in windows of whole
+//! lines ([`read::WINDOW_BYTES`]) and records a window before it reads
+//! the next, and what a later pass reads must be what the first read. A
+//! line longer than a window is never held whole (SEC-05): each pass
+//! reads it a chunk at a time, its structure from its skeleton, its text
+//! redacted a chunk at a time and appended from a spool.
 
 pub mod completion;
+pub mod event_marks;
+mod held;
 pub mod live;
+mod long_text;
 pub mod observed;
 pub mod prompt;
 pub mod read;
 mod reading;
 pub mod repeat;
 pub mod run;
+pub mod run_end;
+mod run_graph;
+mod skeleton;
+pub mod spans;
+mod stable;
+mod survey;
 
 /// The harness's bookkeeping lines, as the transcript parser tells them
 /// apart: what reads a run's tool calls from the record skips them.
@@ -57,6 +73,7 @@ use key::KeyError;
 use key::random::Entropy;
 use record::id::{RoomId, SeatId, WriterId};
 use redaction::Redactor;
+use redaction::rule_names::RuleNames;
 use serde_json::{Value, json};
 use store::StoreError;
 
@@ -107,6 +124,9 @@ pub struct Ingested {
     pub held: bool,
     /// Whether that hold began with this ingest.
     pub hold_started: bool,
+    /// Whether it stopped with lines left to read, its caller's deadline
+    /// past: the next ingest goes on from there.
+    pub cut: bool,
     /// How many lines a hold released into their own run's writer.
     pub released: usize,
     /// How many repeat references it recorded.
@@ -116,7 +136,7 @@ pub struct Ingested {
     /// How many repeat owner events it recorded in the device seat.
     pub owners_chosen: usize,
     /// The rule of each redaction made, line by line.
-    pub redactions: Vec<String>,
+    pub redactions: RuleNames,
     /// How many lines' redaction scan limit was reached before the text
     /// beside the last match was scanned again, so a secret that match
     /// hid may stand in the record (SEC-08, I9); no redaction is
@@ -184,6 +204,17 @@ pub enum IngestError {
     NotUtf8(PathBuf),
     /// The transcript holds no line.
     Empty(PathBuf),
+    /// The file a long line's redacted text waits in cannot be made,
+    /// written or read.
+    Spool(std::io::Error),
+    /// The transcript changed while it was read: what a later pass read
+    /// is not what the first did, so it is to be read again.
+    Changed { path: PathBuf },
+    /// The transcript disappeared while a live ingest read it.
+    Gone {
+        path: PathBuf,
+        source: std::io::Error,
+    },
     /// A harness account identifier is too long to redact.
     Redaction(redaction::PatternError),
     /// The random source failed.
@@ -201,11 +232,22 @@ pub enum IngestError {
         lines: usize,
         source: StoreError,
     },
+    /// An append failed, and then what the lines already recorded say
+    /// could not be recorded in the device seat either. No ingest reads
+    /// those lines again, so it is not retried.
+    Unrecorded {
+        appending: Box<IngestError>,
+        recording: Box<IngestError>,
+    },
     /// A live ingest left the rewritten transcript source shown as
     /// `name` waiting for `parinn ingest`: a purge erased a line of it
     /// that kept no `uuid`, which a new transcript generation cannot
     /// refuse (REC-07).
     Waits { name: String },
+    /// The caller's deadline passed, or it was told to stop, before all of
+    /// what was asked for was read (ENG-03). What the store took by then
+    /// stays, and the next call goes on from there.
+    DeadlinePassed,
 }
 
 impl fmt::Display for IngestError {
@@ -219,6 +261,17 @@ impl fmt::Display for IngestError {
             }
             Self::NotUtf8(path) => write!(f, "the transcript {} is not UTF-8", path.display()),
             Self::Empty(path) => write!(f, "the transcript {} holds no line", path.display()),
+            Self::Spool(e) => write!(f, "spool a long transcript line: {e}"),
+            Self::Changed { path } => write!(
+                f,
+                "the transcript {} changed while it was read",
+                path.display()
+            ),
+            Self::Gone { path, source } => write!(
+                f,
+                "the transcript {} disappeared while it was read: {source}",
+                path.display()
+            ),
             Self::Redaction(e) => write!(f, "redact the transcript: {e}"),
             Self::Key(e) => write!(f, "{e}"),
             Self::Admin(e) => write!(f, "{e}"),
@@ -232,10 +285,18 @@ impl fmt::Display for IngestError {
                 f,
                 "writer {writer} recorded {landed} of {lines} lines before the store failed: {source}"
             ),
+            Self::Unrecorded {
+                appending,
+                recording,
+            } => write!(
+                f,
+                "{appending}; and what the recorded lines say was not recorded: {recording}"
+            ),
             Self::Waits { name } => write!(
                 f,
                 "the rewritten transcript {name} waits for `parinn ingest`: a purged line of it keeps no `uuid`"
             ),
+            Self::DeadlinePassed => f.write_str("the deadline passed before all of it was read"),
         }
     }
 }
@@ -243,12 +304,20 @@ impl fmt::Display for IngestError {
 impl std::error::Error for IngestError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Read { source, .. } | Self::List { source, .. } => Some(source),
+            Self::Read { source, .. }
+            | Self::List { source, .. }
+            | Self::Gone { source, .. }
+            | Self::Spool(source) => Some(source),
             Self::Redaction(e) => Some(e),
             Self::Key(e) => Some(e),
             Self::Admin(e) => Some(e),
             Self::Store(e) | Self::Partial { source: e, .. } => Some(e),
-            Self::NotUtf8(_) | Self::Empty(_) | Self::Waits { .. } => None,
+            Self::Unrecorded { appending, .. } => Some(appending.as_ref()),
+            Self::NotUtf8(_)
+            | Self::Empty(_)
+            | Self::Changed { .. }
+            | Self::Waits { .. }
+            | Self::DeadlinePassed => None,
         }
     }
 }
@@ -289,6 +358,9 @@ pub struct Inputs {
     pub now_ms: u64,
     /// Whether the deployment mode is `interactive` (PRV-04).
     pub interactive: bool,
+    /// The most bytes of a source held at a time;
+    /// [`read::WINDOW_BYTES`] when none.
+    pub window_bytes: Option<usize>,
     /// The transcripts another running MCP server of this node holds a
     /// session binding for: a witnessed fork's line is held for one of
     /// them, never for another (REC-04).
@@ -346,18 +418,47 @@ pub fn ingest_with(
 /// getting ahead of.
 pub const ATTEMPTS: usize = 8;
 
+impl Inputs {
+    /// The most bytes of a source held at a time.
+    fn window(&self) -> usize {
+        self.window_bytes.unwrap_or(read::WINDOW_BYTES)
+    }
+
+    /// The longest line held whole.
+    fn longest(&self) -> usize {
+        match self.window() {
+            0 => read::WINDOW_BYTES,
+            window => window,
+        }
+    }
+}
+
 impl IngestError {
-    /// Whether another ingest moved the ingest position first.
+    /// Whether the source is to be read again: another ingest moved the
+    /// ingest position first, or it changed while it was read.
     #[must_use]
     pub fn position_moved(&self) -> bool {
         matches!(
             self,
-            Self::Store(StoreError::PositionMoved { .. })
+            Self::Changed { .. }
+                | Self::Store(StoreError::PositionMoved { .. })
                 | Self::Partial {
                     source: StoreError::PositionMoved { .. },
                     ..
                 }
         )
+    }
+
+    /// This failure of a transcript that was there when the ingest
+    /// began: one no longer found is [`Self::Gone`], so that it is not
+    /// taken for one not written yet (REC-08, I6).
+    fn once_found(self) -> Self {
+        match self {
+            Self::Read { path, source } if source.kind() == std::io::ErrorKind::NotFound => {
+                Self::Gone { path, source }
+            }
+            other => other,
+        }
     }
 }
 
@@ -369,23 +470,19 @@ fn ingest_once(
     inputs: &Inputs,
     entropy: &mut dyn Entropy,
 ) -> Result<Ingested, IngestError> {
-    let bytes = read::transcript(path).map_err(|source| IngestError::Read {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    let text = String::from_utf8(bytes).map_err(|_| IngestError::NotUtf8(path.to_path_buf()))?;
-    if text.is_empty() {
+    let survey = survey::Survey::of(path, inputs.window(), u64::MAX, &|| false)?;
+    if survey.len == 0 {
         return Err(IngestError::Empty(path.to_path_buf()));
     }
 
     reading::ingest(
         home,
-        path,
-        &text,
+        &survey,
         redactor,
         inputs,
         &mut reading::Recorder::Cli,
         entropy,
+        &|| false,
     )
 }
 
@@ -425,6 +522,15 @@ fn walk(dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), IngestError> {
         } else if path.extension().is_some_and(|e| e == "jsonl") {
             found.push(path);
         }
+    }
+
+    Ok(())
+}
+
+/// Fails once the caller's deadline has `passed` (ENG-03).
+fn in_time(passed: &dyn Fn() -> bool) -> Result<(), IngestError> {
+    if passed() {
+        return Err(IngestError::DeadlinePassed);
     }
 
     Ok(())
@@ -477,10 +583,22 @@ fn well_formed(text: &str) -> bool {
     date_time && zone
 }
 
-/// A line's content: its number and redacted text, and how many
+/// What the content of a line's event says of its place: its number, and
+/// its transcript generation past the first (REC-07).
+fn place_of(generation: u64, line: u64) -> Value {
+    let mut content = json!({"line": line});
+    if generation > 1 {
+        content["generation"] = json!(generation);
+    }
+
+    content
+}
+
+/// A line's content: its `place`, its redacted text, and how many
 /// redactions the text holds when it holds any.
-fn content(line: u64, text: &str, redactions: usize) -> Value {
-    let mut content = json!({"line": line, "text": text});
+fn content(place: Value, text: &str, redactions: usize) -> Value {
+    let mut content = place;
+    content["text"] = json!(text);
     if redactions > 0 {
         content["redactions"] = json!(redactions);
     }

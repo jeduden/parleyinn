@@ -1,10 +1,11 @@
 //! A node whose runs, rooms and joins a test records itself, without a
 //! harness: for the tests of what a restore block holds of each room.
 
-use administration::act::{Act, record_in};
+use administration::act::{Act, Class, record_in};
 use administration::home::Home;
 use administration::join;
 use administration::node::Node;
+use administration::quarantine::Selector;
 use configuration::Sources;
 use key::random::OsEntropy;
 use key::signing::SeatKey;
@@ -99,6 +100,40 @@ impl Runs {
         self.record(device, &act)
     }
 
+    /// Adds a version of `text` to the pin at `pin`, of the room of the
+    /// device seat `device`, and gives that version's address.
+    pub(crate) fn edit(&mut self, device: &StoredSeat, pin: Address, text: &str) -> Address {
+        let text = text.to_owned();
+
+        self.record(device, &Act::PinEdit { pin, text })
+    }
+
+    /// Quarantines the event at `address` as a widening act, in this
+    /// node's personal room.
+    pub(crate) fn quarantine(&mut self, address: Address) {
+        let act = Act::QuarantineAdd {
+            selector: Selector::Range {
+                writer: address.writer,
+                first: address.seq,
+                last: address.seq,
+            },
+            reason: String::new(),
+            class: Class::Widening,
+            seen: Vec::new(),
+        };
+        let writer = self.node.device_writer();
+
+        record_in(
+            &mut self.store,
+            &self.node,
+            writer,
+            &act,
+            &[],
+            &mut OsEntropy,
+        )
+        .unwrap();
+    }
+
     /// Damages the content of each join recorded so far.
     pub(crate) fn damage_joins(&self) {
         let conn = rusqlite::Connection::open(self.home.store()).unwrap();
@@ -106,11 +141,32 @@ impl Runs {
         assert!(conn.execute(damage, []).unwrap() > 0);
     }
 
+    /// Has each ask recorded so far name another run seat, so that no join
+    /// is on one.
+    pub(crate) fn change_asks(&self) {
+        self.change_acts("join_ask", "personal_room_seat");
+    }
+
+    /// Damages the selector of each quarantine recorded so far.
+    pub(crate) fn damage_quarantines(&self) {
+        self.change_acts("quarantine_add", "selector");
+    }
+
+    /// Sets `field` of each principal act named `act` to what does not
+    /// read.
+    fn change_acts(&self, act: &str, field: &str) {
+        let conn = rusqlite::Connection::open(self.home.store()).unwrap();
+        let change = "UPDATE events SET content = json_set(content, ?1, 'x') \
+                      WHERE json_valid(content) AND json_extract(content, '$.act') = ?2";
+        let changed = conn.execute(change, [&format!("$.{field}"), act]);
+        assert!(changed.unwrap() > 0);
+    }
+
     /// Records `act` in the device seat `device`.
     fn record(&mut self, device: &StoredSeat, act: &Act) -> Address {
         let (store, node) = (&mut self.store, &self.node);
 
-        record_in(store, node, device.writer, act, &mut OsEntropy).unwrap()
+        record_in(store, node, device.writer, act, &[], &mut OsEntropy).unwrap()
     }
 
     /// Has the run whose run seat in the personal room is `run` join the
@@ -146,6 +202,7 @@ impl Runs {
         let (store, node) = (&mut self.store, &self.node);
         let main = join::joined_seat(store, node.this(), device.room, main.seat)
             .unwrap()
+            .0
             .unwrap();
         let key = SeatKey::mint(&mut OsEntropy).unwrap();
 

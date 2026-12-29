@@ -560,9 +560,9 @@ pub(super) fn review_token_cases() -> Vec<Case> {
             "a leak of the token left out of the review outcome",
             "ENG-28",
             Injection::replace(
-                RUN_CLI,
-                "        leak::fail_closed(&mut outcome, leaked);",
-                "        let _ = &mut outcome;",
+                "tooling/review-run/src/cli/settle.rs",
+                "        leak::fail_closed(&mut raised.outcome, leaked);",
+                "        let _ = &mut raised.outcome;",
             ),
             cargo_lib_test("review-run", leak_test),
             "a_review_whose_agent_leaked_the_token_scrubs_it_everywhere_and_fails_closed",

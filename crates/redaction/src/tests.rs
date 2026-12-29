@@ -1,7 +1,7 @@
 use super::account::HarnessAccountIdentifiers;
 use super::{
-    PatternRefused, Piece, Redacted, Redactor, SCAN_LIMIT_FACTOR, SCAN_LIMIT_MARKER, Work,
-    extra_pattern, literal_end, merged, pieces,
+    Match, PatternRefused, Piece, Redacted, Redactor, SCAN_LIMIT_MARKER, extra_pattern, index,
+    literal_end, pieces,
 };
 
 const AWS: &str = "AKIAIOSFODNN7EXAMPLE";
@@ -27,7 +27,7 @@ fn redact_text_replaces_each_secret_with_its_rules_marker() {
         out,
         Redacted {
             text: "a [REDACTED:aws_access_key] b [REDACTED:extra_pattern_1] c".to_owned(),
-            rules: vec!["aws_access_key".to_owned(), "extra_pattern_1".to_owned()],
+            rules: ["aws_access_key", "extra_pattern_1"].iter().collect(),
             limited: false,
         }
     );
@@ -44,13 +44,35 @@ fn overlapping_matches_merge_into_the_first_rules_marker() {
     assert_eq!(out.rules, ["aws_access_key"]);
 }
 
+/// The match of the rule `rule` from `start` to `end`.
+fn at(start: u64, end: u64, rule: usize) -> Match {
+    Match { start, rule, end }
+}
+
 #[test]
-fn merged_joins_overlaps_but_not_neighbours() {
+fn matches_are_sorted_by_where_they_start_and_then_by_rule() {
+    let mut matches = [at(2, 3, 1), at(0, 9, 4), at(2, 8, 0), at(2, 9, 0)];
+
+    matches.sort_unstable();
+
     assert_eq!(
-        merged(vec![(0, 4, 1), (2, 6, 0), (6, 8, 2), (7, 7, 3)]),
-        [(0, 6, 1), (6, 8, 2)]
+        matches,
+        [at(0, 9, 4), at(2, 8, 0), at(2, 9, 0), at(2, 3, 1)]
     );
-    assert!(merged(Vec::new()).is_empty());
+}
+
+#[test]
+fn a_match_takes_in_one_that_overlaps_it_but_no_neighbour() {
+    let mut first = at(0, 4, 1);
+
+    assert!(first.merges(at(2, 6, 0)) && first == at(0, 6, 1));
+    assert!(first.merges(at(3, 5, 0)) && first == at(0, 6, 1));
+    assert!(!first.merges(at(6, 8, 0)) && first == at(0, 6, 1));
+}
+
+#[test]
+fn an_offset_is_an_index() {
+    assert_eq!(index(7), 7);
 }
 
 #[test]
@@ -152,7 +174,7 @@ fn redact_line_keeps_everything_but_the_redacted_strings_byte_for_byte() {
 #[test]
 fn pieces_cut_a_line_at_its_string_literals() {
     assert_eq!(
-        pieces(r#"{"a": "b\"c", x"open"#),
+        pieces(r#"{"a": "b\"c", x"open"#).collect::<Vec<_>>(),
         [
             Piece::Between("{"),
             Piece::String(r#""a""#),
@@ -162,7 +184,7 @@ fn pieces_cut_a_line_at_its_string_literals() {
             Piece::String(r#""open"#),
         ]
     );
-    assert!(pieces("").is_empty());
+    assert!(pieces("").collect::<Vec<_>>().is_empty());
     // An escape at the very end runs past it, and the literal ends there.
     assert_eq!(literal_end(b"ab\\", 0), 3);
 }
@@ -263,60 +285,7 @@ fn redact_line_replaces_only_the_string_that_reached_the_scan_limit() {
 }
 
 #[test]
-fn scan_writes_out_a_piece_nothing_matches() {
-    let r = redactor(&[]);
-    let (mut out, mut work) = (blank(), Vec::new());
-    r.scan("nothing here", &mut out, &mut work);
-    assert_eq!(out.text, "nothing here");
-    assert!(work.is_empty());
-}
-
-#[test]
-fn scan_queues_the_stretches_and_markers_in_reverse() {
-    let r = redactor(&[]);
-    let piece = format!("a {AWS} b");
-    let (mut out, mut work) = (blank(), Vec::new());
-    r.scan(&piece, &mut out, &mut work);
-    assert!(out.text.is_empty());
-    let order: Vec<String> = work
-        .iter()
-        .rev()
-        .map(|w| match w {
-            Work::Scan(text) => format!("scan {text:?}"),
-            Work::Marker(rule) => format!("marker {rule}"),
-        })
-        .collect();
-    assert_eq!(order, ["scan \"a \"", "marker 1", "scan \" b\""]);
-}
-
-fn blank() -> Redacted {
-    Redacted {
-        text: String::new(),
-        rules: Vec::new(),
-        limited: false,
-    }
-}
-
-#[test]
-fn marker_writes_the_rules_marker_and_counts_it() {
-    let r = redactor(&[]);
-    let mut out = blank();
-    r.marker(0, &mut out);
-    assert_eq!(out.text, "[REDACTED:private_key]");
-    assert_eq!(out.rules, ["private_key"]);
-}
-
-#[test]
-fn matches_lists_the_merged_spans_of_every_rule_in_order() {
-    let r = redactor(&["ACME-[0-9]{8}"]);
-    let piece = format!("x ACME-11111111 {AWS} y");
-    let spans = r.matches(&piece);
-    assert_eq!(spans, [(2, 15, 9), (16, 36, 1)]);
-    assert!(r.matches("nothing").is_empty());
-}
-
-#[test]
-fn redact_measured_reads_at_most_the_scan_limit_times_the_text() {
+fn a_text_whose_scans_pass_the_scan_limit_is_its_marker() {
     let r = redactor(&["ACME-[0-9]{8}"]);
     let key = format!("AIza{}", "a".repeat(35));
     for text in [
@@ -325,15 +294,31 @@ fn redact_measured_reads_at_most_the_scan_limit_times_the_text() {
         format!("{} tail", key.repeat(9)),
         "nothing here".to_owned(),
     ] {
-        let (out, read) = r.redact_measured(&text);
-        assert!(
-            read <= SCAN_LIMIT_FACTOR * text.len(),
-            "{read} of {}",
-            text.len()
-        );
-        assert!(read >= text.len());
+        let out = r.redact_text(&text);
         assert_eq!(out.limited, text.starts_with("AIza") && text.len() > 400);
         assert_eq!(out.text == SCAN_LIMIT_MARKER, out.limited);
     }
-    assert_eq!(r.redact_measured("").1, 0);
+}
+
+/// What the tests draw at random, the same from the same seed.
+pub(crate) struct Draw(u64);
+
+impl Draw {
+    pub(crate) fn new(seed: u64) -> Self {
+        Self(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
+    }
+
+    /// A number below `n`.
+    pub(crate) fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+
+        usize::try_from(self.0 % n as u64).unwrap()
+    }
+
+    /// One of `of`.
+    pub(crate) fn of<'a, T>(&mut self, of: &'a [T]) -> &'a T {
+        &of[self.below(of.len())]
+    }
 }

@@ -1,5 +1,6 @@
 //! `event_search` through the server (RCL-02, SEC-04).
 
+use super::unread_calls::unread_by;
 use super::*;
 
 fn event_search(server: &mut Server, arguments: Value) -> Value {
@@ -235,6 +236,8 @@ fn a_search_past_its_deadline_is_cancelled_counted_and_told_in_fixed_text() {
     assert_eq!(refusal(&result), CANCELLED);
     assert_eq!(server.take_cancelled(), 1);
     assert_eq!(server.take_cancelled(), 0);
+    let notes = server.take_notes();
+    assert!(!notes.iter().any(Note::is_failure), "{notes:?}");
 }
 
 fn mcp_server_get(server: &mut Server) -> Value {
@@ -271,6 +274,36 @@ fn the_server_tells_its_own_state_in_closed_words_whether_or_not_a_run_is_found(
     assert!(bound.take_found().is_empty());
 }
 
+/// Runs whose server holds its session binding while capture is off.
+struct Paused;
+
+impl tool_call::Runs for Paused {
+    fn serving(&self) -> bool {
+        false
+    }
+
+    fn holds_session_binding(&self) -> bool {
+        true
+    }
+
+    fn find(&self, _id: &str, _wait: Duration) -> (Vec<String>, Duration) {
+        (Vec::new(), Duration::ZERO)
+    }
+}
+
+/// ADM-02: a server keeps its session binding while capture is off, though
+/// it serves each call under no run.
+#[test]
+fn a_server_that_serves_no_run_still_says_that_it_holds_its_session_binding() {
+    let f = fixture();
+    let address = format!("{}:1", f.ingested.writer);
+    let mut server = f.server().with_runs(Box::new(Paused));
+
+    assert_eq!(mcp_server_get(&mut server)["session_binding"], "held");
+    envelope_of(&tool_call(&mut server, Some("toolu_main"), &address));
+    assert_eq!(server.take_found()[0].run, Ok(None));
+}
+
 #[test]
 fn the_server_counts_the_searches_that_timed_out_and_the_index_it_cannot_read() {
     let dir = TempDir::new().unwrap();
@@ -298,13 +331,20 @@ fn the_server_counts_the_searches_that_timed_out_and_the_index_it_cannot_read() 
 
 #[test]
 fn a_search_whose_hit_cannot_be_read_says_to_run_verify() {
-    let f = fixture();
-    let mut server = f.server();
-    f.sql("UPDATE events SET provenance = 'bad' WHERE seq = 2");
+    // What the hit's item shows of the event, and its preview.
+    for spoilt in ["provenance = 'bad'", "content = 'not json'"] {
+        let f = fixture();
+        let mut server = f.server();
+        f.sql(&format!(
+            "UPDATE events SET {spoilt} WHERE seq = 2 AND writer = '{}'",
+            f.ingested.writer
+        ));
 
-    let result = ask(&mut server, "instructions", json!({}));
+        let result = ask(&mut server, "instructions", json!({}));
 
-    assert_eq!(refusal(&result), NO_INDEX);
+        let what = unread_by(&server, "event_search", refusal(&result));
+        assert_eq!(what, Unread::Record, "{spoilt}");
+    }
 }
 
 #[test]
@@ -319,7 +359,8 @@ fn a_store_with_no_index_makes_a_search_say_to_run_verify() {
 
     let result = ask(&mut server, "instructions", json!({}));
 
-    assert_eq!(refusal(&result), NO_INDEX);
+    let what = unread_by(&server, "event_search", refusal(&result));
+    assert_eq!(what, Unread::SearchIndex);
 }
 
 #[test]
@@ -426,5 +467,5 @@ fn an_event_whose_trust_cannot_be_derived_is_left_out_of_a_trust_filtered_search
     // The filter fails closed: what it cannot place is not kept as a
     // match. Without the filter the same event fails its item.
     assert_eq!(envelope_of(&filtered)["items"], json!([]));
-    assert_eq!(refusal(&unfiltered), NO_INDEX);
+    assert_eq!(refusal(&unfiltered), Unread::Record.refusal());
 }

@@ -1,15 +1,20 @@
 //! `room_join_request` (§9.2, LANE-23): the calling run's join request to
-//! a room. A run joins only when its own principal asked for it at a
-//! terminal, and the MCP server, which holds the run's run-seat key,
-//! records that join once it takes up the ask. So this tool reads the
-//! record and writes nothing: it answers with the run's seat id in the
-//! room once the join has taken effect, and refuses a join request without
-//! that ask. A refusal is fixed text, noted for the caller to count and
-//! audit (I6).
+//! a room. Until the rest of LANE-23 ships, a main agent's run joins only
+//! when its own principal asked for it at a terminal, and the MCP server,
+//! which holds the run's run-seat key, records that join once it takes up
+//! the ask, and with it the join request, a room act of the run's
+//! personal-room seat that names the room (`administration::join::record`).
+//! So the record holds the join request in the run's own log, and this tool
+//! records no second one: it answers with the run's seat id in the room once
+//! the join has taken effect, and refuses a join request without that ask. A
+//! refusal is fixed text, and the core that serves the call audits every
+//! note of it and counts it as `join_refused` (I6), whatever
+//! [`Note::is_failure`] says of it.
 //!
 //! A subagent joins under its harness session's main run's join, with no
-//! ask of its own. So its join request waits for its join once its main
-//! run was asked for, and is refused without that ask.
+//! ask of its own and no join request in the record. So its call waits for
+//! its join once its main run was asked for, and is refused without that
+//! ask.
 //!
 //! An ask covers only the run seat the run's MCP server then held, so one
 //! taken before this server started covers the run, and its subagents, no
@@ -82,6 +87,9 @@ impl Server {
     /// The run's seat in `room`: its run seat in the personal room, where
     /// every run has one from its first event, or the one it joined the
     /// room with once its principal asked for it, or a subagent's main run.
+    ///
+    /// The first is the newest run seat this node's device key certified for
+    /// the run, by the order of its device seat's log (I10).
     fn seat_in(
         &self,
         room: RoomId,
@@ -100,7 +108,8 @@ impl Server {
         if room == self.node.personal_room {
             return Ok(own);
         }
-        if let Some(found) = join::joined_seat(&self.store, self.node, room, own)? {
+        let (found, _) = join::joined_seat(&self.store, self.node, room, own)?;
+        if let Some(found) = found {
             return Ok(found.seat);
         }
         let main = self.newest_seat(&rows, main)?.ok_or_else(not_asked)?.seat;
@@ -126,21 +135,30 @@ impl Server {
 
     /// The seat the run whose run seat in the personal room is `own` joins
     /// `room` with, once the MCP server recorded its join: refused after
-    /// [`LOOKS`] looks without it, the caller's own the first.
+    /// [`LOOKS`] looks without it, the caller's own the first, with why when
+    /// a join left out may be the run's.
     fn wait_for_join(
         &self,
         room: RoomId,
         own: SeatId,
         pause: &dyn Fn(),
     ) -> Result<SeatId, Refused> {
+        let mut left_out = Vec::new();
         for _ in 1..LOOKS {
             pause();
-            if let Some(found) = join::joined_seat(&self.store, self.node, room, own)? {
+            let found;
+            (found, left_out) = join::joined_seat(&self.store, self.node, room, own)?;
+            if let Some(found) = found {
                 return Ok(found.seat);
             }
         }
 
-        Err(Refused(NOT_YET, Note::JoinNotYet))
+        // One left out may be this run's join, so its cause is told.
+        Err(left_out
+            .first()
+            .map_or(Refused(NOT_YET, Note::JoinNotYet), |join| {
+                Refused(UNREADABLE, Note::JoinUnread(join.to_string()))
+            }))
     }
 }
 

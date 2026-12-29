@@ -125,7 +125,7 @@ fn a_range_is_one_string_or_two_addresses_of_one_writer() {
         json!({"range": {"from": format!("{w}:3"), "to": format!("{}:9", WriterId::derive(&[2; 32]))}}),
         json!({"range": {"from": format!("parinn:room/{}/w/{w}/3", record::id::RoomId::derive(&[1; 32], &[1; 16])), "to": format!("{w}:9")}}),
     ] {
-        assert_eq!(optional_range(&bad), Err(BAD_RANGE.to_owned()), "{bad}");
+        assert_eq!(optional_range(&bad), Err(BAD_RANGE), "{bad}");
     }
 }
 
@@ -304,4 +304,27 @@ fn a_tombstone_shows_the_reason_it_recorded_and_a_word_it_does_not_know_is_refus
     );
     assert!(reason_of(&recorded("quarantined")).is_err());
     assert!(reason_of(&recorded("")).is_err());
+}
+
+/// Whether later events exist is asked of the store, whose failure is
+/// neither the writer log's end nor a missing range.
+#[test]
+fn a_writer_log_whose_last_event_cannot_be_read_is_a_failed_read() {
+    let f = crate::tests::fixture();
+    let server = f.server();
+    f.sql("ALTER TABLE events RENAME TO moved");
+    let past = Address::new(f.ingested.writer, seq(9));
+
+    let refused = server.end_of_log(past, "event_expand", false).unwrap_err();
+
+    let Refusal::Unread { what, cause } = refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(what, Unread::Record);
+    assert!(cause.contains("no such table"), "{cause}");
+    let notes = server.take_notes();
+    assert!(
+        notes.is_empty(),
+        "end_of_log notes nothing: the answer does"
+    );
 }

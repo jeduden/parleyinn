@@ -2,12 +2,12 @@
 //! handlers, the MCP server and the CLI so far.
 //!
 //! It runs `version`, `ingest`, `mcp`, `verify`, `hook`,
-//! `status`, `doctor`, `purge`, `quarantine`, `room create`, the first
-//! cut of `result-receipt`, `backup create` and the principal acts
-//! `counter ack`, `configuration accept`, `risk-acceptance` and
-//! `run join`. Every other command in the SRS's §9.5 is a pending
-//! scenario under features/, and lands with the plan that makes its
-//! scenario pass.
+//! `status`, `doctor`, `purge`, `quarantine`, `room create`, `landmark
+//! list`, the first cut of `result-receipt`, `backup create`, the first
+//! cut of `backup restore` and the principal acts `counter ack`,
+//! `configuration accept`, `risk-acceptance` and `run join`. Every other
+//! command in the SRS's §9.5 is a pending scenario under features/, and
+//! lands with the plan that makes its scenario pass.
 
 // A lint the core's code would quiet says so with an expectation and a
 // reason, which fails once nothing trips it; a bare allow does not
@@ -87,6 +87,8 @@ const USAGE: &str = "usage: parinn <command> [flags]
 
 commands:
   backup create DIR [--json]             copy the home's store and audit log, with none of its keys, into the new directory DIR
+  backup restore DIR [--yes] [--json]    show what a backup restore from DIR would reinstate, and make it on --yes (widening)
+  capture on [--json]                    turn capture on again after uninstall turned it off (cut)
   configuration accept [--json]          accept the configuration (widening)
   counter ack [--json]                   acknowledge the counters (neutral)
   install [--scope user] [--yes]         register the hooks and the MCP server, showing the diff first
@@ -94,9 +96,11 @@ commands:
   doctor [--fix] [--json]                fail on a risen counter, a loose home or another installed executable
   event search WORDS [--room ID] [--k N] find events by their text, as event_search does
   event expand RANGE [--room ID]         read an address range, as event_expand does; --cursor C continues one
+                                         (ID is the personal room or, at a terminal, any room this node holds)
   hook <hook>                            run the hook handler on the hook input on stdin
   ingest --all | --path P [--json]       record every transcript under the roots, or the one at P
   intent set ROOM TEXT [--json]          set a room's intent, its lead pin (widening)
+  landmark list [--json]                 list each run's spans by address range
   licenses                               print the third-party license texts built in
   mcp                                    serve the MCP tools over stdio
   pin add [--room ID] [--type T] [--priority N] TEXT  add a pin (widening)
@@ -104,7 +108,7 @@ commands:
   pin unpin PIN                          unpin a pin (widening; a verdict: neutral)
   pin list [--json] [--cursor C]         list the pins
   purge SCOPE [--reason TEXT] [--json]   erase content, SCOPE one of --range RANGE, --run RUN,\n                                         --writer WRITER, --room ROOM,\n                                         --author SEAT, --before TIME, --provenance CLASS (widening)
-  quarantine add SELECTOR [--reason T]   hold events out of recall (cut)
+  quarantine add SELECTOR [--reason T]   exclude events from recall and restore blocks (cut;\n                                         widening when it removes a pin version from a restore block)
   quarantine release SELECTOR            take a quarantine back (widening)
   quarantine list [--json]               show the quarantines in force
   repository show [DIR] [--json]         show the repository identity of DIR, the working directory by default
@@ -227,6 +231,15 @@ impl Context<'_> {
         home.create()?;
 
         Ok(Log::new(home.audit()).append(occurrence, (self.clock)())?)
+    }
+
+    /// Appends the entry of a principal act unless the audit log holds it,
+    /// and flushes it to disk (OPS-07).
+    fn audit_once(&self, occurrence: &Occurrence) -> Result<(), Box<dyn std::error::Error>> {
+        let home = self.home()?;
+        home.create()?;
+
+        Ok(Log::new(home.audit()).append_once(occurrence, (self.clock)())?)
     }
 }
 
@@ -373,6 +386,7 @@ pub fn run(
             EXIT_USAGE
         }
         Some("backup") => backup::backup(args, ctx, stdout, stderr),
+        Some("capture") => act::capture(args, ctx, stdout, stderr),
         Some("configuration") => act::configuration(args, ctx, stdout, stderr),
         Some("counter") => act::counter(args, ctx, stdout, stderr),
         Some("doctor") => doctor(args, ctx, stdout, stderr),
@@ -382,6 +396,7 @@ pub fn run(
         Some("install") => install::install(args, ctx, stdout, stderr),
         Some("uninstall") => install::uninstall(args, ctx, stdout, stderr),
         Some("intent") => intent::intent(args, ctx, stdout, stderr),
+        Some("landmark") => landmark::landmark(args, ctx, stdout, stderr),
         Some("licenses") => licenses::licenses(args, stdout, stderr),
         Some("mcp") => mcp(args, ctx, stdout, stderr),
         Some("pin") => pin::pin(args, ctx, stdout, stderr),
@@ -480,28 +495,18 @@ fn store_failed(
     stderr: &mut dyn Write,
 ) -> u8 {
     let code = failed(command, e, stderr);
-    if refused_store::is_refusal(e) {
-        refused(ctx, command, &refused_store::occurrence(command), stderr);
-        return EXIT_INTEGRITY;
-    }
-    if matches!(e, store::StoreError::Digest { .. }) {
-        refused_digest(ctx, command, stderr);
-        return EXIT_INTEGRITY;
-    }
+    let Some(refusal) = refused_store::refusal(command, e) else {
+        return code;
+    };
+    refused(ctx, command, &refusal, stderr);
 
-    code
+    EXIT_INTEGRITY
 }
 
 /// Audits and counts `command` refusing a record digest of a hash the
 /// store does not record.
 pub(crate) fn refused_digest(ctx: &Context, command: &'static str, stderr: &mut dyn Write) {
-    let occurrence = Occurrence::Degraded {
-        kind: Kind::Rejected,
-        counter: Counter::DigestRefused,
-        operation: command,
-        detail: "a stored digest of the record is of a hash the store does not record",
-    };
-    refused(ctx, command, &occurrence, stderr);
+    refused(ctx, command, &refused_store::digest(command), stderr);
 }
 
 /// Audits and counts `command`'s refusal, saying so on `stderr` when the
@@ -601,7 +606,9 @@ fn mcp(
 }
 
 /// How long `parinn mcp` waits for live ingest to stop once its input
-/// closes.
+/// closes. A poll then ends with the window of lines it is at; its look for
+/// run ends and the stop's reads and looks have shorter deadlines, which
+/// leaves time for the rest of the stop.
 const CAPTURE_STOP: Duration = Duration::from_secs(5);
 
 /// The MCP server's live ingest in `home` (REC-13): its own harness
@@ -654,28 +661,34 @@ fn now_instant() -> Instant {
     Instant::now()
 }
 
-/// Runs `capture` on a thread of its own; what it sends tells it ended.
+/// Runs `capture` on a thread of its own, logging where this one does;
+/// what it sends tells it ended.
 fn spawn_capture(capture: capture::Running) -> Receiver<()> {
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    std::thread::spawn(log_destination::carried(move || {
         capture.run();
         let _ = tx.send(());
-    });
+    }));
 
     rx
 }
 
 /// Logs what finding each tool call's run came to (PRV-14, OPS-05),
-/// through redaction: its tool-use id, the run or why none was found,
-/// and how long it waited; each refusal counted and audited (I6).
+/// through redaction: its tool-use id, the run, that it was served under
+/// none or why it was refused, and how long it waited; each refusal
+/// counted and audited (I6).
 fn record_found(ctx: &Context, found: &[mcp::tool_call::Found]) {
     use mcp::tool_call::Cause;
     for f in found {
         let id = f.tool_use_id.as_deref().unwrap_or_default();
         let waited_ms = u64::try_from(f.waited.as_millis()).unwrap_or(u64::MAX);
         let cause = match &f.run {
-            Ok(run) => {
+            Ok(Some(run)) => {
                 tracing::info!(tool_use_id = id, run = run.as_str(), waited_ms, "tool call");
+                continue;
+            }
+            Ok(None) => {
+                tracing::info!(tool_use_id = id, waited_ms, "tool call under no run");
                 continue;
             }
             Err(cause) => *cause,
@@ -891,7 +904,9 @@ pub(crate) fn invalid_layers(command: &str, loaded: &Loaded, stderr: &mut dyn Wr
 }
 
 mod act;
+mod audit_outbox;
 mod backup;
+mod backup_restore;
 mod capture;
 mod event;
 pub mod forks;
@@ -904,6 +919,7 @@ mod ingest_report;
 mod install;
 mod installed;
 mod intent;
+mod landmark;
 mod licenses;
 mod log_destination;
 pub use log_destination::command_structured_log;
@@ -913,6 +929,7 @@ mod purge;
 mod quarantine;
 mod rebuild;
 mod recall;
+mod recovery_key_status;
 mod refused_store;
 mod repository_identity;
 mod restore;

@@ -14,6 +14,8 @@ use crate::Host;
 #[derive(Debug, Clone)]
 pub struct Cargo {
     program: OsString,
+    /// Whether GitHub Actions reads what this prints.
+    annotate: bool,
 }
 
 impl Cargo {
@@ -23,6 +25,7 @@ impl Cargo {
     pub fn from_env() -> Self {
         Self {
             program: std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()),
+            annotate: std::env::var_os("GITHUB_ACTIONS").is_some(),
         }
     }
 
@@ -60,6 +63,23 @@ impl Host for Cargo {
         }
 
         String::from_utf8(out.stdout).map_err(|e| format!("cargo {}: {e}", args.join(" ")))
+    }
+
+    fn cargo_captured(&self, args: &[String]) -> Result<(String, String), String> {
+        let out = self
+            .command(args)
+            .output()
+            .map_err(|e| format!("run cargo {}: {e}", args.join(" ")))?;
+        if !out.status.success() {
+            return Err(format!("cargo {}: {}", args.join(" "), out.status));
+        }
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+
+        Ok((text(&out.stdout), text(&out.stderr)))
+    }
+
+    fn warn(&self, text: &str) {
+        eprintln!("{}", warning(self.annotate, text));
     }
 
     fn write(&self, path: &Path, text: &str) -> Result<(), String> {
@@ -127,6 +147,14 @@ impl Host for Cargo {
 
         Ok(all.iter().filter(|s| !s.pending).count())
     }
+}
+
+/// The line that warns of `text`: a workflow command GitHub Actions
+/// shows on the run's page when `annotate`.
+fn warning(annotate: bool, text: &str) -> String {
+    let start = if annotate { "::warning::" } else { "" };
+
+    format!("{start}coverage: {text}")
 }
 
 #[cfg(test)]

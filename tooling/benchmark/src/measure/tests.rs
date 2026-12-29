@@ -64,11 +64,17 @@ fn time_benchmark_times_each_benchmark_over_its_fixture() {
     const QUIET: [&str; 2] = ["--exact", "no_test_has_this_name"];
     let (program, _) = quiet();
     let shared = Shared::default();
-    // A planned check's fixture needs a core that plans: see below.
-    for b in SUITE
-        .iter()
-        .filter(|b| !matches!(b.fixture, Fixture::PlannedCheck { .. }))
-    {
+    // A planned check's fixture needs a core that plans: see below. A
+    // restore block's needs one that pins: see its own tests. One of
+    // recorded runs needs one that ingests: see below.
+    for b in SUITE.iter().filter(|b| {
+        !matches!(
+            b.fixture,
+            Fixture::PlannedCheck { .. }
+                | Fixture::RestoreBlock { .. }
+                | Fixture::RecordedRuns { .. }
+        )
+    }) {
         let b = *b;
         let fixture = match b.fixture {
             Fixture::Search { lines, .. } => Fixture::Search {
@@ -311,12 +317,71 @@ fn a_search_fixture_that_cannot_be_prepared_names_the_benchmark() {
 /// A shell script under `dir` standing in for the core: `body` runs
 /// whatever it is started with.
 #[cfg(unix)]
-fn stand_in(dir: &Path, body: &str) -> std::path::PathBuf {
+pub(super) fn stand_in(dir: &Path, body: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let core = dir.join("parinn");
     std::fs::write(&core, format!("#!/bin/sh\n{body}\n")).unwrap();
     std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
     core
+}
+
+/// The benchmark of the `UserPromptSubmit` handler over many runs, over
+/// 2 runs of 1 line.
+#[cfg(unix)]
+fn small_recorded() -> Benchmark {
+    Benchmark {
+        fixture: Fixture::RecordedRuns {
+            hook: "UserPromptSubmit",
+            runs: 2,
+            lines: 1,
+        },
+        ..*SUITE
+            .iter()
+            .find(|b| b.name == "hook_user_prompt_submit_many_runs")
+            .unwrap()
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_over_many_runs_starts_on_a_copy_of_one_home_that_recorded_them() {
+    let dir = testkit::TempDir::new().unwrap();
+    // The hook exits 0 only over a home as the ingest left it, and
+    // marks its own copy.
+    let core = stand_in(
+        dir.path(),
+        &format!(
+            r#"case "$1" in
+ingest) mkdir "$PARINN_HOME"
+   ls "$HOME"/.claude/projects/*/ | wc -l >> '{0}/ingests'; : > "$PARINN_HOME/recorded" ;;
+hook) test -f "$PARINN_HOME/recorded" && test ! -f "$PARINN_HOME/hooked" || exit 1
+   : > "$PARINN_HOME/hooked" ;;
+esac"#,
+            dir.path().display()
+        ),
+    );
+    let shared = Shared::default();
+
+    for _ in 0..2 {
+        time_benchmark(&core, &small_recorded(), DEADLINE, &shared).unwrap();
+    }
+
+    let ingests = std::fs::read_to_string(dir.path().join("ingests")).unwrap();
+    assert_eq!(ingests.trim(), "2", "one ingest, of 2 transcripts");
+}
+
+#[cfg(unix)]
+#[test]
+fn runs_that_cannot_be_recorded_fail_naming_the_benchmark() {
+    let dir = testkit::TempDir::new().unwrap();
+    let core = stand_in(dir.path(), "exit 3");
+
+    let err = time_benchmark(&core, &small_recorded(), DEADLINE, &Shared::default()).unwrap_err();
+
+    assert!(
+        err.starts_with("prepare the fixture of hook_user_prompt_submit_many_runs: "),
+        "{err}"
+    );
 }
 
 /// A core's stand-in that plans as the core does, `result-receipt
@@ -460,6 +525,28 @@ fn output_of_gives_what_a_program_printed_and_fails_as_time_program_does() {
     );
     let err = output_of(&program, &["--no-such-flag"], &[], DEADLINE).unwrap_err();
     assert!(err.contains(" --no-such-flag exited "), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn time_program_answering_gives_what_a_program_printed_on_its_input() {
+    let dir = testkit::TempDir::new().unwrap();
+    let echo = stand_in(dir.path(), "cat; echo; echo 'done'; exit \"$1\"");
+
+    let (took, printed) =
+        time_program_answering(&echo, &["0"], &[], b"in".to_vec(), DEADLINE).unwrap();
+    let err = time_program_answering(&echo, &["3"], &[], Vec::new(), DEADLINE).unwrap_err();
+
+    assert!(took > Duration::ZERO);
+    assert_eq!(printed, "in\ndone\n");
+    assert!(err.contains(" 3 exited "), "{err}");
+    assert!(err.ends_with(": done"), "{err}");
+}
+
+#[test]
+fn last_line_is_the_last_that_is_not_blank() {
+    assert_eq!(last_line("a\n b \n \n"), Some("b"));
+    assert_eq!(last_line("\n"), None);
 }
 
 #[test]

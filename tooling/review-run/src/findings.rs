@@ -3,26 +3,30 @@
 //! identity ([`identity`]) with its severity, the agent that kept it,
 //! the run it was first seen in, how many reviews have seen it and how
 //! many in a row kept it blocking with its cited file unchanged. Given
-//! the previous review's file, a run marks each finding `new` or `still
-//! open (seen N times)`, lists those no longer found as `resolved`, in
-//! the outcome's summary and in `review/findings.md` (I6), and names a
-//! blocking finding kept in [`RULING_REVIEWS`] reviews in a row, its
-//! file unchanged, in a blocking finding of its own: it has stalled and
-//! needs a stakeholder ruling, which no further run gives.
+//! the previous review's file, a run counts in the outcome's summary how
+//! many findings are new, kept and resolved, no longer found, and lists
+//! each in `review/findings.md` as `new`, `still open (seen N times)`,
+//! settled by a ruling or `resolved` (I6). It names a blocking finding
+//! kept in [`RULING_REVIEWS`] reviews in a row, its file unchanged, in a
+//! blocking finding of its own: it has stalled and needs a stakeholder
+//! ruling, which no further run gives. A ruling names a finding by its
+//! handle, a short form of its identity, and settles it
+//! ([`crate::rulings`]); the kept findings stay as they were found.
 
 pub mod identity;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Component, Path};
 
 use review_eval::world::PR_HEAD;
-use review_gate::{BLOCKING, Finding};
+use review_gate::{BLOCKING, Finding, NIT, REVIEW_PATH};
 use serde::{Deserialize, Serialize};
 
 use crate::outcome;
 use crate::plan::Plan;
+use crate::rulings::Rulings;
 use crate::run_id::sha256;
 
 use identity::{Fid, of_finding};
@@ -66,14 +70,10 @@ pub struct Tracked {
 }
 
 impl Tracked {
-    /// What it is beside the previous review.
+    /// The handle a ruling names it by, when a ruling can ([`handle_of`]).
     #[must_use]
-    pub fn status(&self) -> String {
-        if self.seen_count <= 1 {
-            "new".to_owned()
-        } else {
-            format!("still open (seen {} times)", self.seen_count)
-        }
+    pub fn handle(&self) -> Option<String> {
+        handle_of(&self.agent, &self.fid)
     }
 }
 
@@ -86,6 +86,28 @@ pub struct Tracking {
     pub resolved: Vec<Tracked>,
     /// Whether there was a previous review.
     pub previous: bool,
+    /// Those of `kept` an interdiff round carried from the previous
+    /// review (ENG-47), as they stood: one that review saw first still
+    /// has a `seen_count` of one, and is not new.
+    pub carried: BTreeSet<Fid>,
+}
+
+impl Tracking {
+    /// Whether no review before this one kept `t`, one of `kept`.
+    fn is_new(&self, t: &Tracked) -> bool {
+        t.seen_count <= 1 && !self.carried.contains(&t.fid)
+    }
+
+    /// What `t`, one of `kept`, is beside the previous review.
+    #[must_use]
+    pub fn status(&self, t: &Tracked) -> String {
+        if self.is_new(t) {
+            return "new".to_owned();
+        }
+        let seen = usize::try_from(t.seen_count).unwrap_or(usize::MAX);
+
+        format!("still open (seen {})", outcome::counted(seen, "time"))
+    }
 }
 
 /// Each of `findings`, the outcome's, with the generalist of `plan`
@@ -118,6 +140,15 @@ pub fn attributed(
 
 /// Who raised a finding no generalist kept: the review itself.
 pub const REVIEW_RUN: &str = "review-run";
+
+/// The handle a stakeholder ruling names the finding `fid` that `agent`
+/// kept by (ENG-37); none for one the review raised about itself, an
+/// agent that did not run, a leak or a stalled agent among them, which no
+/// ruling settles: it is [`REVIEW_RUN`]'s, or on the review's own files.
+#[must_use]
+pub fn handle_of(agent: &str, fid: &Fid) -> Option<String> {
+    (agent != REVIEW_RUN && !fid.path.starts_with(REVIEW_PATH)).then(|| fid.handle())
+}
 
 /// The SHA-256 of the file `path` names in the pull request's tree
 /// under `workdir`; none when it does not read, or `path` is absolute or
@@ -193,40 +224,46 @@ pub fn track(
         kept,
         resolved,
         previous: previous.is_some(),
+        carried: BTreeSet::new(),
     }
 }
 
 /// A blocking finding for each of `tracking`'s kept findings that stayed
-/// blocking in [`RULING_REVIEWS`] reviews in a row, its file unchanged.
+/// blocking in [`RULING_REVIEWS`] reviews in a row, its file unchanged,
+/// each with the handle of the finding that stalled ([`handle_of`]).
 #[must_use]
-pub fn rulings(tracking: &Tracking) -> Vec<Finding> {
+pub fn stalled(tracking: &Tracking) -> Vec<(Option<String>, Finding)> {
     tracking
         .kept
         .iter()
         .filter(|t| t.blocking_streak >= RULING_REVIEWS)
-        .map(|t| Finding {
-            path: t.fid.path.clone(),
-            line: 0,
-            severity: BLOCKING.to_owned(),
-            body: format!(
-                "{RULING}: {} kept this finding blocking in {} reviews in a row with {} \
-                 unchanged, so another run will not settle it: {}",
-                t.agent, t.blocking_streak, t.fid.path, t.body
-            ),
+        .map(|t| {
+            let stall = Finding {
+                path: t.fid.path.clone(),
+                line: 0,
+                severity: BLOCKING.to_owned(),
+                body: format!(
+                    "{RULING}: {} kept this finding blocking in {} reviews in a row with {} \
+                     unchanged, so another run will not settle it: {}",
+                    t.agent, t.blocking_streak, t.fid.path, t.body
+                ),
+            };
+            (t.handle(), stall)
         })
         .collect()
 }
 
 /// The summary's sentence on `tracking` beside the previous review; empty
-/// when there was none.
+/// when there was none. A finding the previous review held too is kept,
+/// never called open here: a ruling may have settled it.
 #[must_use]
 pub fn summary(tracking: &Tracking) -> String {
     if !tracking.previous {
         return String::new();
     }
-    let new = tracking.kept.iter().filter(|t| t.seen_count <= 1).count();
+    let new = tracking.kept.iter().filter(|t| tracking.is_new(t)).count();
     let mut s = format!(
-        " Since the previous review: {new} new, {} still open and {} resolved",
+        " Since the previous review: {new} new, {} kept and {} resolved",
         tracking.kept.len() - new,
         tracking.resolved.len()
     );
@@ -247,41 +284,60 @@ fn place(t: &Tracked) -> String {
     }
 }
 
-/// The kept and resolved findings, for a person.
+/// The kept and resolved findings, for a person, each by the handle a
+/// ruling names it by, those `rulings` settled apart, each a nit.
 #[must_use]
-pub fn markdown(tracking: &Tracking) -> String {
+pub fn markdown(tracking: &Tracking, rulings: &Rulings) -> String {
     let mut s = "# Findings across reviews\n\n".to_owned();
     if !tracking.previous {
         s.push_str("No previous review was given, so every finding is new.\n\n");
     }
-    let new: Vec<&Tracked> = tracking.kept.iter().filter(|t| t.seen_count <= 1).collect();
-    let open: Vec<&Tracked> = tracking.kept.iter().filter(|t| t.seen_count > 1).collect();
-    let resolved: Vec<&Tracked> = tracking.resolved.iter().collect();
-    for (heading, list) in [("New", new), ("Still open", open), ("Resolved", resolved)] {
+    let mut lists: [(&str, Vec<String>); 4] = [
+        ("New", Vec::new()),
+        ("Still open", Vec::new()),
+        ("Settled", Vec::new()),
+        ("Resolved", Vec::new()),
+    ];
+    for t in &tracking.kept {
+        let (at, severity, status) = match rulings.on(t.handle().as_deref()) {
+            Some(kind) => (
+                2,
+                NIT,
+                format!("settled, {} by a stakeholder ruling", kind.word()),
+            ),
+            None => (
+                usize::from(!tracking.is_new(t)),
+                t.severity.as_str(),
+                tracking.status(t),
+            ),
+        };
+        lists[at].1.push(noted(t, severity, &status));
+    }
+    for t in &tracking.resolved {
+        lists[3].1.push(noted(t, &t.severity, "resolved"));
+    }
+    for (heading, lines) in lists {
         let _ = writeln!(s, "## {heading}\n");
-        if list.is_empty() {
-            s.push_str("None.\n\n");
-            continue;
+        if lines.is_empty() {
+            s.push_str("None.\n");
         }
-        for t in list {
-            let status = if heading == "Resolved" {
-                "resolved".to_owned()
-            } else {
-                t.status()
-            };
-            let _ = writeln!(
-                s,
-                "- `{}` ({}, {}): {} — {status}",
-                place(t),
-                t.severity,
-                t.agent,
-                t.body,
-            );
-        }
+        s.extend(lines);
         s.push('\n');
     }
 
     s
+}
+
+/// The line `t` has in the notes, its severity `severity` and what became
+/// of it `status`.
+fn noted(t: &Tracked, severity: &str, status: &str) -> String {
+    let handle = t.handle().map_or_else(String::new, |h| format!("[{h}] "));
+    format!(
+        "- {handle}`{}` ({severity}, {}): {} — {status}\n",
+        place(t),
+        t.agent,
+        t.body,
+    )
 }
 
 #[cfg(test)]

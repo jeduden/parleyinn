@@ -19,9 +19,10 @@ fn rooms_of(
     at: At,
     harness_session: Option<&str>,
 ) -> (BTreeSet<RoomId>, BTreeSet<RoomId>) {
-    let (found, unread) = run_rooms(&runs.store, runs.node.this(), at, harness_session).unwrap();
+    let found = run_rooms(&runs.store, runs.node.this(), at, harness_session).unwrap();
 
-    assert_eq!(unread, 0);
+    assert_eq!(found.joins_left_out, 0);
+    let found = found.rooms;
     assert_eq!(found.personal, runs.node.personal_room());
     assert_eq!(found.earlier, BTreeSet::new());
     (found.seated, found.of_some_runs)
@@ -189,8 +190,26 @@ fn a_directory_of_subagents_that_cannot_be_listed_may_hide_one() {
     write(subagents.parent().unwrap());
 
     assert_eq!(rooms(&runs, At::Compaction), (NONE, [joined].into()));
+    let unlisted = |at, name| {
+        let found = run_rooms(&runs.store, runs.node.this(), at, name).unwrap();
+        found.subagents_unlisted
+    };
+    assert_eq!(
+        unlisted(At::Compaction, Some(SESSION)),
+        1,
+        "it is told (I6)"
+    );
+    assert_eq!(unlisted(At::Start, Some(SESSION)), 0);
+    assert_eq!(unlisted(At::Compaction, None), 0, "it lists none (NFR-01)");
+    runs.run("s2", None);
+    let of_no_room = runs.transcript("s2", Some("a1"));
+    write(of_no_room.parent().unwrap());
+    let found = run_rooms(&runs.store, runs.node.this(), At::Compaction, Some("s2")).unwrap();
+    assert_eq!(found.subagents_unlisted, 1, "of a run in no room too (I6)");
 }
 
+/// I3: the room of a join left out may be the run's, so its pins are
+/// named, unless the run has had a seat there by another join.
 #[test]
 fn a_join_that_cannot_be_read_back_is_counted_and_hides_no_other() {
     let mut runs = Runs::new();
@@ -200,8 +219,19 @@ fn a_join_that_cannot_be_read_back_is_counted_and_hides_no_other() {
     runs.damage_joins();
     let joined = runs.join(&main, &two);
 
-    let (found, unread) =
-        run_rooms(&runs.store, runs.node.this(), At::Compaction, Some(SESSION)).unwrap();
+    let found = |runs: &Runs| {
+        run_rooms(&runs.store, runs.node.this(), At::Compaction, Some(SESSION)).unwrap()
+    };
 
-    assert_eq!((found.seated, unread), ([joined].into(), 1));
+    let told = found(&runs);
+    assert_eq!(told.joins_left_out, 1);
+    assert_eq!(told.rooms.seated, [joined].into());
+    assert_eq!(told.rooms.of_some_runs, [one.room].into());
+
+    let both = [joined, runs.join(&main, &one)];
+    let told = found(&runs);
+    assert_eq!(
+        (told.rooms.seated, told.rooms.of_some_runs),
+        (both.into(), NONE)
+    );
 }

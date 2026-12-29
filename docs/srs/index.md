@@ -5,15 +5,14 @@ summary: >-
 ---
 # ParleyInn — Software Requirements Specification
 
-|                             |                                                                                                                               |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                             |
-| **Document**                | Software Requirements Specification (SRS)                                                                                     |
-| **Version**                 | 3.4-draft                                                                                                                     |
-| **Status**                  | Draft; the invariants (§1.3) are approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md) (ENG-29) |
-| **Date**                    | 2026-12-24                                                                                                                    |
-| **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                        |
-| **Stakeholder**             | @jeduden, also the security reviewer                                                                                          |
+|                             |                                                                                                                                                                                                                                                                                   |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                                                                                                                                                                                 |
+| **Version**                 | 4.4-draft                                                                                                                                                                                                                                                                         |
+| **Status**                  | Draft; §1.3 approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md), [ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md) and [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md) (ENG-29) |
+| **Date**                    | 2026-12-29                                                                                                                                                                                                                                                                        |
+| **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                                                                                                                                                                            |
+| **Stakeholder**             | @jeduden, also the security reviewer                                                                                                                                                                                                                                              |
 
 ## Change log
 
@@ -454,21 +453,27 @@ summary: >-
   PRV-13
 - **3.1-draft**, 2026-12-22: ENG-27: CI injects every drift on each push to
   main and, on a pull request, at least every drift the change can affect
-- **3.2-draft**, 2026-12-23: ENG-27: a pull request injects at least each drift
-  whose edited file, check source (test, step, scenario or script) or case file
-  it touches; each push to main injects every drift
+- **3.2-draft**, 2026-12-23: ENG-27: a pull request injects each drift whose
+  edited file, check source (test, step, scenario or script) or case file it
+  touches
 - **3.3-draft**, 2026-12-23: ENG-48, ENG-49
   ([ADR-2612231100](../adr/ADR-2612231100-watch-program-in-the-repository.md))
-- **3.4-draft**, 2026-12-24: LANE-16, LANE-23, REC-19
+- **3.4-draft**, 2026-12-23: SEC-05: 8 MiB
+- **4.0-draft**, 2026-12-25: I1, I3 to I10
+  ([ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md),
+  [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md))
+- **4.1-draft**, 2026-12-26: ADR-2612261500
+- **4.2-draft**, 2026-12-26: OPS-01, REC-11
+- **4.3-draft**, 2026-12-28: ADM-02, PRV-14
+- **4.4-draft**, 2026-12-29: LANE-16, LANE-23, REC-19
 
 ## How to read this document
 
-- §1–§3 explain **why** ParleyInn exists and **what** it promises. Read these
-first.
-- §4 is a **non-normative** reference architecture with key design decisions.
-- §5–§7 are the **normative** requirements, and §8–§10 define normative
-  **data**, **interfaces**, and **engineering quality** requirements.
-- §11–§13 cover **verification**, **delivery**, and **open issues**.
+- Read §1–§3 first: **why** ParleyInn exists, **what** it promises.
+- §4 is a **non-normative** reference architecture.
+- §5–§7 are the **normative** requirements; §8–§10 define normative **data**,
+  **interfaces**, and **engineering quality**.
+- §11–§13 cover **verification**, **delivery**, **open issues**.
 - Appendices A–C trace requirements to concerns, invariants and personas.
 
 ## Conventions
@@ -506,7 +511,7 @@ row: "- [{title}]({filename}) — {summary}"
 - [5. Functional requirements: room collaboration](05b-room-collaboration-requirements.md) — Room acts, roles, pins and linked issues (LANE). Part of §5.11.
 - [5. Functional requirements: room view](05b-room-view-requirements.md) — Normative functional requirements for the room view (VIEW): what a person reads on every surface, the outcome window included. Part of §5.
 - [5. Functional requirements: principal acts](05c-principal-and-peer-requirements.md) — Normative functional requirements for principal acts (OWN): answers to held requests, run controls, endorsement, the principal-act classes and the sandbox state they rest on. Part of §5; the peer network continues in 05d.
-- [5. Functional requirements: peer network](05d-peer-requirements.md) — Normative functional requirements for the peer network (PEER): enrollment, sync, ephemeral nodes, blind peers and what peers exchange. Part of §5.
+- [5. Functional requirements: peer network](05d-peer-requirements.md) — Normative requirements for the peer network (PEER): enrollment, sync, ephemeral nodes and blind peers. Part of §5.
 - [5. Functional requirements: provenance and trust](05e-provenance-requirements.md) — Normative functional requirements for provenance and trust (PRV): provenance classes, the trusted sources, deployment mode, writers, and the keys and certificates that tie seats to principals. Part of §5.
 - [5. Functional requirements: pins, recall and restore](05f-pins-recall-and-restore-requirements.md) — Normative functional requirements for pins, recall, landmarks, restore and the kernel (PIN, RCL, LMK, INJ, CMP). Part of §5.
 - [6. Security](06-security.md) — The normative security requirements SEC-01..33, SEC-28 in 06b. The threat model is in 06a, and the boundary register in 06b.
@@ -521,7 +526,7 @@ row: "- [{title}]({filename}) — {summary}"
 - [10.5 The review](10a-review-requirements.md) — The review (ENG-28), what each review keeps for the next (ENG-37), what it may spend and what it reuses (ENG-38), how its runs end and what it posts when one did not run (ENG-39), the specialist's report and how the review reads it (ENG-40), the generalist's weighing (ENG-41), its evaluation (ENG-32), the review again after every landing (ENG-45), its token-usage report (ENG-46) and a later round's review of what changed (ENG-47). Part of §10.
 - [11. Verification and acceptance](11-verification-and-acceptance.md) — The evaluation plan with baselines and acceptance targets, and the definition of done for v1.0.
 - [12. Delivery plan](12-delivery-plan.md) — Milestone M0 spikes S1–S13 and milestones M1–M9 with their scope and exit criteria; what freezes each initial target.
-- [13. Open questions and risks](13-open-questions-and-risks.md) — Open questions OQ-01..59 with their resolution path, and the risk register with mitigations.
+- [13. Open questions and risks](13-open-questions-and-risks.md) — Open questions OQ-01..62 with their resolution path, and the risk register with mitigations.
 - [14. References](14-references.md) — The papers, issues, and standards the specification cites.
 - [Appendix A — Concern traceability](appendix-a-concern-traceability.md) — Every concern raised during research and review, mapped to the requirements that answer it.
 - [Appendix B — Invariant coverage](appendix-b-invariant-coverage.md) — Which requirements serve each invariant, generated from the Traces of the requirements of §5–§6, plus the requirement count by priority. A gate test keeps both in step with the requirements.

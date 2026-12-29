@@ -121,6 +121,72 @@ fn a_home_reports_whether_its_audit_log_counted_a_counter() {
     assert!(home.counted("hook_budget_exceeded").unwrap());
 }
 
+/// A home whose ParleyInn home holds the file `keys/device`.
+fn keyed(base: &TempDir) -> (Home, PathBuf) {
+    let home = Home::with_transcripts(base.path(), &[]).unwrap();
+    let key = home.env()[1].1.join("keys/device");
+    fs::create_dir_all(key.parent().unwrap()).unwrap();
+    fs::write(&key, "seed").unwrap();
+    (home, key)
+}
+
+#[test]
+fn a_home_takes_a_copy_of_anothers_parinn_home_its_own_to_write() {
+    let base = TempDir::new().unwrap();
+    let (from, key) = keyed(&base);
+    let to = Home::with_transcript(base.path(), "x\n").unwrap();
+
+    to.copy_parinn_home(&from).unwrap();
+
+    let copied = to.env()[1].1.join("keys/device");
+    assert_eq!(fs::read_to_string(&copied).unwrap(), "seed");
+    fs::write(&copied, "other").unwrap();
+    assert_eq!(fs::read_to_string(&key).unwrap(), "seed");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copied_parinn_home_keeps_the_mode_of_each_directory_and_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = TempDir::new().unwrap();
+    let (from, key) = keyed(&base);
+    let to = Home::with_transcripts(base.path(), &[]).unwrap();
+    let modes = [("", 0o700), ("keys", 0o500), ("keys/device", 0o400)];
+    let set = |path: PathBuf, mode| fs::set_permissions(path, fs::Permissions::from_mode(mode));
+    for (name, mode) in modes.iter().rev() {
+        set(from.env()[1].1.join(name), *mode).unwrap();
+    }
+
+    to.copy_parinn_home(&from).unwrap();
+
+    for (name, mode) in modes {
+        let found = fs::metadata(to.env()[1].1.join(name)).unwrap();
+        assert_eq!(found.permissions().mode() & 0o777, mode, "{name:?}");
+    }
+    for home in [&from, &to] {
+        set(home.env()[1].1.join("keys"), 0o700).unwrap();
+    }
+    assert!(key.exists());
+}
+
+#[test]
+fn a_parinn_home_that_cannot_be_copied_is_an_error() {
+    let base = TempDir::new().unwrap();
+    let (from, _) = keyed(&base);
+    let empty = Home::with_transcripts(base.path(), &[]).unwrap();
+    let to = Home::with_transcripts(base.path(), &[]).unwrap();
+
+    assert!(to.copy_parinn_home(&empty).is_err(), "none to copy");
+    to.copy_parinn_home(&from).unwrap();
+    assert!(to.copy_parinn_home(&from).is_err(), "one there already");
+    #[cfg(unix)]
+    {
+        let link = from.env()[1].1.join("keys/gone");
+        std::os::unix::fs::symlink("/no/such/file", link).unwrap();
+        assert!(empty.copy_parinn_home(&from).is_err(), "an unreadable file");
+    }
+}
+
 #[test]
 fn the_search_requests_initialize_then_ask_event_search_in_the_room() {
     let lines: Vec<&str> = SEARCH_REQUESTS.lines().collect();

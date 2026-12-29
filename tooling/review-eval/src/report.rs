@@ -74,16 +74,22 @@ pub fn nothing(line: &str) -> bool {
 }
 
 /// `line` as a generalist's finding, when it reads as one:
-/// `path:line`, a dash, a severity word, a dash and the rest. A line
-/// range, `path:12-20`, reads as its first line.
+/// `path:line`, a dash, a severity word, a dash and the rest, or the
+/// word before the place ([`word_first`]). A line range, `path:12-20`,
+/// reads as its first line.
 #[must_use]
 pub fn finding(line: &str) -> Option<Finding> {
     let parts = split_dashes(bare(line));
-    let [place, severity, rest @ ..] = parts.as_slice() else {
+    let [first, second, rest @ ..] = parts.as_slice() else {
         return None;
     };
+    let (place, severity) = if word_first(line) {
+        (second, first)
+    } else {
+        (first, second)
+    };
     let (path, number) = review_gate::report::place(place)?;
-    let severity = severity.trim().trim_matches(['`', '*', '_']);
+    let severity = unmarked(severity);
     if severity.is_empty() || severity.contains(' ') {
         return None;
     }
@@ -95,6 +101,37 @@ pub fn finding(line: &str) -> Option<Finding> {
         text: rest.join(" — ").trim().to_owned(),
         raw: line.trim().to_owned(),
     })
+}
+
+/// Whether `line` gives a word before a place, `blocking — path:line —
+/// …`, as a dropped line gives its own: the word stands where a severity
+/// does, whatever it is, save [`DROPPED`] and [`NONE`], which say there
+/// is no finding.
+#[must_use]
+pub fn word_first(line: &str) -> bool {
+    let parts = split_dashes(bare(line));
+    let [first, second, ..] = parts.as_slice() else {
+        return false;
+    };
+    let word = unmarked(first);
+    let says_none = [DROPPED, NONE].iter().any(|w| w.eq_ignore_ascii_case(word));
+
+    !word.is_empty()
+        && !word.contains(char::is_whitespace)
+        && !says_none
+        && review_gate::report::place(first).is_none()
+        && review_gate::report::place(second)
+            .is_some_and(|(path, _)| !path.contains(char::is_whitespace))
+}
+
+/// `part` of a line without the markup around it or the punctuation
+/// after it: `blocking` for `**Blocking:**`, but for its case.
+fn unmarked(part: &str) -> &str {
+    const MARKUP: [char; 3] = ['`', '*', '_'];
+    part.trim()
+        .trim_matches(MARKUP)
+        .trim_end_matches([':', ',', '.'])
+        .trim_matches(MARKUP)
 }
 
 /// A generalist's weighing as its run log gives it: each weighing line
@@ -214,14 +251,27 @@ pub fn place_of(line: &str) -> Option<(String, usize)> {
         .and_then(|part| review_gate::report::place(part))
 }
 
-/// Whether `line` starts with a path-like word: its first part, markup
-/// aside, is one word holding a `/`, a `.` or a `:`.
+/// Whether `line` starts with a path-like word, or gives one after a
+/// severity: what is there, markup aside, is one word holding a `/`, a
+/// `.` or a `:`.
 #[must_use]
 pub fn placed(line: &str) -> bool {
-    split_dashes(bare(line)).first().is_some_and(|part| {
-        let word = part.trim().trim_matches(['`', '*', '_']);
-        !word.is_empty() && !word.contains(char::is_whitespace) && word.contains(['/', '.', ':'])
-    })
+    let word = unmarked(after_severity(&split_dashes(bare(line))));
+    !word.is_empty() && !word.contains(char::is_whitespace) && word.contains(['/', '.', ':'])
+}
+
+/// Where a line of `parts` would name its place: its first part, or,
+/// when that starts with a severity, what follows the severity in it or,
+/// with nothing there, the second part.
+fn after_severity<'a>(parts: &[&'a str]) -> &'a str {
+    let first = parts.first().map_or("", |part| part.trim());
+    if !starts_with_severity(first) {
+        return first;
+    }
+    match first.split_once(char::is_whitespace) {
+        Some((_, rest)) => rest,
+        None => parts.get(1).copied().unwrap_or_default(),
+    }
 }
 
 /// The severity of a finding that blocks.
@@ -230,6 +280,18 @@ pub const BLOCKING: &str = "blocking";
 pub const NIT: &str = "nit";
 /// The severities a generalist's finding gives.
 pub const SEVERITIES: [&str; 2] = [BLOCKING, NIT];
+
+/// Whether `part` of a line is one of [`SEVERITIES`] alone, in any
+/// case, markup and the punctuation after it aside.
+fn gives_severity(part: &str) -> bool {
+    let word = unmarked(part);
+    SEVERITIES.iter().any(|s| s.eq_ignore_ascii_case(word))
+}
+
+/// Whether the first word of `part` of a line is one of [`SEVERITIES`].
+fn starts_with_severity(part: &str) -> bool {
+    part.split_whitespace().next().is_some_and(gives_severity)
+}
 
 /// Whether `line` is a generalist's finding of a severity none of
 /// [`SEVERITIES`], and no dropped line: the review reads it as
@@ -240,16 +302,23 @@ pub fn other_severity(line: &str) -> bool {
     !dropped(line) && finding(line).is_some_and(|f| !SEVERITIES.contains(&f.severity.as_str()))
 }
 
-/// Whether `line` is a generalist's finding the review cannot read: a
-/// part after its first is a severity of [`SEVERITIES`] alone, markup
-/// aside, yet the line reads as no finding and no dropped one, its
-/// place unreadable. Such a line is never left out as prose.
+/// Whether `line` is a generalist's finding the review cannot read: it
+/// reads as no finding and no dropped one, yet one of its parts is a
+/// severity of [`SEVERITIES`] alone, or a severity with more beside it
+/// stands next to a place, `blocking: path:line — …` or `path:line —
+/// blocking: …`. Such a line is never left out as prose. A severity said
+/// to have none, `Blocking — none`, is no finding.
 #[must_use]
 pub fn unread(line: &str) -> bool {
-    let shaped = split_dashes(bare(line)).iter().skip(1).any(|part| {
-        let word = part.trim().trim_matches(['`', '*', '_']);
-        SEVERITIES.iter().any(|s| s.eq_ignore_ascii_case(word))
-    });
+    let parts = split_dashes(bare(line));
+    let [first, second, rest @ ..] = parts.as_slice() else {
+        return false;
+    };
+    let at_place = |part: &str| review_gate::report::place(part).is_some();
+    let shaped = [second].into_iter().chain(rest).any(|p| gives_severity(p))
+        || (gives_severity(first) && !unmarked(second).eq_ignore_ascii_case(NONE))
+        || (starts_with_severity(first) && (at_place(after_severity(&parts)) || at_place(second)))
+        || (at_place(first) && starts_with_severity(second));
 
     shaped && finding(line).is_none() && !dropped(line)
 }

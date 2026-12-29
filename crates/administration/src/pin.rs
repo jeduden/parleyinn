@@ -3,20 +3,31 @@
 //! `pin_unpin` and `verdict_unpin` acts of this node's
 //! device seats alone, so nothing a harness skill, an agent or a
 //! repository's configuration writes is ever one (I2). The pins, and
-//! which of them qualify, are a function of those acts (I10).
+//! which of them qualify by which version ([`qualifying()`]), are a
+//! function of principal acts alone (I10).
+
+mod qualifying;
 
 use std::collections::BTreeSet;
 
+use key::certificate::SeatCertificate;
 use record::event::EventKind;
 use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::Value;
-use store::Store;
+use store::{Store, StoredSeat};
 
 use crate::AdminError;
 use crate::act::{self, Recorded};
-use crate::node::Node;
+use crate::node::{Node, ThisNode};
+use crate::origin::DeviceKeys;
 use crate::purge::kept::KeptActs;
 use crate::quarantine;
+
+pub(crate) use qualifying::qualifying_in_copy;
+pub use qualifying::{
+    PinWriters, QualifyingPins, qualifying, removed_from_restore_block, seen_elsewhere,
+    unreadable_quarantine_acts,
+};
 
 /// The act's name in the record.
 pub const ADD: &str = "pin_add";
@@ -139,45 +150,56 @@ pub fn candidates(store: &Store, node: &Node) -> Result<Vec<Candidate>, AdminErr
         .collect())
 }
 
+/// A pin version: the text an act gave its pin, verbatim, and the seq of
+/// that act in the writer of the pin's acts. No act changes one (PIN-04).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Version {
+    pub seq: Seq,
+    pub text: String,
+}
+
 /// A pin as the record holds it: the act that added it, its room, its
-/// pin type, its pin priority, the text of its current version and of
-/// every earlier one, each verbatim.
+/// pin type, its pin priority, the version it stands at and every earlier
+/// one, each verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
     /// The writer of the act that added it: with `seq`, its id.
     pub writer: WriterId,
     pub seq: Seq,
-    /// The seq of the act that holds its current version's text: `seq`
-    /// until an edit.
+    /// The seq of the act that holds the text of the version it stands at:
+    /// its newest, or, in a pin [`qualifying()`] returns, the one it
+    /// restores by.
     pub current: Seq,
     pub room: String,
     pub pin_type: String,
     pub priority: u64,
+    /// The text of the version it stands at.
     pub text: String,
-    /// The texts of the versions before the current one, version 1
-    /// first; no act changes one (PIN-04).
-    pub earlier: Vec<String>,
+    /// The versions before that one, version 1 first.
+    pub earlier: Vec<Version>,
 }
 
 impl Pin {
-    /// The text of each of its versions, version 1 first.
+    /// The text of each of its versions up to the one it stands at,
+    /// version 1 first.
     pub fn versions(&self) -> impl Iterator<Item = &str> {
-        let earlier = self.earlier.iter().map(String::as_str);
+        let earlier = self.earlier.iter().map(|v| v.text.as_str());
 
         earlier.chain(std::iter::once(self.text.as_str()))
     }
 
-    /// The number of its current version.
+    /// The seq of the act of each of its versions up to the one it stands
+    /// at, version 1 first.
+    pub fn seqs(&self) -> impl DoubleEndedIterator<Item = Seq> {
+        let earlier = self.earlier.iter().map(|v| v.seq);
+
+        earlier.chain(std::iter::once(self.current))
+    }
+
+    /// The number of the version it stands at.
     #[must_use]
     pub fn version(&self) -> usize {
         self.earlier.len() + 1
-    }
-
-    /// Whether it qualifies: a pin of a type that restores. The act
-    /// that added it is its own trust (PIN-01).
-    #[must_use]
-    pub fn qualifies(&self) -> bool {
-        restores(&self.pin_type)
     }
 }
 
@@ -232,7 +254,7 @@ pub fn declared(settings: &serde_json::Value) -> Vec<Declared> {
 ///
 /// Fails when the store does.
 pub fn acts(store: &Store, node: &Node) -> Result<Vec<Recorded>, AdminError> {
-    acts_where(store, node, |_| true)
+    acts_where(store, node.this(), node.device_writer(), |_| true)
 }
 
 /// Of [`acts`], those of this node's device seats in `rooms`.
@@ -250,24 +272,66 @@ pub fn acts_of(
         return Ok(Vec::new());
     }
 
-    acts_where(store, node, |room| rooms.contains(&room))
+    let wanted = |room| rooms.contains(&room);
+
+    acts_where(store, node.this(), node.device_writer(), wanted)
 }
 
-/// Of [`acts`], those of this node's device seats in each room `wanted`
-/// takes.
+/// [`acts`], as `copy`, a backup's store, holds them of the node whose
+/// device seat in its personal room `seat` is.
+fn acts_in_copy(copy: &Store, seat: &StoredSeat) -> Result<Vec<Recorded>, AdminError> {
+    let node = ThisNode {
+        device_key: SeatCertificate::from_value(&seat.certificate)?.certifying_key,
+        personal_room: seat.room,
+    };
+
+    acts_where(copy, node, seat.writer, |_| true)
+}
+
+/// Of the principal acts of the device seats of `node`, whose writer in
+/// its personal room is `own`, those in each room `wanted` takes.
 fn acts_where(
     store: &Store,
-    node: &Node,
+    node: ThisNode,
+    own: WriterId,
     wanted: impl Fn(RoomId) -> bool,
 ) -> Result<Vec<Recorded>, AdminError> {
     // A purge records its tombstones in this node's device seat in its
     // personal room, whatever room it purges.
-    let devices = quarantine::device_writers(store, node.personal_room())?;
+    let devices = quarantine::device_writers(store, node.personal_room)?;
     let kept = KeptActs::read(store, &devices)?;
     let mut found = Vec::new();
-    for (room, writer) in node.device_seats(store)? {
+    for (room, writer) in node.device_seats(store, own)? {
         if wanted(room) {
             found.extend(act::acts_in(store, &kept, writer)?);
+        }
+    }
+
+    Ok(found)
+}
+
+/// How many pins were written from the device seats that each device key a
+/// node identity change replaced on this node certified, in whichever room.
+/// This node's device key certified none of those seats, so the pins do not
+/// restore on this node (REC-24, PIN-10).
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn under_replaced_keys(store: &Store, node: &Node) -> Result<usize, AdminError> {
+    let keys = DeviceKeys::load(store, &node.device().public())?;
+    let own = keys.device_writer();
+    let replaced = keys.device_writers().filter(|w| Some(*w) != own);
+    let personal: Vec<WriterId> = replaced.collect();
+    if personal.is_empty() {
+        return Ok(0);
+    }
+    let devices = quarantine::device_writers(store, node.personal_room())?;
+    let kept = KeptActs::read(store, &devices)?;
+    let mut found = 0;
+    for seat in store.device_seats()? {
+        if personal.contains(&seat.writer) || keys.certified_by_replaced_key(&seat) {
+            found += pins(&act::acts_in(store, &kept, seat.writer)?).len();
         }
     }
 
@@ -287,17 +351,28 @@ fn acts_where(
 pub fn pins(acts: &[Recorded]) -> Vec<Pin> {
     let mut pins: Vec<Pin> = Vec::new();
     for act in acts {
-        match act.name.as_str() {
-            ADD => add(&mut pins, act),
-            EDIT => edit(&mut pins, act),
-            UNPIN => unpin(&mut pins, act, false),
-            UNPIN_VERDICT => unpin(&mut pins, act, true),
-            _ => {}
-        }
+        change(&mut pins, act);
     }
-    pins.sort_by_key(|p| p.pin_type != INTENT);
+    intents_first(&mut pins);
 
     pins
+}
+
+/// Changes `pins` as `act` changes the pin list.
+fn change(pins: &mut Vec<Pin>, act: &Recorded) {
+    match act.name.as_str() {
+        ADD => add(pins, act),
+        EDIT => edit(pins, act),
+        UNPIN => unpin(pins, act, false),
+        UNPIN_VERDICT => unpin(pins, act, true),
+        _ => {}
+    }
+}
+
+/// Puts each room's intent before the other pins, which keep their order
+/// (LANE-20).
+fn intents_first(pins: &mut [Pin]) {
+    pins.sort_by_key(|p| p.pin_type != INTENT);
 }
 
 /// Whether, of the pins the acts `acts` added, unpinned since or not,
@@ -351,9 +426,10 @@ fn edit(pins: &mut [Pin], act: &Recorded) {
     };
     let text = act.content.get("text").and_then(Value::as_str);
     if let (Some(pin), Some(text)) = (pins.iter_mut().find(|p| at(p, address)), text) {
-        let earlier = std::mem::replace(&mut pin.text, text.to_owned());
-        pin.earlier.push(earlier);
-        pin.current = act.seq;
+        pin.earlier.push(Version {
+            seq: std::mem::replace(&mut pin.current, act.seq),
+            text: std::mem::replace(&mut pin.text, text.to_owned()),
+        });
     }
 }
 

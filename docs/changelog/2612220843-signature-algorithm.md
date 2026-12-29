@@ -9,6 +9,6 @@ summary: >-
   hold a signature list (ADR-2612061900). A key or signature that names
   none, or one that is not implemented, is refused, and counted as
   `algorithm_refused` by `parinn verify` and at a node's start. Result
-  receipts and the key list are unchanged. Upgrade note: no home of an
-  earlier build is read, so move `~/.parinn` (or `$PARINN_HOME`) aside
+  receipts and the device key list are unchanged. Upgrade note: no home of
+  an earlier build is read, so move `~/.parinn` (or `$PARINN_HOME`) aside
   and ingest again.

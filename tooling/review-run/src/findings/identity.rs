@@ -2,13 +2,20 @@
 //! path, the requirement ids and invariants it cites, sorted, and the
 //! SHA-256 of its consequence normalised, never its line, which moves
 //! with any edit. It is the identity `review-report`'s `identity`
-//! module gives a finding (jeduden/parleyinn#105), kept here while that
-//! crate is not on this branch's base; the two must be one function
-//! once both are on main.
+//! module gives a finding of a generalist's answer, but for a dash
+//! inside its sentence: that module ends the consequence there, and
+//! this one reads on, because a stakeholder ruling settles the finding
+//! this identity's handle names, and no other (ENG-37).
 
+use review_bundle::dispatch::{DEEP_GENERALISTS, GENERALISTS, generalist_of};
 use review_gate::Finding;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+/// How many hex digits a finding's handle has, 64 bits: short enough to
+/// copy into a comment, and too many for an author to search for a file
+/// name whose finding takes the handle of one already ruled on.
+pub const HANDLE_LEN: usize = 16;
 
 /// One finding's identity.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -34,6 +41,25 @@ impl Fid {
             ids,
             consequence: digest.iter().map(|b| format!("{b:02x}")).collect(),
         }
+    }
+
+    /// Its handle, what a stakeholder ruling names it by (ENG-37): the
+    /// first [`HANDLE_LEN`] hex digits of the SHA-256 of its path, ids
+    /// and consequence, the same on every review that keeps it.
+    #[must_use]
+    pub fn handle(&self) -> String {
+        let text = format!(
+            "{}\n{}\n{}",
+            self.path,
+            self.ids.join(","),
+            self.consequence
+        );
+        let mut hex: String = Sha256::digest(text.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        hex.truncate(HANDLE_LEN);
+        hex
     }
 }
 
@@ -74,12 +100,42 @@ fn id_shaped(word: &str) -> bool {
     }
 }
 
-/// The identity of a finding the review outcome kept: what it breaks,
-/// the first part of its body, and every id its body cites.
+/// The identity of a finding the review outcome kept: the sentence that
+/// says what it breaks and every id its body cites.
 #[must_use]
 pub fn of_finding(f: &Finding) -> Fid {
-    let breaks = f.body.split(" — ").next().unwrap_or_default();
-    Fid::new(&f.path, ids(&f.body), breaks)
+    Fid::new(&f.path, ids(&f.body), sentence(&f.body))
+}
+
+/// `body` less its last part after a dash, when that part names the
+/// finding's source. Every other part is the sentence's own: what
+/// follows a dash may be all that tells two findings apart.
+fn sentence(body: &str) -> &str {
+    match body.rsplit_once(" — ") {
+        Some((said, last)) if names_source(last) => said,
+        _ => body,
+    }
+}
+
+/// Whether `part` names a source: up to its first comma or bracket it is
+/// an agent the review dispatches, or `mine`, markup aside. More agents
+/// may follow a comma, and a generalist or the review itself may note in
+/// brackets how the finding was kept. A part that names none stays in
+/// the sentence, so no two findings share a handle for want of a source.
+fn names_source(part: &str) -> bool {
+    let name = part
+        .split([',', '('])
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .trim_matches(['*', '_', '`', '.'])
+        .to_lowercase();
+    let name = name.as_str();
+
+    name == "mine"
+        || GENERALISTS.contains(&name)
+        || DEEP_GENERALISTS.contains(&name)
+        || generalist_of(name).is_some()
 }
 
 #[cfg(test)]

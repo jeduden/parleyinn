@@ -21,8 +21,10 @@ summary: >-
   prints the harness strip's status line (§6.3)
 - `parinn stat list`: Stats, as `stat_list` reports them
 - `parinn doctor [--fix]`: Read-only diagnosis, reporting the executable each
-  installed command resolves to (ADM-17); `--fix` shows each change before
-  applying it
+  installed command resolves to (ADM-17), a recovery key that is missing,
+  cannot be read or does not match (OPS-03), an audit log that ends in an
+  unfinished entry (OPS-02) and each principal act still owed its audit entry
+  (OPS-07); `--fix` shows each change before applying it
 - `parinn licenses`: Print the third-party license texts embedded in the core
   executable for its release target (ENG-31); read-only, opens no store
 - `parinn counter ack`: Acknowledge counters (OPS-03); neutral
@@ -35,8 +37,9 @@ summary: >-
   with the envelope and limits of `event_search` and `event_expand`, a search's
   scope selected on every search: a run, a room, every one of the principal's
   rooms, or a foreign room named in the call (VIEW-09)
-- `parinn landmark list`: The principal's landmark list, with the envelope and
-  limits of `landmark_list`
+- `parinn landmark list`: The principal's list of the spans of each run
+  recorded under this node's device key or one it replaced (LMK-01, REC-24) and
+  landmarks, with the envelope and limits of `landmark_list`
 - `parinn pin add|edit|unpin|list`, `parinn list-removal make <room> <pin>`: Pin
   management: add a pin, edit a pin (a new pin version, which keeps its own
   author; only the pin's author, its first version's, edits it, or for a

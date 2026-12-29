@@ -8,6 +8,8 @@ use std::path::PathBuf;
 
 pub mod act;
 pub mod backup;
+pub mod backup_restore;
+pub mod current_device_seat;
 pub mod home;
 pub mod join;
 pub mod label;
@@ -17,6 +19,7 @@ pub mod origin;
 pub mod pin;
 pub mod purge;
 pub mod quarantine;
+pub mod recovery_key;
 pub mod refused_segment;
 pub mod repository;
 pub mod retention;

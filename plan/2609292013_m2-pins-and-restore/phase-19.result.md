@@ -17,8 +17,9 @@ summary: >-
   principal (LANE-23, I8). It has that seat's role, with no assignment of its
   own (LANE-16). A run's seats still derive from the record alone (I10).
 - The MCP server joins each subagent whose run-seat key it holds, at the poll
-  that takes up the ask or at the subagent's start. A join that fails is
-  counted once as `join_refused` and tried again (I6).
+  that takes up the ask or at the subagent's start. Each try
+  that fails is audited and counted as `join_refused`, and the next is a second
+  later (I6). While capture is off no subagent joins (ADM-02).
 - `parinn run join` says that the ask covers the subagents, and lists each with
   its seat or why it has none (§9.5), its name safe for a terminal (SEC-06).
   `room_join_request` gives a subagent its seat, or waits for it.

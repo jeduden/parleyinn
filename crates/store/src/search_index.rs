@@ -10,7 +10,7 @@
 //!
 //! - It keeps no text of its own (contentless): the record stays the one
 //!   place content lives. An event's text is its content's `text`, in the
-//!   payload store too, up to the indexing cap of [`DEFAULT_CAP`] bytes.
+//!   payload store too, up to the indexing cap of [`INDEXING_CAP`] bytes.
 //! - A row's id derives from the event's address, never from arrival
 //!   (S12): its seq in the high bits, a slot taken from its writer id in
 //!   the low ones. Newer events of a writer so have the larger ids.
@@ -47,7 +47,7 @@ pub const FILE: &str = "search_index";
 pub(crate) const SCHEMA_NAME: &str = "idx";
 
 /// REC-11's indexing cap: the most bytes of one event's text indexed.
-pub const DEFAULT_CAP: usize = 1 << 20;
+pub const INDEXING_CAP: usize = 1 << 20;
 
 /// How many of the newest matches a search ranks (S2).
 pub const RANKED_MATCHES: usize = 2_000;
@@ -98,6 +98,9 @@ const CLAIM_SLOT: &str = "INSERT INTO search_writers (slot, writer) VALUES (?1, 
 const TAKE_SLOT: &str = "UPDATE search_writers SET writer = ?2 WHERE slot = ?1";
 const DROP_SLOT_ROWS: &str = "DELETE FROM events_fts WHERE (rowid & ?1) = ?2";
 
+/// The writer other than `?2` that holds a slot.
+const OTHER_HOLDER: &str = "SELECT writer FROM search_writers WHERE slot = ?1 AND writer != ?2";
+
 /// Empties the index.
 const CLEAR: &str =
     "INSERT INTO events_fts (events_fts) VALUES ('delete-all'); DELETE FROM search_writers;";
@@ -116,7 +119,7 @@ const POSTINGS: &str =
 pub(crate) fn settings() -> [(&'static str, String); 2] {
     [
         ("search_tokenizer", TOKENIZER.to_owned()),
-        ("search_index.indexing_cap", DEFAULT_CAP.to_string()),
+        ("search_index.indexing_cap", INDEXING_CAP.to_string()),
     ]
 }
 
@@ -227,14 +230,37 @@ pub(crate) fn is_current(conn: &Connection, heads: &[(WriterId, u64)]) -> Result
     Ok(known == held.len())
 }
 
-/// The slot a writer takes in row ids: five bytes of its id.
-fn slot_of(writer: WriterId) -> i64 {
+/// The slot a writer takes in row ids: five bytes of its id. Of two
+/// writers that share one, the index holds the events of one alone: the
+/// smaller writer id's of two that append here.
+#[must_use]
+pub fn slot_of(writer: WriterId) -> i64 {
     let bytes = writer.digest().as_bytes();
     let wide = bytes[..5]
         .iter()
         .fold(0_u64, |n, b| (n << 8) | u64::from(*b));
 
     i64::try_from(wide).map_or(0, |n| n & SLOT_MASK)
+}
+
+/// The other writer that holds the slot `writer` would take, if one
+/// does.
+pub(crate) fn slot_holder(
+    conn: &Connection,
+    writer: WriterId,
+) -> Result<Option<WriterId>, StoreError> {
+    let args = params![slot_of(writer), writer.to_string()];
+    let held: Option<String> = conn
+        .query_row(OTHER_HOLDER, args, |r| r.get(0))
+        .optional()?;
+
+    held.map(|text| {
+        WriterId::parse(&text).map_err(|_| StoreError::Corrupt {
+            address: None,
+            what: format!("writer id {text:?}"),
+        })
+    })
+    .transpose()
 }
 
 /// The row id of the event at `seq` of the writer in `slot`.
@@ -326,7 +352,7 @@ impl<'t> Indexing<'t> {
 
     /// Indexes the event at `seq` whose content is `content`.
     pub(crate) fn add(&mut self, seq: Seq, content: &Value) -> Result<(), StoreError> {
-        let (Some(insert), Some(text)) = (self.insert.as_mut(), text_of(content, DEFAULT_CAP))
+        let (Some(insert), Some(text)) = (self.insert.as_mut(), text_of(content, INDEXING_CAP))
         else {
             return Ok(());
         };

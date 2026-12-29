@@ -1,7 +1,7 @@
 //! The steps of SRS §5.10, observability (OPS). `@OPS-02`, `@OPS-03`
-//! and `@OPS-05` are bound: the audit log's chain across a rotation,
+//! and `@OPS-05` are bound here, `@OPS-07` in `observability_acts`: the audit log's chain across a rotation,
 //! `parinn doctor` failing while a counter rose since the counters were
-//! last acknowledged, and where the structured log's lines go. A hook a
+//! last acknowledged or the recovery key does not match, and where the structured log's lines go. A hook a
 //! step runs is the built core's `parinn hook`, confined, with the hook
 //! input on its stdin.
 
@@ -17,11 +17,15 @@ use cucumber::{given, then, when};
 use serde_json::Value;
 
 use crate::World;
+use crate::administration::configure;
+use crate::pins::{pinned, succeeds};
 use crate::record::{
-    HOOK_BUDGET, first_start, home, last_run, run_core, run_core_at_terminal, set_env,
+    HOOK_BUDGET, first_start, home, last_run, person_command, run_core, run_core_at_terminal,
+    set_env,
 };
 use crate::record_hooks::{session_path, session_start};
 use crate::record_transcript::{ingest, remember_counters};
+use crate::restore::restore_block_of;
 use crate::security_redaction::{append, transcript};
 
 /// A recorded Claude Code 2.1.296 `SessionStart` hook input.
@@ -175,6 +179,77 @@ fn every_entry_canonical_and_chained(w: &mut World) -> Result<(), String> {
     ))
 }
 
+#[then(regex = r#"^it names "(audit-[^"]+)" as ending in an unfinished entry$"#)]
+fn names_unfinished(w: &mut World, name: String) -> Result<(), String> {
+    let said = String::from_utf8_lossy(&last_run(w)?.stderr).into_owned();
+    if said.contains(&format!("ends in an unfinished entry in {name};")) {
+        return Ok(());
+    }
+    Err(format!("doctor says {said:?}"))
+}
+
+/// What the scenario's audit file held once an append to it was cut
+/// short, and how much of it was whole.
+#[derive(Default)]
+struct CutShort {
+    held: Vec<u8>,
+    whole: usize,
+}
+
+#[when(regex = r#"^an append to "(audit/[^"]+)" is cut short$"#)]
+fn append_cut_short(w: &mut World, name: String) -> Result<(), String> {
+    let path = audit_file(w, &name)?;
+    let mut held = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let whole = held.len();
+    let last = lines(&path)?.pop().ok_or("the audit file holds no entry")?;
+    let last = Entry::parse(&last).map_err(str::to_owned)?;
+    let next = Entry::next(&FILLER, last.number + 1, last.time, last.hash)
+        .and_then(|e| e.line())
+        .map_err(|e| e.to_string())?;
+    held.extend(&next.as_bytes()[..next.len() / 2]);
+    fs::write(&path, &held).map_err(|e| e.to_string())?;
+    *w.section::<CutShort>() = CutShort { held, whole };
+
+    Ok(())
+}
+
+#[then(
+    regex = r#"^its first entry notes the length and SHA-256 of the unfinished entry in "(audit/[^"]+)", whose bytes have not changed$"#
+)]
+fn first_notes_unfinished(w: &mut World, cut: String) -> Result<(), String> {
+    let now = fs::read(audit_file(w, &cut)?).map_err(|e| e.to_string())?;
+    let first = lines(&audit_file(w, "audit/audit-000003.jsonl")?)?
+        .into_iter()
+        .next()
+        .ok_or("the new audit file holds no entry")?;
+    let first = Entry::parse(&first).map_err(str::to_owned)?;
+    let was = w.section::<CutShort>();
+    if now != was.held {
+        return Err(format!("{cut} changed"));
+    }
+    let unfinished = &was.held[was.whole..];
+    let (length, hash) = (unfinished.len(), Digest::of(&[unfinished]).to_hex());
+    let named = ["audit-000002.jsonl", &format!(" {length} bytes"), &hash]
+        .iter()
+        .all(|part| first.detail.contains(part));
+    if named && first.counter.as_deref() == Some("audit_entry_unfinished") {
+        return Ok(());
+    }
+    Err(format!(
+        "the first entry says {:?}, not {length} bytes with SHA-256 {hash}",
+        first.detail
+    ))
+}
+
+#[when(regex = r#"^a byte of the unfinished entry in "(audit/[^"]+)" is changed$"#)]
+fn unfinished_changed(w: &mut World, name: String) -> Result<(), String> {
+    let path = audit_file(w, &name)?;
+    let was = w.section::<CutShort>();
+    was.held[was.whole] ^= 1;
+
+    fs::write(&path, &was.held).map_err(|e| e.to_string())
+}
+
 #[given(
     regex = r#"^the person has acknowledged the counters at a terminal with "parinn counter ack", a neutral principal act$"#
 )]
@@ -188,6 +263,44 @@ fn acknowledged(w: &mut World) -> Result<(), String> {
         "parinn counter ack exited {}: {}",
         out.status,
         String::from_utf8_lossy(&out.stdout).trim()
+    ))
+}
+
+#[when(
+    regex = r"^the recovery key's entry in the key store (holds another node's recovery key|is emptied|cannot be read)$"
+)]
+fn recovery_key_entry(w: &mut World, holds: String) -> Result<(), String> {
+    let (keys, entry) = (home(w)?.key_store(), key::key_store::Entry::recovery());
+    keys.remove(&entry).map_err(|e| e.to_string())?;
+    match holds.as_str() {
+        "is emptied" => return Ok(()),
+        // An owner-only directory where the entry's file belongs: a
+        // read of it fails.
+        "cannot be read" => {
+            let file = home(w)?.keys().join(format!("{}.key", entry.name()));
+            let mut dir = fs::DirBuilder::new();
+            std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
+            return dir.create(file).map_err(|e| e.to_string());
+        }
+        _ => {}
+    }
+
+    key::recovery_key::RecoveryKey::mint(&mut key::random::OsEntropy)
+        .and_then(|other| other.keep(keys.as_ref(), &entry))
+        .map_err(|e| e.to_string())
+}
+
+#[then(regex = r#"^"parinn status" shows the recovery key as "([a-z]+)"$"#)]
+fn status_shows_recovery_key(w: &mut World, state: String) -> Result<(), String> {
+    person_command(w, "status --json")?;
+    let out = last_run(w)?;
+    let status: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    let shown = &status["keys"]["recovery_key"];
+    if *shown == state.as_str() {
+        return Ok(());
+    }
+    Err(format!(
+        "status shows the recovery key as {shown}, not {state}"
     ))
 }
 
@@ -237,6 +350,54 @@ fn hook_runs_unreadable(w: &mut World) -> Result<(), String> {
         &["hook", "SessionStart"],
         Some(input.to_string().as_bytes()),
     )
+}
+
+/// The least pin budget the settings key takes holds neither pin, so one
+/// restore block omits both.
+#[when(
+    regex = r#"^the hook "SessionStart" runs with source "compact" and 2 pins over the pin budget$"#
+)]
+fn hook_runs_over_the_pin_budget(w: &mut World) -> Result<(), String> {
+    for text in ["Never push directly to main.", "Use the staging database."] {
+        pinned(w, text)?;
+    }
+    configure(w, "[pin_budget]\nmax_model_tokens = 1\n")?;
+    succeeds(w, &["configuration", "accept"])?;
+    remember_counters(w)?;
+    restore_block_of(w, "compact").map(drop)
+}
+
+#[then(
+    regex = r#"^the entry that feeds "([a-z_]+)" names its operation and cause and stands for (\d+) like cases, all of the second it gives$"#
+)]
+fn entry_stands_for(w: &mut World, counter: String, cases: u64) -> Result<(), String> {
+    let entries = Log::new(home(w)?.audit())
+        .entries()
+        .map_err(|e| e.to_string())?;
+    let feeding: Vec<&Entry> = entries
+        .iter()
+        .filter(|e| e.counter.as_deref() == Some(counter.as_str()))
+        .collect();
+    let [entry] = feeding[..] else {
+        return Err(format!("{} entries feed {counter}, not 1", feeding.len()));
+    };
+    if entry.operation.is_empty() || entry.detail.is_empty() {
+        return Err(format!(
+            "the entry names no operation or no cause: {entry:?}"
+        ));
+    }
+    // The cases happened while this scenario ran.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_secs();
+    let of_this_run = entry.time <= now && now - entry.time <= 300;
+    if entry.cases.unwrap_or(1) == cases && of_this_run {
+        return Ok(());
+    }
+    Err(format!(
+        "the entry does not stand for {cases} cases: {entry:?}"
+    ))
 }
 
 /// An AWS access key, as AWS documents an example one.

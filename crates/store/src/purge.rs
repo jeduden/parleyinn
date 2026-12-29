@@ -25,6 +25,7 @@ use record::id::{Address, Seq, WriterId};
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::Value;
 
+use crate::outbox::{self, Owing};
 use crate::{NewEvent, Out, Store, StoreError, search_index, seq_of, source, sql};
 
 /// The journal of what a purge still has to finish.
@@ -102,6 +103,24 @@ impl Store {
         record: &[NewEvent],
         ranges: &[Erase],
     ) -> Result<Purged, StoreError> {
+        self.purge_owing(device, record, ranges, &[])
+    }
+
+    /// [`purge`](Self::purge), the first event of `record`, its principal
+    /// act, owing the audit log each entry of `owed` in the same
+    /// transaction (OPS-07).
+    ///
+    /// # Errors
+    ///
+    /// As [`purge`](Self::purge); nothing is owed when no act is
+    /// appended.
+    pub fn purge_owing(
+        &mut self,
+        device: WriterId,
+        record: &[NewEvent],
+        ranges: &[Erase],
+        owed: &[Owing],
+    ) -> Result<Purged, StoreError> {
         let to = Out {
             payloads: &self.payloads,
             threshold: self.threshold,
@@ -123,6 +142,9 @@ impl Store {
         } else {
             to.append_chunk(&tx, device, record, true)?
         };
+        if let Some(act) = appended.first() {
+            outbox::owe(&tx, *act, owed)?;
+        }
         journal(&tx, VACUUM, "")?;
         journal_unconfirmed(&tx, unconfirmed)?;
         tx.commit()?;
@@ -332,6 +354,17 @@ pub(crate) fn pending_ranges(conn: &Connection) -> Result<Vec<(WriterId, Seq, Se
         .iter()
         .filter_map(|(_, target)| parse_range(target))
         .collect())
+}
+
+/// The names of the payloads a purge has still to remove, as `conn`
+/// reads them.
+pub(crate) fn pending_payloads(conn: &Connection) -> Result<Vec<String>, StoreError> {
+    if !has_journal(conn)? {
+        return Ok(Vec::new());
+    }
+    let pending = journalled(conn, PAYLOAD)?;
+
+    Ok(pending.into_iter().map(|(_, name)| name).collect())
 }
 
 /// Whether the store made the journal.

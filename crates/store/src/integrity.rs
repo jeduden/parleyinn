@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use rusqlite::Connection;
 
 use crate::{SCHEMA, StoreError};
-use crate::{hook, origin, purge, refusal, repository, search_index, segment, source};
+use crate::{hook, origin, outbox, purge, refusal, repository, search_index, segment, source};
 
 /// Every schema object a store of this build can hold, as `(schema,
 /// name)`: those its schemas create when made in a store of their own.
@@ -28,6 +28,7 @@ fn shipped() -> Result<BTreeSet<(String, String)>, StoreError> {
         origin::SCHEMA,
         refusal::SCHEMA,
         purge::SCHEMA,
+        outbox::SCHEMA,
         search_index::SCHEMA,
     ] {
         conn.execute_batch(schema)?;

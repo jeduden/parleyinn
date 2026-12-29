@@ -167,6 +167,20 @@ fn a_call_to_the_forge_without_a_deadline_is_named() {
     assert!(undeadlined("  gh api x"));
 }
 
+#[test]
+fn a_previous_report_looked_for_among_every_artifact_of_the_repository_is_named() {
+    let script = repo().read(PREVIOUS_SCRIPT).unwrap();
+    let unnamed = script.replacen("artifacts?name=review-usage-$PULL&", "artifacts?", 1);
+
+    let got = previous_problems(&unnamed);
+
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        mentions(&got, "a review lists every artifact of the repository"),
+        "{got:?}"
+    );
+}
+
 /// A job of the review, the usage report's step and the scrub in the
 /// order `order` names them: `r` the review, `u` the report, `s` the scrub.
 fn ordered(order: &str) -> String {

@@ -104,6 +104,14 @@ fn number(n: &Number) -> Result<String, Error> {
 /// a short form in it, the others as `\u00xx`.
 pub fn write_string(s: &str, out: &mut String) {
     out.push('"');
+    write_fragment(s, out);
+    out.push('"');
+}
+
+/// Appends `s` escaped as inside a JSON string, without its quotes: the
+/// escaping is char by char, so a string's fragments, one after the
+/// other, escape as the string does.
+pub fn write_fragment(s: &str, out: &mut String) {
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
@@ -117,7 +125,6 @@ pub fn write_string(s: &str, out: &mut String) {
             c => out.push(c),
         }
     }
-    out.push('"');
 }
 
 #[cfg(test)]

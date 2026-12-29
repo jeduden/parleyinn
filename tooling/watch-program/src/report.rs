@@ -88,6 +88,8 @@ pub enum Kind {
 pub struct Found {
     pub kind: Kind,
     pub mode: Option<u32>,
+    /// A file's size, unless the report holds its digest.
+    pub size: Option<u64>,
     pub target: Option<String>,
 }
 
@@ -135,6 +137,27 @@ impl FileAccessReport {
     /// Settles `complete` from the reasons noted.
     pub fn finish(&mut self) {
         self.complete = !self.not_stored.iter().any(|n| n.reason.breaks_tracking());
+    }
+}
+
+/// What a restricted check's report holds: it names no file, so no
+/// input list can be taken from it.
+#[derive(Debug, Serialize)]
+pub struct RestrictedCheckReport<'a> {
+    command: &'a [String],
+    environment: &'a BTreeMap<String, Option<String>>,
+    complete: bool,
+    not_stored: &'a BTreeSet<NotStored>,
+}
+
+impl<'a> RestrictedCheckReport<'a> {
+    pub fn of(report: &'a FileAccessReport) -> Self {
+        Self {
+            command: &report.command,
+            environment: &report.environment,
+            complete: report.complete,
+            not_stored: &report.not_stored,
+        }
     }
 }
 

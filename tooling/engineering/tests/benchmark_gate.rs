@@ -34,6 +34,7 @@ fn the_calibration_workload_is_frozen() {
 #[test]
 fn ci_gates_on_the_benchmark_job() {
     let ci = checkout().read(".github/workflows/ci.yml").unwrap();
+    let script = checkout().read(benchmarks::SCRIPT).unwrap();
 
-    outcome(benchmarks::gated(&review_workflow::parse(&ci))).unwrap();
+    outcome(benchmarks::gated(&review_workflow::parse(&ci), &script)).unwrap();
 }

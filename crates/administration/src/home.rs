@@ -208,7 +208,10 @@ impl Home {
             }
             // A listing's order is the file system's; the first
             // refusal named should not be.
-            items.sort_by(|a, b| a.0.cmp(&b.0));
+            // The paths differ in their names alone, and
+            // comparing them whole as text costs a hook handler the
+            // least of its budget (NFR-02).
+            items.sort_by(|a, b| a.0.as_os_str().cmp(b.0.as_os_str()));
             for (path, meta) in items {
                 if meta.file_type().is_symlink() {
                     return Err(AdminError::SymbolicLink { path });

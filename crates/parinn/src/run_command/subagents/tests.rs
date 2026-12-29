@@ -36,7 +36,7 @@ fn a_listing_warns_once_of_a_subagents_join_that_cannot_be_read_back() {
     let listed = as_json(&out);
     assert_eq!(listed["act"], Value::Null, "the run had a seat");
     assert_eq!(listed["subagents"], json!([entry("a1", None, true)]));
-    assert_eq!(joins_refused(&s.p), [UNREAD]);
+    assert_eq!(joins_refused(&s.p), [left_out(1)]);
 }
 
 /// What the command printed with `--json`.

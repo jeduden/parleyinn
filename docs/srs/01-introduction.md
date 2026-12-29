@@ -11,6 +11,8 @@ Section 1 spans four files: this one, [§1.3 Invariants](invariants.md),
 [§1.4 Scope](01b-scope.md) and [§1.5 Non-goals for v1](01c-non-goals.md).
 This specification defines no terms of its own: every term it uses is
 defined in the [domain model](../domain-model/index.md).
+[What each invariant enables](../invariants-in-practice.md) explains the
+invariants for the people and agents who rely on them; it is not normative.
 
 ## 1.1 Purpose
 

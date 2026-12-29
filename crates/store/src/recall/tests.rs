@@ -1,4 +1,5 @@
 use super::*;
+use crate::payload::PREVIEW_BYTES;
 use crate::{NewEvent, SeatId, Store, StoredSeat};
 use record::commitment::CommitmentKey;
 use record::digest::Digest;
@@ -391,6 +392,49 @@ fn a_payload_that_is_gone_fails_what_derives_from_it_naming_its_event() {
     }
 }
 
+/// REC-09: the row of an event whose content went to the payload store
+/// holds that content whole too when its preview cuts none of it, so it
+/// reads whatever is lost there. A longer one is left out, as is one with a
+/// `text`, which is all its preview shows.
+#[test]
+fn the_contents_in_the_log_are_those_an_event_s_own_row_holds_whole() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    seat(&mut store, writer(1), room(1));
+    let act = |content: &Value| {
+        event(
+            EventKind::PrincipalAct,
+            Provenance::Operator,
+            content.clone(),
+        )
+    };
+    // The encoding of an act named by `letters` letters is 10 bytes longer.
+    let named = |letters: usize| json!({"act": "x".repeat(letters)});
+    let whole = [
+        named(PREVIEW_BYTES),
+        json!({"act": "é"}),
+        named(PREVIEW_BYTES - 10),
+    ];
+    let left_out = [
+        named(PREVIEW_BYTES - 9),
+        json!({"act": "a pin's", "text": "short"}),
+    ];
+    let mut added = store.append(writer(1), &[act(&whole[0])]).unwrap();
+    let mut store = store.with_payload_threshold(1);
+    let other_kind = line("other kind", Provenance::Web);
+    store.append(writer(1), &[other_kind]).unwrap();
+    for content in left_out.iter().chain(&whole[1..]) {
+        added.extend(store.append(writer(1), &[act(content)]).unwrap());
+    }
+    std::fs::remove_dir_all(dir.path().join("payloads")).unwrap();
+
+    let found = store.contents_in_log(writer(1), EventKind::PrincipalAct);
+
+    let seqs = [added[0].seq, added[3].seq, added[4].seq];
+    let wanted: Vec<_> = seqs.into_iter().zip(whole.map(Some)).collect();
+    assert_eq!(found.unwrap(), wanted);
+}
+
 #[test]
 fn a_seq_below_1_fails_what_derives_from_its_event_naming_its_writer() {
     let dir = TempDir::new().unwrap();
@@ -547,4 +591,142 @@ fn a_range_with_a_row_that_does_not_parse_is_corrupt() {
         .execute("UPDATE events SET commitment = 'zz'", [])
         .unwrap();
     assert!(store.range_events(writer(1), seq, seq).is_err());
+}
+
+#[test]
+fn the_hashes_of_a_writer_come_in_seq_order_with_no_content_read() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    seat(&mut store, writer(1), room(1));
+    store
+        .append(
+            writer(1),
+            &[
+                line("a", Provenance::Web),
+                assign(None),
+                line("c", Provenance::Web),
+            ],
+        )
+        .unwrap();
+    let held = store.log(writer(1)).unwrap();
+    // The second event is erased, and the third's content does not read.
+    store
+        .conn
+        .execute_batch(
+            "UPDATE events SET content = NULL, commitment_key = NULL WHERE seq = 2;
+             UPDATE events SET content = 'not json' WHERE seq = 3",
+        )
+        .unwrap();
+
+    let found = store.hashes(writer(1)).unwrap();
+
+    let want = |n: usize, kind, erased| HeldHash {
+        seq: Seq::new(n as u64).unwrap(),
+        hash: held[n - 1].link.hash,
+        kind,
+        erased,
+    };
+    assert_eq!(
+        found,
+        [
+            want(1, EventKind::TranscriptLine, false),
+            want(2, EventKind::WriterLabel, true),
+            want(3, EventKind::TranscriptLine, false),
+        ]
+    );
+    assert!(store.hashes(writer(2)).unwrap().is_empty());
+}
+
+#[test]
+fn a_hash_whose_row_does_not_parse_names_its_event_and_what() {
+    let at = Address::new(writer(1), Seq::FIRST);
+    for (column, value, says) in [
+        ("seq", "-1", format!("seq -1 of writer {}", writer(1))),
+        ("kind", "'nonsense'", format!("the stored event {at}")),
+        (
+            "hash",
+            "'x'",
+            format!("the stored event {at} holds a digest"),
+        ),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let mut store = open(&dir);
+        seat(&mut store, writer(1), room(1));
+        store
+            .append(writer(1), &[line("a", Provenance::Web)])
+            .unwrap();
+        store
+            .conn
+            .execute(&format!("UPDATE events SET {column} = {value}"), [])
+            .unwrap();
+
+        let err = store.hashes(writer(1)).unwrap_err();
+
+        assert!(err.to_string().contains(&says), "{column}: {err}");
+        assert_eq!(
+            matches!(err, StoreError::Digest { .. }),
+            column == "hash",
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn the_heads_a_range_cites_come_with_the_event_that_cites_each() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    for n in [1, 2, 3] {
+        seat(&mut store, writer(n), room(1));
+    }
+    // Writer 1 cites both others, then writer 2 again.
+    for n in [2, 3, 1, 1, 2, 1] {
+        let event = line("text", Provenance::Web);
+        store.append(writer(n), &[event]).unwrap();
+    }
+    let newest = |n: u8, seq: u64| {
+        let at = Address::new(writer(n), Seq::new(seq).unwrap());
+        SeenHead::new(at, store.event(at).unwrap().unwrap().link.hash)
+    };
+    let [one, two, three] = [1, 2, 3].map(|n| Seq::new(n).unwrap());
+
+    let all = store.cited_heads(writer(1), one, three).unwrap();
+    let later = store.cited_heads(writer(1), two, three).unwrap();
+
+    let mut first = [(one, newest(2, 1)), (one, newest(3, 1))];
+    first.sort_by_key(|(_, head)| head.address.writer.to_string());
+    assert_eq!(all[..2], first);
+    assert_eq!(all[2..], [(three, newest(2, 2))]);
+    assert_eq!(later, all[2..]);
+}
+
+#[test]
+fn a_cited_head_that_does_not_parse_names_the_event_citing_it() {
+    let at = Address::new(writer(1), Seq::FIRST);
+    for (column, value, says) in [
+        (
+            "other_writer",
+            "'x'",
+            format!("{at} is corrupt: cited head"),
+        ),
+        ("other_seq", "0", format!("{at} is corrupt: cited head seq")),
+        ("other_hash", "'x'", format!("{at} holds a digest")),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let mut store = open(&dir);
+        for n in [2, 1] {
+            seat(&mut store, writer(n), room(1));
+            let event = line("text", Provenance::Web);
+            store.append(writer(n), &[event]).unwrap();
+        }
+        store
+            .conn
+            .execute(&format!("UPDATE event_heads SET {column} = {value}"), [])
+            .unwrap();
+
+        let err = store
+            .cited_heads(writer(1), Seq::FIRST, Seq::FIRST)
+            .unwrap_err();
+
+        assert!(err.to_string().contains(&says), "{column}: {err}");
+    }
 }

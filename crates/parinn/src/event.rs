@@ -2,18 +2,21 @@
 //! and expand, through the code the MCP tools `event_search` and
 //! `event_expand` run, with their envelope and limits. The principal's
 //! command line is no run, so a call serves the scope `room`: the
-//! personal room, or the room `--room` names.
+//! personal room or, at a terminal, any room this node holds (VIEW-09).
+//! There `--room` names the one a search is of; an address in any form,
+//! and a cursor, names its event alone, whatever room it lies in.
 //!
 //! At a terminal the output is text for it: each item's closed fields on a
 //! header line, then its content, every line of it indented so that no
 //! content line can pass for a header, and every character a terminal would
 //! act on, such as an escape sequence, a carriage return or a direction
 //! override, is shown as a placeholder naming its code point, never written
-//! raw (SEC-06). There the verbs write no recall event.
+//! raw (SEC-06). There the verbs write no recall event, and of what the
+//! reading came to they audit only a failure (OPS-01, I6).
 //!
 //! Where the output is not a terminal the verb is a recall tool (OWN-12):
-//! it writes the envelope as the MCP tool does, and the recall is recorded
-//! (RCL-04, RCL-07).
+//! it serves the personal room alone, writes the envelope as the MCP tool
+//! does, and the recall is recorded (RCL-04, RCL-07).
 
 use std::io::Write;
 
@@ -99,9 +102,7 @@ pub(crate) fn event(
         .and_then(|r| serde_json::from_str::<Value>(&r).ok())
         .map(|r| r["result"].clone())
         .unwrap_or(Value::Null);
-    if !ctx.terminal {
-        recall::audit_notes(ctx, &server.take_notes());
-    }
+    recall::audit_verb_notes(ctx, server.take_notes());
     let text = reply["content"][0]["text"].as_str().unwrap_or_default();
     if reply["isError"] != false {
         let _ = writeln!(stderr, "parinn event: {}", safe(text));
@@ -206,6 +207,25 @@ pub(crate) fn safe(text: &str) -> String {
     for c in text.chars() {
         if acts(c) {
             out.push_str(&format!("<U+{:04X}>", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+
+    out
+}
+
+/// `value` as JSON safe to put on a terminal (SEC-06): each character it
+/// would act on stands as its JSON escape, which names its code point, so
+/// a program reads the same text from it. Such a character stands only
+/// inside a string of the JSON, where an escape may take its place.
+pub(crate) fn safe_json(value: &Value) -> String {
+    let mut out = String::new();
+    for c in value.to_string().chars() {
+        if acts(c) {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
         } else {
             out.push(c);
         }

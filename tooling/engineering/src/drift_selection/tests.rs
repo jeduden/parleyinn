@@ -74,6 +74,18 @@ fn a_run_narrowed_or_not_required_is_found() {
 }
 
 #[test]
+fn a_full_run_that_saves_no_build_is_found() {
+    names(
+        &drifted("      full: ${{ steps.plan.outputs.full }}\n", ""),
+        "job drift-plan lacks \"full: ${{ steps.plan.outputs.full }}\"",
+    );
+    names(
+        &drifted("DRIFT_SAVE: ", "DRIFT_SAVED: "),
+        "job drift lacks \"DRIFT_SAVE: ",
+    );
+}
+
+#[test]
 fn an_unreadable_workflow_is_an_error() {
     let tmp = TempDir::new().unwrap();
 

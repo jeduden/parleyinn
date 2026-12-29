@@ -10,15 +10,18 @@
 //! handler. Its ingestion benchmark times `parinn ingest` over a
 //! synthetic transcript in a fresh home (NFR-04). Its hook handler
 //! benchmarks time each handler on a hook input over a fresh home:
-//! `SessionStart` against its hook budget (NFR-02), `UserPromptSubmit`
-//! a floor of NFR-01's target, which a store of 1M events under fleet
-//! load sets. Its planned check benchmarks time `PreToolUse` and
-//! `PostToolUse` on a planned check's call over a generated clone of
-//! NFR-01's 3,000 tracked files and 32 MiB, each worktree match
-//! included: floors of NFR-01 too. Its scale benchmark times one ingest of 50 runs, a floor
-//! of NFR-05's 50 runs writing at once into a store of 10M events. The
-//! ENG-15
-//! scenario stays pending until every NFR id it names has a
+//! `SessionStart` against its hook budget (NFR-02), once with nothing
+//! to restore and once building a restore block from its principal's
+//! pins past the quarantines the home records, `UserPromptSubmit` a
+//! floor of NFR-01's target, which a store of 1M events under fleet
+//! load sets. Both are timed again over a home that recorded 300 runs,
+//! so a cost each run adds to a hook shows. Its planned check
+//! benchmarks time `PreToolUse` and `PostToolUse` on a planned check's
+//! call over a generated clone of NFR-01's 3,000 tracked files and
+//! 32 MiB, each worktree match included: floors of NFR-01 too. Its
+//! scale benchmark times one ingest of 50 runs, a floor of NFR-05's 50
+//! runs writing at once into a store of 10M events. The ENG-15 scenario
+//! stays pending until every NFR id it names has a
 //! [`Coverage::Target`] benchmark.
 //!
 //! The CI job runs the base commit's suite and the head's. A benchmark
@@ -52,6 +55,21 @@ pub enum Fixture {
     /// input of the hook this names, in Claude Code 2.1.296's recorded
     /// shape, naming that transcript.
     HookInput { hook: &'static str },
+    /// A fresh home as for [`Fixture::HookInput`], the hook input
+    /// `SessionStart`'s, holding a copy of the ParleyInn home of a
+    /// principal who added `pins` pins, edited each once and recorded
+    /// `quarantines` quarantines, one of them covering every edit. The
+    /// copied home is made once, at a pseudo-terminal, and shared.
+    RestoreBlock { pins: usize, quarantines: usize },
+    /// A fresh home as for [`Fixture::HookInput`], the hook input
+    /// `hook`'s, holding a copy of the ParleyInn home of a node that
+    /// recorded `runs` runs of `lines` lines each. The copied home is
+    /// made once and shared.
+    RecordedRuns {
+        hook: &'static str,
+        runs: usize,
+        lines: usize,
+    },
     /// A fresh home as for [`Fixture::Transcript`], prepared by running
     /// the core with `prepare`, outside the time. The core under test
     /// then reads the recall requests of [`crate::fixture::SEARCH_REQUESTS`]
@@ -113,6 +131,22 @@ pub const PLANNED_FILES: usize = 3_000;
 /// The bytes of those files: NFR-01's 32 MiB.
 pub const PLANNED_BYTES: u64 = 32 << 20;
 
+/// The pins the restore block's benchmark restores: as many of its
+/// texts as the default pin budget of 1,000 model tokens holds.
+pub const RESTORE_PINS: usize = 24;
+
+/// The quarantines its home records, as many as NFR-05's concurrent
+/// runs.
+pub const RESTORE_QUARANTINES: usize = 50;
+
+/// The runs recorded in the home a hook handler's benchmark over many
+/// runs copies: enough that a cost each run adds to a hook shows, few
+/// enough to record and copy within a CI shard's time.
+pub const RECORDED_RUNS: usize = 300;
+
+/// The lines each of those runs' transcripts holds.
+pub const RECORDED_LINES: usize = 3;
+
 /// The lines the ingestion benchmark's transcript holds.
 pub const INGEST_LINES: usize = 2_000;
 
@@ -128,7 +162,7 @@ pub const SCALE_RUNS: usize = 50;
 pub const SCALE_LINES: usize = 10;
 
 /// The suite.
-pub const SUITE: [Benchmark; 9] = [
+pub const SUITE: [Benchmark; 12] = [
     Benchmark {
         name: "core_start_up",
         requirement: "NFR-01",
@@ -160,6 +194,22 @@ pub const SUITE: [Benchmark; 9] = [
         args: &["hook", "SessionStart"],
         fixture: Fixture::HookInput {
             hook: "SessionStart",
+        },
+    },
+    Benchmark {
+        name: "hook_session_start_restore_block",
+        requirement: "NFR-02",
+        coverage: Coverage::Target,
+        measures: "`parinn hook SessionStart` on a recorded-shape hook input in a home whose \
+                   principal added 24 pins, edited each once and recorded 50 quarantines, one \
+                   of them covering every pin's newest version, until it exits: the handler \
+                   holding its session binding, deriving the qualifying pins and building the \
+                   restore block that holds each pin's first version, against its 150 ms hook \
+                   budget",
+        args: &["hook", "SessionStart"],
+        fixture: Fixture::RestoreBlock {
+            pins: RESTORE_PINS,
+            quarantines: RESTORE_QUARANTINES,
         },
     },
     Benchmark {
@@ -213,6 +263,34 @@ pub const SUITE: [Benchmark; 9] = [
             hook: "PostToolUse",
             files: PLANNED_FILES,
             bytes: PLANNED_BYTES,
+        },
+    },
+    Benchmark {
+        name: "hook_session_start_many_runs",
+        requirement: "NFR-02",
+        coverage: Coverage::Target,
+        measures: "`parinn hook SessionStart` on a recorded-shape hook input in a home that \
+                   recorded 300 runs of 3 lines, until it exits: what the runs a node \
+                   recorded add to the handler, against its 150 ms hook budget",
+        args: &["hook", "SessionStart"],
+        fixture: Fixture::RecordedRuns {
+            hook: "SessionStart",
+            runs: RECORDED_RUNS,
+            lines: RECORDED_LINES,
+        },
+    },
+    Benchmark {
+        name: "hook_user_prompt_submit_many_runs",
+        requirement: "NFR-01",
+        coverage: Coverage::Floor,
+        measures: "`parinn hook UserPromptSubmit` on a recorded-shape hook input in a home that \
+                   recorded 300 runs of 3 lines, until it exits: what the runs a node recorded \
+                   add to the handler, on a store far below 1M events under fleet load",
+        args: &["hook", "UserPromptSubmit"],
+        fixture: Fixture::RecordedRuns {
+            hook: "UserPromptSubmit",
+            runs: RECORDED_RUNS,
+            lines: RECORDED_LINES,
         },
     },
     Benchmark {
