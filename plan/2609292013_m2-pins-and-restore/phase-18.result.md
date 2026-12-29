@@ -28,9 +28,9 @@ summary: >-
   compaction it holds those that qualify for every candidate run, that of a
   subagent ingest has not recorded included, and names and counts the others,
   as `restore_run_ambiguous` (INJ-05).
-- A quarantine excludes pin versions of each room this node has a device seat
-  in, not of the personal one alone, and `parinn pin list` and `parinn
-  quarantine` say so (PIN-10, SEC-12).
+- A quarantine's selector reaches the pin versions of each room this node has a
+  device seat in, not of the personal one alone, and `parinn pin list` and
+  `parinn quarantine` say so (PIN-10, SEC-12).
   A cut one names the newest version it had seen of the pins it matches in each
   other room, as no event cites the chain head of a writer in another room.
 - `parinn purge --run`, `parinn quarantine add --run` and a backup restore's
@@ -55,14 +55,20 @@ summary: >-
   Until it ships, once the harness has started a subagent in a harness session,
   the restore block after a compaction names a joined room's pins and holds none
   of them.
-- Blocker: `@PIN-03` and `@PIN-08` cannot leave `@pending` before REC-02's last
-  step, which fills `RunRooms::earlier`, the rooms of an agent's earlier runs.
-- A quarantine whose selector does not read is counted when a restore block is
-  built, but excludes nothing there or in recall (SEC-12, I5).
+- Blocker: `@PIN-03` and `@PIN-08` cannot leave `@pending` before REC-02's
+  restore-block step, which fills `RunRooms::earlier`, the rooms of an agent's
+  earlier runs.
+- A widening quarantine whose selector does not read keeps every pin version out
+  of a restore block until it is released by its act's address (SEC-12, I5). A
+  cut one then excludes nothing there. Recall answers as if neither was there,
+  as SEC-12 does not say what it does. Each is counted when a restore block is
+  built (I6).
 - `parinn verify` shows no join that names no ask of this node's principal.
-- Room acts are not signed with the seat key yet, as no event is signed before
-  seals. A room's pins restore as this node's own `operator` events, a trusted
-  source of I2, written from a device seat its own device key certified
-  (PIN-10); no other principal's seat can be in the room before PRV-10.
+- Room acts are not signed with the seat key yet, as LANE-24 ships in M7:
+  `@LANE-23` stays `@pending` for it. The seat a run joins with is certified by
+  this node's device key. A room's pins restore as this node's own `operator`
+  events, a trusted source of I2, written from a device seat its own device key
+  certified (PIN-10); no other principal's seat can be in the room before
+  PRV-10.
 - OQ-62, before M7: LANE-30 wants the run's seat id after every compaction, and
   INJ-05 makes no exception for an ambiguous one.

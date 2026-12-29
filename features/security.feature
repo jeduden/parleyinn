@@ -165,6 +165,9 @@ Feature: Security (SEC)
     Then an "operator" event records the quarantine with the reason "suspect content"
     And the matched events are absent from every later recall, landmark, injection and trusted-only export on this node
     And a quarantine that would remove a pin, a pin version or a landmark from a restore block takes effect only as a confirmed widening principal act
+    # Each of the next four steps pins and quarantines what it names itself, and
+    # damages it where it says so. It checks the act, or which version
+    # `parinn pin list` says restores.
     And a pin version or landmark recorded after a cut quarantine, in whichever room, leaves a restore block only through a widening one
     And a cut quarantine names, for each other room holding a pin with a version its selector matches, the newest version of those pins it had seen
     And a cut quarantine whose named versions do not read counts as having seen every version

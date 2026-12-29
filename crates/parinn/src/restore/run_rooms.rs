@@ -73,11 +73,10 @@ pub(super) fn run_rooms(
         .map(|j| j.room)
         .partition(|room| rooms.iter().all(|of_run| of_run.contains(room)));
     // A run the record does not hold has joined no room: it can only take
-    // a room from the ones every candidate run has had a seat in. With none
-    // of those, as with no harness session, no directory is listed, so none
-    // fails to be, and the block lacks no pin for it (I3, I6).
+    // a room from the ones every candidate run has had a seat in (I3). A
+    // directory that cannot be listed is told even with none of those (I6).
     let subagents = match harness_session {
-        Some(_) if at == At::Compaction && !seated.is_empty() => subagents_not_in_record(&runs),
+        Some(_) if at == At::Compaction => subagents_not_in_record(&runs),
         _ => Subagents::default(),
     };
     if subagents.not_in_record {
@@ -91,8 +90,9 @@ pub(super) fn run_rooms(
     let rooms = RunRooms {
         personal: node.personal_room,
         seated,
-        // Empty until REC-02's last step, which finds the rooms of an
-        // agent's earlier runs, ships.
+        // Empty until REC-02's restore-block step, which finds the rooms of an
+        // agent's earlier runs, ships. Without it nothing tells those rooms
+        // here, so `@PIN-03`, `@PIN-08` and `@PIN-10` stay `@pending`.
         earlier: BTreeSet::new(),
         of_some_runs,
     };
@@ -109,8 +109,8 @@ pub(super) fn run_rooms(
 /// that is the main agent's alone, which may not be in the record yet;
 /// after a compaction it is every one. A hook that names no harness
 /// session may be of any run the record holds, or of one it does not hold
-/// yet: that one has had no seat in any room, so each room's pins are then
-/// named and none restores (I3).
+/// yet: that one has joined no other room, so each other room's pins are
+/// then named and none of them restores (I3).
 fn candidate_runs(
     runs: &[IngestedRun],
     at: At,

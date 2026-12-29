@@ -455,28 +455,34 @@ pub fn joined_seat(
     Ok((found.into_iter().find(|j| j.room == room), left_out))
 }
 
-/// The newest run seat in the personal room of a run's `writers`, given
-/// in the order they were kept: the one an ask names, as the run's MCP
-/// server holds its key while it runs (SEC-10). An ingest seat is passed
-/// over.
+/// The newest run seat in the personal room among a run's `writers`: the
+/// one an ask names, as the run's MCP server holds its key while it runs
+/// (SEC-10). An ingest seat is passed over, and so is a seat this node's
+/// device key did not certify.
 ///
-/// That is a question about this node's own servers, and only a seat its
-/// device key certified answers it: another node with the same logs finds
-/// none. So the order they were kept in, that in which this node's servers
-/// minted them, decides no derived artifact (I10).
+/// The newest is the one whose certificate record comes last in the log of
+/// this node's device seat in the personal room, whatever order `writers`
+/// is in: one writer's log has a strict order, the same on each node that
+/// holds it (I10).
 ///
 /// # Errors
 ///
-/// Fails when the store does.
+/// Fails when the store does, or a certificate record does not read back.
 pub fn newest_personal_room_seat(
     store: &Store,
     node: ThisNode,
     writers: &[WriterId],
 ) -> Result<Option<SeatId>, AdminError> {
-    for writer in writers.iter().rev() {
+    let in_personal_room = |s: &StoredSeat| s.room == node.personal_room;
+    let mut devices = store.device_seats()?.into_iter();
+    let device = devices.find(|s| in_personal_room(s) && node.certified(s, SeatKind::Device));
+    let Some(device) = device else {
+        return Ok(None);
+    };
+    let certified = store.certified_writers(device.writer)?;
+    for writer in certified.iter().rev().filter(|w| writers.contains(w)) {
         let seat = store.seat(*writer)?;
-        let run_seat =
-            seat.filter(|s| s.room == node.personal_room && node.certified(s, SeatKind::Run));
+        let run_seat = seat.filter(|s| in_personal_room(s) && node.certified(s, SeatKind::Run));
         if let Some(seat) = run_seat {
             return Ok(Some(seat.seat));
         }

@@ -380,7 +380,9 @@ impl Act {
 }
 
 /// What an ask for the run of `seat`, its run seat in the personal room,
-/// to join `room` names.
+/// to join `room` names. The role is the one the owner's act gives the
+/// seat (LANE-16), recorded here so that it derives from the record once
+/// room acts are checked against roles (M7).
 fn ask_fields(room: RoomId, seat: SeatId) -> [(String, Value); 4] {
     [
         ("room".to_owned(), json!(room.to_string())),

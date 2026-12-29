@@ -43,7 +43,11 @@ use crate::{IngestError, Ingested, Inputs, read, reading};
 pub struct RunSeats {
     /// Each run's seat in the personal room.
     seats: BTreeMap<RunKey, SeatKey>,
-    /// The seat each run joined another room with (LANE-23).
+    /// The key of the seat each run joined another room with (LANE-23).
+    /// These are keys, no table of a run's seats: those derive from the
+    /// record. A server that starts again holds no key of an earlier run
+    /// seat, so no ask for one adds a second seat: the run goes on on a
+    /// new run seat, and joins again only on an ask naming that one.
     joined: BTreeMap<(RunKey, RoomId), SeatKey>,
 }
 

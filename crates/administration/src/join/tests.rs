@@ -261,9 +261,20 @@ fn a_runs_newest_personal_room_seat_passes_an_ingest_seat_over() {
 
     let (run, newest) = (f.run.writer, newer.writer);
     assert_eq!(newest_of(&[run, newest, ingest.writer]), Some(newer.seat));
-    assert_eq!(newest_of(&[newest, run, nobody]), Some(f.run.seat));
+    assert_eq!(
+        newest_of(&[newest, run, nobody]),
+        Some(newer.seat),
+        "by the device seat's log, not by the order given (I10)"
+    );
+    assert_eq!(newest_of(&[run, nobody]), Some(f.run.seat));
     assert_eq!(newest_of(&[ingest.writer, f.created.writer]), None);
     assert_eq!(newest_of(&[]), None);
+    let other = ThisNode {
+        device_key: DeviceKey::mint(&mut OsEntropy).unwrap().public(),
+        ..f.node.this()
+    };
+    let of_another = newest_personal_room_seat(&f.store, other, &[run]).unwrap();
+    assert_eq!(of_another, None, "its device key certified none (I8)");
 }
 
 #[test]

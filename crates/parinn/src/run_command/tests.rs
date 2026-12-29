@@ -591,11 +591,8 @@ fn a_wait_that_ends_with_a_join_left_out_says_so_in_the_audit_log() {
     let (_, out, _) = s.join(&[SESSION, &s.room], false);
 
     assert!(out.contains(" has not joined room "), "{out}");
-    let Occurrence::Degraded { detail, .. } = LEFT_OUT else {
-        panic!("a join left out is a degraded operation");
-    };
-    let refused = joins_refused(&s.p);
-    assert_eq!(refused, [["failed", OP, detail].map(str::to_owned)]);
+    let detail = format!("1 {LEFT_OUT}");
+    assert_eq!(joins_refused(&s.p), [["failed", OP, &detail]]);
 }
 
 /// I6: the seat of a join that cannot be read back counts as a run's own,

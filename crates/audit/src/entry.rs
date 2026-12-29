@@ -171,8 +171,9 @@ pub enum Counter {
     /// the injection could not be audited, or the answer could not be
     /// written (I6, INJ-01, INJ-02, INJ-04).
     RestoreFailed,
-    /// A pin that restores was left out of a restore block because its
-    /// text no longer passes the pin bounds (I3, I6).
+    /// A qualifying pin was left out of a restore block because its
+    /// text no longer passes the pin bounds, or because its room id does not
+    /// read; the entry's detail says which (PIN-10, I3, I6).
     RestorePinRefused,
     /// The pin budget left pins out of a restore block, which names
     /// them; once per pin, in one entry as a block omits them

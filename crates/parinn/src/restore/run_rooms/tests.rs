@@ -180,6 +180,11 @@ fn a_directory_of_subagents_that_cannot_be_listed_may_hide_one() {
     );
     assert_eq!(unlisted(At::Start, Some(SESSION)), 0);
     assert_eq!(unlisted(At::Compaction, None), 0, "it lists none (NFR-01)");
+    runs.run("s2", None);
+    let of_no_room = runs.transcript("s2", Some("a1"));
+    write(of_no_room.parent().unwrap());
+    let found = run_rooms(&runs.store, runs.node.this(), At::Compaction, Some("s2")).unwrap();
+    assert_eq!(found.subagents_unlisted, 1, "of a run in no room too (I6)");
 }
 
 /// I3: the room of a join left out may be the run's, so its pins are

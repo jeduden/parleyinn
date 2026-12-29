@@ -14,6 +14,7 @@ use testkit::TempDir;
 use super::*;
 use crate::act::{Act, Class, event, record, record_in};
 use crate::home::Home;
+use crate::join::{self, JoinedSeat};
 use crate::node_identity::IdentitySource;
 use crate::purge::{self, Reason, Scope, Selected};
 use crate::quarantine::Selector;
@@ -142,13 +143,37 @@ impl Fixture {
         self.store.append(writer, &[line(text)]).unwrap();
     }
 
-    /// Says that the ingest seat's log is of the run `name`: a harness
-    /// session, and the harness's agent id after a slash.
+    /// Says that the ingest seat's log is of the run `name`.
     pub(super) fn ingest_run(&mut self, name: &str) {
+        self.record_run(&self.ingest.clone(), name);
+    }
+
+    /// Joins the run whose run seat is `run` to a room created here.
+    pub(super) fn join_a_room(&mut self, run: &StoredSeat) -> JoinedSeat {
+        let (home, node) = (&self.home, &self.node);
+        let device = node
+            .create_room(home, &mut self.store, "release", &mut OsEntropy)
+            .unwrap();
+        let ask = Act::JoinAsk {
+            room: device.room,
+            personal_room_seat: run.seat,
+        };
+        let ask = event(&ask, &mut OsEntropy).unwrap();
+        let address = self.store.append(device.writer, &[ask]).unwrap()[0];
+        let ask = join::ask_at(&self.store, node.this(), address).unwrap();
+        let key = SeatKey::mint(&mut OsEntropy).unwrap();
+        let (store, writer) = (&mut self.store, run.writer);
+
+        join::record(store, node, &key, writer, &ask.unwrap(), &mut OsEntropy).unwrap()
+    }
+
+    /// Says that the log of `seat` is of the run `name`: a harness session,
+    /// and the harness's agent id after a slash.
+    pub(super) fn record_run(&mut self, seat: &StoredSeat, name: &str) {
         let (session, agent) = name.split_once('/').unzip();
         self.store
             .add_run(&IngestedRun {
-                writer: self.ingest.writer,
+                writer: seat.writer,
                 path: format!("/t/{name}.jsonl"),
                 harness_session: session.unwrap_or(name).to_owned(),
                 agent_id: agent.map(str::to_owned),

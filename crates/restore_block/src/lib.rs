@@ -201,7 +201,9 @@ impl RunRooms {
             .filter(move |room| named.insert(*room))
     }
 
-    /// The line that names `room`, ended by `end`.
+    /// The line that names `room`, ended by `end`. LANE-30 wants the run's
+    /// seat id on it too, while that seat is a member, which waits for OQ-62: a block that may be for one
+    /// of several runs has no one seat to name. `@LANE-30` stays `@pending`.
     fn line(&self, room: RoomId, end: TrustedText) -> TrustedText {
         let personal = if room == self.personal {
             TrustedText::fixed(" (personal)")

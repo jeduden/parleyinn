@@ -1,13 +1,14 @@
 //! `room_join_request` (§9.2, LANE-23): the calling run's join request to
-//! a room. A run joins only when its own principal asked for it at a
-//! terminal, and the MCP server, which holds the run's run-seat key,
+//! a room. Until the rest of LANE-23 ships, a main agent's run joins only
+//! when its own principal asked for it at a terminal, and the MCP server, which holds the run's run-seat key,
 //! records that join once it takes up the ask, and with it the join
 //! request, a room act of the run's personal-room seat that names the room
-//! (`administration::join::record`). So this tool need record no second
-//! one: it answers with the run's seat id in the room once the join has
-//! taken effect, and refuses a join request without that ask. A refusal is
-//! fixed text, and its note is audited to the principal and counted as
-//! `join_refused` by the core that serves the call (I6).
+//! (`administration::join::record`). So the record holds the join request in
+//! the run's own log, and this tool records no second one: it answers with
+//! the run's seat id in the room once the join has taken effect, and refuses
+//! a join request without that ask. A refusal is fixed text, and the core
+//! that serves the call audits every note of it and counts it as
+//! `join_refused` (I6), whatever [`Note::is_failure`] says of it.
 //!
 //! An ask covers only the run seat the run's MCP server then held, so one
 //! taken before this server started covers the run no more.
@@ -78,11 +79,8 @@ impl Server {
     /// every run has one from its first event, or the one it joined the
     /// room with once its principal asked for it.
     ///
-    /// The first is the newest that this node's device key certified, an
-    /// ingest seat passed over, by the order in which its own MCP servers minted them. Another node that holds
-    /// the same logs certified none of them, so it refuses the call: that
-    /// order is about this node's own MCP servers, and decides no derived
-    /// artifact (I10).
+    /// The first is the newest run seat this node's device key certified for
+    /// the run, by the order of its device seat's log (I10).
     fn seat_in(
         &self,
         room: RoomId,

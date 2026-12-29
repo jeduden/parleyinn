@@ -9,6 +9,7 @@
 //! seat the run joined with, or that it has not joined yet.
 
 use std::io::Write;
+use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use administration::AdminError;
@@ -45,12 +46,19 @@ const TIMED_OUT: Occurrence = Occurrence::Degraded {
     detail: "the run's MCP server recorded no join while the ask waited",
 };
 
-const LEFT_OUT: Occurrence = Occurrence::Degraded {
-    kind: Kind::Failed,
-    counter: Counter::JoinRefused,
-    operation: OP,
-    detail: "a join in the record could not be read or names no ask, and no join on this ask was found",
-};
+/// What a wait that ended with no join on its ask is audited as where the
+/// record has `count` joins it leaves out ([`join::LeftOut`]).
+const fn left_out_joins(count: NonZeroUsize) -> Occurrence<'static> {
+    Occurrence::Counted {
+        kind: Kind::Failed,
+        counter: Counter::JoinRefused,
+        operation: OP,
+        count,
+        detail: LEFT_OUT,
+    }
+}
+
+const LEFT_OUT: &str = "joins in the record that could not be read, name no ask of this node's principal or are of a seat its device key did not certify, and no join on this ask was found";
 
 /// What `parinn run join` was asked.
 #[derive(Debug)]
@@ -247,11 +255,7 @@ fn ask(
     for join in &left_out {
         tracing::warn!(why = %join, "leave a run's join out");
     }
-    let came_to = if left_out.is_empty() {
-        TIMED_OUT
-    } else {
-        LEFT_OUT
-    };
+    let came_to = NonZeroUsize::new(left_out.len()).map_or(TIMED_OUT, left_out_joins);
     logged("audit an ask's wait", ctx.audit(&came_to));
 
     Ok((Outcome::Asked { act, seat: None }, code))
@@ -328,9 +332,13 @@ fn room(taking: &Taking, id: &str) -> Result<(RoomId, WriterId), No> {
 
 /// The newest run seat, of the run recorded in `rows`, whose key a running
 /// MCP server holds: none when none does. Then how many run seats the
-/// servers' start markers name by what does not read. A server that started again
-/// ingests the run's transcript, but holds the key of a run seat of it
-/// only once the run goes on.
+/// servers' start markers name by a writer id that does not read. A server
+/// that started again ingests the run's transcript, but holds the key of a
+/// run seat of it only once the run goes on.
+///
+/// Which seats are the run's comes from the record alone. A start marker
+/// says only which keys its server holds, as an ask covers no other run seat
+/// (LANE-23): it names no run, so it is no run-to-seat table.
 fn served_run_seat(
     taking: &Taking,
     rows: &[IngestedRun],

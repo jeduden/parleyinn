@@ -166,9 +166,19 @@ fn what_only_reads_the_record_tells_this_nodes_seats_without_its_secret_key() {
     assert!(!other.certified(&run, SeatKind::Run));
     // The device seat's signatures, of the same device key, are not over
     // the run seat's certificate, so it does not check (I8).
-    let mut forged = run;
+    let mut forged = run.clone();
     forged.certificate["signatures"] = device.certificate["signatures"].clone();
     assert!(!this.certified(&forged, SeatKind::Run));
+    // One stored under another writer than its certificate names.
+    let elsewhere = StoredSeat {
+        writer: device.writer,
+        ..run
+    };
+    assert!(!this.certified(&elsewhere, SeatKind::Run));
+    let ingest = node
+        .certify_ingest_seat(&home, &mut store, &mut OsEntropy)
+        .unwrap();
+    assert!(!this.certified(&ingest, SeatKind::Run), "an ingest seat");
 }
 
 #[test]

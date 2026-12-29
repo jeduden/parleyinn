@@ -106,7 +106,9 @@ impl Note {
     /// a failure is audited for the principal's own reading at a terminal
     /// too (OPS-01, I6). Every other note is about an agent's recall
     /// alone, its cap, its scope, its recall event or its redactions, or
-    /// about its pin candidate or its join request.
+    /// about its pin candidate or its join request. This decides nothing for
+    /// an agent's call: the MCP server audits each of its notes, a refused
+    /// join request included (LANE-23, I6).
     #[must_use]
     pub fn is_failure(&self) -> bool {
         matches!(

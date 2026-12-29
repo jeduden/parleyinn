@@ -36,8 +36,7 @@ ingest has not recorded, as no run carries a sandbox state yet (PRV-08,
 OQ-40). It restores the pins of the rooms all of them have had a seat in,
 and names each other pin by id and room id, with their count, counted as
 `restore_run_ambiguous`. A pin stands under its room's id, in PIN-08's
-order. A quarantine covers the pins of each room this node
-has a device seat in (SEC-12).
+order. A quarantine's selector reaches each such room's pins (I5).
 
 `parinn run join` refuses a subagent's run, as a subagent joins under its
 parent's join alone. The stakeholder ruled that a run's join also joins
@@ -49,7 +48,8 @@ M7 (OQ-62).
 BDD coverage decision: `@LANE-23`, `@PIN-03`, `@PIN-08`, `@PIN-10` and
 `@INJ-05` stay `@pending`. Each has a row this phase cannot run: other
 principals, OQ-56, an earlier run's rooms, the statement of other pins,
-signed sandbox states, or that subagent's seat.
+signed sandbox states, a room act's signature (LANE-24), or that subagent's
+seat.
 
 RED. Tests of the ask, of each join on no ask for its run and room, of the
 MCP server's join, of the verb and the tool with each refusal, of the
