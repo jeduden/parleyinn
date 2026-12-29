@@ -110,7 +110,10 @@ impl Shared {
         if let Some(made) = self.joined.borrow().get(&key) {
             return Ok(Rc::clone(made));
         }
-        let made = Rc::new(restore_block::joined_rooms::prepare(program, rooms, pins)?);
+        let made = retried(ATTEMPTS, settle, || {
+            restore_block::joined_rooms::prepare(program, rooms, pins)
+        })?;
+        let made = Rc::new(made);
         self.joined.borrow_mut().insert(key, Rc::clone(&made));
 
         Ok(made)
@@ -323,22 +326,21 @@ fn settle(pause: Duration) {
     thread::sleep(pause);
 }
 
-/// The time `attempt` gives, taken again after `settle` of the next
-/// [`pause`] while its handler overran its hook budget, up to `attempts`
-/// times. The handler
-/// commits durably (NFR-02), and a disk that stalls its `fsync` past the
+/// What `attempt` gives, a sample's time or a prepared home, taken again
+/// after `settle` of the next [`pause`] while its handler overran its hook
+/// budget, up to `attempts` times. The handler commits durably (NFR-02), and a disk that stalls its `fsync` past the
 /// budget under one sample passes on a fresh home a moment later; a
 /// handler that overruns every time fails the benchmark. Any other
 /// failure is final.
-fn retried(
+fn retried<T>(
     attempts: usize,
     mut settle: impl FnMut(Duration),
-    mut attempt: impl FnMut() -> Result<Duration, Attempt>,
-) -> Result<Duration, String> {
+    mut attempt: impl FnMut() -> Result<T, Attempt>,
+) -> Result<T, String> {
     let mut taken = 1;
     loop {
         match attempt() {
-            Ok(took) => return Ok(took),
+            Ok(given) => return Ok(given),
             Err(Attempt::Failed(e)) => return Err(e),
             Err(Attempt::Overran(e)) if taken >= attempts => return Err(e),
             Err(Attempt::Overran(_)) => {

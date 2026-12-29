@@ -43,8 +43,24 @@ done"#;
 /// # Errors
 ///
 /// Fails when the home cannot be made, the core refuses an act, or a room
-/// it creates or a run it serves does not show.
-pub(crate) fn prepare(program: &Path, rooms: usize, pins: usize) -> Result<Prepared, String> {
+/// it creates or a run it serves does not show; as [`Attempt::Overran`]
+/// when the hook handler overran, as a copy of the home's audit log would
+/// then have every sample read as an overrun of its own.
+pub(crate) fn prepare(program: &Path, rooms: usize, pins: usize) -> Result<Prepared, Attempt> {
+    let (home, joins) = created(program, rooms, pins).map_err(Attempt::Failed)?;
+    let joined = served(program, &home, &joins);
+    unexceeded(&home, "preparing")?;
+
+    joined.map_err(Attempt::Failed).map(|()| Prepared { home })
+}
+
+/// A fresh home with the rooms and pins [`prepare`] asks for, and the
+/// command lines that join its run to each room.
+fn created(
+    program: &Path,
+    rooms: usize,
+    pins: usize,
+) -> Result<(fixture::Home, Vec<String>), String> {
     let home = fixture::Home::with_transcript(&std::env::temp_dir(), &fixture::transcript(LINES))
         .map_err(|e| format!("make a home: {e}"))?;
     let act = |words: &[&str]| command_line(program, words);
@@ -71,13 +87,12 @@ pub(crate) fn prepare(program: &Path, rooms: usize, pins: usize) -> Result<Prepa
 
     let accept = act(&["risk-acceptance", "record"]);
     let joins = created.iter().map(|room| act(&["run", "join", RUN, room]));
-    let lines: Vec<String> = [AWAIT_SERVER.to_owned(), accept]
+    let lines = [AWAIT_SERVER.to_owned(), accept]
         .into_iter()
         .chain(joins)
         .collect();
-    served(program, &home, &lines)?;
 
-    Ok(Prepared { home })
+    Ok((home, lines))
 }
 
 /// Whether `line` is a room id: 64 hexadecimal digits.

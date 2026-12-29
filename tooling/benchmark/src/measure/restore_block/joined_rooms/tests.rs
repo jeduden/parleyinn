@@ -76,12 +76,42 @@ fn a_sample_over_joined_rooms_wants_every_pin_in_the_block() {
     assert!(err.contains("the first version of 1 of 3 pins"), "{err}");
 }
 
+/// The samples copy the audit log too, so an overrun counted while
+/// preparing would read as one of every sample's own.
+#[test]
+fn a_home_whose_preparing_hook_overran_is_made_again_not_copied() {
+    let dir = testkit::TempDir::new().unwrap();
+    let overran = dir.path().join("overran");
+    let serves = core(dir.path(), SERVES);
+    let inner = dir.path().join("inner");
+    std::fs::rename(&serves, &inner).unwrap();
+    let core = stand_in(
+        dir.path(),
+        &format!(
+            r#"if [ "$1" = hook ] && mkdir '{}' 2> /dev/null; then
+  mkdir -p "$PARINN_HOME/audit"
+  echo '{{"counter":"hook_budget_exceeded"}}' > "$PARINN_HOME/audit/audit-000001.jsonl"
+fi
+exec '{}' "$@""#,
+            overran.display(),
+            inner.display()
+        ),
+    );
+
+    let prepared = Shared::default().joined(&core, 1, 1).unwrap();
+
+    assert!(overran.exists(), "the first preparing hook overran");
+    assert!(!prepared.home.counted("hook_budget_exceeded").unwrap());
+}
+
 #[test]
 fn a_core_that_prints_no_room_id_or_refuses_a_join_is_refused() {
     let dir = testkit::TempDir::new().unwrap();
     let silent = stand_in(dir.path(), "echo done");
 
-    let err = prepare(&silent, 2, 1).unwrap_err();
+    let Attempt::Failed(err) = prepare(&silent, 2, 1).unwrap_err() else {
+        panic!("no hook overran");
+    };
 
     assert_eq!(err, "room create printed 0 room ids for 2 rooms");
     let dir = testkit::TempDir::new().unwrap();
@@ -95,7 +125,9 @@ run) echo 'parinn: no such run'; exit 3 ;;
 esac"#,
     );
 
-    let err = prepare(&refusing, 1, 1).unwrap_err();
+    let Attempt::Failed(err) = prepare(&refusing, 1, 1).unwrap_err() else {
+        panic!("no hook overran");
+    };
 
     assert!(err.ends_with(": parinn: no such run"), "{err}");
 }
