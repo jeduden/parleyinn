@@ -329,7 +329,7 @@ fn a_writer_log_whose_last_event_cannot_be_read_is_a_failed_read() {
     );
 }
 
-/// SEC-31: ingest tells a recall result only in a line that fits its
+/// RCL-03, SEC-31: ingest tells a recall result only in a line that fits its
 /// window whole. The cap bounds one call's result, of the lightest
 /// characters there are and each escaped at its longest, twice in its
 /// line, far below that.

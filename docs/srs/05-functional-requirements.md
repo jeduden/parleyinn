@@ -249,11 +249,11 @@ An event MUST age from the first time mark after it in causal order, a
 structural event the node records at intervals, never from a transcript
 timestamp.
 A prompt commitment, which no writer log holds (PRV-08), MUST age from the first
-time mark as late as its hook, by the policy for the `user` class in the room of
-its harness session's main run, or, while ingest has recorded no such run, by
-the one for every room.
-Its erasure (SEC-31) changes no derived artifact, as a prompt match is an event
-of its own (I10).
+time mark not earlier than its hook, by the policy for the `user` class in the
+room of its harness session's main run, or by the one for every room where
+ingest has recorded no such run or its writer holds no seat.
+Its erasure (SEC-31) is the node's own act and changes no derived artifact, as a
+prompt match is an event of its own (I10).
 The default policy MUST retain everything.
 
 ### REC-16

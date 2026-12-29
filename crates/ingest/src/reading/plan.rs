@@ -502,10 +502,9 @@ enum Copied {
 ///
 /// A long line is one that does not fit in a window of
 /// [`read::WINDOW_BYTES`], 8 MiB, not one past the payload threshold. No
-/// recall result does: `mcp::expand::CAP` bounds a call's result to 8,000
-/// estimated model tokens (RCL-03), no setting raises it, and a test
-/// beside it shows the longest line that makes to be far shorter. So
-/// every recall result is told here in full, and what does come as `long`
+/// recall result does: RCL-03 forbids a cap under which one would, and a
+/// test beside the cap, `mcp::expand::CAP`, holds it to that. So every
+/// recall result is told here in full, and what does come as `long`
 /// possibly holds a copy, whatever its class.
 fn copied(
     store: &Store,

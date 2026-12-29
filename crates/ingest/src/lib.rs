@@ -279,7 +279,7 @@ pub fn ingest_path(
 /// MCP server ingesting the same source live got ahead of an append, or
 /// a purge did, the source is read again from where it left off, up to
 /// [`ATTEMPTS`] times; the report counts what each read recorded, and how
-/// often it was read again (REC-06, SEC-31, I6).
+/// often it was read again (SEC-31, I6).
 ///
 /// # Errors
 ///

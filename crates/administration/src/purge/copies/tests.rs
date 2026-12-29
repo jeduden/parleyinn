@@ -287,7 +287,7 @@ fn carrying_a_purge_out_takes_its_copies_with_a_tombstone_for_each_range() {
     assert_eq!(held, [false, true, true, true, false, true]);
 }
 
-/// NFR-05: with only prompt commitments left to erase, no copy is looked
+/// SEC-31: with only prompt commitments left to erase, no copy is looked
 /// for, so no line is read, a damaged one neither.
 #[test]
 fn a_purge_that_erases_no_event_reads_no_line_for_a_copy() {

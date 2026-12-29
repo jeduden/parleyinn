@@ -584,6 +584,25 @@ fn a_prompt_commitment_ages_from_the_first_time_mark_after_it() {
     assert_eq!(aged(&f.store, T0 + 3 * DAY + 1), 1);
 }
 
+/// REC-15: the mark a prompt commitment ages from may be of its hook's
+/// own second, and of any device.
+#[test]
+fn a_prompt_commitment_ages_from_a_mark_of_its_own_second_on_any_device() {
+    let mut f = fixture();
+    prompted(&mut f.store, "nowhere", "typed", T0);
+    let (device, policies) = (f.node.device_writer(), [policy(Provenance::User, 1)]);
+    let elsewhere = WriterId::derive(&[9; 32]);
+    mark(&mut f.store, &f.node, T0, &mut OsEntropy).unwrap();
+
+    let aged = |devices: &[WriterId]| {
+        let found = aged_prompt_commitments(&f.store, devices, &policies, T0 + DAY + 1);
+        found.unwrap().0.len()
+    };
+
+    assert_eq!(aged(&[elsewhere]), 0, "no mark of that device");
+    assert_eq!(aged(&[elsewhere, device]), 1);
+}
+
 /// SEC-31: a prompt commitment ages like the prompt it commits to, also
 /// when no line was ever matched to it and nothing else has aged out.
 #[test]

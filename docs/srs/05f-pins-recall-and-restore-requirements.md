@@ -197,6 +197,9 @@ normalization and per-run damping.
 `event_expand` and `event_get` MUST return exact post-redaction content,
 resolving payload references, subject to a per-call cap (default 8,000 model
 tokens) with a continuation cursor.
+Whatever its cap, no recall tool MAY return more than leaves its line in the
+transcript one ingest reads whole (SEC-05), so that ingest tells every recall
+result as one (SEC-31).
 
 ### RCL-04
 

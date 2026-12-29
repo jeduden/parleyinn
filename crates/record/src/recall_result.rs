@@ -1,7 +1,7 @@
 //! The events a recorded line names in an envelope, and which of them it
 //! is a recall result of (SEC-31). An agent receives what it recalls in
 //! an envelope that names each event it holds by its full address
-//! (RCL-08), and its harness writes that text into the transcript as JSON
+//! (RCL-03), and its harness writes that text into the transcript as JSON
 //! inside JSON. A recall result is told by that structure alone: it is a
 //! line of ParleyInn's own MCP server's class whose tool results are
 //! envelopes and nothing else. Any other line may hold an envelope

@@ -212,24 +212,16 @@ fn audited(home: &Path, counter: &str) -> usize {
         .count()
 }
 
-/// The files under `home` that hold `text`, but for those of the
-/// harness's own directory there, which holds the transcripts.
+/// The files under `home` that hold `text`, but for the harness's own
+/// transcripts there, which ParleyInn never changes (SEC-31).
 fn holding(home: &Path, text: &str) -> Vec<std::path::PathBuf> {
-    let harness = home.join(".claude");
-    let entries = std::fs::read_dir(home).unwrap();
-    let paths = entries.map(|entry| entry.unwrap().path());
-
-    paths
-        .filter(|path| *path != harness)
-        .flat_map(|path| holding_at(path, text))
-        .collect()
-}
-
-/// The files that hold `text` among `path` and all below it.
-fn holding_at(path: std::path::PathBuf, text: &str) -> Vec<std::path::PathBuf> {
+    let transcripts = home.join(".claude").join("projects");
     let mut found = Vec::new();
-    let mut left = vec![path];
+    let mut left = vec![home.to_path_buf()];
     while let Some(path) = left.pop() {
+        if path == transcripts {
+            continue;
+        }
         if path.is_dir() {
             let entries = std::fs::read_dir(&path).unwrap();
             left.extend(entries.map(|entry| entry.unwrap().path()));

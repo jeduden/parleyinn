@@ -242,12 +242,12 @@ Feature: Record (REC)
   @REC-15 @P1 @I1 @I5 @pending
   Scenario: retention policies purge content per room and provenance class, leaving tombstones
     Given an isolated ParleyInn home
-    And a home whose record contains "web" payloads and "user" events that are 40 days old
+    And a home whose record contains "web" payloads and "user" events that are 40 days old, and a prompt commitment of the same age no line was matched to
     And the person's configuration sets "retention_policy.*.web" to 30 days
     When the retention policy is applied
     Then the node purges the content of the "web" events, records each purge naming the policy "retention_policy.*.web", and leaves a tombstone, a structural event with provenance "structural", with reason "retention" in each purged range
     And the "user" events are kept and "parinn verify" exits 0
-    And with "retention_policy.*.user" set to 30 days, applying the policy erases the prompt commitment of a hook that ran 40 days ago
+    And with "retention_policy.*.user" also set to 30 days, applying the policies erases the prompt commitment recorded 40 days ago
     And with no retention policy configured, applying the default policy removes nothing
 
   @REC-16 @P2 @I1 @pending
