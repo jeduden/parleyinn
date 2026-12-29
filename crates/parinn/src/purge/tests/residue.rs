@@ -77,6 +77,25 @@ fn a_residue_the_purge_could_not_clear_is_audited_counted_and_said_with_its_caus
     }
 }
 
+/// I6: a journal that does not read still leaves the purge pending, said
+/// and counted once, with no residue named.
+#[test]
+fn a_residue_no_one_can_name_is_said_and_counted_without_one() {
+    let (p, _) = with_a_run();
+    let store = journalling(&p, "('index', 'no range')");
+    let mut err = Vec::new();
+
+    p.with_context(&DEV, |ctx| residue_left(ctx, &store, None, &mut err));
+
+    let err = String::from_utf8(err).unwrap();
+    assert!(
+        err.contains("not finished: residue remains; the next"),
+        "{err}"
+    );
+    let audited = counted(&p, "purge_unfinished");
+    assert_eq!(audited, [Pending::LogHeld.detail()]);
+}
+
 /// I6: a purge whose vacuum alone is left, as a log is held open, is
 /// pending all the same.
 #[test]
