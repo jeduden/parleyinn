@@ -10,8 +10,8 @@
 //!   runs' run seats, whose keys it holds in memory alone (SEC-10), and
 //!   reads the tool-use ids of the lines ingest read, by run, for the
 //!   server to find each tool call's run by (PRV-14). The server then
-//!   joins each of its runs whose join its principal asked for (LANE-23,
-//!   [`join`]).
+//!   joins each of its runs whose join its principal asked for, and the
+//!   subagents under it (LANE-23, [`join`]).
 //! - While capture is off it does none of this, and the server serves no
 //!   run (ADM-02).
 //! - When it stops, it audits each transcript it left short of its end
@@ -427,6 +427,7 @@ impl Running {
                 cut = true;
                 break;
             }
+            let held = self.seats.count();
             let read = ingest_live(
                 &self.capture.home,
                 path,
@@ -437,6 +438,12 @@ impl Running {
                 &mut OsEntropy,
                 passed,
             );
+            // A run this read started is in the record by now, so its run
+            // seat is named at once. A start marker that cannot be written
+            // is tried again by a later poll, above.
+            if self.seats.count() != held {
+                self.leave_start_marker(&transcripts);
+            }
             if read.is_ok() {
                 self.waiting.remove(path);
             }
@@ -459,7 +466,6 @@ impl Running {
             }
             cut |= self.read_line_fields(path, passed);
         }
-        self.leave_start_marker(&transcripts);
         let read = !cut && unread.is_subset(&self.unread);
         self.unread = unread;
 
@@ -931,15 +937,13 @@ pub(crate) fn served_by(markers: &dyn Markers) -> Vec<PathBuf> {
     named.flat_map(|named| named.transcripts).collect()
 }
 
-/// The writers of the run seats whose keys the running MCP servers hold,
-/// as their start markers name them, and how many run seats there name no
-/// writer.
-pub(crate) fn held_run_seats(home: &Home) -> (Vec<WriterId>, usize) {
-    let named = named_by(&HomeMarkers(home.root().join(MARKERS)));
-    let unread = named.iter().map(|named| named.unread).sum();
-    let held = named.into_iter().flat_map(|named| named.run_seats);
+/// The writers of the run seats whose keys each running MCP server holds,
+/// as its start marker names them, and how many run seats that start
+/// marker names by no writer: one of each for each server.
+pub(crate) fn held_run_seats(home: &Home) -> Vec<(Vec<WriterId>, usize)> {
+    let named = named_by(&HomeMarkers(home.root().join(MARKERS))).into_iter();
 
-    (held.collect(), unread)
+    named.map(|named| (named.run_seats, named.unread)).collect()
 }
 
 /// What each held start marker of `markers` names.

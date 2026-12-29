@@ -5,8 +5,14 @@
 //!
 //! The command joins no run itself: the MCP server of the run's harness
 //! session holds the key of the run's run seat, and records the join once
-//! it finds the ask. The command waits a moment for that, then prints the
-//! seat the run joined with, or that it has not joined yet.
+//! it finds the ask. It joins each subagent whose run-seat key it holds
+//! under that join, with no further ask. The command waits a moment for
+//! all of them, then prints the seat the run joined with, or that it has
+//! not joined yet, and lists each subagent of that harness session with
+//! its seat in the room, or why it has none (§9.5). A transcript names
+//! those runs, so what a person reads shows a character a terminal acts
+//! on in a run's name as a placeholder, and the JSON form as its escape
+//! (SEC-06).
 
 use std::io::Write;
 use std::num::NonZeroUsize;
@@ -16,16 +22,20 @@ use administration::AdminError;
 use administration::act::Act;
 use administration::join;
 use audit::entry::{Counter, Kind, Occurrence};
-use record::id::{Address, RoomId, SeatId, WriterId};
-use serde_json::json;
-use store::IngestedRun;
+use record::id::{Address, RoomId, WriterId};
+use serde_json::{Value, json};
+use store::{IngestedRun, StoredSeat};
 
 use crate::act::{Taking, at_terminal, refused};
+use crate::event::{inline, safe_json};
 use crate::{Context, EXIT_OK, EXIT_USAGE, capture, failed, logged, written};
+
+mod subagents;
+use subagents::{Found, Subagent};
 
 const OP: &str = "run join";
 
-/// How the command waits for the join: at most `looks` looks at the
+/// How the command waits for the joins: at most `looks` looks at the
 /// record, a `pause` before each but the first.
 struct Wait<'a> {
     looks: u32,
@@ -37,17 +47,18 @@ struct Wait<'a> {
 const LOOKS: u32 = 51;
 const PAUSE: Duration = Duration::from_millis(100);
 
-/// A wait that ended with no join: the ask stands, and its server may
-/// still take it up (I6).
+/// A wait that ended with a join missing: the ask stands, and its server
+/// may still record it (I6).
 const TIMED_OUT: Occurrence = Occurrence::Degraded {
     kind: Kind::TimedOut,
     counter: Counter::JoinRefused,
     operation: OP,
-    detail: "the run's MCP server recorded no join while the ask waited",
+    detail: "the run's MCP server did not record the join of the run and of each subagent whose \
+             run-seat key it holds, or may hold, while the ask waited",
 };
 
-/// What a wait that ended with no join on its ask is audited as where the
-/// record has `count` joins it leaves out ([`join::LeftOut`]).
+/// What a listing with a run without a seat in the room is audited as where
+/// the record has `count` joins it leaves out ([`join::LeftOut`]).
 const fn left_out_joins(count: NonZeroUsize) -> Occurrence<'static> {
     Occurrence::Counted {
         kind: Kind::Failed,
@@ -58,7 +69,22 @@ const fn left_out_joins(count: NonZeroUsize) -> Occurrence<'static> {
     }
 }
 
-const LEFT_OUT: &str = "joins in the record that could not be read, name no ask of this node's principal or are of a seat its device key did not certify, and no join on this ask was found";
+const LEFT_OUT: &str = "joins in the record that could not be read, rest on no ask of this node's principal or are of a seat its device key did not certify, and a run of the harness session was found with no seat in the room";
+
+/// What a listing with a subagent without a seat in the room, whose
+/// run-seat key the run's MCP server may hold, is audited as where that
+/// server's start marker names `count` run seats by no writer (I6).
+const fn unread_run_seats(count: NonZeroUsize) -> Occurrence<'static> {
+    Occurrence::Counted {
+        kind: Kind::Failed,
+        counter: Counter::JoinRefused,
+        operation: OP,
+        count,
+        detail: UNREAD,
+    }
+}
+
+const UNREAD: &str = "run seats named by a writer id that does not read in the start marker of the run's MCP server, and a subagent was found with no seat in the room whose run-seat key that server may hold";
 
 /// What `parinn run join` was asked.
 #[derive(Debug)]
@@ -127,6 +153,7 @@ fn run_with(
 
     match ask(ctx, &parsed, wait, stderr) {
         Ok((outcome, code)) => {
+            report_wait(ctx, &outcome, stderr);
             let line = match parsed.as_json {
                 true => outcome.json(&parsed),
                 false => outcome.text(&parsed),
@@ -137,53 +164,99 @@ fn run_with(
     }
 }
 
-/// What the command did.
-enum Outcome {
-    /// The run had a seat in the room: no ask was taken.
-    Already(SeatId),
-    /// The ask at `act` was taken; the run joined with `seat`, or has not
-    /// joined yet.
-    Asked { act: Address, seat: Option<SeatId> },
+/// Reports to the audit log, each in an entry of its own (I6): the joins
+/// left out wherever the listing has a run without a seat, as one of them
+/// may be its own, each of them to the log too; the run seats the start
+/// marker names by no writer, wherever one may be a listed subagent's
+/// without a seat; and a wait that ended with a join missing.
+fn report_wait(ctx: &Context, outcome: &Outcome, stderr: &mut dyn Write) {
+    let Outcome { act, found } = outcome;
+    if found.seats_all() {
+        return;
+    }
+    let left_out = &found.left_out;
+    for join in left_out {
+        tracing::warn!(why = %join, "leave a run's join out");
+    }
+    let timed_out = act.is_some() && !found.is_complete();
+    let unread = match found.may_miss_a_held_key() {
+        true => found.unread_run_seats,
+        false => 0,
+    };
+    let came_to = [
+        NonZeroUsize::new(left_out.len()).map(left_out_joins),
+        NonZeroUsize::new(unread).map(unread_run_seats),
+        timed_out.then_some(TIMED_OUT),
+    ];
+    for came_to in came_to.iter().flatten() {
+        logged("audit an ask's wait", ctx.audit(came_to));
+    }
+    if left_out.iter().any(|join| join.room() == Some(found.room)) {
+        let _ = writeln!(
+            stderr,
+            "parinn {OP}: a join in the record cannot be read back, so a run listed without a \
+             seat may have one; run parinn verify"
+        );
+    }
+}
+
+/// What the command did, and what its last look found.
+struct Outcome {
+    /// Where the record holds the ask; none when the run had a seat in
+    /// the room, so no ask was taken.
+    act: Option<Address>,
+    found: Found,
 }
 
 impl Outcome {
     /// What a person reads of it.
     fn text(&self, asked: &Join) -> String {
-        let Join { run, room, .. } = asked;
+        let subagents = self.found.subagents.iter().map(Subagent::text);
         let covers = format!(
-            "this ask covers {}: the run's events on them then go to that room",
+            "this ask covers {}: the events of the run and of its subagents on those branches \
+             then go to that room",
             join::COVERS
         );
-        match self {
-            Self::Already(seat) => {
+        let mut lines = vec![self.first_line(asked)];
+        lines.extend(subagents);
+        lines.extend(self.act.map(|_| covers));
+
+        lines.join("\n")
+    }
+
+    /// Whether the run has a seat in the room.
+    fn first_line(&self, asked: &Join) -> String {
+        let (run, room) = (inline(&asked.run), &asked.room);
+        match (self.found.seat, self.act) {
+            (Some(seat), None) => {
                 format!("run {run} already has a seat in room {room}, run seat {seat}")
             }
-            Self::Asked {
-                seat: Some(seat), ..
-            } => format!(
-                "run {run} joined room {room} as run seat {seat}, with the contributor role\n{covers}"
+            (Some(seat), Some(_)) => format!(
+                "run {run} joined room {room} as run seat {seat}, with the contributor role"
             ),
-            Self::Asked { seat: None, .. } => format!(
+            (None, _) => format!(
                 "your ask is recorded, but run {run} has not joined room {room} yet: it joins \
                  once its harness session's MCP server takes up your ask; if that server stops \
-                 first, ask again\n{covers}"
+                 first, ask again"
             ),
         }
     }
 
-    /// The JSON form of it.
+    /// The JSON form of it, safe to put on a terminal (SEC-06).
     fn json(&self, asked: &Join) -> String {
-        let mut out = json!({"run": asked.run, "room": asked.room, "act": null});
-        match self {
-            Self::Already(seat) => out["seat"] = json!(seat.to_string()),
-            Self::Asked { act, seat } => {
-                out["act"] = json!(act.to_string());
-                out["seat"] = json!(seat.map(|s| s.to_string()));
-                out["covers"] = json!(join::COVERS);
-            }
+        let subagents: Vec<Value> = self.found.subagents.iter().map(Subagent::json).collect();
+        let mut out = json!({
+            "run": asked.run,
+            "room": asked.room,
+            "act": self.act.map(|act| act.to_string()),
+            "seat": self.found.seat.map(|seat| seat.to_string()),
+            "subagents": subagents,
+        });
+        if self.act.is_some() {
+            out["covers"] = json!(join::COVERS);
         }
 
-        out.to_string()
+        safe_json(&out)
     }
 }
 
@@ -210,12 +283,13 @@ struct Named {
     /// This node's device seat's writer in the room, which holds the ask.
     device_seat: WriterId,
     /// The run's run seat in the personal room.
-    personal_room_seat: SeatId,
+    run_seat: StoredSeat,
 }
 
-/// Takes the ask, once what it names is checked, and waits for the run to
-/// join. With what that came to it gives the exit code: a failure when the
-/// audit log took no note of the ask, which stands (OPS-07).
+/// Takes the ask, once what it names is checked, and waits for the run and
+/// the subagents its MCP server joins with it. With what that came to it
+/// gives the exit code: a failure when the audit log took no note of the
+/// ask, which stands (OPS-07).
 fn ask(
     ctx: &Context,
     asked: &Join,
@@ -227,43 +301,48 @@ fn ask(
         No::Refused { detail, why } => refused(ctx, OP, detail, &why, stderr),
         No::Failed(e) => failed(OP, &e, stderr),
     })?;
-    let look = |taking: &Taking| {
-        let (room, seat) = (named.room, named.personal_room_seat);
-        join::joined_seat(&taking.store, taking.node.this(), room, seat)
-    };
-    let (seat, mut left_out) = look(&taking).map_err(|e| failed(OP, &e, stderr))?;
-    if let Some(seat) = seat {
-        return Ok((Outcome::Already(seat.seat), EXIT_OK));
+    let look = |taking: &Taking| Found::look(taking, &asked.run, &named);
+    let found = look(&taking).map_err(|e| failed(OP, &e, stderr))?;
+    if found.seat.is_some() {
+        return Ok((Outcome { act: None, found }, EXIT_OK));
     }
     let act = Act::JoinAsk {
         room: named.room,
-        personal_room_seat: named.personal_room_seat,
+        personal_room_seat: named.run_seat.seat,
     };
-    let act = taking.take_in(ctx, OP, named.device_seat, &act, stderr)?;
+    let act = Some(taking.take_in(ctx, OP, named.device_seat, &act, stderr)?);
     let code = taking.all_noted().err().unwrap_or(EXIT_OK);
-    for n in 0..wait.looks {
-        if n > 0 {
-            (wait.pause)();
-        }
-        let seat;
-        (seat, left_out) = look(&taking).map_err(|e| failed(OP, &e, stderr))?;
-        if let Some(seat) = seat {
-            let seat = Some(seat.seat);
-            return Ok((Outcome::Asked { act, seat }, code));
-        }
-    }
-    for join in &left_out {
-        tracing::warn!(why = %join, "leave a run's join out");
-    }
-    let came_to = NonZeroUsize::new(left_out.len()).map_or(TIMED_OUT, left_out_joins);
-    logged("audit an ask's wait", ctx.audit(&came_to));
+    let found = last_look(wait, &|| look(&taking)).map_err(|e| {
+        let run = inline(&asked.run);
+        let why = format!("your ask is recorded, but whether run {run} joined cannot be read: {e}");
+        failed(OP, &why, stderr)
+    })?;
 
-    Ok((Outcome::Asked { act, seat: None }, code))
+    Ok((Outcome { act, found }, code))
+}
+
+/// What the last `look` finds: the first that misses no join, or the last
+/// `wait` allows.
+fn last_look(
+    wait: &Wait,
+    look: &dyn Fn() -> Result<Found, AdminError>,
+) -> Result<Found, AdminError> {
+    let mut found = look()?;
+    for _ in 1..wait.looks {
+        if found.is_complete() {
+            break;
+        }
+        (wait.pause)();
+        found = look()?;
+    }
+
+    Ok(found)
 }
 
 /// What `asked` names: a room this node has a device seat in, other than
-/// the personal one, and a main agent's run with a run seat whose key a
-/// running MCP server holds, as only that server can record the join.
+/// the personal one, and a harness session's main run with a run seat
+/// whose key a running MCP server holds, as only that server can record
+/// the join.
 fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
     let (room, device_seat) = room(taking, &asked.room)?;
     let mut rows = taking.store.ingested_runs().map_err(AdminError::from)?;
@@ -271,30 +350,38 @@ fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
     if rows.is_empty() {
         return Err(No::Refused {
             detail: "refused: no such run in the record",
-            why: format!("no run {:?} is in the record of this node", asked.run),
+            why: format!(
+                "no run {:?} is in the record of this node",
+                inline(&asked.run)
+            ),
         });
     }
-    if rows.iter().any(|r| r.agent_id.is_some()) {
+    if let Some(row) = rows.iter().find(|r| r.agent_id.is_some()) {
         return Err(No::Refused {
-            detail: "refused: a subagent joins only under its parent's join",
-            why: format!("run {} is a subagent's; name a main agent's run", asked.run),
+            detail: "refused: a subagent joins only under its main run's join",
+            why: format!(
+                "run {} is a subagent's, which joins only under its main run's join; name its \
+                 harness session's main run, {}",
+                inline(&asked.run),
+                inline(&row.harness_session)
+            ),
         });
     }
     let (held, unread) = served_run_seat(taking, &rows)?;
-    let Some(personal_room_seat) = held else {
+    let Some(run_seat) = held else {
         let (detail, cause) = match unread {
             0 => (
                 "refused: no running MCP server holds the key of a run seat of that run",
                 format!(
                     "no running MCP server holds the key of a run seat of run {}, so none could record its join",
-                    asked.run
+                    inline(&asked.run)
                 ),
             ),
             _ => (
                 "refused: a running MCP server's start marker names a run seat by a writer id that does not read, and no other it names is of that run",
                 format!(
                     "no running MCP server is known to hold the key of a run seat of run {}, as a start marker names one by a writer id that does not read",
-                    asked.run
+                    inline(&asked.run)
                 ),
             ),
         };
@@ -307,7 +394,7 @@ fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
     Ok(Named {
         room,
         device_seat,
-        personal_room_seat,
+        run_seat,
     })
 }
 
@@ -342,8 +429,10 @@ fn room(taking: &Taking, id: &str) -> Result<(RoomId, WriterId), No> {
 fn served_run_seat(
     taking: &Taking,
     rows: &[IngestedRun],
-) -> Result<(Option<SeatId>, usize), AdminError> {
-    let (held, unread) = capture::held_run_seats(&taking.home);
+) -> Result<(Option<StoredSeat>, usize), AdminError> {
+    let servers = capture::held_run_seats(&taking.home);
+    let unread = servers.iter().map(|(_, unread)| unread).sum();
+    let held: Vec<WriterId> = servers.into_iter().flat_map(|(held, _)| held).collect();
     let mut writers: Vec<WriterId> = rows.iter().map(|row| row.writer).collect();
     writers.retain(|writer| held.contains(writer));
 

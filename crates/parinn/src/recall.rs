@@ -259,7 +259,7 @@ fn joins_left_out(tool: &'static str, joins: &BTreeSet<NoRunSeat>) -> Option<Occ
         counter: Counter::RecallJoinLeftOut,
         operation: tool,
         count: NonZeroUsize::new(joins.len())?,
-        detail: "joins that name no ask of this node's principal for their run and room, or whose seat this node's device key did not certify as a run seat, so recall leaves those seats out",
+        detail: "joins that rest on no ask of this node's principal that covers their run and room, or whose seat this node's device key did not certify as a run seat, so recall leaves those seats out",
     })
 }
 

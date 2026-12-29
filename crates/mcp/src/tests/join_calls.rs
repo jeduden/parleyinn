@@ -23,6 +23,21 @@ fn the_counts_of_a_room_hold_the_run_that_joined_it() {
 }
 
 #[test]
+fn the_counts_of_a_room_hold_the_subagent_that_joined_it_under_its_main_run() {
+    let mut j = Joining::new();
+    let subagent = j.add_subagent(RUN, "a1");
+    j.add_subagent(RUN, "b2");
+    let main = j.joined();
+    j.join_under(&subagent, &main);
+    let mut server = j.server(RUN);
+
+    let room = json!({"scope": "room", "room": j.room().to_string()});
+    let result = bound(&mut server, "stat_list", room);
+
+    assert_eq!(envelope_of(&result)["structural"]["runs"], 2);
+}
+
+#[test]
 fn the_counts_of_a_room_leave_out_a_run_whose_writer_has_no_seat() {
     let mut j = Joining::new();
     let unseated = store::IngestedRun {
@@ -88,6 +103,38 @@ fn a_join_on_no_ask_is_noted_by_every_recall_of_its_run_and_by_a_rooms_counts() 
             .collect();
         assert_eq!(told, [&left_out("stat_list")], "{run}");
     }
+}
+
+/// I6, I8: a subagent's join under a main run's seat that joined on no ask
+/// of this node's principal adds it no seat: its recall counts that join
+/// and does not reach the room.
+#[test]
+fn a_subagents_join_under_a_seat_that_joined_on_no_ask_is_noted_and_reaches_no_room() {
+    let mut j = Joining::new();
+    let subagent = j.add_subagent(RUN, "a1");
+    let main = j.joined();
+    let under = j.join_under(&subagent, &main);
+    let mut server = j.server(&format!("{RUN}/a1"));
+    let room = json!({"scope": "room", "room": j.room().to_string()});
+    let reached = bound(&mut server, "stat_list", room.clone());
+    assert_eq!(reached["isError"], false);
+    let notes = server.take_notes();
+    let left_out = |n: &Note| matches!(n, Note::JoinsLeftOut { .. });
+    assert!(!notes.iter().any(left_out), "its main run's ask stands");
+    j.sql(
+        "UPDATE events SET content = json_set(content, '$.act', 'x') \
+         WHERE kind = 'principal_act' AND content LIKE '%join_ask%'",
+    );
+
+    let refused = bound(&mut server, "stat_list", room);
+
+    assert_eq!(refused["isError"], true);
+    let left_out = Note::JoinsLeftOut {
+        tool: "stat_list",
+        joins: [NoRunSeat::Unasked(Address::new(under.writer, Seq::FIRST))].into(),
+    };
+    let notes = server.take_notes();
+    assert!(notes.contains(&left_out), "{notes:?}");
 }
 
 #[test]

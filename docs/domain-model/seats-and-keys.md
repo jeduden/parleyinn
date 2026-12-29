@@ -23,7 +23,8 @@ summary: >-
   naming it, sharing its add, where it has one, and taking over its role,
   certified only by the key that certified that run seat or the key a rotation
   key event names in its place, by a seat certificate naming
-  it so; any other seat naming a run seat shares no add or role (REC-19). The
+  it so; any other seat naming a run seat shares no add or role (REC-19), but a
+  subagent's has the role of its main run's seat it names (LANE-23). The
   core keeps that seat's key, and an ingested run's, like a device seat's key
   and seals their writers (SEC-10). An **ingest seat** is a run seat `parinn
   ingest` starts or mints, the one beside a run seat and an ingested run's

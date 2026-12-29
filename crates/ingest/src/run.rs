@@ -23,6 +23,15 @@ pub struct RunKey {
 }
 
 impl RunKey {
+    /// The main run of its harness session: itself, or a subagent's.
+    #[must_use]
+    pub fn main_run(&self) -> Self {
+        Self {
+            agent_id: None,
+            harness_session: self.harness_session.clone(),
+        }
+    }
+
     /// The run's name: its harness session, and the harness's agent id
     /// for a subagent's run.
     #[must_use]

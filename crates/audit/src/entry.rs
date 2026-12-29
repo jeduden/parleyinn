@@ -78,8 +78,8 @@ pub enum Counter {
     RoomActRefused,
     /// A run's join was refused, as its principal asked for none, could
     /// not be recorded, or had not taken effect while the ask or the run's
-    /// join request waited; or an act that may ask for one could not be
-    /// read (LANE-23, I6).
+    /// join request waited; or a join, or an act that may ask for one,
+    /// could not be read (LANE-23, I6).
     JoinRefused,
     /// A secret or harness account identifier was redacted before it
     /// was written, once per redaction (SEC-08).
@@ -301,7 +301,8 @@ pub enum Counter {
     /// short; once per search (RCL-02, RCL-06, I6).
     RecallHitLeftOut,
     /// A recall by a run passed over a join that names no ask of this
-    /// node's principal for that run and room, or whose seat this node's
+    /// node's principal for its run and room, nor, a subagent's, a main
+    /// run's seat that joined that room on one, or whose seat this node's
     /// device key did not certify as a run seat; each such join once per
     /// recall (LANE-23, I6, I8).
     RecallJoinLeftOut,

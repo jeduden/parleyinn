@@ -11,6 +11,8 @@ use crate::act::{Act, event};
 use crate::home::Home;
 use crate::purge::{Scope, Selected, carry_out, select};
 
+mod subagents;
+
 /// A node with one run, its run seat in the personal room, and one room
 /// its principal created.
 struct Fixture {
@@ -85,22 +87,95 @@ impl Fixture {
         record(store, node, &key, run, &ask.unwrap(), &mut OsEntropy).unwrap()
     }
 
+    /// The run seat in the personal room of a new subagent.
+    fn subagent(&mut self) -> StoredSeat {
+        let key = SeatKey::mint(&mut OsEntropy).unwrap();
+        let (store, node) = (&mut self.store, &self.node);
+
+        node.certify_run_seat(store, &key, &mut OsEntropy).unwrap()
+    }
+
+    /// The join, recorded, of the subagent whose run seat in the personal
+    /// room is `subagent` under `main`.
+    fn join_under(&mut self, main: &JoinedSeat, subagent: SeatId) -> JoinedSeat {
+        let key = SeatKey::mint(&mut OsEntropy).unwrap();
+        let (store, node) = (&mut self.store, &self.node);
+
+        record_under(
+            store,
+            node,
+            &key,
+            main.room,
+            main.seat,
+            subagent,
+            &mut OsEntropy,
+        )
+        .unwrap()
+    }
+
     /// The seats the run joined with.
     fn joined(&self) -> Vec<JoinedSeat> {
-        joined_seats(&self.store, self.node.this(), &[self.run.seat].into())
+        self.joined_by(self.run.seat)
+    }
+
+    /// The seats the run whose run seat in the personal room is `seat`
+    /// joined with.
+    fn joined_by(&self, seat: SeatId) -> Vec<JoinedSeat> {
+        joined_seats(&self.store, self.node.this(), &[seat].into())
             .unwrap()
             .0
     }
 
+    /// The kind, provenance and content of each event of `writer`.
+    fn events(&self, writer: WriterId) -> Vec<(EventKind, Provenance, Value)> {
+        let log = self.store.log(writer).unwrap().into_iter();
+        let read = |s: store::Stored| {
+            let header = s.link.header;
+            (header.kind, header.provenance, s.content.unwrap())
+        };
+
+        log.map(read).collect()
+    }
+
+    /// Checks that `joined` is a run seat this node certified, its
+    /// certificate record the newest event of this node's device seat, and
+    /// that every segment is closed and the record verifies.
+    #[track_caller]
+    fn check_certified(&self, joined: &JoinedSeat) {
+        let seat = self.store.seat(joined.writer).unwrap().unwrap();
+        let cert = SeatCertificate::from_value(&seat.certificate).unwrap();
+        assert_eq!(
+            (cert.seat_kind, cert.ingest_seat, cert.certifying_key),
+            (SeatKind::Run, false, self.node.device().public())
+        );
+        let content = json!({
+            "certificate": cert.digest().to_hex(),
+            "seat": joined.seat.to_string(),
+            "writer": joined.writer.to_string(),
+        });
+        let certificate = (
+            EventKind::CertificateRecord,
+            Provenance::Structural,
+            content,
+        );
+        let device = self.events(self.node.device_writer());
+        assert_eq!(device.last(), Some(&certificate));
+        let open = self.store.open_segments().unwrap();
+        assert!(open.is_empty(), "each segment closes (REC-19): {open:?}");
+        crate::verify::verify(&self.store, &self.node.device().public()).unwrap();
+    }
+
     /// Records a seat under `cert` whose writer begins with a join of
-    /// `content`.
-    fn forge(&mut self, cert: &SeatCertificate, content: Value) {
+    /// `content`, and gives that seat.
+    fn forge(&mut self, cert: &SeatCertificate, content: Value) -> SeatId {
         let seat = seat_record(cert);
         let join = new_event([1; 32], EventKind::Join, Provenance::Assistant, content);
         let appends = [(seat.writer, &[join][..])];
         self.store
             .add_seat_and_append_each(&seat, &appends)
             .unwrap();
+
+        seat.seat
     }
 
     /// Damages the content of the join `writer` begins with.
@@ -150,20 +225,12 @@ fn a_join_is_recorded_as_a_request_the_seats_first_event_and_its_certificate() {
             writer: WriterId::derive(key.public().as_bytes()),
             room,
             personal_room_seat: f.run.seat,
-            ask: ask.address,
+            on: JoinedOn::Ask(ask.address),
         }
     );
-    let events = |writer| -> Vec<(EventKind, Provenance, Value)> {
-        let log = f.store.log(writer).unwrap();
-        let read = |s: store::Stored| {
-            let header = s.link.header;
-            (header.kind, header.provenance, s.content.unwrap())
-        };
-        log.into_iter().map(read).collect()
-    };
     let at = ask.address.to_string();
     assert_eq!(
-        events(f.run.writer),
+        f.events(f.run.writer),
         [(
             EventKind::JoinRequest,
             Provenance::Assistant,
@@ -171,7 +238,7 @@ fn a_join_is_recorded_as_a_request_the_seats_first_event_and_its_certificate() {
         )]
     );
     assert_eq!(
-        events(joined.writer),
+        f.events(joined.writer),
         [(
             EventKind::Join,
             Provenance::Assistant,
@@ -182,22 +249,7 @@ fn a_join_is_recorded_as_a_request_the_seats_first_event_and_its_certificate() {
             }),
         )]
     );
-    let device = events(f.node.device_writer());
-    let (kind, provenance, content) = device.last().unwrap();
-    assert_eq!(
-        (kind, provenance),
-        (&EventKind::CertificateRecord, &Provenance::Structural)
-    );
-    assert_eq!(content["seat"], json!(joined.seat.to_string()));
-    let seat = f.store.seat(joined.writer).unwrap().unwrap();
-    let cert = SeatCertificate::from_value(&seat.certificate).unwrap();
-    assert_eq!(
-        (cert.seat_kind, cert.ingest_seat, cert.certifying_key),
-        (SeatKind::Run, false, f.node.device().public())
-    );
-    let open = f.store.open_segments().unwrap();
-    assert!(open.is_empty(), "each segment closes (REC-19): {open:?}");
-    crate::verify::verify(&f.store, &f.node.device().public()).unwrap();
+    f.check_certified(&joined);
 }
 
 #[test]
@@ -262,13 +314,16 @@ fn a_runs_newest_personal_room_seat_passes_an_ingest_seat_over() {
         |writers: &[WriterId]| newest_personal_room_seat(&f.store, f.node.this(), writers).unwrap();
 
     let (run, newest) = (f.run.writer, newer.writer);
-    assert_eq!(newest_of(&[run, newest, ingest.writer]), Some(newer.seat));
+    assert_eq!(
+        newest_of(&[run, newest, ingest.writer]),
+        Some(newer.clone())
+    );
     assert_eq!(
         newest_of(&[newest, run, nobody]),
-        Some(newer.seat),
+        Some(newer),
         "by the device seat's log, not by the order given (I10)"
     );
-    assert_eq!(newest_of(&[run, nobody]), Some(f.run.seat));
+    assert_eq!(newest_of(&[run, nobody]), Some(f.run.clone()));
     assert_eq!(newest_of(&[ingest.writer, f.created.writer]), None);
     assert_eq!(newest_of(&[]), None);
     let other = ThisNode {
@@ -293,6 +348,16 @@ fn a_join_no_random_bytes_can_be_drawn_for_records_nothing() {
     assert_eq!(f.store.seats().unwrap(), before);
     assert!(f.store.log(run).unwrap().is_empty());
     assert_eq!(f.joined(), []);
+
+    let main = f.join(f.created.clone());
+    let subagent = f.subagent().seat;
+    let before = f.store.seats().unwrap();
+
+    let (store, node) = (&mut f.store, &f.node);
+    let failed = record_under(store, node, &key, main.room, main.seat, subagent, &mut Dry);
+
+    assert!(matches!(failed, Err(AdminError::Key(_))), "{failed:?}");
+    assert_eq!(f.store.seats().unwrap(), before);
 }
 
 /// What a join says: its content when it names `room`, the run seat
@@ -302,6 +367,16 @@ fn content(room: RoomId, seat: SeatId, ask: Address) -> Value {
         "room": room.to_string(),
         "personal_room_seat": seat.to_string(),
         "join_ask": ask.to_string(),
+    })
+}
+
+/// What a subagent's join says: its content when it names `room`, the
+/// run seat `seat` and the main run's seat `main`.
+fn content_under(room: RoomId, seat: SeatId, main: SeatId) -> Value {
+    json!({
+        "room": room.to_string(),
+        "personal_room_seat": seat.to_string(),
+        "main_run_seat": main.to_string(),
     })
 }
 
@@ -360,32 +435,52 @@ fn an_ask_in_a_device_seat_a_peers_device_key_certified_is_none() {
     assert!(is_asked(&f.store, f.node.this(), room, run).unwrap());
 }
 
-#[test]
-fn a_join_that_does_not_read_or_names_another_room_adds_none() {
-    let mut f = fixture();
-    let ask = f.ask().address;
-    let (room, seat) = (f.created.room, f.run.seat);
-    let whole = content(room, seat, ask);
-    let personal = f.node.personal_room();
-    let runs = BTreeSet::from([seat]);
-    let mut bad = vec![content(personal, seat, ask), json!("no object")];
-    for field in ["room", "personal_room_seat", "join_ask"] {
+/// `whole` without each of its fields, and with each one damaged.
+fn each_field_damaged(whole: &Value) -> Vec<Value> {
+    let mut found = Vec::new();
+    for field in whole.as_object().unwrap().keys() {
         let mut without = whole.clone();
         without.as_object_mut().unwrap().remove(field);
         let mut damaged = whole.clone();
         damaged[field] = json!("x");
-        bad.extend([without, damaged]);
+        found.extend([without, damaged]);
     }
+
+    found
+}
+
+#[test]
+fn a_join_that_does_not_read_or_names_another_room_adds_none() {
+    let mut f = fixture();
+    let main = f.join(f.created.clone()).seat;
+    let (room, seat) = (f.created.room, f.subagent().seat);
+    // An ask for a subagent's run seat is forged, as no command records one:
+    // each join alone then adds a seat, so one naming both is refused for that.
+    let ask = f.ask_in(f.created.writer, room, seat);
+    let personal = f.node.personal_room();
+    let wholes = [content(room, seat, ask), content_under(room, seat, main)];
+    let mut both = wholes[0].clone();
+    both["main_run_seat"] = wholes[1]["main_run_seat"].clone();
+    let mut bad = vec![
+        content(personal, seat, ask),
+        content_under(personal, seat, main),
+        both,
+        json!("no object"),
+    ];
+    bad.extend(wholes.iter().flat_map(each_field_damaged));
     let count = bad.len();
     for content in bad {
         let cert = Fixture::certificate(f.node.device(), room, SeatKind::Run);
         f.forge(&cert, content);
     }
-    let cert = Fixture::certificate(f.node.device(), room, SeatKind::Run);
-    f.forge(&cert, whole);
+    for whole in wholes {
+        let cert = Fixture::certificate(f.node.device(), room, SeatKind::Run);
+        f.forge(&cert, whole);
+    }
 
+    let runs = [seat].into();
     let (found, left_out) = readable_joined_seats(&f.store, f.node.this(), &runs).unwrap();
-    assert_eq!(found.len(), 1, "the whole join does");
+    assert_eq!(found.len(), 2, "each whole join does");
     assert_eq!(left_out.len(), count, "each is told (I6)");
     for join in &left_out {
         assert!(matches!(join, LeftOut::Malformed { join, .. } if join.seq == Seq::FIRST));
@@ -397,6 +492,34 @@ fn a_join_that_does_not_read_or_names_another_room_adds_none() {
         matches!(every, Err(AdminError::Node(why)) if why == MALFORMED),
         "{every:?}"
     );
+}
+
+#[test]
+fn a_join_whose_ground_is_no_text_is_malformed() {
+    let mut f = fixture();
+    let main = f.join(f.created.clone()).seat;
+    let (room, seat) = (f.created.room, f.subagent().seat);
+    let ask = f.ask_in(f.created.writer, room, seat);
+    let grounds = [
+        ("join_ask", content(room, seat, ask)),
+        ("main_run_seat", content_under(room, seat, main)),
+    ];
+    for (field, whole) in grounds {
+        for no_text in [json!(1), Value::Null] {
+            let mut content = whole.clone();
+            content[field] = no_text;
+            let cert = Fixture::certificate(f.node.device(), room, SeatKind::Run);
+            f.forge(&cert, content);
+        }
+    }
+
+    let runs = [seat].into();
+    let (found, left_out) = readable_joined_seats(&f.store, f.node.this(), &runs).unwrap();
+
+    assert_eq!(found, []);
+    assert_eq!(left_out.len(), 4, "{left_out:?}");
+    let malformed = |join: &LeftOut| matches!(join, LeftOut::Malformed { .. });
+    assert!(left_out.iter().all(malformed), "{left_out:?}");
 }
 
 /// I3, I6: a join that cannot be read back is named, as its run would
@@ -480,24 +603,33 @@ fn an_uncertified_seats_join_that_does_not_read_is_told_and_names_no_room() {
 fn a_join_of_a_seat_this_nodes_device_key_did_not_certify_as_a_run_seat_adds_no_room() {
     let mut f = fixture();
     let ask = f.ask().address;
-    let (room, seat) = (f.created.room, f.run.seat);
+    let main = f.join(f.created.clone());
+    let (room, subagent) = (f.created.room, f.subagent().seat);
     let stranger = DeviceKey::mint(&mut OsEntropy).unwrap();
-    let key = SeatKey::mint(&mut OsEntropy).unwrap();
-    let mut changed = Fixture::certificate(f.node.device(), room, SeatKind::Run);
-    changed.ingest_seat = true;
-    let bad = [
-        Fixture::certificate(&stranger, room, SeatKind::Run),
-        Fixture::certificate(f.node.device(), room, SeatKind::Device),
-        SeatCertificate::issue(f.node.device(), &key, room, SeatKind::Run, true).unwrap(),
-        changed,
+    let joins = [
+        content(room, f.run.seat, ask),
+        content_under(room, subagent, main.seat),
     ];
-    let count = bad.len();
-    for cert in bad {
-        f.forge(&cert, content(room, seat, ask));
+    let mut count = 0;
+    for join in joins {
+        let key = SeatKey::mint(&mut OsEntropy).unwrap();
+        let mut changed = Fixture::certificate(f.node.device(), room, SeatKind::Run);
+        changed.ingest_seat = true;
+        let bad = [
+            Fixture::certificate(&stranger, room, SeatKind::Run),
+            Fixture::certificate(f.node.device(), room, SeatKind::Device),
+            SeatCertificate::issue(f.node.device(), &key, room, SeatKind::Run, true).unwrap(),
+            changed,
+        ];
+        count += bad.len();
+        for cert in bad {
+            f.forge(&cert, join.clone());
+        }
     }
 
-    assert_eq!(f.joined(), []);
-    let runs = [seat].into();
+    assert_eq!(f.joined(), [main]);
+    assert_eq!(f.joined_by(subagent), []);
+    let runs = [f.run.seat, subagent].into();
     let (_, left_out) = readable_joined_seats(&f.store, f.node.this(), &runs).unwrap();
     assert_eq!(left_out.len(), count, "each is told (I6)");
     for join in &left_out {
@@ -565,6 +697,8 @@ fn an_ask_stands_once_a_purge_erased_it() {
     let run = f.run.writer;
     let key = SeatKey::mint(&mut OsEntropy).unwrap();
     let joined = record(&mut f.store, &f.node, &key, run, &ask, &mut OsEntropy).unwrap();
+    let subagent = f.subagent().seat;
+    let under = f.join_under(&joined, subagent);
     let selected = select(&f.store, &Scope::Room(ask.room)).unwrap();
     let Selected::Ready(selection) = selected else {
         panic!("refused: {selected:?}");
@@ -583,6 +717,7 @@ fn an_ask_stands_once_a_purge_erased_it() {
     let erased = f.store.event(ask.address).unwrap().unwrap();
     assert_eq!(erased.content, None);
     assert_eq!(f.joined(), [joined]);
+    assert_eq!(f.joined_by(subagent), [under]);
     assert!(is_asked(&f.store, f.node.this(), ask.room, ask.personal_room_seat).unwrap());
 }
 
@@ -760,6 +895,7 @@ fn an_act_that_leaves_out_what_an_ask_says_is_none() {
 #[test]
 fn a_seat_whose_join_names_no_run_held_here_counts_as_a_run() {
     let mut f = fixture();
+    let ask = f.ask();
     let joined = f.join(f.created.clone());
     let runs = |f: &Fixture| crate::act::open_residual_risks(&f.store).unwrap().runs;
     assert_eq!(runs(&f), [f.run.writer]);
@@ -773,7 +909,7 @@ fn a_seat_whose_join_names_no_run_held_here_counts_as_a_run() {
     let room = f.created.room;
     let cert = Fixture::certificate(f.node.device(), room, SeatKind::Run);
     let nobody = SeatId::derive(&room, &[7; 32]);
-    f.forge(&cert, content(room, nobody, joined.ask));
+    f.forge(&cert, content(room, nobody, ask.address));
     assert_eq!(runs(&f).len(), 3);
     assert!(runs(&f).contains(&cert.writer_id()));
 }

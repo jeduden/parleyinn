@@ -8,9 +8,9 @@ summary: >-
 |                             |                                                                                                                                                                                                                                                                                   |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                                                                                                                                                                                 |
-| **Version**                 | 4.3-draft                                                                                                                                                                                                                                                                         |
+| **Version**                 | 4.4-draft                                                                                                                                                                                                                                                                         |
 | **Status**                  | Draft; §1.3 approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md), [ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md) and [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md) (ENG-29) |
-| **Date**                    | 2026-12-28                                                                                                                                                                                                                                                                        |
+| **Date**                    | 2026-12-29                                                                                                                                                                                                                                                                        |
 | **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                                                                                                                                                                            |
 | **Stakeholder**             | @jeduden, also the security reviewer                                                                                                                                                                                                                                              |
 
@@ -465,6 +465,7 @@ summary: >-
 - **4.1-draft**, 2026-12-26: ADR-2612261500
 - **4.2-draft**, 2026-12-26: OPS-01, REC-11
 - **4.3-draft**, 2026-12-28: ADM-02, PRV-14
+- **4.4-draft**, 2026-12-29: LANE-16, LANE-23, REC-19
 
 ## How to read this document
 

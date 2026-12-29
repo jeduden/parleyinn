@@ -199,7 +199,7 @@ fn joins_a_recall_passed_over_are_counted_each_in_one_entry() {
     assert_eq!(got[0].2, tool);
     assert_eq!(
         got[0].3,
-        "2 joins that name no ask of this node's principal for their run and room, or whose seat this node's device key did not certify as a run seat, so recall leaves those seats out"
+        "2 joins that rest on no ask of this node's principal that covers their run and room, or whose seat this node's device key did not certify as a run seat, so recall leaves those seats out"
     );
     assert_eq!(audited(&p)[0].cases, Some(2));
 }

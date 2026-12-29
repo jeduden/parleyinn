@@ -4,13 +4,17 @@
 //! (OWN-02). It names the run's run seat in the personal room, whose key
 //! the run's MCP server holds. That server then records the run's join
 //! request, the join and the joining seat's certificate record in one
-//! transaction.
+//! transaction. The ask covers every subagent of the run's harness
+//! session too: the server records each one's join under that main run's,
+//! with no join request.
 //!
 //! No table maps a run to its seats: a seat outside the personal room is
 //! a run's when its writer begins with a join naming that run's seat in
 //! the personal room (I10). The join adds the seat only when it names
 //! such an ask of this node's principal, for that run seat and that room
-//! (I8).
+//! (I8). A subagent's join names its main run's seat in the room in place
+//! of the ask, and adds the seat only when that one joined on such an ask:
+//! a seat that itself names a main run's seat lets no other join.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,7 +24,7 @@ use key::signing::SeatKey;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{Store, StoreError, StoredSeat};
+use store::{NewEvent, Store, StoreError, StoredSeat};
 
 use crate::node::{Node, ThisNode, certificate_record, certified_by, new_event, seat_record};
 use crate::purge::kept::{self, KeptActs};
@@ -33,8 +37,13 @@ pub const ASK: &str = "join_ask";
 /// ask or a join is for.
 pub const PERSONAL_ROOM_SEAT: &str = "personal_room_seat";
 
+/// The field naming, in a subagent's join, its harness session's main
+/// run's seat in the room, in place of an ask.
+pub const MAIN_RUN_SEAT: &str = "main_run_seat";
+
 /// What an ask covers besides the join itself, which it MUST say.
-pub const COVERS: &str = "the branches the room names later by branch links";
+pub const COVERS: &str = "every subagent of the run's harness session, later ones included, \
+                          and the branches the room names later by branch links";
 
 /// A principal's ask for one of its runs to join a room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +87,29 @@ fn room_and_seat(content: &Value) -> Option<(RoomId, SeatId)> {
     Some((room, seat))
 }
 
+/// What a run's join rests on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinedOn {
+    /// Its principal's ask, by where the record holds it: a main run's.
+    Ask(Address),
+    /// Its harness session's main run's seat in the room: a subagent's.
+    MainRunSeat(SeatId),
+}
+
+impl JoinedOn {
+    /// What the join of `content` rests on; none when it names both or
+    /// neither, or one that does not parse.
+    fn read(content: &Value) -> Option<Self> {
+        let named = |field| content.get(field).map(Value::as_str);
+
+        match (named(ASK), named(MAIN_RUN_SEAT)) {
+            (Some(ask), None) => Address::parse(ask?).ok().map(|(ask, _)| Self::Ask(ask)),
+            (None, Some(seat)) => SeatId::parse(seat?).ok().map(Self::MainRunSeat),
+            _ => None,
+        }
+    }
+}
+
 /// A seat a run joined a room with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct JoinedSeat {
@@ -86,31 +118,76 @@ pub struct JoinedSeat {
     pub room: RoomId,
     /// The run's run seat in the personal room.
     pub personal_room_seat: SeatId,
-    /// Where the record holds the ask the run joined on.
-    pub ask: Address,
+    pub on: JoinedOn,
 }
 
 impl JoinedSeat {
+    /// The seat whose first key is `key` in `room`, for the run whose run
+    /// seat in the personal room is `personal_room_seat`.
+    fn new(key: &SeatKey, room: RoomId, personal_room_seat: SeatId, on: JoinedOn) -> Self {
+        let key = key.public();
+
+        Self {
+            seat: SeatId::derive(&room, key.as_bytes()),
+            writer: WriterId::derive(key.as_bytes()),
+            room,
+            personal_room_seat,
+            on,
+        }
+    }
+
     /// The seat `seat` as the join of `content`, its writer's first
     /// event, names it; none when that join does not read or names
     /// another room.
     fn read(seat: &StoredSeat, content: &Value) -> Option<Self> {
         let (room, personal_room_seat) = room_and_seat(content)?;
-        let (ask, _) = Address::parse(content.get(ASK)?.as_str()?).ok()?;
+        let on = JoinedOn::read(content)?;
 
         (room == seat.room).then_some(Self {
             seat: seat.seat,
             writer: seat.writer,
             room,
             personal_room_seat,
-            ask,
+            on,
         })
+    }
+
+    /// The content of its join, which [`read`](Self::read) reads.
+    fn content(&self) -> Value {
+        let (field, on) = match self.on {
+            JoinedOn::Ask(ask) => (ASK, ask.to_string()),
+            JoinedOn::MainRunSeat(seat) => (MAIN_RUN_SEAT, seat.to_string()),
+        };
+
+        json!({
+            "room": self.room.to_string(),
+            PERSONAL_ROOM_SEAT: self.personal_room_seat.to_string(),
+            field: on,
+        })
+    }
+
+    /// Its harness session's main run's seat in the room: itself, or the
+    /// one a subagent's join names.
+    fn main_run_seat(&self) -> SeatId {
+        match self.on {
+            JoinedOn::Ask(_) => self.seat,
+            JoinedOn::MainRunSeat(main) => main,
+        }
+    }
+
+    /// Where the record holds the ask its join names; none for a
+    /// subagent's.
+    fn ask(&self) -> Option<Address> {
+        match self.on {
+            JoinedOn::Ask(address) => Some(address),
+            JoinedOn::MainRunSeat(_) => None,
+        }
     }
 
     /// Whether `ask` is the one the join names, for its run and room.
     fn is_on(&self, ask: &Ask) -> bool {
-        (ask.address, ask.room, ask.personal_room_seat)
-            == (self.ask, self.room, self.personal_room_seat)
+        (Some(ask.address), ask.room, ask.personal_room_seat)
+            == (self.ask(), self.room, self.personal_room_seat)
     }
 }
 
@@ -314,7 +391,7 @@ pub fn personal_room_seats(
 
 /// Why no one can tell which run joined.
 const MALFORMED: &str =
-    "a join does not say which run joined its room or on which ask, or names another room";
+    "a join does not say which run joined its room or what it joined on, or names another room";
 
 /// A join the record holds that adds no seat to a run's though it may be
 /// one of its own. Whoever looks for that run's seats counts it (I6).
@@ -323,7 +400,7 @@ pub enum LeftOut {
     /// It cannot be read back, so no one can tell which run joined `room`.
     Unreadable { room: RoomId, why: StoreError },
     /// The join at `join`, of a seat in `room`, does not say which run
-    /// joined or on which ask, or names another room.
+    /// joined or what it joined on, or names another room.
     Malformed { room: RoomId, join: Address },
     /// It is known to add none.
     NoRunSeat(NoRunSeat),
@@ -333,7 +410,8 @@ pub enum LeftOut {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NoRunSeat {
     /// The join at this address names no ask of this node's principal for
-    /// its run and room (LANE-23, I8).
+    /// its run and room, nor, a subagent's, a main run's seat that joined
+    /// that room on one (LANE-23, I8).
     Unasked(Address),
     /// The join at this address is of a seat this node's device key did
     /// not certify as a run seat (I8). It may not read either.
@@ -345,7 +423,8 @@ impl std::fmt::Display for NoRunSeat {
         match self {
             Self::Unasked(join) => write!(
                 f,
-                "the join at {join} names no ask of this node's principal for its run and room"
+                "the join at {join} names no ask of this node's principal for its run and room, \
+                 nor a main run's seat the record shows to have joined that room on one"
             ),
             Self::Uncertified(join) => write!(
                 f,
@@ -379,8 +458,12 @@ impl std::fmt::Display for LeftOut {
 
 /// The seats the runs whose run seats in the personal room are `seats`
 /// joined a room with, by writer id, and each join left out as one that
-/// adds none ([`NoRunSeat`]). What is missing then is no seat of the
-/// run's, so nothing is short here, but whoever looks counts it (I6).
+/// adds none ([`NoRunSeat`]). A join adds one only when this node's device
+/// key certified its seat as a run seat, and when it names an ask of this
+/// node's principal for that run and room or, a subagent's, a main run's
+/// seat that joined that room on such an ask. What is missing then is no
+/// seat of the run's, so nothing is short here, but whoever looks counts it
+/// (I6).
 ///
 /// # Errors
 ///
@@ -410,6 +493,11 @@ pub fn joined_seats(
 /// names them, or does not say whom it names, but adds no seat. A caller
 /// that goes on without them counts them (I6).
 ///
+/// A subagent's join adds a seat under any main run's seat in that room
+/// that joined on an ask: the record is not asked whether that run is its
+/// own harness session's main run. The MCP server that records the join
+/// picks that one, through `RunSeats::join_under` of live ingest.
+///
 /// # Errors
 ///
 /// Fails when the store does.
@@ -418,14 +506,19 @@ pub fn readable_joined_seats(
     node: ThisNode,
     seats: &BTreeSet<SeatId>,
 ) -> Result<(Vec<JoinedSeat>, Vec<LeftOut>), AdminError> {
-    let (mut found, mut left_out) = (Vec::new(), Vec::new());
+    let (mut found, mut others, mut left_out) = (Vec::new(), Vec::new(), Vec::new());
     if seats.is_empty() {
         return Ok((found, left_out));
     }
     for (seat, content) in store.joined_seats(Some(node.personal_room))? {
         let (room, join) = (seat.room, Address::new(seat.writer, Seq::FIRST));
         let joined = content.map(|c| c.and_then(|c| JoinedSeat::read(&seat, &c)));
-        if matches!(&joined, Ok(Some(j)) if !seats.contains(&j.personal_room_seat)) {
+        // One of another run is no seat of these runs', but may be the main
+        // run's that a subagent's join among them names.
+        if let Ok(Some(joined)) = &joined
+            && !seats.contains(&joined.personal_room_seat)
+        {
+            others.push((seat, *joined));
             continue;
         }
         // Whatever such a join says, it adds none of these runs a seat.
@@ -439,14 +532,54 @@ pub fn readable_joined_seats(
             Err(why) => left_out.push(LeftOut::Unreadable { room, why }),
         }
     }
-    let named: Vec<Address> = found.iter().map(|j| j.ask).collect();
-    let asks = asks_at(store, node, &named)?;
-    let on_an_ask = |j: &JoinedSeat| asks.get(&j.ask).is_some_and(|ask| j.is_on(ask));
+    let asked = asked_seats(store, node, &found, &others)?;
+    let on_an_ask = |j: &JoinedSeat| asked.contains(&(j.room, j.main_run_seat()));
     let (found, unasked): (Vec<_>, Vec<_>) = found.into_iter().partition(on_an_ask);
     let unasked = unasked.iter().map(|j| Address::new(j.writer, Seq::FIRST));
     left_out.extend(unasked.map(|join| LeftOut::NoRunSeat(NoRunSeat::Unasked(join))));
 
     Ok((found, left_out))
+}
+
+/// A join that reads: its seat as the store holds it, and as the join
+/// names it.
+type Join = (StoredSeat, JoinedSeat);
+
+/// The room and seat of each main run's join that `own`, joins of seats this
+/// node's device key certified as run seats, rest on: one of them, or one of
+/// `others`, joins of other runs whose seats no one checked yet. Each names
+/// an ask of this node's principal for its run and room, and this node's
+/// device key certified its seat as a run seat. A hook waits for this, so no
+/// other join of the record is checked, and the asks are looked up at once
+/// (NFR-01).
+///
+/// # Errors
+///
+/// Fails when the store does.
+fn asked_seats(
+    store: &Store,
+    node: ThisNode,
+    own: &[JoinedSeat],
+    others: &[Join],
+) -> Result<BTreeSet<(RoomId, SeatId)>, AdminError> {
+    let key = |j: &JoinedSeat| (j.room, j.seat);
+    let mains: BTreeSet<_> = own.iter().map(|j| (j.room, j.main_run_seat())).collect();
+    // Each with its seat where that is still to check.
+    let own = own.iter().map(|j| (None, j));
+    let others = others.iter().map(|(seat, j)| (Some(seat), j));
+    let of_mains: Vec<_> = own
+        .chain(others)
+        .filter(|(_, j)| mains.contains(&key(j)))
+        .collect();
+    let named: Vec<Address> = of_mains.iter().filter_map(|(_, j)| j.ask()).collect();
+    let asks = asks_at(store, node, &named)?;
+    let asked = of_mains.into_iter().filter(|(unchecked, joined)| {
+        let ask = joined.ask().and_then(|address| asks.get(&address));
+        ask.is_some_and(|ask| joined.is_on(ask))
+            && unchecked.is_none_or(|seat| node.certified(seat, SeatKind::Run))
+    });
+
+    Ok(asked.map(|(_, j)| key(j)).collect())
 }
 
 /// The seat the run whose run seat in the personal room is `seat` joined
@@ -485,7 +618,7 @@ pub fn newest_personal_room_seat(
     store: &Store,
     node: ThisNode,
     writers: &[WriterId],
-) -> Result<Option<SeatId>, AdminError> {
+) -> Result<Option<StoredSeat>, AdminError> {
     let in_personal_room = |s: &StoredSeat| s.room == node.personal_room;
     let mut devices = store.device_seats()?.into_iter();
     let device = devices.find(|s| in_personal_room(s) && node.certified(s, SeatKind::Device));
@@ -496,8 +629,8 @@ pub fn newest_personal_room_seat(
     for writer in certified.iter().rev().filter(|w| writers.contains(w)) {
         let seat = store.seat(*writer)?;
         let run_seat = seat.filter(|s| in_personal_room(s) && node.certified(s, SeatKind::Run));
-        if let Some(seat) = run_seat {
-            return Ok(Some(seat.seat));
+        if run_seat.is_some() {
+            return Ok(run_seat);
         }
     }
 
@@ -521,20 +654,62 @@ pub fn record(
     ask: &Ask,
     entropy: &mut dyn Entropy,
 ) -> Result<JoinedSeat, AdminError> {
-    let cert = SeatCertificate::issue(node.device(), key, ask.room, SeatKind::Run, false)?;
-    let seat = seat_record(&cert);
-    let (room, address) = (ask.room.to_string(), ask.address.to_string());
+    let on = JoinedOn::Ask(ask.address);
+    let joined = JoinedSeat::new(key, ask.room, ask.personal_room_seat, on);
     let request = [new_event(
         draw(entropy)?,
         EventKind::JoinRequest,
         Provenance::Assistant,
-        json!({"room": room, ASK: address}),
+        json!({"room": ask.room.to_string(), ASK: ask.address.to_string()}),
     )];
+    let before = [(run_writer, &request[..])];
+
+    record_join(store, node, key, joined, &before, entropy)
+}
+
+/// Records the join of the subagent whose run seat in the personal room is
+/// `personal_room_seat` to `room` under `main_run_seat`, its harness
+/// session's main run's seat in that room, with the seat key `key`, which
+/// its caller keeps in memory alone (SEC-10): in one transaction the join,
+/// the first event of the joining seat's writer, and that seat's
+/// certificate record, in this node's device seat. A subagent makes no join
+/// request (LANE-23).
+///
+/// # Errors
+///
+/// Fails, recording nothing, when the random source or the store does.
+pub fn record_under(
+    store: &mut Store,
+    node: &Node,
+    key: &SeatKey,
+    room: RoomId,
+    main_run_seat: SeatId,
+    personal_room_seat: SeatId,
+    entropy: &mut dyn Entropy,
+) -> Result<JoinedSeat, AdminError> {
+    let on = JoinedOn::MainRunSeat(main_run_seat);
+    let joined = JoinedSeat::new(key, room, personal_room_seat, on);
+
+    record_join(store, node, key, joined, &[], entropy)
+}
+
+/// Records, in one transaction, the seat `joined`, whose first key is
+/// `key`: `before`, then its join, the first event of its writer, and its
+/// certificate record, in this node's device seat.
+fn record_join(
+    store: &mut Store,
+    node: &Node,
+    key: &SeatKey,
+    joined: JoinedSeat,
+    before: &[(WriterId, &[NewEvent])],
+    entropy: &mut dyn Entropy,
+) -> Result<JoinedSeat, AdminError> {
+    let cert = SeatCertificate::issue(node.device(), key, joined.room, SeatKind::Run, false)?;
     let join = [new_event(
         draw(entropy)?,
         EventKind::Join,
         Provenance::Assistant,
-        json!({"room": room, PERSONAL_ROOM_SEAT: ask.personal_room_seat.to_string(), ASK: address}),
+        joined.content(),
     )];
     let certificate = [new_event(
         draw(entropy)?,
@@ -542,20 +717,13 @@ pub fn record(
         Provenance::Structural,
         certificate_record(&cert),
     )];
-    let appends = [
-        (run_writer, &request[..]),
-        (seat.writer, &join[..]),
+    let own = [
+        (joined.writer, &join[..]),
         (node.device_writer(), &certificate[..]),
     ];
-    store.add_seat_and_append_each(&seat, &appends)?;
+    store.add_seat_and_append_each(&seat_record(&cert), &[before, &own[..]].concat())?;
 
-    Ok(JoinedSeat {
-        seat: seat.seat,
-        writer: seat.writer,
-        room: ask.room,
-        personal_room_seat: ask.personal_room_seat,
-        ask: ask.address,
-    })
+    Ok(joined)
 }
 
 #[cfg(test)]

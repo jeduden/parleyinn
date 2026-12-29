@@ -49,13 +49,7 @@ summary: >-
 
 ### Next
 
-- A subagent's join under its parent's. The stakeholder ruled that a run's join
-  also joins the subagents it already started, which the command lists. The
-  domain model's Subagent and Join entries change first, then LANE-23, and
-  INJ-05's scenario, which seats a subagent in a room its parent has no seat in.
-  Until it ships, once the harness has started a subagent in a harness session,
-  the restore block after a compaction names a joined room's pins and holds none
-  of them.
+- A subagent's join, which [phase 19](phase-19.md) builds.
 - Blocker: `@PIN-03` and `@PIN-08` cannot leave `@pending` before REC-02's
   restore-block step, which fills `RunRooms::earlier`, the rooms of an agent's
   earlier runs.

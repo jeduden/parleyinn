@@ -7,6 +7,13 @@
 //! hold is another server's, or names a seat whose key went with a server
 //! that stopped: only a new ask joins that run. The command that took the
 //! ask counts it when no join follows (I6).
+//!
+//! Once the asks are taken up, each poll joins every subagent whose run
+//! seat this server holds to the rooms its main run joined under it. So a
+//! subagent that started before the ask joins with its main run, and a
+//! later one at its first poll, with no further principal act. A join of
+//! one that cannot be recorded is tried again, audited and counted as a
+//! main run's is.
 
 use std::error::Error;
 
@@ -14,7 +21,7 @@ use administration::AdminError;
 use administration::join::{self, Ask};
 use administration::node::{Node, ThisNode};
 use record::event::EventKind;
-use record::id::Address;
+use record::id::{Address, RoomId};
 use store::{AddressedContent, RecordedTo, StoreError};
 
 use super::*;
@@ -26,6 +33,9 @@ pub(super) struct Asks {
     waiting: Vec<Waiting>,
     /// When a look last failed.
     unread: Tried,
+    /// When the join of each subagent, with its room, last failed, until it
+    /// is recorded.
+    failed: BTreeMap<(RunKey, RoomId), Tried>,
 }
 
 /// An ask for a run seat held here that has not taken effect.
@@ -66,6 +76,12 @@ const UNREAD_ASK: Occurrence = Occurrence::Degraded {
     operation: "mcp",
     detail: "refused: an ask for a run's join does not say which run, which room or what it covers",
 };
+const SUBAGENT_FAILED: Occurrence = Occurrence::Degraded {
+    kind: Kind::Failed,
+    counter: Counter::JoinRefused,
+    operation: "mcp",
+    detail: "a subagent's join under its main run's could not be recorded; a look a second later tries again",
+};
 const REFUSED: Occurrence = Occurrence::Degraded {
     kind: Kind::Rejected,
     counter: Counter::JoinRefused,
@@ -87,9 +103,10 @@ impl Running {
     }
 
     /// Joins each run an ask recorded since the last look names, whose
-    /// run seat this server holds, and each whose join failed before. A
-    /// server that holds none has nothing to look for. After a look that
-    /// failed the next is a second later.
+    /// run seat this server holds, and each whose join failed before, then
+    /// the subagents of the runs that joined. A server that holds no run
+    /// seat has nothing to look for. After a look that failed the next is a
+    /// second later.
     pub(super) fn take_up_asks(&mut self) {
         if self.seats.runs().is_empty() {
             return;
@@ -118,7 +135,8 @@ impl Running {
                 Err(why) => unaddressed.push(why),
             }
         }
-        if !acts.is_empty() || !self.asks.waiting.is_empty() {
+        let to_join = !self.asks.waiting.is_empty() || !self.seats.subagents_to_join().is_empty();
+        if !acts.is_empty() || to_join {
             let node = Node::find(home, &store)?;
             let asks = asks_among(&store, node.this(), &acts)?;
             let ours = asks
@@ -133,6 +151,7 @@ impl Running {
                 });
             self.asks.waiting.extend(ours);
             self.join_waiting(&mut store, &node);
+            self.join_subagents(&mut store, &node);
         }
         self.asks.read = read;
         self.audit_unread(&acts, &unaddressed);
@@ -175,6 +194,30 @@ impl Running {
             self.audit(&FAILED);
             waiting.failed.failed(now);
             self.asks.waiting.push(waiting);
+        }
+    }
+
+    /// Joins each subagent to each room its main run joined; one whose join
+    /// fails is audited, and tried again a second later.
+    fn join_subagents(&mut self, store: &mut Store, node: &Node) {
+        let now = self.now();
+        for place in self.seats.subagents_to_join() {
+            let failed = self.asks.failed.get(&place).copied();
+            if !failed.unwrap_or_default().is_due(now) {
+                continue;
+            }
+            let (run, room) = &place;
+            let joined = self
+                .seats
+                .join_under(store, node, run, *room, &mut OsEntropy);
+            let Err(why) = joined else {
+                self.asks.failed.remove(&place);
+                continue;
+            };
+            let cause: &dyn Error = &why;
+            tracing::warn!(error = cause, "record a subagent's join");
+            self.audit(&SUBAGENT_FAILED);
+            self.asks.failed.entry(place).or_default().failed(now);
         }
     }
 

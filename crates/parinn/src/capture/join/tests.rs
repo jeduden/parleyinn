@@ -1,5 +1,5 @@
 use administration::act::{Act, event};
-use administration::join::{JoinedSeat, joined_seats};
+use administration::join::{JoinedOn, JoinedSeat, joined_seats};
 use administration::purge::{Scope, Selected, carry_out, select};
 use record::id::{SeatId, WriterId};
 use store::StoredSeat;
@@ -30,10 +30,7 @@ fn served() -> Served {
     let created = node
         .create_room(&f.home, &mut store, "release", &mut OsEntropy)
         .unwrap();
-    let [(_, writer)] = &running.seats.runs()[..] else {
-        panic!("it serves one run");
-    };
-    let seat = store.seat(*writer).unwrap().unwrap().seat;
+    let seat = run_seat(&running, &store, None).unwrap();
 
     Served {
         f,
@@ -41,6 +38,18 @@ fn served() -> Served {
         created,
         seat,
     }
+}
+
+/// The run seat in the personal room `running` holds of the main run, or
+/// of its subagent `agent`.
+fn run_seat(running: &Running, store: &Store, agent: Option<&str>) -> Option<SeatId> {
+    let run = RunKey {
+        agent_id: agent.map(str::to_owned),
+        harness_session: SESSION.to_owned(),
+    };
+    let writer = running.seats.writer(&run)?;
+
+    Some(store.seat(writer).unwrap().unwrap().seat)
 }
 
 impl Served {
@@ -63,10 +72,52 @@ impl Served {
         self.store().append(writer, &[event]).unwrap();
     }
 
+    /// Takes `act` in this node's device seat in the personal room.
+    fn take(&self, act: &Act) {
+        let (store, node) = (&mut self.store(), &self.node());
+        administration::act::record(store, node, act, &[], &mut OsEntropy).unwrap();
+    }
+
     fn joined(&self) -> Vec<JoinedSeat> {
-        joined_seats(&self.store(), self.node().this(), &[self.seat].into())
+        self.joined_by(self.seat)
+    }
+
+    /// The seats the run whose run seat in the personal room is `seat`
+    /// joined with.
+    fn joined_by(&self, seat: SeatId) -> Vec<JoinedSeat> {
+        joined_seats(&self.store(), self.node().this(), &[seat].into())
             .unwrap()
             .0
+    }
+
+    /// Appends `lines` lines to the transcript of the subagent `agent`.
+    fn append_to_subagent(&self, agent: &str, lines: u64) {
+        let path = self.f.subagent(agent);
+        let mut text = std::fs::read_to_string(&path).unwrap_or_default();
+        text.extend((1..=lines).map(|n| line(n, None)));
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// The seats the subagent `agent` joined with, by the run seat this
+    /// server holds of it.
+    fn joined_by_subagent(&self, agent: &str) -> Vec<JoinedSeat> {
+        let seat = run_seat(&self.running, &self.store(), Some(agent)).unwrap();
+
+        self.joined_by(seat)
+    }
+
+    /// Stops the server and starts a new one, whose harness appends to
+    /// the main run's transcript, so it holds a new run seat of that run.
+    fn restart(&mut self) {
+        let next = self.f.running(Some(HARNESS), None);
+        std::mem::replace(&mut self.running, next).stop();
+        self.f.bind(SESSION, &self.f.main(), HARNESS);
+        let grown = format!("{}{}", line(1, None), line(2, None));
+        std::fs::write(self.f.main(), grown).unwrap();
+        self.running.begin_asks();
+        self.running.bind();
+        self.running.poll();
+        self.seat = run_seat(&self.running, &self.store(), None).unwrap();
     }
 
     fn execute(&self, sql: &str) {
@@ -100,16 +151,13 @@ fn an_ask_for_a_run_this_server_serves_joins_it_at_the_next_poll() {
 #[test]
 fn an_ask_taken_while_capture_is_off_joins_its_run_once_capture_is_on() {
     let mut s = served();
-    let take = |s: &Served, act| {
-        administration::act::record(&mut s.store(), &s.node(), act, &[], &mut OsEntropy).unwrap()
-    };
-    take(&s, &Act::CaptureOff);
+    s.take(&Act::CaptureOff);
     s.ask_in(s.created.writer, s.seat);
 
     s.running.look();
 
     assert_eq!(s.joined(), []);
-    take(&s, &Act::CaptureOn);
+    s.take(&Act::CaptureOn);
     s.running.look();
     assert_eq!(s.joined().len(), 1);
     assert!(s.f.counted().is_empty(), "{:?}", s.f.counted());
@@ -338,15 +386,57 @@ fn a_run_seat_is_named_in_the_start_marker_once_the_server_holds_its_key() {
     running.bind();
     running.poll();
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
-    assert_eq!(held_run_seats(&f.home), (vec![], 0));
+    assert_eq!(held_run_seats(&f.home), [(vec![], 0)], "it holds none");
 
     std::fs::write(f.main(), line(1, None)).unwrap();
     running.poll();
 
     let held = held_by(&running);
     assert_eq!(held.len(), 1);
-    assert_eq!(held_run_seats(&f.home), (held, 0));
+    assert_eq!(held_run_seats(&f.home), [(held, 0)]);
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
+}
+
+/// The start marker names a run seat before the server goes on to audit
+/// what it read, so `parinn run join` finds a new subagent's key held.
+#[test]
+fn a_run_seat_is_named_in_the_start_marker_before_what_was_read_is_audited() {
+    let mut s = served();
+    s.append_to_subagent("a1", 1);
+    std::fs::write(s.f.subagent("a2"), "no JSON\n").unwrap();
+    let (home, named) = (s.f.home.clone(), Arc::new(Mutex::new(Vec::new())));
+    let seen = named.clone();
+    // An audit entry reads the clock: the one of the line of no JSON.
+    s.running.capture.clock = Box::new(move || {
+        seen.lock().unwrap().push(held_run_seats(&home));
+        1_760_000_000
+    });
+
+    s.running.poll();
+
+    assert_eq!(s.f.counted(), ["events_unparsed"]);
+    let at_the_audit = named.lock().unwrap().pop();
+    assert_eq!(at_the_audit, Some(vec![(held_by(&s.running), 0)]));
+    assert_eq!(held_by(&s.running).len(), 3);
+}
+
+#[test]
+fn the_held_run_seats_are_listed_apart_for_each_running_server() {
+    let s = served();
+    let transcript = s.f.projects().join("other.jsonl");
+    std::fs::write(&transcript, line(1, None)).unwrap();
+    s.f.bind("other", &transcript, HARNESS + 1);
+    let mut other = s.f.running(Some(HARNESS + 1), None);
+    other.bind();
+    other.poll();
+
+    let mut held = held_run_seats(&s.f.home);
+
+    held.sort();
+    let mut want = vec![(held_by(&s.running), 0), (held_by(&other), 0)];
+    want.sort();
+    assert_eq!(held, want);
+    assert!(want.iter().all(|(seats, _)| seats.len() == 1), "{want:?}");
 }
 
 #[test]
@@ -363,13 +453,13 @@ fn a_start_marker_is_tried_each_second_until_written_and_each_failure_counted() 
         running.poll();
         assert_eq!(f.counted(), vec!["start_marker_unwritten"; failures]);
     }
-    assert_eq!(held_run_seats(&f.home), (vec![], 0));
+    assert_eq!(held_run_seats(&f.home), []);
 
     std::fs::remove_file(&markers).unwrap();
     f.at(3);
     running.poll();
 
-    assert_eq!(held_run_seats(&f.home), (held_by(&running), 0));
+    assert_eq!(held_run_seats(&f.home), [(held_by(&running), 0)]);
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
     assert_eq!(f.counted().len(), 2);
 }
@@ -394,4 +484,150 @@ fn a_record_whose_end_cannot_be_read_is_looked_at_whole_and_counted() {
         said.contains(&"how far the record goes could not be read; every ask in it is looked at"),
         "{said:?}"
     );
+}
+
+#[test]
+fn one_ask_joins_a_run_and_the_subagent_it_started_before_in_one_poll() {
+    let mut s = served();
+    s.append_to_subagent("a1", 1);
+    s.running.poll();
+    s.ask_in(s.created.writer, s.seat);
+
+    s.running.poll();
+
+    let (main, subagent) = (s.joined(), s.joined_by_subagent("a1"));
+    assert_eq!((main.len(), subagent.len()), (1, 1));
+    assert_eq!(subagent[0].on, JoinedOn::MainRunSeat(main[0].seat));
+    assert_eq!(subagent[0].room, s.created.room);
+    s.running.poll();
+    assert_eq!(s.joined(), main);
+    assert_eq!(s.joined_by_subagent("a1"), subagent);
+    assert!(s.f.counted().is_empty(), "{:?}", s.f.counted());
+}
+
+#[test]
+fn a_subagent_that_starts_after_the_join_joins_at_its_first_poll() {
+    let mut s = served();
+    s.ask_in(s.created.writer, s.seat);
+    s.running.poll();
+    s.append_to_subagent("a1", 1);
+
+    s.running.poll();
+
+    let main = s.joined()[0].seat;
+    let subagent = s.joined_by_subagent("a1");
+    assert_eq!(subagent.len(), 1);
+    assert_eq!(subagent[0].on, JoinedOn::MainRunSeat(main));
+    assert!(s.f.counted().is_empty(), "{:?}", s.f.counted());
+}
+
+#[test]
+fn a_subagents_join_that_fails_is_tried_and_counted_each_second_and_keeps_no_other_back() {
+    let mut s = served();
+    s.append_to_subagent("a1", 1);
+    s.append_to_subagent("a2", 1);
+    s.running.poll();
+    s.ask_in(s.created.writer, s.seat);
+    let refused = run_seat(&s.running, &s.store(), Some("a1")).unwrap();
+    // The join names the run seat it is for, so one subagent's alone fails.
+    s.execute(&format!(
+        "CREATE TRIGGER refuse BEFORE INSERT ON events \
+         WHEN NEW.kind = 'join' AND NEW.content LIKE '%{refused}%' \
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    ));
+
+    for (now, failures) in [(1, 1), (1, 1), (2, 2)] {
+        s.f.at(now);
+        s.running.poll();
+        assert_eq!(s.f.counted(), vec!["join_refused"; failures]);
+        assert_eq!(s.joined_by_subagent("a2").len(), 1);
+    }
+
+    assert_eq!(s.joined_by_subagent("a1"), []);
+    assert_eq!(s.running.asks.failed.len(), 1);
+    s.execute("DROP TRIGGER refuse");
+    s.f.at(3);
+    s.running.poll();
+    assert_eq!(s.joined_by_subagent("a1").len(), 1);
+    assert_eq!(s.f.counted().len(), 2);
+    assert!(s.running.asks.failed.is_empty(), "forgotten once it joined");
+}
+
+/// SEC-10: a subagent's run-seat key goes with its MCP server, and a new
+/// server holds one of that run only once the run goes on.
+#[test]
+fn a_subagent_of_an_earlier_server_joins_once_the_harness_appends_to_its_transcript() {
+    let mut s = served();
+    s.append_to_subagent("a1", 1);
+    s.running.poll();
+    let earlier = run_seat(&s.running, &s.store(), Some("a1")).unwrap();
+    s.restart();
+    s.ask_in(s.created.writer, s.seat);
+
+    s.running.poll();
+
+    assert_eq!(s.joined().len(), 1);
+    assert_eq!(run_seat(&s.running, &s.store(), Some("a1")), None);
+    assert_eq!(s.joined_by(earlier), []);
+    s.append_to_subagent("a1", 1);
+    s.running.poll();
+    assert_eq!(s.joined_by_subagent("a1").len(), 1);
+    assert_eq!(s.joined_by(earlier), []);
+}
+
+#[test]
+fn a_subagent_joins_no_room_its_main_run_joined_under_an_earlier_server() {
+    let mut s = served();
+    s.ask_in(s.created.writer, s.seat);
+    s.running.poll();
+    assert_eq!(s.joined().len(), 1);
+    s.restart();
+    s.append_to_subagent("a1", 1);
+
+    s.running.poll();
+
+    assert_eq!(s.joined_by_subagent("a1"), []);
+    s.ask_in(s.created.writer, s.seat);
+    s.running.poll();
+    let main = s.joined()[0].seat;
+    let subagent = s.joined_by_subagent("a1");
+    assert_eq!(subagent.len(), 1, "its principal asked again");
+    assert_eq!(subagent[0].on, JoinedOn::MainRunSeat(main));
+    assert!(s.f.counted().is_empty(), "{:?}", s.f.counted());
+}
+
+/// ADM-02: a subagent's join is an event of its run too, so none is
+/// recorded while capture is off, whether its first try was still to come
+/// or failed.
+#[test]
+fn a_subagent_joins_no_room_while_capture_is_off_and_does_once_it_is_on() {
+    let mut s = served();
+    s.append_to_subagent("a1", 1);
+    s.running.poll();
+    let subagent = run_seat(&s.running, &s.store(), Some("a1")).unwrap();
+    s.execute(&format!(
+        "CREATE TRIGGER refuse BEFORE INSERT ON events \
+         WHEN NEW.kind = 'join' AND NEW.content LIKE '%{subagent}%' \
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    ));
+    s.ask_in(s.created.writer, s.seat);
+    s.f.at(1);
+    s.running.look();
+    assert_eq!((s.joined().len(), s.f.counted().len()), (1, 1));
+    s.execute("DROP TRIGGER refuse");
+    s.take(&Act::CaptureOff);
+    s.append_to_subagent("a2", 1);
+
+    s.f.at(2);
+    s.running.look();
+
+    assert_eq!(s.joined_by_subagent("a1"), []);
+    assert_eq!(run_seat(&s.running, &s.store(), Some("a2")), None);
+    s.take(&Act::CaptureOn);
+    s.f.at(3);
+    s.running.look();
+    for agent in ["a1", "a2"] {
+        assert_eq!(s.joined_by_subagent(agent).len(), 1, "{agent}");
+    }
+    assert_eq!(s.f.counted(), ["join_refused"], "that failure alone");
 }

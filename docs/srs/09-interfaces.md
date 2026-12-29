@@ -195,7 +195,10 @@ recorded apart from provenance (domain model:
     needing the run's principal's acceptance unless that principal asked for the
     join (LANE-23, LANE-24); until the rest of LANE-23 ships (M7, §12.2), one
     made without that ask is refused, audited and counted; returns the seat id
-    once it takes effect
+    once it takes effect; a subagent's run makes none, as it joins under its
+    main run's join: its call returns the subagent's own seat id once that join
+    takes effect, and is refused, audited and counted when the principal did not
+    ask for its main run's
 - `room_leave`
   - Pri: P1
   - Parameters: `room`; records the seat's leave (LANE-23)

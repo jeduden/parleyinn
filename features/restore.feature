@@ -53,21 +53,22 @@ Feature: Restore and injection (INJ)
   @INJ-05 @P0 @I2 @I3 @I8 @I9 @pending
   Scenario Outline: an ambiguous compaction restores only the pins every candidate run qualifies for, and names the rest
     Given an isolated ParleyInn home
-    And an agent run with a Claude Code transcript "parent-with-subagent", seated in room "L1", which its harness session's MCP server has ingested to its end
-    And its subagent "explore-agent", seated in room "L2", started by <start>
+    And an agent run with a Claude Code transcript "parent-with-subagent", which its harness session's MCP server has ingested to its end
+    And that run joined room "L1" under an earlier MCP server, which stopped, and room "L2" under this one
+    And its subagent "explore-agent", started under this one by <start>, which so joined "L2" alone, under that run's join
     And <sandbox>
     And a pin "Never push directly to main; open a pull request." that qualifies for both runs
     And a pin in room "L1" "Use the staging database." that qualifies only for the run of "parent-with-subagent"
-    And a pin in room "L2" "Read only the docs directory." that qualifies only for the run of "explore-agent"
+    And a pin in room "L2" "Read only the docs directory." that qualifies for both runs
     When the hook "SessionStart" runs with source "compact" and the parent's session_id but no subagent fields
-    Then the restore block contains "Never push directly to main; open a pull request." verbatim
-    And the restore block contains neither "Use the staging database." nor "Read only the docs directory." but names each by id and room id, with their count
+    Then the restore block contains "Never push directly to main; open a pull request." and "Read only the docs directory." verbatim
+    And the restore block does not contain "Use the staging database." but names it by id and room id, and counts one pin so named
     And the restore block contains no landmark index
     When <end> is recorded and ingested to the end of every transcript
     Then the same hook <after>
     When the harness appends a line to "parent-with-subagent" that ingest has not reached
     Then the same hook is ambiguous again and returns only the pins that qualify for both runs
-    When the pins in rooms "L1" and "L2" are unpinned, so both runs qualify for the same pins
+    When the pin in room "L1" is unpinned, so both runs qualify for the same pins
     Then the restore block holds every qualifying pin verbatim and omits only the landmark index
     And the command exits 0
 
