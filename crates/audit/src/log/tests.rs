@@ -75,6 +75,46 @@ fn the_first_append_makes_the_log_owner_only_and_chains_from_zero() {
     assert_eq!(log.entries().unwrap(), vec![first, second]);
 }
 
+/// NFR-04: what an ingest found of many lines goes to the log in one
+/// chain, an entry each, whether or not one lock holds them all.
+#[test]
+fn many_occurrences_are_appended_in_order_an_entry_each() {
+    let dir = TempDir::new().unwrap();
+    let log = log(&dir);
+    log.append_all(&[], 0).unwrap();
+    assert!(!log.dir().exists(), "none makes no log");
+    let first = log.append(&FAILED, 1).unwrap();
+    let mut many = vec![IGNORED; AT_ONCE];
+    many.push(FAILED);
+
+    log.append_all(&many, 2).unwrap();
+
+    assert_eq!(log.verify().unwrap().entries, 2 + AT_ONCE as u64);
+    let entries = log.entries().unwrap();
+    assert_eq!(entries[1].prev_hash, first.hash);
+    assert_eq!(entries[1].detail, entries[AT_ONCE].detail);
+    assert_eq!(entries[AT_ONCE + 1].detail, first.detail);
+}
+
+/// I6: entries that could not be appended are a failure, never lost
+/// unseen.
+#[test]
+fn many_occurrences_fail_as_one_does() {
+    let dir = TempDir::new().unwrap();
+    let log = log(&dir);
+    fs::write(log.dir(), "").unwrap();
+    assert!(matches!(
+        log.append_all(&[FAILED], 0),
+        Err(AuditError::Io { .. })
+    ));
+    fs::remove_file(log.dir()).unwrap();
+    fs::create_dir_all(log.file(1)).unwrap();
+    assert!(matches!(
+        log.append_all(&[FAILED], 0),
+        Err(AuditError::Io { .. })
+    ));
+}
+
 #[test]
 fn a_file_that_reached_the_rotation_size_continues_the_chain_in_the_next() {
     let dir = TempDir::new().unwrap();

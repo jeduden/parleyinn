@@ -431,7 +431,7 @@ fn a_purged_pin_of_a_created_room_is_read_from_the_personal_room_s_tombstones() 
     let Selected::Ready(got) = select(&store, &Scope::Room(created.room)).unwrap() else {
         panic!("the purge of a created room was refused");
     };
-    carry_out(&mut store, &node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut store, &node, &got.plans, None, &[], &mut OsEntropy).unwrap();
 
     let found = acts(&store, &node).unwrap();
 

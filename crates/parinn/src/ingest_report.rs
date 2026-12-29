@@ -18,6 +18,7 @@ pub(crate) fn ingest_report(
             "events": i.events,
             "generation": i.generation,
             "held": i.held,
+            "read_again": i.read_again,
             "runs": runs_json(&i.runs),
         })
     };
@@ -34,10 +35,24 @@ pub(crate) fn ingest_report(
             if as_json {
                 format!("{}\n", one(i))
             } else {
-                format!("ingested {} lines into writer {}\n", i.events, i.writer)
+                said(i)
             }
         })
         .collect()
+}
+
+/// What an ingest recorded, for a person, and how often it read its
+/// transcript again, when it did (I6).
+fn said(i: &ingest::Ingested) -> String {
+    let again = match i.read_again {
+        0 => String::new(),
+        n => format!(", read again {n} times as another ingest or a purge went first"),
+    };
+
+    format!(
+        "ingested {} lines into writer {}{again}\n",
+        i.events, i.writer
+    )
 }
 
 /// Each run an ingest appended to, as `parinn ingest --json` shows it:
@@ -56,3 +71,6 @@ fn runs_json(runs: &[ingest::RunReport]) -> Value {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

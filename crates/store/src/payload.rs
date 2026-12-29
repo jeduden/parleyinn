@@ -10,6 +10,7 @@
 //! synced, renamed into place and the directory synced (REC-09), through
 //! a [`Disk`] a test fakes.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
 use std::io::{self, BufWriter, Cursor, Read, Write};
@@ -270,16 +271,38 @@ impl Payloads {
     ///
     /// Fails when the payload store cannot be listed.
     pub fn names(&self) -> io::Result<Vec<String>> {
+        let mut files = self.files()?;
+        files.retain(|name| is_name(name));
+
+        Ok(files)
+    }
+
+    /// The name of each payload there is a file of, whole or the
+    /// temporary one a crash left.
+    ///
+    /// # Errors
+    ///
+    /// As [`names`](Self::names).
+    pub fn names_with_temporary(&self) -> io::Result<BTreeSet<String>> {
+        let files = self.files()?.into_iter();
+        let named = files.map(|f| f.strip_prefix(TEMPORARY).map(str::to_owned).unwrap_or(f));
+
+        Ok(named.filter(|name| is_name(name)).collect())
+    }
+
+    /// The name of each file in the payload store that is text; none
+    /// when the payload store does not exist.
+    fn files(&self) -> io::Result<Vec<String>> {
         let listing = match fs::read_dir(&self.dir) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             listing => listing?,
         };
-        let mut names = Vec::new();
+        let mut files = Vec::new();
         for item in listing {
-            names.extend(item?.file_name().into_string().ok().filter(|n| is_name(n)));
+            files.extend(item?.file_name().into_string().ok());
         }
 
-        Ok(names)
+        Ok(files)
     }
 
     /// Removes the payload `name`, and a temporary file a crash left for
@@ -309,7 +332,7 @@ impl Payloads {
 }
 
 /// Whether `name` is a payload's: 64 lowercase hexadecimal digits.
-fn is_name(name: &str) -> bool {
+pub(crate) fn is_name(name: &str) -> bool {
     name.len() == 64
         && name
             .bytes()

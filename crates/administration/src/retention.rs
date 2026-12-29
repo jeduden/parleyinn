@@ -16,12 +16,14 @@
 //! M1 records marks only while a retention policy is set, and applies
 //! the policies when `parinn ingest` runs; the rest of REC-15 is M5's.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use key::random::{Entropy, draw};
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::json;
-use store::{NewEvent, Store};
+use store::{NewEvent, PromptCommitmentName, Store};
 
 use crate::AdminError;
 use crate::node::Node;
@@ -220,26 +222,95 @@ pub fn aged(
     Ok(found)
 }
 
+/// The prompt commitments `policies` have aged out, each with the policy
+/// that did.
+type AgedPrompts<'a> = Vec<(PromptCommitmentName, &'a Policy)>;
+
+/// The prompt commitments `policies` have aged out at `now`: those whose
+/// window has passed since the first time mark after them, by the policy
+/// covering the `user` class, which is what they commit to, in the room
+/// of the run seat ingest recorded the main run of its harness session
+/// with, the personal room whatever other room that run joins, or in
+/// every room until an ingest records that run (REC-15). A prompt commitment is in no log, so the first mark after it is the
+/// first of any of the `devices` as late as its hook, both read off the
+/// node's clock and neither from a transcript (REC-15). No derived
+/// artifact depends on it: a prompt match is an event of its own (I10).
+/// The store holds a prompt commitment in one transaction with the hook
+/// observation that dates it and deletes neither, so one without a time
+/// is damage: it has no age, and stays until a purge by scope takes it.
+/// How many of those a policy covers comes beside the aged ones (I6).
+fn aged_prompt_commitments<'a>(
+    store: &Store,
+    devices: &[WriterId],
+    policies: &'a [Policy],
+    now: u64,
+) -> Result<(AgedPrompts<'a>, u64), AdminError> {
+    let rooms: BTreeMap<WriterId, RoomId> = store
+        .seats()?
+        .into_iter()
+        .map(|s| (s.writer, s.room))
+        .collect();
+    let sessions = purge::prompts::main_writers(store)?;
+    let everywhere = policies
+        .iter()
+        .find(|p| p.room.is_none() && p.class == Provenance::User);
+    let covering_session = |session: &str| {
+        let main = sessions.get(session).into_iter().flatten();
+
+        main.filter_map(|w| rooms.get(w))
+            .find_map(|room| covering(policies, *room, &Provenance::User))
+            .or(everywhere)
+    };
+    let mut times = BTreeSet::new();
+    for device in devices {
+        times.extend(marks(store, *device)?.into_iter().map(|(_, time)| time));
+    }
+    let mut aged = Vec::new();
+    let mut undated = 0;
+    for held in store.held_prompt_commitments()? {
+        let Some(policy) = covering_session(&held.name.0) else {
+            continue;
+        };
+        let Some(at) = held.at else {
+            undated += 1;
+            continue;
+        };
+        let window = policy.days.saturating_mul(DAY);
+        let marked = times.range(at..).next();
+        if marked.is_some_and(|time| now > time.saturating_add(window)) {
+            aged.push((held.name, policy));
+        }
+    }
+
+    Ok((aged, undated))
+}
+
 /// What applying the policies did.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub struct Applied {
-    /// The ranges purged, each with the policy behind it.
-    pub purged: Vec<(Aged, Done)>,
+    /// The purge of the ranges and prompt commitments they aged out and
+    /// of every copy of those ranges, each range's tombstone naming the
+    /// policy behind it; none when nothing had aged out.
+    pub purged: Option<Done>,
+    /// The settings keys of the policies behind that purge, in order.
+    pub behind: Vec<String>,
     /// The ranges a purge refused, with the causes (ADM-07).
     pub refused: Vec<(Aged, Vec<Refusal>)>,
+    /// How many prompt commitments under a policy have no hook time, so
+    /// no policy can age them out.
+    pub undated: u64,
 }
 
 /// Applies `policies` at `now`: records a time mark if one is due, then
-/// purges every range the policies have aged out, each as the node's own
-/// purge naming its policy (SEC-22). With no policy it does nothing: the
-/// default policy keeps everything (REC-15). It adds each range to
-/// `applied` as it goes, so that every purge before a failure is still
-/// reported.
+/// purges every range and prompt commitment the policies have aged out,
+/// in one purge of the node's own whose tombstones name each range's
+/// policy (SEC-22, SEC-31). With no policy it does nothing: the default
+/// policy keeps everything (REC-15). It adds what it did to `applied` as
+/// it goes, so that a range refused before a failure is still reported.
 ///
 /// # Errors
 ///
-/// Fails when no key can be drawn or the store fails; what was purged
-/// before stays purged.
+/// Fails, purging nothing, when no key can be drawn or the store fails.
 pub fn apply(
     store: &mut Store,
     node: &Node,
@@ -252,19 +323,28 @@ pub fn apply(
         return Ok(());
     }
     mark(store, node, now, entropy)?;
+    let mut plans = Vec::new();
     for range in aged(store, node.personal_room(), policies, now)? {
         let reason = Reason::Retention {
             policy: range.policy.clone(),
         };
         match purge::plan(store, range.writer, range.first, range.last, &reason)? {
-            Planned::Ready(plan) => {
-                let done =
-                    purge::carry_out(store, node, std::slice::from_ref(&plan), None, entropy)?;
-                applied.purged.push((range, done));
-            }
+            Planned::Ready(plan) => plans.push(*plan),
             Planned::Refused(why) => applied.refused.push((range, why)),
         }
     }
+    let devices = device_writers(store, node.personal_room())?;
+    let (aged, undated) = aged_prompt_commitments(store, &devices, policies, now)?;
+    applied.undated = undated;
+    if plans.is_empty() && aged.is_empty() {
+        return Ok(());
+    }
+    let mut behind: BTreeSet<String> = aged.iter().map(|(_, p)| p.key.clone()).collect();
+    behind.extend(plans.iter().filter_map(|p| p.tombstone.policy.clone()));
+    let prompts: Vec<PromptCommitmentName> = aged.into_iter().map(|(name, _)| name).collect();
+    let done = purge::carry_out(store, node, &plans, None, &prompts, entropy)?;
+    applied.purged = Some(done);
+    applied.behind = behind.into_iter().collect();
 
     Ok(())
 }

@@ -19,18 +19,21 @@
 //! or finish a pending purge (SEC-31).
 
 pub(crate) mod backups;
+pub(crate) mod erased;
 
 use std::io::Write;
 
 use administration::act::Act;
 use administration::node::Node;
-use administration::purge::{self, Plan, Planned, Reason, Refusal, Scope, Selected, Selection};
+use administration::purge::{
+    self, Done, Plan, Planned, Reason, Refusal, Scope, Selected, Selection,
+};
 use audit::entry::{Counter, Kind, Occurrence};
 use key::random::OsEntropy;
 use record::id::{RoomId, SeatId, Seq, WriterId};
 use record::range::{Range, Writer};
 use serde_json::json;
-use store::{Owing, Store};
+use store::Store;
 
 use crate::act::{Taking, at_terminal, unnoted};
 use crate::event::safe_json;
@@ -162,12 +165,9 @@ enum Failure {
     Plain(String),
     /// The range may not be purged (ADM-07).
     Refused(Vec<Refusal>),
-    /// The transaction failed, or its erasure stands but a step after it
-    /// failed: whether residue is journalled, and why.
-    Unfinished { pending: bool, cause: String },
-    /// The erasure stands, but the logs were held open and the vacuum
-    /// waits.
-    Residue,
+    /// The erasure stands, but a step after it waits: one failed, for
+    /// the cause it gives, or the logs were held open.
+    Residue(Option<String>),
 }
 
 /// `parinn purge`.
@@ -192,14 +192,38 @@ pub(crate) fn purge(
         Err(Failure::Code(code)) => code,
         Err(Failure::Plain(why)) => failed(OP, &why, stderr),
         Err(Failure::Refused(refusals)) => refused(ctx, &refusals, stderr),
-        Err(Failure::Unfinished { pending, cause }) => unfinished(ctx, pending, &cause, stderr),
-        Err(Failure::Residue) => residue(ctx, stderr),
+        Err(Failure::Residue(cause)) => residue(ctx, cause.as_deref(), stderr),
     }
 }
 
 /// A failure of the work, whatever failed, by its message.
 fn plain(e: impl std::fmt::Display) -> Failure {
     Failure::Plain(e.to_string())
+}
+
+/// The failure of a purge that erased nothing, audited and counted (I6)
+/// with a typed reason, never the text of an error, which may name a
+/// path (SEC-31).
+fn uncarried(ctx: &Context, e: &administration::AdminError) -> Failure {
+    let occurrence = Occurrence::Degraded {
+        kind: Kind::Failed,
+        counter: Counter::PurgeFailed,
+        operation: OP,
+        detail: uncarried_because(e),
+    };
+    crate::logged("audit a failed purge", ctx.audit(&occurrence));
+
+    plain(e)
+}
+
+/// What the audit log says of why a purge erased nothing.
+fn uncarried_because(e: &administration::AdminError) -> &'static str {
+    match e {
+        administration::AdminError::Store(e) if e.moved() => {
+            "a purge erased nothing: other commands kept recording events while it looked for copies"
+        }
+        _ => "a purge erased nothing: the store or the random source failed",
+    }
 }
 
 /// Takes the purge `asked` for and says what it did.
@@ -214,54 +238,59 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
         .permit(ctx, OP, &first_look, stderr)
         .map_err(Failure::Code)?;
     let (store, node) = (&mut taking.store, &taking.node);
+    // A purge a kill cut short is finished before this one's own work
+    // (ADM-07).
+    finish(ctx, store, stderr);
     let (selection, scope) = chosen(store, node, &asked.wanted)?;
-    let ranges: Vec<String> = selection.plans.iter().map(range_of).collect();
     let act = Act::Purge {
-        ranges: ranges.clone(),
+        ranges: selection.plans.iter().map(range_of).collect(),
         scope: scope.clone(),
         reason: asked.reason.clone(),
     };
     let event = administration::act::event(&act, &mut OsEntropy).map_err(plain)?;
-    let owed = ranges
-        .iter()
-        .map(|range| Owing {
-            range: Some(range.clone()),
-            selected: scope.clone(),
-            ..audit_outbox::owing(OP, &act)
-        })
-        .collect();
-    let act = Some((event, owed));
-    let done = match purge::carry_out(store, node, &selection.plans, act, &mut OsEntropy) {
-        Ok(done) => done,
-        Err(e) => {
-            // The erasure may stand, its entries owed.
-            crate::logged("audit the act of a purge", audit_outbox::settle(ctx, store));
-            return Err(stands(store, &e));
-        }
-    };
+    let owes = |plans: &[Plan], beside| erased::owed(&act, scope.as_deref(), plans, beside);
+    let (plans, prompts) = (&selection.plans, &selection.prompt_commitments);
+    let acted = Some((event, &owes as _));
+    // It fails only before its one transaction commits, so nothing is
+    // erased or owed then; a failure after comes back in `done` (ADM-07).
+    let done = purge::carry_out(store, node, plans, acted, prompts, &mut OsEntropy)
+        .map_err(|e| uncarried(ctx, &e))?;
     let act_at = done.act.map(|a| a.to_string()).unwrap_or_default();
-    audit_outbox::settle(ctx, store).map_err(|e| {
+    let noted = audit_outbox::settle(ctx, store);
+    erased::audit_left(ctx, &done);
+    noted.map_err(|e| {
         backups::warn(ctx, stderr);
         Failure::Plain(unnoted(&act_at, e))
     })?;
     audit_refusals(ctx, &selection.kept);
-    audit_undated(ctx, selection.undated);
+    audit_undated(ctx, OP, selection.undated);
     audit_unconfirmed(ctx, store);
     if !done.finished.vacuumed {
-        return Err(Failure::Residue);
+        if let Some(kept) = erased::possible_said(&done) {
+            let _ = writeln!(stderr, "{kept}");
+        }
+        let cause = done.finish_failure.map(|e| e.to_string());
+        return Err(Failure::Residue(cause));
     }
+    let ranges: Vec<String> = done.plans.iter().map(range_of).collect();
     let tombstones: Vec<String> = done.tombstones.iter().map(ToString::to_string).collect();
 
-    let backups = backups::recorded(ctx);
+    let backups = match backups::may_hold(&done) {
+        false => backups::Backups::Listed(Vec::new()),
+        true => backups::recorded(ctx),
+    };
 
     Ok(if asked.as_json {
         let mut out = json!({"purged": done.erased, "ranges": ranges, "act": act_at,
                "tombstones": tombstones, "kept": selection.kept.len(),
+               "copies": done.copies, "possible_copy_ranges": erased::possible_ranges(&done),
+               "prompt_commitments": done.prompt_commitments,
+               "unreferenced_payloads": done.unreferenced, "unread": done.unread,
                "undated": selection.undated});
         backups.add_to(&mut out);
         safe_json(&out)
     } else {
-        let mut out = said(done.erased, &ranges, &tombstones, &selection);
+        let mut out = said(&done, &ranges, &tombstones, &selection);
         if let Some(listed) = backups.said() {
             out.push('\n');
             out.push_str(&listed);
@@ -272,9 +301,8 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
 
 /// What the purge did, for a person: what it purged, and what the scope
 /// held that it left.
-fn said(erased: u64, ranges: &[String], tombstones: &[String], selection: &Selection) -> String {
-    let (ranges, tombstones) = (listed(ranges), listed(tombstones));
-    let mut out = format!("purged {erased} events of {ranges}; tombstones {tombstones}");
+fn said(done: &Done, ranges: &[String], tombstones: &[String], selection: &Selection) -> String {
+    let mut out = erased::said(done, &listed(ranges), &listed(tombstones));
     if !selection.kept.is_empty() {
         out.push_str(&format!(
             "\nkept {} events of kinds a purge keeps:\n{}",
@@ -284,7 +312,7 @@ fn said(erased: u64, ranges: &[String], tombstones: &[String], selection: &Selec
     }
     if selection.undated > 0 {
         out.push_str(&format!(
-            "\nkept {} events with no transcript timestamp, which a time window cannot date",
+            "\nkept {} events or prompt commitments with no recorded time, which a time window cannot date",
             selection.undated
         ));
     }
@@ -308,7 +336,7 @@ pub(crate) fn listed(items: &[String]) -> String {
 }
 
 /// The range a plan erases, as the act and the audit log name it.
-fn range_of(plan: &Plan) -> String {
+pub(crate) fn range_of(plan: &Plan) -> String {
     let erase = plan.erase;
 
     format!("{}:{}-{}", erase.writer, erase.first, erase.last)
@@ -345,15 +373,6 @@ fn chosen(
     match purge::select(store, &scope).map_err(plain)? {
         Selected::Ready(selection) => Ok((selection, Some(scope.describe()))),
         Selected::Refused(refusals) => Err(Failure::Refused(refusals)),
-    }
-}
-
-/// A purge that failed after its transaction left residue journalled, or
-/// failed before it.
-fn stands(store: &Store, cause: &dyn std::fmt::Display) -> Failure {
-    Failure::Unfinished {
-        pending: store.purge_pending().unwrap_or(false),
-        cause: cause.to_string(),
     }
 }
 
@@ -397,23 +416,21 @@ pub(crate) fn audit_refusals(ctx: &Context, refusals: &[Refusal]) {
     }
 }
 
-/// Audits and counts that a time window left events it could not date
-/// (ADM-07, I6).
-fn audit_undated(ctx: &Context, undated: u64) {
-    if undated == 0 {
+/// Audits and counts each of the `undated` events and prompt commitments
+/// that `operation` left as its time window or retention policy could not
+/// date them (ADM-07, SEC-31, I6).
+pub(crate) fn audit_undated(ctx: &Context, operation: &'static str, undated: u64) {
+    let Some(count) = erased::cases(undated) else {
         return;
-    }
-    let occurrence = Occurrence::Keyed {
+    };
+    let occurrence = Occurrence::Counted {
         kind: Kind::Rejected,
         counter: Counter::PurgeRefused,
-        operation: OP,
-        detail: "kept: events with no transcript timestamp, which a time window cannot date",
-        key: "before",
+        operation,
+        count,
+        detail: "events or prompt commitments kept: with no recorded time, no time window or retention policy dates them",
     };
-    crate::logged(
-        "audit the undated events a purge kept",
-        ctx.audit(&occurrence),
-    );
+    crate::logged("audit what a purge could not date", ctx.audit(&occurrence));
 }
 
 /// How many causes a refusal names on the terminal; every one is audited.
@@ -455,7 +472,7 @@ pub(crate) fn finish(ctx: &Context, store: &mut Store, stderr: &mut dyn Write) {
     crate::logged("finish a purge", done.as_ref());
     audit_unconfirmed(ctx, store);
     if left_over(&done) {
-        audit_residue(ctx);
+        audit_residue(ctx, Pending::still(done.is_err()));
     }
 }
 
@@ -511,39 +528,87 @@ fn unconfirmed_noted(ctx: &Context) -> bool {
     took
 }
 
-/// Audits and counts the residue a purge left.
-pub(crate) fn audit_residue(ctx: &Context) {
+/// Why a purge whose transaction committed is pending.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Pending {
+    /// A step that clears its residue failed.
+    StepFailed,
+    /// Another connection held a log of the store open.
+    LogHeld,
+    /// It stopped before it cleared its residue, or could not then.
+    CutShort,
+    /// The same, and a step failed again when this command took it up.
+    CutShortThenFailed,
+    /// The same, and a log was held open when this command took it up.
+    CutShortThenHeld,
+}
+
+impl Pending {
+    /// Why it is pending, a step having `failed` or none.
+    pub(crate) fn of(failed: bool) -> Self {
+        if failed {
+            Self::StepFailed
+        } else {
+            Self::LogHeld
+        }
+    }
+
+    /// Why one an earlier command left is still pending, a step having
+    /// `failed` or none.
+    fn still(failed: bool) -> Self {
+        if failed {
+            Self::CutShortThenFailed
+        } else {
+            Self::CutShortThenHeld
+        }
+    }
+
+    /// What the audit log says of it: a typed reason, never the text of
+    /// an error, which may name a path (SEC-31).
+    fn detail(self) -> &'static str {
+        match self {
+            Self::StepFailed => {
+                "a purge is pending: its transaction committed, but removing a payload file, clearing the search index or vacuuming the store failed"
+            }
+            Self::LogHeld => {
+                "a purge is pending: its transaction committed, but another connection held a log of the store open, so it could not be vacuumed"
+            }
+            Self::CutShort => {
+                "a purge is pending: its transaction committed, but an earlier command left residue it did not clear"
+            }
+            Self::CutShortThenFailed => {
+                "a purge is pending: an earlier command left residue it did not clear, and removing a payload file, clearing the search index or vacuuming the store failed again"
+            }
+            Self::CutShortThenHeld => {
+                "a purge is pending: an earlier command left residue it did not clear, and another connection held a log of the store open, so it could not be vacuumed"
+            }
+        }
+    }
+}
+
+/// Audits and counts the residue a purge left, and why (I6).
+pub(crate) fn audit_residue(ctx: &Context, why: Pending) {
     let occurrence = Occurrence::Degraded {
         kind: Kind::Failed,
         counter: Counter::PurgeUnfinished,
         operation: OP,
-        detail: "a purge is pending: its transaction committed, but residue it could not yet clear remains",
+        detail: why.detail(),
     };
     crate::logged("audit a purge's residue", ctx.audit(&occurrence));
 }
 
-/// Reports a purge whose transaction failed, or whose erasure stands but
-/// whose finishing steps could not complete.
-fn unfinished(ctx: &Context, pending: bool, cause: &str, stderr: &mut dyn Write) -> u8 {
-    if pending {
-        let _ = residue(ctx, stderr);
-    }
-
-    failed(OP, &cause, stderr)
-}
-
 /// Audits and counts the residue a purge left for its next attempt, and
-/// says so: the purge is pending, and never that the range is erased
-/// (SEC-31).
-fn residue(ctx: &Context, stderr: &mut dyn Write) -> u8 {
-    audit_residue(ctx);
+/// says so, with the `cause` of the step that failed if one did: the
+/// purge is pending, and never that the range is erased (SEC-31).
+fn residue(ctx: &Context, cause: Option<&str>, stderr: &mut dyn Write) -> u8 {
+    audit_residue(ctx, Pending::of(cause.is_some()));
     let _ = writeln!(
         stderr,
         "parinn purge: pending, not finished: residue remains (payload files, search postings, or free pages the store could not yet vacuum); the next parinn purge, parinn ingest or parinn rebuild finishes it"
     );
     backups::warn(ctx, stderr);
 
-    EXIT_FAILURE
+    cause.map_or(EXIT_FAILURE, |why| failed(OP, &why, stderr))
 }
 
 #[cfg(test)]

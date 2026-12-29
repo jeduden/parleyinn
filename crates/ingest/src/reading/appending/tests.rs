@@ -1,14 +1,11 @@
 use administration::home::Home;
 use key::random::OsEntropy;
-use record::commitment::CommitmentKey;
-use record::event::Provenance;
 use record::id::Seq;
-use serde_json::json;
-use store::NewEvent;
 use testkit::TempDir;
 
 use super::*;
 use crate::observed::Observed;
+use crate::reading::found::Found;
 use crate::reading::started;
 use crate::run::Defaults;
 
@@ -34,74 +31,43 @@ fn begun(store: &mut Store, dir: &TempDir, held: Option<u64>) -> (Resume, Survey
     source.held_since = held;
     let resume = Resume {
         source,
-        position: Position::start(),
         new_generation: false,
     };
 
     (resume, Survey::of(&path, 2, u64::MAX, &|| false).unwrap())
 }
 
+/// I6: a window cut short counts what it found of the lines that landed,
+/// and the read that goes on from there the rest: each once.
 #[test]
-fn a_line_that_did_not_land_says_nothing_and_the_rest_by_their_address() {
+fn a_window_cut_short_counts_what_was_found_of_the_lines_that_landed() {
     let dir = TempDir::new().unwrap();
     let mut store = Store::open(&dir.path().join("store.db")).unwrap();
     let (resume, survey) = begun(&mut store, &dir, None);
     let mut appending = Appending::new(&resume, &survey);
-    let landed = landed(3);
-    let prompt = |i: usize| (i, format!("p{i}"), Outcome::Matched);
-    let end = |i: usize| (i, format!("toolu_{i}"));
-    // The events 0 to 2 landed, 3 and 4 did not.
-    let mut plan = Plan {
-        prompts: vec![prompt(1), prompt(3)],
-        completions: vec![end(2), end(4)],
-        ..Plan::default()
+    let (two, three) = (landed(2), landed(3));
+    // Three possible copies, then a line refused.
+    let window = || {
+        let mut plan = Plan::default();
+        for before in 0..3 {
+            plan.found.add(before, Found::PossibleCopy);
+        }
+        plan.found.add(3, Found::Refused);
+        plan
     };
 
-    appending.keep(&mut plan, &landed);
+    appending.keep(&mut window(), &two, false);
 
-    assert_eq!(
-        appending.prompts,
-        [(landed[1], "p1".to_owned(), Outcome::Matched)]
-    );
-    assert_eq!(appending.completions, [(landed[2], "toolu_2".to_owned())]);
-    assert!(
-        plan.prompts.is_empty() && plan.completions.is_empty(),
-        "the next window says none of them again"
-    );
-}
+    assert_eq!(appending.possible_copies, two);
+    assert_eq!(appending.tally.refused, 0, "the next read refuses it");
 
-#[test]
-fn only_a_repeat_reference_that_landed_keeps_the_owner_the_plan_chose() {
-    let dir = TempDir::new().unwrap();
-    let mut store = Store::open(&dir.path().join("store.db")).unwrap();
-    let (resume, survey) = begun(&mut store, &dir, None);
-    let mut appending = Appending::new(&resume, &survey);
-    let repeating = writer(9);
-    let repeat = |kind, owner| NewEvent {
-        kind,
-        provenance: Provenance::HarnessText,
-        content: json!({"repeats": Address::new(writer(owner), Seq::FIRST).to_string()}),
-        commitment_key: CommitmentKey::from_bytes([7; 32]),
-        transcript_timestamp: None,
-    };
-    let mut plan = Plan {
-        events: vec![
-            repeat(EventKind::RepeatReference, 1),
-            // A fork observation chose this one's owner.
-            repeat(EventKind::RepeatReference, 2),
-            // No repeat reference, whatever it holds.
-            repeat(EventKind::TranscriptLine, 3),
-            // This one did not land.
-            repeat(EventKind::RepeatReference, 4),
-        ],
-        ends: vec![(repeating, false, 0); 4],
-        chosen: [1, 3, 4].map(|n| (writer(n), repeating)).into(),
-        ..Plan::default()
-    };
+    let mut whole = window();
+    appending.keep(&mut whole, &three, true);
 
-    appending.keep(&mut plan, &landed(3));
-
-    assert_eq!(appending.chosen, BTreeSet::from([(writer(1), repeating)]));
+    assert_eq!(appending.possible_copies, [two, three].concat());
+    assert_eq!(appending.tally.refused, 1);
+    appending.keep(&mut whole, &[], true);
+    assert_eq!(appending.tally.refused, 1, "a window is counted once");
 }
 
 #[test]
@@ -131,13 +97,20 @@ fn a_hold_begins_or_ends_only_once_every_window_was_appended() {
             ..Plan::default()
         };
 
-        let (hold_started, ..) = appending
-            .say(&mut store, &node, &seen, &plan, &inputs, &mut OsEntropy)
-            .unwrap();
+        let (mut followed, with) = (Followed::default(), (&seen, &inputs));
+        let ended = appending.end(
+            &mut store,
+            &node,
+            with,
+            &plan,
+            &mut followed,
+            &mut OsEntropy,
+        );
+        ended.unwrap();
 
         let source = store.source(&resume.source.path).unwrap().unwrap();
         assert_eq!(
-            (hold_started, source.held_since),
+            (followed.hold_started, source.held_since),
             (began, after),
             "{before:?} {holds} {whole}"
         );

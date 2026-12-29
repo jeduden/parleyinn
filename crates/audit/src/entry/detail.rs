@@ -4,39 +4,6 @@
 
 use record::id::Address;
 
-/// What chose a purge's ranges, as an entry says it: never text a
-/// selector cannot spell.
-fn selecting(scope: &str) -> String {
-    let plain = !scope.is_empty()
-        && scope.len() <= 220
-        && scope
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || " _.:*-/+".contains(c));
-    let scope = if plain {
-        scope
-    } else {
-        "a scope no selector spells"
-    };
-
-    format!(", selected by {scope}")
-}
-
-/// The detail of a purge's entry: the range `scope`, erased for `reason`
-/// by what stands behind it, and what `selected` it.
-pub(super) fn purged(
-    scope: &str,
-    reason: &str,
-    (by, behind): (&str, &str),
-    selected: Option<&str>,
-) -> String {
-    format!(
-        "purge of {} ({reason}) by {by} {}{}",
-        shown(scope),
-        shown(behind),
-        selected.map(selecting).unwrap_or_default()
-    )
-}
-
 /// `key` as an entry may hold it: as it is when it holds only the
 /// characters a settings key or a provenance class can, else a fixed
 /// phrase. The audit log owns this filter, so it trusts no caller to

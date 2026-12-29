@@ -18,7 +18,8 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OpenFlags, params};
 
 use crate::payload::{OsDisk, Payloads};
-use crate::{BUSY, Store, StoreError, create_owner_only};
+use crate::permissions::create_owner_only;
+use crate::{BUSY, Store, StoreError};
 use crate::{hook, search_index};
 
 /// The file the copied store is.

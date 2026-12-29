@@ -35,6 +35,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::purge::erased::addresses;
 use crate::{index_gaps, merge};
 use administration::home::Home;
 use allowed_root::{Access, AllowedRoots};
@@ -276,6 +277,14 @@ impl Running {
         self.audited(occurrence);
     }
 
+    /// Audits each of `occurrences`, the audit log read once for many
+    /// (NFR-04).
+    fn audit_all(&self, occurrences: &[Occurrence]) {
+        let noted = Log::new(self.capture.home.audit()).append_all(occurrences, self.now());
+        let what = format!("audit all {} findings of a live ingest", occurrences.len());
+        crate::logged(&what, noted);
+    }
+
     /// Whether the audit log took `occurrence`.
     fn audited(&self, occurrence: &Occurrence) -> bool {
         Log::new(self.capture.home.audit())
@@ -475,11 +484,30 @@ impl Running {
     /// is refused; one another ingest got ahead of, or not written yet,
     /// is read again next time, while one that disappeared as it was read
     /// is a failure (REC-08); a rewritten one that waits for `parinn
-    /// ingest` is audited once until it is ingested again (REC-07).
+    /// ingest` is audited once until it is ingested again (REC-07). What
+    /// one stopped part way recorded is audited first, and what else
+    /// failed: the next read goes on past it (I6).
     /// Whether it may hold lines that this read missed and the next one
     /// takes.
     fn failed(&mut self, path: &Path, e: &IngestError) -> bool {
-        match e {
+        let mut stopped = e;
+        if let IngestError::Partial {
+            report,
+            source,
+            other_failures,
+            ..
+        } = e
+        {
+            // The next read may find nothing more, and look for no run end.
+            self.ends.due = true;
+            self.audit_ingested(report);
+            stopped = source;
+            for failure in other_failures {
+                crate::logged("report what an ingest recorded", Err::<(), _>(failure));
+                self.audit(&ingest_failed(failure.cause()));
+            }
+        }
+        match stopped {
             e if e.position_moved() => return true,
             IngestError::Read { source, .. } if source.kind() == io::ErrorKind::NotFound => {}
             IngestError::Read { source, .. } if source.kind() == io::ErrorKind::InvalidInput => {
@@ -498,12 +526,7 @@ impl Running {
                 }
             }
             _ => {
-                self.audit(&Occurrence::Degraded {
-                    kind: Kind::Failed,
-                    counter: Counter::LiveIngestFailed,
-                    operation: "mcp",
-                    detail: "a transcript could not be ingested; the next read tries again",
-                });
+                self.audit(&ingest_failed(stopped.cause()));
                 return true;
             }
         }
@@ -515,8 +538,9 @@ impl Running {
     /// format drift, new generation, witnessed repeat, refused or unchecked
     /// repeat of a purged line, hold begun and line released (I6).
     fn audit_ingested(&self, ingested: &Ingested) {
+        let mut found = Vec::new();
         for rule in ingested.redactions.iter() {
-            self.audit(&keyed(
+            found.push(keyed(
                 Kind::Redacted,
                 Counter::Redacted,
                 "redacted by rule",
@@ -524,10 +548,10 @@ impl Running {
             ));
         }
         for _ in 0..ingested.scan_limited {
-            self.audit(&crate::scan_limited_occurrence("mcp"));
+            found.push(crate::scan_limited_occurrence("mcp"));
         }
         for _ in 0..ingested.unparsed {
-            self.audit(&Occurrence::Degraded {
+            found.push(Occurrence::Degraded {
                 kind: Kind::Failed,
                 counter: Counter::EventsUnparsed,
                 operation: "mcp",
@@ -535,7 +559,7 @@ impl Running {
             });
         }
         for drift in &ingested.drifts {
-            self.audit(&keyed(
+            found.push(keyed(
                 Kind::Rejected,
                 Counter::FormatDrift,
                 "format drift",
@@ -543,7 +567,7 @@ impl Running {
             ));
         }
         if ingested.new_generation {
-            self.audit(&keyed(
+            found.push(keyed(
                 Kind::Truncated,
                 Counter::NewTranscriptGeneration,
                 "new transcript generation of",
@@ -551,16 +575,17 @@ impl Running {
             ));
         }
         for _ in 0..ingested.witnessed_repeats {
-            self.audit(&keyed(
+            found.push(keyed(
                 Kind::Coalesced,
                 Counter::WitnessedRepeatRecorded,
                 "witnessed line repeating another transcript recorded as its own event in",
                 &ingested.name,
             ));
         }
-        self.audit_purged_repeats(ingested);
+        let addresses = addresses(&ingested.possible_copies);
+        found.extend(crate::sourcing::purged_lines(ingested, "mcp", &addresses));
         if ingested.hold_started {
-            self.audit(&keyed(
+            found.push(keyed(
                 Kind::Truncated,
                 Counter::RepeatHeld,
                 "repeated lines held at an ingest marker in",
@@ -568,7 +593,7 @@ impl Running {
             ));
         }
         for _ in 0..ingested.released {
-            self.audit(&keyed(
+            found.push(keyed(
                 Kind::TimedOut,
                 Counter::RepeatReleased,
                 "repeated line released into its own run in",
@@ -578,30 +603,10 @@ impl Running {
         for unread in &ingested.unread_sources {
             let why = unread.why.as_str();
             tracing::warn!(error = why, "read a sibling transcript");
-            self.audit(&crate::sourcing::unread_occurrence("mcp", &unread.name));
+            found.push(crate::sourcing::unread_occurrence("mcp", &unread.name));
         }
+        self.audit_all(&found);
         self.audit_index_gaps(ingested);
-    }
-
-    /// Audits each line refused for its purged `uuid`, and each recorded
-    /// unchecked against purged lines (REC-04, REC-07, I6).
-    fn audit_purged_repeats(&self, ingested: &Ingested) {
-        for _ in 0..ingested.refused {
-            self.audit(&keyed(
-                Kind::Rejected,
-                Counter::RepeatOfPurgedRefused,
-                "refused a repeated line whose `uuid` names a purged event, in",
-                &ingested.name,
-            ));
-        }
-        for _ in 0..ingested.unchecked {
-            self.audit(&keyed(
-                Kind::Failed,
-                Counter::RepeatOfPurgedUnchecked,
-                "recorded a line that keeps no `uuid`, unchecked against purged lines, in",
-                &ingested.name,
-            ));
-        }
     }
 
     /// Audits, once each, the events the search index leaves out that no
@@ -680,6 +685,17 @@ fn keyed<'a>(kind: Kind, counter: Counter, detail: &'static str, key: &'a str) -
         operation: "mcp",
         detail,
         key,
+    }
+}
+
+/// The entry of a failed live ingest of the MCP server, `detail` saying
+/// what of it failed.
+fn ingest_failed(detail: &'static str) -> Occurrence<'static> {
+    Occurrence::Degraded {
+        kind: Kind::Failed,
+        counter: Counter::LiveIngestFailed,
+        operation: "mcp",
+        detail,
     }
 }
 

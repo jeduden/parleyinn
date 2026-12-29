@@ -18,7 +18,8 @@ use serde_json::{Map, Value};
 
 use crate::source::{Place, Position};
 use crate::{
-    Body, NewEvent, Out, PayloadReference, Store, StoreError, payload, refuse_unsupported, sql,
+    Along, Body, NewEvent, Out, PayloadReference, Store, StoreError, payload, refuse_unsupported,
+    sql,
 };
 
 /// How many bytes of the text one read asks for.
@@ -113,7 +114,7 @@ impl Store {
     /// As `append_lines_refusing`, and fails when `text` cannot be read.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the appended line and refused copies share one source position transaction"
+        reason = "the appended line and what goes beside it share one source position transaction"
     )]
     pub fn append_long_line(
         &mut self,
@@ -124,7 +125,7 @@ impl Store {
         close: bool,
         id: i64,
         position: &Position,
-        refused: &[Place],
+        along: Along<'_>,
     ) -> Result<Vec<Address>, StoreError> {
         self.append_source_lines(
             writer,
@@ -134,7 +135,7 @@ impl Store {
             &[close],
             id,
             position,
-            refused,
+            along,
         )
     }
 }

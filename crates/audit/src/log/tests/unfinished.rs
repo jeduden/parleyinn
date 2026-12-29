@@ -256,7 +256,7 @@ fn a_new_file_is_written_only_after_the_files_before_it_are_flushed() {
     log.append(&FAILED, 1).unwrap();
     write_on(&log, 1, b"{");
 
-    let refused = log.add_after(&FAILED, 2, |before| {
+    let refused = log.add_after((&FAILED, &[]), 2, |before| {
         assert_eq!(before, [1]);
         assert!(!log.file(2).exists());
         Err(broken(1, 0, "not flushed"))
@@ -266,7 +266,7 @@ fn a_new_file_is_written_only_after_the_files_before_it_are_flushed() {
 
     log.append(&FAILED, 3).unwrap();
     assert_continued(&log, &[kept(&log, 1)]);
-    log.add_after(&FAILED, 4, |_| panic!("the file is not new"))
+    log.add_after((&FAILED, &[]), 4, |_| panic!("the file is not new"))
         .unwrap();
 }
 
@@ -284,7 +284,7 @@ fn a_full_file_is_flushed_before_the_next_one_is_written() {
     let mut flushed = Vec::new();
 
     let (_, file) = log
-        .add_after(&FAILED, 1, |before| {
+        .add_after((&FAILED, &[]), 1, |before| {
             flushed.extend_from_slice(before);
             Ok(())
         })

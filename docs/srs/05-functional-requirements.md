@@ -124,11 +124,12 @@ No node-local ordering MAY be accepted or shown as an address.
 - Traces: I1, I6
 
 If a transcript source shrinks or its consumed prefix, with each byte span a
-purge erased zeroed (SEC-31), no longer matches the stored hash, ParleyInn MUST
-start a new transcript generation, retain every previously ingested event, and
-write an audit entry.
+purge erased or ingest refused zeroed (SEC-31), no longer matches the stored
+hash, ParleyInn MUST start a new transcript generation, retain every previously
+ingested event, and write an audit entry.
 It MUST ingest the new generation past the longest prefix equal, by content, to
-the earlier generation's ingested lines, and refuse a line a purge erased by the
+the earlier generation's ingested lines, ending before a purged or refused line,
+of which nothing is kept to compare, and refuse a line a purge erased by the
 harness's own `uuid`, kept beside the tombstone (REC-04, SEC-31), keeping each
 refused line's byte offset and length and zeroing its byte span in its own
 source's hash the same way.
@@ -242,11 +243,18 @@ transcript roots.
 - Traces: I1, I5
 
 ParleyInn SHOULD support retention policies (`retention_policy.*`) per room and
-provenance class, executed as purges the node records naming the policy, each
-audited and counted (SEC-22).
+provenance class, executed as purges the node records naming the policy behind
+each range, each audited and counted (SEC-22).
 An event MUST age from the first time mark after it in causal order, a
 structural event the node records at intervals, never from a transcript
 timestamp.
+A prompt commitment, kept outside every segment (PRV-08), MUST age from the
+first time mark not earlier than its hook, by the policy for the `user` class in
+the personal room, where its harness session's main run has its run seat,
+whatever other room that run joins, or by the one for every room until ingest
+records that run.
+Its erasure (SEC-31) is the node's own act and changes no derived artifact, as a
+prompt match is an event of its own (I10).
 The default policy MUST retain everything.
 
 ### REC-16

@@ -12,12 +12,13 @@ use key::random::{Entropy, draw};
 use provenance::{Classified, Classifier};
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
-use record::id::WriterId;
-use redaction::Redactor;
-use redaction::rule_names::RuleNames;
+use record::id::{Address, WriterId};
+use record::recall_result;
+use redaction::{Redacted, Redactor};
 use serde_json::{Value, json};
 use store::{HeldContent, NewEvent, Place, Source, Store};
 
+use super::found::{Findings, Found};
 use super::{Named, Runs, with_causes};
 use crate::completion::{self, Ending};
 use crate::held::{self, Text};
@@ -56,39 +57,20 @@ pub(super) struct Plan {
     pub(super) ends: Vec<(WriterId, bool, u64)>,
     /// Whether an ingest marker holds the line after the last.
     pub(super) hold: bool,
-    pub(super) released: usize,
-    pub(super) references: usize,
-    pub(super) conflicts: usize,
-    /// How many lines were refused: their `uuid` names a purged event
-    /// (REC-04).
-    pub(super) refused: usize,
+    /// What was found of each line, for the report.
+    pub(super) found: Findings,
     /// The positions, lengths and harness UUIDs of those refused copies,
     /// whose bytes the consumed-prefix hash takes as zeros (SEC-31).
     pub(super) refused_places: Vec<Place>,
     /// The line number and end offset of the last line refused, so the
     /// ingest position moves past a refusal no recorded line follows.
     pub(super) refused_to: Option<(u64, u64)>,
-    /// How many lines were recorded with no kept `uuid` and the byte
-    /// length of a purged line kept without one: unchecked against
-    /// purged lines (REC-07).
-    pub(super) unchecked: usize,
-    /// Each (owner, repeating) pair of writers whose repeat owner no
-    /// fork observation chose.
-    pub(super) chosen: BTreeSet<(WriterId, WriterId)>,
-    pub(super) redactions: RuleNames,
-    /// How many lines' redaction scan limit was reached (I9).
-    pub(super) scan_limited: usize,
-    pub(super) unparsed: usize,
-    pub(super) drifts: Vec<String>,
     /// Each prompt line's event, by its index, with its `prompt_id` and
     /// what became of the prompt commitment it names (PRV-08).
     pub(super) prompts: Vec<(usize, String, Outcome)>,
     /// Each background-end line's event, by its index, with the tool-use
     /// id its opening field names (REC-28).
     pub(super) completions: Vec<(usize, String)>,
-    /// How many witnessed lines repeating another transcript's event
-    /// were recorded as their own (REC-04).
-    pub(super) witnessed_repeats: usize,
     /// The transcripts of the directory that could not be read to learn
     /// the `uuid`s they hold, by redacted name, with why (I6).
     pub(super) unread: Vec<crate::UnreadSource>,
@@ -98,8 +80,7 @@ pub(super) struct Plan {
 
 impl Plan {
     /// Takes out the lines it planned, once they are appended or refused.
-    /// What it counted, and the repeat owners it chose, are the whole
-    /// source's and stay.
+    /// What it could not read, and a hold, are the whole source's and stay.
     pub(super) fn clear(&mut self) {
         self.events.clear();
         self.places.clear();
@@ -107,6 +88,8 @@ impl Plan {
         self.refused_places.clear();
         self.refused_to = None;
         self.long.clear();
+        self.prompts.clear();
+        self.completions.clear();
     }
 
     /// Notes what the parsed line `parsed`, just added as its own event,
@@ -116,9 +99,10 @@ impl Plan {
     fn ending(&mut self, parsed: &Value, redactor: &Redactor) {
         match Ending::of(parsed) {
             Some(Ending::Ended(id)) => self.completions.push((self.events.len() - 1, id)),
-            Some(Ending::Drift) => self
-                .drifts
-                .push(completion::drift(parsed).describe(&|t| redactor.redact_text(t).text)),
+            Some(Ending::Drift) => {
+                let drift = completion::drift(parsed).describe(&|t| redactor.redact_text(t).text);
+                self.found.add(self.events.len() - 1, Found::Drift(drift));
+            }
             None => {}
         }
     }
@@ -149,8 +133,9 @@ pub(super) struct Planner<'a> {
     used: BTreeSet<(String, String)>,
     /// Whether the MCP server ingests live, its lines witnessed.
     live: bool,
-    /// How many witnessed lines repeat another transcript's event.
-    witnessed_repeats: usize,
+    /// Whether the last line decided, a witnessed one, repeats another
+    /// transcript's event and is recorded as its own (REC-04).
+    witnessed_repeat: bool,
 }
 
 impl<'a> Planner<'a> {
@@ -180,7 +165,7 @@ impl<'a> Planner<'a> {
             others,
             used: BTreeSet::new(),
             live: runs.live(),
-            witnessed_repeats: 0,
+            witnessed_repeat: false,
         })
     }
 
@@ -211,28 +196,28 @@ impl<'a> Planner<'a> {
             self.forked
                 .insert(writer, self.inputs.forks.contains(&key.harness_session));
             let classified = classifier.line(line.text);
-            let (mut long, redacted) = match &line.long {
-                Some(long) => {
-                    let (text, head) =
-                        LongText::redact(read.path, read.spools, long, read.redactor)?;
-                    (Some(text), head)
+            let (mut long, redacted) = redacted(line, read)?;
+            let class = class_of(&classified);
+            let copied = copied(store, class, &redacted.text, long.as_mut())?;
+            let decision = if copied == Some(Copied::Recalled) {
+                Decision::RecallResultRefused
+            } else {
+                let text = (redacted.text.as_str(), long.as_mut());
+                match self.decide(store, &parsed, &key, text, read.passed) {
+                    Err(IngestError::DeadlinePassed) => {
+                        cut = true;
+                        break;
+                    }
+                    decided => decided?,
                 }
-                None => (None, read.redactor.redact_line(line.text)),
-            };
-            let text = (redacted.text.as_str(), long.as_mut());
-            let decision = match self.decide(store, &parsed, &key, text, read.passed) {
-                Err(IngestError::DeadlinePassed) => {
-                    cut = true;
-                    break;
-                }
-                decided => decided?,
             };
             if decision == Decision::Hold {
                 plan.hold = true;
                 break;
             }
-            if decision == Decision::Refused {
-                plan.refused += 1;
+            let before = plan.events.len();
+            if let Some(refused) = refusal(&decision) {
+                plan.found.add(before, refused);
                 plan.refused_places.push(Place {
                     line: number,
                     offset: line.offset,
@@ -242,9 +227,17 @@ impl<'a> Planner<'a> {
                 plan.refused_to = Some((number, line.end));
                 continue;
             }
-            plan.unchecked += usize::from(self.unchecked(line, &parsed, read.redactor));
+            if self.unchecked(line, &parsed, read.redactor) {
+                plan.found.add(before, Found::Unchecked);
+            }
+            if std::mem::take(&mut self.witnessed_repeat) {
+                plan.found.add(before, Found::WitnessedRepeat);
+            }
             let user = matches!(classified, Classified::Line(Provenance::User, _));
             let referenced = matches!(decision, Decision::Reference { .. });
+            if copied.is_some() && !referenced {
+                plan.found.add(before, Found::PossibleCopy);
+            }
             let prompt = self.prompt(store, &parsed, &key, user, &decision, read)?;
             let last = read.last_of_run.get(&key) == Some(&line.offset);
             let at = Planned {
@@ -267,7 +260,6 @@ impl<'a> Planner<'a> {
                 plan.ending(&parsed, read.redactor);
             }
         }
-        plan.witnessed_repeats = self.witnessed_repeats;
         plan.unread = self.unread(read.redactor);
 
         Ok(cut)
@@ -391,7 +383,7 @@ impl<'a> Planner<'a> {
             if purged {
                 return Ok(Decision::Refused);
             }
-            self.witnessed_repeats += 1;
+            self.witnessed_repeat = true;
             return Ok(Decision::Own);
         }
         let fork = self.inputs.forks.contains(&key.harness_session);
@@ -407,7 +399,7 @@ impl<'a> Planner<'a> {
         let decision = repeat::decide(&facts, "");
         // A fork's line recorded at once, though another transcript
         // holds its `uuid`, is counted for the caller to audit.
-        self.witnessed_repeats += usize::from(repeated && decision == Decision::Own);
+        self.witnessed_repeat = repeated && decision == Decision::Own;
 
         Ok(decision)
     }
@@ -480,6 +472,79 @@ impl<'a> Planner<'a> {
         };
 
         Ok(self.siblings.insert(read))
+    }
+}
+
+/// What the report counts a line refused by `decision` as; none for a
+/// line recorded or held.
+fn refusal(decision: &Decision) -> Option<Found> {
+    match decision {
+        Decision::Refused => Some(Found::Refused),
+        Decision::RecallResultRefused => Some(Found::RecallResultRefused),
+        _ => None,
+    }
+}
+
+/// What a line holds of an event a purge erased, as the envelopes in it
+/// tell (SEC-31).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Copied {
+    /// It is a recall result that names one: a copy, never recorded.
+    Recalled,
+    /// It names one, and is no recall result of it: it may hold a copy,
+    /// so it is recorded and its address reported.
+    Possibly,
+}
+
+/// What a line of `class` holds of the events a purge erased: `text`, its
+/// redacted text, or the whole of `long`, of which `text` is only the
+/// head. None when no envelope in it names an erased event.
+///
+/// A long line is one that does not fit in a window of
+/// [`read::WINDOW_BYTES`], 8 MiB, not one past the payload threshold. No
+/// recall result does: RCL-03 forbids a cap under which one would, and a
+/// test beside the cap, `mcp::expand::CAP`, holds it to that. So every
+/// recall result is told here in full, and what does come as `long`
+/// possibly holds a copy, whatever its class.
+fn copied(
+    store: &Store,
+    class: &Provenance,
+    text: &str,
+    long: Option<&mut LongText>,
+) -> Result<Option<Copied>, IngestError> {
+    let erased = |address: Address| Ok(store.event_facts(address)?.is_some_and(|f| f.erased));
+    if let Some(long) = long {
+        return Ok(long.names_any(&erased)?.then_some(Copied::Possibly));
+    }
+    let mut copied = None;
+    for named in recall_result::named_events(class, text) {
+        if erased(named.address)? {
+            if named.recalled {
+                return Ok(Some(Copied::Recalled));
+            }
+            copied = Some(Copied::Possibly);
+        }
+    }
+
+    Ok(copied)
+}
+
+/// The text of `line` redacted, or, of a long one, the whole and the head
+/// of it (SEC-05, SEC-08).
+fn redacted(line: &Line<'_>, read: &Read<'_>) -> Result<(Option<LongText>, Redacted), IngestError> {
+    let Some(long) = &line.long else {
+        return Ok((None, read.redactor.redact_line(line.text)));
+    };
+    let (text, head) = LongText::redact(read.path, read.spools, long, read.redactor)?;
+
+    Ok((Some(text), head))
+}
+
+/// The class a line `classified` is recorded under.
+fn class_of(classified: &Classified) -> &Provenance {
+    match classified {
+        Classified::Unparsed(_) => &Provenance::Unparsed,
+        Classified::Line(class, _) => class,
     }
 }
 
@@ -624,7 +689,7 @@ impl Plan {
         &mut self,
         at: Planned<'_, '_>,
         classified: Classified,
-        redacted: redaction::Redacted,
+        redacted: Redacted,
         decision: Decision,
         redactor: &Redactor,
         entropy: &mut dyn Entropy,
@@ -635,15 +700,16 @@ impl Plan {
             limited.set(limited.get() + usize::from(redacted.limited));
             redacted.text
         };
+        let mut found = Vec::new();
         let (kind, provenance, drift) = match classified {
             Classified::Unparsed(drift) => {
-                self.unparsed += 1;
+                found.push(Found::Unparsed);
                 (EventKind::UnparsedLine, Provenance::Unparsed, drift)
             }
             Classified::Line(provenance, drift) => (EventKind::TranscriptLine, provenance, drift),
         };
-        self.drifts.extend(drift.map(|d| d.describe(&describe)));
-        self.scan_limited += limited.get();
+        found.extend(drift.map(|d| Found::Drift(d.describe(&describe))));
+        found.extend((0..limited.get()).map(|_| Found::ScanLimited));
         let end = at.last || turn_end(at.parsed) || provenance == Provenance::SubagentResult;
         let mut place = place_of(at.generation, at.number);
         let (kind, provenance, content) = match decision {
@@ -652,22 +718,27 @@ impl Plan {
                 provenance,
                 rule,
             } => {
-                self.references += 1;
+                found.push(Found::Reference);
                 if rule == Rule::FirstRecorded {
-                    self.chosen.insert((owner.writer, at.writer));
+                    found.push(Found::Chosen(owner.writer, at.writer));
                 }
                 place["repeats"] = json!(owner.to_string());
                 (EventKind::RepeatReference, provenance, place)
             }
             other => {
-                self.conflicts += usize::from(other == Decision::Conflict);
-                self.released += usize::from(other == Decision::Released);
+                found.extend((other == Decision::Conflict).then_some(Found::Conflict));
+                found.extend((other == Decision::Released).then_some(Found::Released));
                 let content = content(place, &redacted.text, redacted.rules.len());
-                self.redactions.append(redacted.rules);
-                self.scan_limited += usize::from(redacted.limited);
+                let rules = redacted.rules;
+                found.extend((!rules.is_empty()).then_some(Found::Redactions(rules)));
+                found.extend(redacted.limited.then_some(Found::ScanLimited));
                 (kind, provenance, content)
             }
         };
+        let before = self.events.len();
+        for found in found {
+            self.found.add(before, found);
+        }
         self.events.push(NewEvent {
             kind,
             provenance,

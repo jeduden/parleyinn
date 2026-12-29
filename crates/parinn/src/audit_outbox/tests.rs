@@ -138,7 +138,22 @@ fn an_act_that_owes_several_entries_is_named_once_and_gets_each() {
         selected: Some("run r-1".to_owned()),
         ..owing("purge", &Act::CaptureOff)
     };
-    let owed = [entry("w:1-2"), entry("w:5-6")];
+    let copy = Owing {
+        copy: true,
+        ..entry("w:5-6")
+    };
+    let of_a_named_range = Owing {
+        selected: None,
+        range: Some("w:7-7".to_owned()),
+        ..copy.clone()
+    };
+    let counted = Owing {
+        range: None,
+        count: Some(3),
+        detail: "prompt commitments".to_owned(),
+        ..entry("")
+    };
+    let owed = [entry("w:1-2"), copy, of_a_named_range, counted];
     let act =
         administration::act::record(&mut store, &node, &Act::CaptureOff, &owed, &mut OsEntropy)
             .unwrap();
@@ -151,9 +166,16 @@ fn an_act_that_owes_several_entries_is_named_once_and_gets_each() {
         .filter(|e| e.act == Some(act))
         .map(|e| e.detail)
         .collect();
-    let said =
-        |range| format!("purge of {range} (purged) by principal act {act}, selected by run r-1");
-    assert_eq!(details, [said("w:1-2"), said("w:5-6")]);
+    let said = |what, chosen| format!("purge of {what} (purged) by principal act {act}, {chosen}");
+    assert_eq!(
+        details,
+        [
+            said("w:1-2", "selected by run r-1"),
+            said("w:5-6", "as a copy of a purged event run r-1 selected"),
+            said("w:7-7", "as a copy of a purged event"),
+            said("3 prompt commitments", "selected by run r-1"),
+        ]
+    );
 }
 
 /// A purge whose erasure stands but which fails after it, here on a

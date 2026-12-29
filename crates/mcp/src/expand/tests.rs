@@ -328,3 +328,17 @@ fn a_writer_log_whose_last_event_cannot_be_read_is_a_failed_read() {
         "end_of_log notes nothing: the answer does"
     );
 }
+
+/// RCL-03, SEC-31: ingest tells a recall result only in a line that fits its
+/// window whole. The cap bounds one call's result, of the lightest
+/// characters there are and each escaped at its longest, twice in its
+/// line, far below that.
+#[test]
+fn no_line_of_a_recall_result_is_too_long_for_ingest_to_tell_it() {
+    const ESCAPED: u64 = 12;
+    let lightest = tokens::WEIGHTS.iter().min().unwrap();
+
+    let longest = CAP * 1024 / lightest * ESCAPED * 2;
+
+    assert!(longest < ingest::read::WINDOW_BYTES as u64 / 2, "{longest}");
+}

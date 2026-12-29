@@ -8,7 +8,7 @@ fn purged_and_held_acts_are_read_together_in_seq_order() {
     let mut f = fixture();
     let first = take(&mut f, &pin_add("r"));
     let got = selected(&f, &Scope::Room(f.node.personal_room()));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
     let second = take(&mut f, &pin_add("r"));
     let device = f.node.device_writer();
     let damaged = NewEvent {
@@ -37,7 +37,7 @@ fn a_purged_act_reads_from_a_newer_tombstone_and_fails_the_read_without_one() {
     };
     let (before, without) = (kept_by(&f.store, device), KeptActs::read(&f.store, &[]));
     let got = selected(&f, &Scope::Room(f.node.personal_room()));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
 
     let read = before.acts(&f.store, device).unwrap();
     let unkept = without.unwrap().acts(&f.store, device);
@@ -63,7 +63,7 @@ fn a_purged_act_no_tombstone_keeps_fails_the_read_of_its_address() {
     };
     let room = f.node.personal_room();
     let got = selected(&f, &Scope::Room(room));
-    carry_out(&mut f.store, &f.node, &got.plans, None, &mut OsEntropy).unwrap();
+    carry_out(&mut f.store, &f.node, &got.plans, None, &[], &mut OsEntropy).unwrap();
     let read = |f: &Fixture, room| crate::purge::kept::principal_acts_at(&f.store, room, &[act]);
 
     assert_eq!(read(&f, room).unwrap()[&act]["act"], "quarantine_add");

@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 use std::io::Write;
 
+use administration::purge::Done;
 use audit::AuditError;
 use audit::entry::Entry;
 use audit::log::Log;
@@ -23,6 +24,14 @@ pub(crate) enum Backups {
     Listed(Vec<String>),
     /// The log cannot be read: why.
     Unread(String),
+}
+
+/// Whether a backup may hold what the purge `done` erased: any event's
+/// content, or a payload no event references, which may be what an event
+/// says that a backup holds, left by a command cut short before it ran
+/// again. A prompt commitment is kept outside every backup (PRV-08).
+pub(crate) fn may_hold(done: &Done) -> bool {
+    done.erased > 0 || done.unreferenced > 0
 }
 
 /// The backups the audit log of `ctx`'s home records.

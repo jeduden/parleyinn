@@ -42,6 +42,10 @@ const LOCK: &str = "lock";
 const LOCK_ATTEMPTS: u32 = 40;
 const LOCK_PAUSE: Duration = Duration::from_millis(1);
 
+/// How many entries go under one lock at most: few enough that another
+/// append gets the lock well inside its deadline.
+const AT_ONCE: usize = 256;
+
 /// What a check of the whole log found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Checked {
@@ -138,6 +142,35 @@ impl Log {
         Ok(entry)
     }
 
+    /// Appends the entry reporting each of `occurrences`, in order, as
+    /// [`append`](Self::append) does, reading the log's end once for
+    /// every [`AT_ONCE`] of them, so that what one ingest or purge found
+    /// of many lines costs no read each. Another process may append
+    /// between two such groups. For none it makes and reads nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`append`](Self::append): the group that failed and those after
+    /// it are not in the log.
+    pub fn append_all(&self, occurrences: &[Occurrence], time: u64) -> Result<(), AuditError> {
+        if occurrences.is_empty() {
+            return Ok(());
+        }
+        owner_only_dir()
+            .create(&self.dir)
+            .map_err(failed(&self.dir))?;
+        let mut left = occurrences;
+        while let Some((first, after)) = left.split_first() {
+            let (rest, later) = after.split_at(after.len().min(AT_ONCE - 1));
+            let lock = self.lock()?;
+            self.add_after((first, rest), time, |before| self.flush_all(before))?;
+            drop(lock);
+            left = later;
+        }
+
+        Ok(())
+    }
+
     /// Appends the entry of a principal act as [`append`](Self::append)
     /// does, unless the log holds it already, and returns once it is on
     /// disk: what the act owes the log may then be struck off, whatever
@@ -226,15 +259,16 @@ impl Log {
     /// held, and returns it with its file's number. Where an append was cut
     /// short, the entry that notes it comes first, in the same write.
     fn add(&self, occurrence: &Occurrence, time: u64) -> Result<(Entry, u32), AuditError> {
-        self.add_after(occurrence, time, |before| self.flush_all(before))
+        self.add_after((occurrence, &[]), time, |before| self.flush_all(before))
     }
 
-    /// [`add`](Self::add), where `flush` returns once the files it is
-    /// given are on disk: it is called before the first write to a new
+    /// [`add`](Self::add) for `first` and then each of `rest`, in one
+    /// write, returning the last entry. `flush` returns once the files it
+    /// is given are on disk: it is called before the first write to a new
     /// file, and nothing is written when it fails.
     fn add_after(
         &self,
-        occurrence: &Occurrence,
+        (first, rest): (&Occurrence, &[Occurrence]),
         time: u64,
         flush: impl FnOnce(&[u32]) -> Result<(), AuditError>,
     ) -> Result<(Entry, u32), AuditError> {
@@ -248,8 +282,12 @@ impl Log {
             lines.push_str(&format!("{}\n", note.line()?));
             tail.last = Some(note);
         }
-        let entry = chained(occurrence, tail.last.as_ref(), time)?;
+        let mut entry = chained(first, tail.last.as_ref(), time)?;
         lines.push_str(&format!("{}\n", entry.line()?));
+        for occurrence in rest {
+            entry = chained(occurrence, Some(&entry), time)?;
+            lines.push_str(&format!("{}\n", entry.line()?));
+        }
         if !tail.before.is_empty() {
             flush(&tail.before)?;
         }

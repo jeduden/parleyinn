@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Search, SeatId, StoredSeat};
+use crate::{Place, Position, Search, SeatId, StoredSeat};
 use record::chain;
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
@@ -122,6 +122,7 @@ fn a_purge_erases_what_confirms_a_guess_and_keeps_the_chain() {
     assert_eq!(purged.events, 1);
     assert_eq!(purged.appended, [Address::new(writer(2), seq(1))]);
     assert!(purged.finished.vacuumed && !purged.finished.nothing);
+    assert!(purged.finish_failure.is_none());
     assert_eq!(after[1].content, None);
     assert_eq!(after[1].commitment_key, None);
     assert_eq!(after[1].payload, None);
@@ -336,22 +337,24 @@ fn a_purge_cut_short_is_finished_by_the_next_attempt() {
     };
     store.append(writer(1), &[big]).unwrap();
 
-    let err = store
+    let cut = store
         .purge(writer(2), &[recorded(1)], &[range(2, 2)])
-        .unwrap_err();
+        .unwrap();
 
-    assert!(matches!(err, StoreError::Io(_)), "{err}");
+    let why = cut.finish_failure.unwrap();
+    assert!(why.to_string().contains("the disk is gone"), "{why}");
+    assert!(std::error::Error::source(&why).is_some(), "with its cause");
+    assert_eq!(cut.finished, Finished::default());
+    assert_eq!(cut.events, 1);
     assert_eq!(
         store.log(writer(1)).unwrap()[1].content,
         None,
         "the erasure stands"
     );
     assert!(store.purge_pending().unwrap());
-    assert_eq!(
-        store.log(writer(2)).unwrap().len(),
-        1,
-        "and so does its record"
-    );
+    let recorded = store.log(writer(2)).unwrap();
+    assert_eq!(recorded.len(), 1, "and so does its record");
+    assert_eq!(cut.appended, [Address::new(writer(2), seq(1))]);
     drop(store);
     broken.store(false, Ordering::SeqCst);
     let mut store = open(&dir).with_disk(Box::new(Breaking(broken)));
@@ -635,7 +638,7 @@ fn the_worktree_match_of_a_purged_tool_call_goes_with_it() {
     for (n, call) in (2..).zip(&calls) {
         let id = store.hold_observation(call, None).unwrap().0;
         store
-            .append_observed(writer(1), &[], &[(observed(call, n), id)], &[])
+            .append_observed(writer(1), &[(observed(call, n), id)])
             .unwrap();
     }
     // A hook observation event with no tool call's fields, beside them.
@@ -680,7 +683,7 @@ fn the_agent_id_of_a_purged_subagents_worktree_match_goes_with_it() {
     for (n, call) in (2..).zip(&calls) {
         let id = store.hold_observation(call, None).unwrap().0;
         store
-            .append_observed(writer(1), &[], &[(observed(call, n), id)], &[])
+            .append_observed(writer(1), &[(observed(call, n), id)])
             .unwrap();
     }
     let agent_ids = |store: &Store| -> Vec<String> {
@@ -710,7 +713,7 @@ fn a_repeated_tool_call_outside_the_purged_range_keeps_its_worktree_match() {
     for n in [2, 3] {
         let id = store.hold_observation(&call, None).unwrap().0;
         store
-            .append_observed(writer(1), &[], &[(observed(&call, n), id)], &[])
+            .append_observed(writer(1), &[(observed(&call, n), id)])
             .unwrap();
     }
 
@@ -742,7 +745,7 @@ fn a_damaged_hook_observation_event_s_worktree_match_goes_by_its_address() {
     let call = tool_call("s", crate::Side::Before);
     let id = store.hold_observation(&call, None).unwrap().0;
     store
-        .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
+        .append_observed(writer(1), &[(observed(&call, 2), id)])
         .unwrap();
     store
         .conn
@@ -782,7 +785,7 @@ fn a_purged_start_or_end_observation_forgets_its_worktree_digest_and_hook_order(
     for (n, o) in (2..).zip(&held) {
         let id = store.hold_observation(o, None).unwrap().0;
         store
-            .append_observed(writer(1), &[], &[(observed(o, n), id)], &[])
+            .append_observed(writer(1), &[(observed(o, n), id)])
             .unwrap();
     }
     let kept = |store: &Store| -> Vec<(Option<i64>, Option<String>)> {
@@ -823,7 +826,7 @@ fn a_purge_of_a_store_holding_no_fields_table_forgets_its_matches() {
     let call = tool_call("s", crate::Side::Before);
     let id = store.hold_observation(&call, None).unwrap().0;
     store
-        .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
+        .append_observed(writer(1), &[(observed(&call, 2), id)])
         .unwrap();
     store
         .conn
@@ -842,7 +845,7 @@ fn a_hook_order_a_purge_erased_is_never_reused() {
     let call = tool_call("s", crate::Side::Before);
     let id = store.hold_observation(&call, None).unwrap().0;
     store
-        .append_observed(writer(1), &[], &[(observed(&call, 2), id)], &[])
+        .append_observed(writer(1), &[(observed(&call, 2), id)])
         .unwrap();
     store.purge(writer(2), &[], &[range(1, 2)]).unwrap();
     assert_eq!(matches_kept(&store), []);
@@ -853,4 +856,86 @@ fn a_hook_order_a_purge_erased_is_never_reused() {
 
     let held = store.hook_observations().unwrap().pop().unwrap();
     assert_eq!(held.observation.hook_order, Some(2));
+}
+
+/// SEC-31: an ingest that planned its lines before a purge would record
+/// a copy of what the purge erased, so its append is refused whole.
+#[test]
+fn a_store_that_refuses_after_a_purge_records_no_line_planned_before_one() {
+    let dir = TempDir::new().unwrap();
+    let mut other = filled(&dir, &["erased", "kept"]);
+    let ingest = || {
+        let store = Store::open(&dir.path().join("store.db")).unwrap();
+        store.refusing_after_a_purge().unwrap()
+    };
+    let mut early = ingest();
+    let source = early.start_generation("/t/a.jsonl", "/t").unwrap();
+    let place = |n: u64| Place {
+        line: n,
+        offset: (n - 1) * 10,
+        length: 10,
+        uuid: None,
+    };
+    let to = |n: u64| Position {
+        offset: n * 10,
+        prefix: record::digest::Digest::of(&[&n.to_be_bytes()]),
+        lines: n,
+        seen: n * 10,
+    };
+    let append = |store: &mut Store, n: u64| {
+        let (events, places) = ([line(n, "a copy")], [place(n)]);
+        store.append_lines_refusing(
+            writer(3),
+            &events,
+            &places,
+            &[true],
+            source.id,
+            &to(n),
+            crate::Along::default(),
+        )
+    };
+    append(&mut early, 1).unwrap();
+    other.purge(writer(2), &[], &[range(1, 1)]).unwrap();
+
+    let refused = append(&mut early, 2).unwrap_err();
+    let unmoved = [
+        early.advance_refusing(source.id, &to(2), &[place(2)]),
+        early.advance(source.id, &to(2)),
+        early
+            .start_generation_at("/t/a.jsonl", "/t", to(2))
+            .map(drop),
+    ];
+
+    assert!(matches!(refused, StoreError::Overtaken), "{refused}");
+    for unmoved in unmoved {
+        assert!(matches!(unmoved, Err(StoreError::Overtaken)), "{unmoved:?}");
+    }
+    assert_eq!(early.log(writer(3)).unwrap().len(), 1);
+    let now = early.source("/t/a.jsonl").unwrap().unwrap();
+    assert_eq!(now.position, to(1));
+    append(&mut ingest(), 2).unwrap();
+}
+
+#[test]
+fn a_store_counts_its_purges_and_refuses_a_count_it_cannot_read() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir, &["a", "b"]);
+    assert_eq!(purges(&store.conn).unwrap(), 0);
+    store.purge(writer(2), &[], &[range(1, 1)]).unwrap();
+    store.purge(writer(2), &[], &[range(2, 2)]).unwrap();
+    assert_eq!(purges(&store.conn).unwrap(), 2);
+    store
+        .conn
+        .execute("UPDATE meta SET value = 'x' WHERE key = 'purges'", [])
+        .unwrap();
+
+    let refused = store.refusing_after_a_purge().unwrap_err();
+
+    assert!(
+        matches!(&refused, StoreError::Corrupt { what, .. } if what.contains("count of purges")),
+        "{refused}"
+    );
+    assert!(!refused.moved());
+    assert!(StoreError::Overtaken.moved());
+    assert!(StoreError::PositionMoved { source: 1 }.moved());
 }

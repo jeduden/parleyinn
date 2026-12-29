@@ -9,7 +9,9 @@ fn owing(detail: &str) -> Owing {
         operation: "backup restore".to_owned(),
         detail: detail.to_owned(),
         range: None,
+        count: None,
         selected: None,
+        copy: false,
     }
 }
 

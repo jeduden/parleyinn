@@ -107,6 +107,68 @@ fn a_transcript_that_is_gone_leaves_no_remainder() {
     assert_eq!(names, [stem(&f.main())]);
 }
 
+/// What a live ingest recorded before a purge, or a failure of the
+/// store, cut it short is audited then: the next read goes on past it.
+#[test]
+fn what_a_live_ingest_cut_short_recorded_is_audited() {
+    let purge = "UPDATE meta SET value = value + 1 WHERE key = 'purges'";
+    let refuse = "SELECT RAISE(ABORT, 'refused')";
+    let failed = "live_ingest_failed";
+    let cases = [
+        ("AFTER", 50, purge, false, &["redactions"][..]),
+        ("BEFORE", 120, refuse, false, &["redactions", failed]),
+        ("AFTER", 50, purge, true, &["redactions", failed]),
+        ("BEFORE", 120, refuse, true, &["redactions", failed, failed]),
+    ];
+    for (moment, seq, does, other_failure, counted) in cases {
+        let f = Fixture::new();
+        Store::open(&f.home.store()).unwrap();
+        rusqlite::Connection::open(f.home.store())
+            .unwrap()
+            .execute_batch(&format!(
+                "INSERT OR IGNORE INTO meta (key, value) VALUES ('purges', '0');
+                 CREATE TRIGGER cutting {moment} INSERT ON events WHEN NEW.seq = {seq}
+                 BEGIN {does}; END"
+            ))
+            .unwrap();
+        let secret = line(1, None).replace("\"1\"", "\"AKIAABCDEFGHIJKLMNOP\"");
+        let rest = (2..=150).map(|n| line(n, None));
+        std::fs::write(
+            f.main(),
+            [secret].into_iter().chain(rest).collect::<String>(),
+        )
+        .unwrap();
+        let mut running = f.running(Some(HARNESS), None);
+        let mut read = ingest_live(
+            &f.home,
+            &f.main(),
+            &Redactor::new(&[]).unwrap().0,
+            &ingest::Inputs::default(),
+            &mut running.seats,
+            None,
+            &mut OsEntropy,
+            &|| false,
+        )
+        .unwrap_err();
+        if let (true, IngestError::Partial { other_failures, .. }) = (other_failure, &mut read) {
+            other_failures.push(IngestError::Empty(f.main()));
+        }
+
+        running.ends.due = false;
+        let missed = running.failed(&f.main(), &read);
+
+        assert_eq!(f.counted(), counted, "{read}");
+        // One cut short by a purge is read again: that is no failure.
+        let cut = usize::from(does == purge);
+        let mut causes = read.causes().split_off(cut);
+        // What failed beside the read is audited before what stopped it.
+        causes.reverse();
+        assert_eq!(f.details(failed), causes);
+        assert!(missed, "the next read takes the lines left");
+        assert!(running.ends.due, "the lines recorded may end a run");
+    }
+}
+
 /// A transcript's name as a remainder is told: its file stem.
 fn stem(path: &std::path::Path) -> String {
     path.file_stem().unwrap().to_string_lossy().into_owned()

@@ -192,7 +192,8 @@ fn a_payload_under_a_name_a_pending_purge_still_removes_is_refused() {
         first: seq(2),
         last: seq(2),
     };
-    home.purge(device(), &[], &[held]).unwrap_err();
+    let purged = home.purge(device(), &[], &[held]).unwrap();
+    assert!(purged.finish_failure.is_some());
     assert!(home.purge_pending().unwrap());
 
     let err = refused(&mut home, &copy, vec![range(writer(1), 1, 2)]);
