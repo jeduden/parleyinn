@@ -15,12 +15,14 @@ use super::{
 use crate::fixture;
 use crate::suite::{Benchmark, HOOK_LINES};
 
+pub(super) mod joined_rooms;
+
 /// The reason each quarantine is recorded with.
 const REASON: &str = "a benchmark's quarantine";
 
-/// A home whose principal added pins, edited each once and quarantined
-/// the edits, so each pin restores by its first version: made once,
-/// outside every sample's time, and copied by the samples.
+/// A home whose principal added pins, each of which restores by its first
+/// version, whether edits of it were quarantined or its room was joined:
+/// made once, outside every sample's time, and copied by the samples.
 #[derive(Debug)]
 pub(super) struct Prepared {
     home: fixture::Home,

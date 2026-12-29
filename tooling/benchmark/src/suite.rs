@@ -62,6 +62,12 @@ pub enum Fixture {
     /// copied home is made once, at a pseudo-terminal, and shared.
     RestoreBlock { pins: usize, quarantines: usize },
     /// A fresh home as for [`Fixture::HookInput`], the hook input
+    /// `SessionStart`'s, holding a copy of the ParleyInn home of a
+    /// principal whose run joined `rooms` rooms (LANE-23), `pins` pins
+    /// shared out among them. The copied home is made once, at a
+    /// pseudo-terminal beside the run's MCP server, and shared.
+    JoinedRooms { rooms: usize, pins: usize },
+    /// A fresh home as for [`Fixture::HookInput`], the hook input
     /// `hook`'s, holding a copy of the ParleyInn home of a node that
     /// recorded `runs` runs of `lines` lines each. The copied home is
     /// made once and shared.
@@ -139,6 +145,11 @@ pub const RESTORE_PINS: usize = 24;
 /// runs.
 pub const RESTORE_QUARANTINES: usize = 50;
 
+/// The rooms the run joined in the joined rooms' benchmark: enough that a
+/// cost each join adds to a restore block shows, few enough to join
+/// within a CI shard's time.
+pub const JOINED_ROOMS: usize = 8;
+
 /// The runs recorded in the home a hook handler's benchmark over many
 /// runs copies: enough that a cost each run adds to a hook shows, few
 /// enough to record and copy within a CI shard's time.
@@ -162,7 +173,7 @@ pub const SCALE_RUNS: usize = 50;
 pub const SCALE_LINES: usize = 10;
 
 /// The suite.
-pub const SUITE: [Benchmark; 12] = [
+pub const SUITE: [Benchmark; 13] = [
     Benchmark {
         name: "core_start_up",
         requirement: "NFR-01",
@@ -210,6 +221,20 @@ pub const SUITE: [Benchmark; 12] = [
         fixture: Fixture::RestoreBlock {
             pins: RESTORE_PINS,
             quarantines: RESTORE_QUARANTINES,
+        },
+    },
+    Benchmark {
+        name: "hook_session_start_joined_rooms",
+        requirement: "NFR-02",
+        coverage: Coverage::Target,
+        measures: "`parinn hook SessionStart` on a recorded-shape hook input of a run that \
+                   joined 8 rooms holding 24 pins, until it exits: the handler reading each \
+                   join and the ask it is on, and building the restore block that holds each \
+                   room's pins, against its 150 ms hook budget",
+        args: &["hook", "SessionStart"],
+        fixture: Fixture::JoinedRooms {
+            rooms: JOINED_ROOMS,
+            pins: RESTORE_PINS,
         },
     },
     Benchmark {
