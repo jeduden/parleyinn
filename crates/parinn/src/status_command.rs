@@ -3,6 +3,7 @@
 use super::*;
 use administration::recovery_key::{self, KeptRecoveryKey};
 use audit::entry::UnfinishedEntry;
+use audit_outbox::StillOwed;
 use purge::pending::{self, Left};
 
 /// What the home's audit log holds.
@@ -65,8 +66,8 @@ pub(crate) fn home_counts(
 /// (ADM-17), while a counter rose since the counters were last
 /// acknowledged, naming each, while the recovery key the node keeps
 /// is not the one its device key's key event commits to (OPS-03),
-/// while a principal act is still owed its audit entry, naming each
-/// (OPS-07), while the audit log ends in an unfinished entry (OPS-02),
+/// while a principal act, or a purge under a retention policy, is still
+/// owed its audit entry, naming each (OPS-07, ADM-07), while the audit log ends in an unfinished entry (OPS-02),
 /// and while a purge is pending, naming each residue (SEC-31). It exits 3 on a refused store (ADM-05).
 pub(crate) fn doctor(
     args: impl Iterator<Item = String>,
@@ -109,7 +110,10 @@ pub(crate) fn doctor(
         Ok(None) => (None, Vec::new()),
         Err(code) => return code,
     };
-    let owing = match store.as_ref().map_or(Ok(Vec::new()), audit_outbox::acts) {
+    let owing = match store
+        .as_ref()
+        .map_or(Ok(StillOwed::default()), audit_outbox::still_owed)
+    {
         Ok(owing) => owing,
         Err(e) => return doctor_failed(&e, stderr),
     };
@@ -119,7 +123,7 @@ pub(crate) fn doctor(
     };
     let mut failures = commands.failures();
     failures.extend(recovery_key.as_ref().and_then(recovery_key_status::finding));
-    failures.extend(audit_outbox::finding(&owing));
+    failures.extend(owing.findings());
     failures.extend(unfinished_finding(&unfinished));
     failures.extend(left.findings());
     let code = if counts.as_ref().is_some_and(Counts::risen) || !failures.is_empty() {
@@ -133,7 +137,8 @@ pub(crate) fn doctor(
             "risen": risen.unwrap_or_default(),
             "commands": commands.json(),
             "recovery_key": recovery_key.as_ref().map(recovery_key_status::name),
-            "acts_owed_audit_entry": owing,
+            "acts_owed_audit_entry": owing.acts,
+            "retention_purges_owed_audit_entry": owing.purges,
             "files_with_unfinished_entry": unfinished,
             "purge_residue": left.residue,
             "transcript_source_unaudited": left.unaudited,

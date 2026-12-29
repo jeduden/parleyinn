@@ -4,7 +4,7 @@ use administration::home::Home;
 use administration::node::Node;
 use key::random::{Entropy, OsEntropy};
 use record::event::Provenance;
-use store::Store;
+use store::{Beside, Store};
 
 use super::*;
 use crate::hook_handlers::tests::{hook, user_prompt_submit};
@@ -12,7 +12,9 @@ use crate::purge::erased::tests::{done, plan, writer};
 use crate::purge::tests::counted;
 use crate::purge::tests::prompt_commitments::back_up;
 use crate::purge::tests::residue::stuck;
-use crate::tests::{DEV, NOW, Process, audited, transcript_in};
+use crate::tests::{
+    DEV, NOW, Process, audited, break_the_audit_log, mend_the_audit_log, transcript_in,
+};
 use crate::{EXIT_OK, settings};
 
 const DAY: u64 = 86_400;
@@ -117,9 +119,9 @@ fn an_ingest_after_the_window_purges_the_aged_lines_naming_the_policy_audited_an
     let entry = audited(&p).into_iter().find(|e| e.kind == "purge").unwrap();
     assert_eq!(entry.counter.as_deref(), Some("retention_purged"));
     assert!(
-        entry
-            .detail
-            .ends_with("(retention) by retention policy retention_policy.*.unparsed"),
+        entry.detail.ends_with(
+            "(retention) by retention policy retention_policy.*.unparsed, as the store's purge 1"
+        ),
         "{}",
         entry.detail
     );
@@ -409,7 +411,7 @@ fn a_purge_whose_last_step_failed_audits_each_range_and_the_residue_and_lists_th
 #[test]
 fn a_retention_purge_says_which_events_it_could_not_read_and_names_each_range_by_its_policy() {
     let p = Process::new();
-    let (_dir, store) = no_events();
+    let (_dir, mut store) = no_events();
     let policies = ["web", "user"].map(|class| format!("retention_policy.*.{class}"));
     let done = Done {
         unread: 1,
@@ -420,17 +422,28 @@ fn a_retention_purge_says_which_events_it_could_not_read_and_names_each_range_by
         ])
     };
 
-    p.with_context(&DEV, |ctx| audit_purged(ctx, &store, &done, &policies));
+    let beside = Beside {
+        prompt_commitments: 2,
+        unreferenced: 0,
+    };
+    let owed = |_| erased::owed_by_policies(&done.plans, beside, &policies);
+    store
+        .purge_unless_overtaken(writer(), &[], &[], &[], None, &owed)
+        .unwrap();
+
+    p.with_context(&DEV, |ctx| audit_purged(ctx, &mut store, &done));
 
     let named = counted(&p, "retention_purged");
     let [web, user] = &policies;
-    let writer = writer();
+    let (writer, number) = (writer(), "as the store's purge 1");
     assert_eq!(
         named,
         [
-            format!("purge of {writer}:1-1 (retention) by retention policy {web}"),
-            format!("purge of {writer}:5-5 (retention) by retention policy {user}"),
-            format!("purge of 2 prompt commitments (retention) by retention policy {web}, {user}"),
+            format!("purge of {writer}:1-1 (retention) by retention policy {web}, {number}"),
+            format!("purge of {writer}:5-5 (retention) by retention policy {user}, {number}"),
+            format!(
+                "purge of 2 prompt commitments (retention) by retention policy {web}, {user}, {number}"
+            ),
         ]
     );
     assert_eq!(counted(&p, "purge_event_unread").len(), 1);
@@ -477,7 +490,7 @@ fn ingest_erases_an_aged_prompt_commitment_and_audits_the_policy_behind_it() {
     assert_eq!(
         counted(&p, "retention_purged"),
         [format!(
-            "purge of 1 prompt commitments (retention) by retention policy {policy}"
+            "purge of 1 prompt commitments (retention) by retention policy {policy}, as the store's purge 1"
         )]
     );
 }
@@ -487,15 +500,15 @@ fn ingest_erases_an_aged_prompt_commitment_and_audits_the_policy_behind_it() {
 #[test]
 fn a_prompt_commitment_no_policy_can_date_is_audited_and_counted() {
     let p = Process::new();
-    let (_dir, store) = no_events();
+    let (_dir, mut store) = no_events();
     let applied = |undated| Applied {
         undated,
         ..Applied::default()
     };
 
-    p.with_context(&DEV, |ctx| audit(ctx, &store, &applied(0)));
+    p.with_context(&DEV, |ctx| audit(ctx, &mut store, &applied(0)));
     assert!(audited(&p).is_empty());
-    p.with_context(&DEV, |ctx| audit(ctx, &store, &applied(2)));
+    p.with_context(&DEV, |ctx| audit(ctx, &mut store, &applied(2)));
 
     assert_eq!(
         counted(&p, "purge_refused"),
@@ -504,4 +517,39 @@ fn a_prompt_commitment_no_policy_can_date_is_audited_and_counted() {
         ]
     );
     assert_eq!(audited(&p)[0].operation, "retention");
+}
+
+/// ADM-07, SEC-22, I6: an entry the audit log refuses stays owed, and
+/// `parinn doctor` fails and names the purge, until the next ingest writes
+/// it, once.
+#[test]
+fn a_retention_purge_the_audit_log_takes_no_entry_for_owes_it_to_the_next_ingest() {
+    let mut p = Process::new();
+    p.manage(EVERY_ROOM);
+    transcript_in(&p, "-w-a", "a.jsonl", b"one\n");
+    p.invoke(&["ingest", "--all"], &DEV);
+    p.now = NOW + 31 * DAY;
+    break_the_audit_log(&p);
+    p.invoke(&["ingest", "--all"], &DEV);
+    mend_the_audit_log(&p);
+    assert!(counted(&p, "retention_purged").is_empty());
+
+    let (code, out, err) = p.invoke(&["doctor", "--json"], &DEV);
+
+    let shown: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(code, crate::EXIT_FAILURE);
+    assert_eq!(
+        shown["retention_purges_owed_audit_entry"],
+        serde_json::json!([1])
+    );
+    assert!(err.contains("writes: purge 1"), "{err}");
+    for _ in 0..2 {
+        assert_eq!(p.invoke(&["ingest", "--all"], &DEV).0, EXIT_OK);
+        assert_eq!(counted(&p, "retention_purged").len(), 1);
+    }
+    let (_, out, _) = p.invoke(&["doctor", "--json"], &DEV);
+    assert!(
+        out.contains("\"retention_purges_owed_audit_entry\":[]"),
+        "{out}"
+    );
 }

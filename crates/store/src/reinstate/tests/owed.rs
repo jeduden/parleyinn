@@ -12,19 +12,20 @@ fn owing(detail: &str) -> Owing {
         count: None,
         selected: None,
         copy: false,
+        policies: Vec::new(),
     }
 }
 
-/// The act each entry `store` owes is of, with what it says.
-fn owed(store: &Store) -> Vec<(Address, String)> {
+/// What owes each entry `store` owes, with what it says.
+fn owed(store: &Store) -> Vec<(OwedBy, String)> {
     let owed = store.owed().unwrap().into_iter();
 
-    owed.map(|o| (o.act, o.entry.detail)).collect()
+    owed.map(|o| (o.by, o.entry.detail)).collect()
 }
 
 /// An entry at `act` that says `detail`.
-fn entry(act: Address, detail: &str) -> (Address, String) {
-    (act, detail.to_owned())
+fn entry(act: Address, detail: &str) -> (OwedBy, String) {
+    (OwedBy::Act(act), detail.to_owned())
 }
 
 #[test]

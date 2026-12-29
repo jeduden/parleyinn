@@ -45,7 +45,7 @@ fn an_act_cut_short_before_its_entry_gets_it_from_the_next_act() {
     let (p, mut store, node) = started();
     let act = cut_short(&mut store, &node);
     assert_eq!(entries_of(&p, act), 0);
-    assert_eq!(acts(&store).unwrap(), [act.to_string()]);
+    assert_eq!(still_owed(&store).unwrap().acts, [act.to_string()]);
     assert_eq!(p.invoke(&["doctor"], &DEV).0, EXIT_FAILURE);
 
     assert_eq!(p.invoke(&["pin", "add", "Ask first"], &DEV).0, EXIT_OK);
@@ -55,7 +55,7 @@ fn an_act_cut_short_before_its_entry_gets_it_from_the_next_act() {
     let said = (entries[at].operation.as_str(), entries[at].detail.as_str());
     assert_eq!(said, ("uninstall", "capture turned off"));
     assert_eq!(at, entries.len() - 2, "written before the next act's entry");
-    assert_eq!(acts(&store).unwrap(), Vec::<String>::new());
+    assert_eq!(still_owed(&store).unwrap().acts, Vec::<String>::new());
     assert_eq!(p.invoke(&["doctor"], &DEV).0, EXIT_OK);
 }
 
@@ -76,7 +76,7 @@ fn a_rebuild_and_an_ingest_write_the_entries_owed() {
 fn an_entry_the_log_holds_already_is_struck_off_and_not_written_again() {
     let (p, mut store, node) = started();
     let act = cut_short(&mut store, &node);
-    let owed = store.owed().unwrap().remove(0);
+    let owed = store.owed().unwrap();
     p.with_context(&DEV, |ctx| write(ctx, &owed).unwrap());
     assert_eq!((entries_of(&p, act), store.owed().unwrap().len()), (1, 1));
 
@@ -96,16 +96,15 @@ fn an_audit_log_that_takes_no_entry_leaves_it_owed() {
     let log = p.parinn_home().join("audit");
     let said = format!("{}: ", log.display());
     assert!(refused.starts_with(&said), "{refused}");
-    assert_eq!(acts(&store).unwrap(), [act.to_string()]);
+    assert_eq!(still_owed(&store).unwrap().acts, [act.to_string()]);
     mend_the_audit_log(&p);
     settled(&p, &mut store).unwrap();
     assert_eq!(entries_of(&p, act), 1);
 }
 
-/// The store fails to strike the first entry off, so the second is never
-/// reached.
+/// The store fails to strike the entries off once the log holds them.
 #[test]
-fn entries_are_written_oldest_first_and_a_failure_leaves_the_later_ones_owed() {
+fn entries_are_written_oldest_first_and_once_though_they_cannot_be_struck_off() {
     let (p, mut store, node) = started();
     let first = cut_short(&mut store, &node);
     let second = cut_short(&mut store, &node);
@@ -120,9 +119,9 @@ fn entries_are_written_oldest_first_and_a_failure_leaves_the_later_ones_owed() {
     let refused = settled(&p, &mut store).unwrap_err();
 
     assert!(refused.contains("stuck"), "{refused}");
-    assert_eq!((entries_of(&p, first), entries_of(&p, second)), (1, 0));
+    assert_eq!((entries_of(&p, first), entries_of(&p, second)), (1, 1));
     let both = [first.to_string(), second.to_string()];
-    assert_eq!(acts(&store).unwrap(), both);
+    assert_eq!(still_owed(&store).unwrap().acts, both);
     other.execute_batch("DROP TRIGGER stuck").unwrap();
     settled(&p, &mut store).unwrap();
     let noted: Vec<_> = audited(&p).iter().filter_map(|e| e.act).collect();
@@ -157,7 +156,7 @@ fn an_act_that_owes_several_entries_is_named_once_and_gets_each() {
     let act =
         administration::act::record(&mut store, &node, &Act::CaptureOff, &owed, &mut OsEntropy)
             .unwrap();
-    assert_eq!(acts(&store).unwrap(), [act.to_string()]);
+    assert_eq!(still_owed(&store).unwrap().acts, [act.to_string()]);
 
     settled(&p, &mut store).unwrap();
 
@@ -207,26 +206,79 @@ fn a_purge_that_fails_after_its_erasure_gets_its_entry() {
     let act = noted[0].act.unwrap();
     let said = format!("purge of {range} (purged) by principal act {act}");
     assert_eq!(noted[0].detail, said);
-    assert_eq!(acts(&store).unwrap(), Vec::<String>::new());
+    assert_eq!(still_owed(&store).unwrap().acts, Vec::<String>::new());
+}
+
+/// What doctor says of `acts` and `purges`.
+fn said(acts: &[String], purges: &[u64]) -> Vec<String> {
+    let owing = StillOwed {
+        acts: acts.to_vec(),
+        purges: purges.to_vec(),
+    };
+
+    owing.findings()
 }
 
 #[test]
-fn the_finding_counts_the_acts_and_is_none_without_one() {
-    assert_eq!(finding(&[]), None);
-    let one = finding(&["w:1".to_owned()]).unwrap();
-    assert!(one.starts_with("1 principal act is still owed its audit entry, "));
-    assert!(one.ends_with(" writes: w:1"), "{one}");
-    let two = finding(&["w:1".to_owned(), "w:2".to_owned()]).unwrap();
-    assert!(two.starts_with("2 principal acts are still owed their audit entry, "));
+fn the_findings_count_the_acts_and_the_purges_and_are_none_without_one() {
+    assert_eq!(said(&[], &[]), Vec::<String>::new());
+    let one = said(&["w:1".to_owned()], &[7]);
+    assert_eq!(one.len(), 2);
+    assert!(one[0].starts_with("1 principal act is still owed its audit entry, "));
+    assert!(one[0].ends_with(" writes: w:1"), "{one:?}");
+    let purge = "1 purge under a retention policy is still owed its audit entries, ";
+    assert!(one[1].starts_with(purge), "{one:?}");
+    assert!(one[1].ends_with(" writes: purge 7"), "{one:?}");
+    let two = said(&["w:1".to_owned(), "w:2".to_owned()], &[7, 9]);
+    assert!(two[0].starts_with("2 principal acts are still owed their audit entry, "));
+    let purges = "2 purges under a retention policy are still owed their audit entries, ";
+    assert!(two[1].starts_with(purges), "{two:?}");
+    assert!(two[1].ends_with(" writes: purge 7, purge 9"), "{two:?}");
 }
 
 /// OPS-07 asks for the address of every act that owes an entry.
 #[test]
 fn the_finding_names_every_act_however_many_there_are() {
-    let owing: Vec<String> = (1..=50).map(|n| format!("w:{n}")).collect();
+    let acts: Vec<String> = (1..=50).map(|n| format!("w:{n}")).collect();
 
-    let said = finding(&owing).unwrap();
+    let said = said(&acts, &[]).remove(0);
 
-    let named = format!(" writes: {}", owing.join(", "));
+    let named = format!(" writes: {}", acts.join(", "));
     assert!(said.ends_with(&named), "{said}");
+}
+
+/// ADM-07, I6: two purges that erased as much under one policy each have
+/// their entry, written once, whichever of them a kill cut short.
+#[test]
+fn two_purges_that_owe_the_same_count_each_get_their_entry_once() {
+    let (p, mut store, node) = started();
+    let entry = Owing {
+        count: Some(3),
+        detail: "prompt commitments".to_owned(),
+        policies: vec!["retention_policy.*.user".to_owned()],
+        ..owing("purge", &Act::CaptureOff)
+    };
+    for _ in 0..2 {
+        let owed = |_| vec![entry.clone()];
+        let device = node.device_writer();
+        store
+            .purge_unless_overtaken(device, &[], &[], &[], None, &owed)
+            .unwrap();
+    }
+    let owed = store.owed().unwrap();
+    assert_eq!(still_owed(&store).unwrap().purges, [1, 2]);
+    p.with_context(&DEV, |ctx| write(ctx, &owed[..1]).unwrap());
+    assert_eq!(p.invoke(&["doctor"], &DEV).0, EXIT_FAILURE);
+
+    settled(&p, &mut store).unwrap();
+
+    assert_eq!(still_owed(&store).unwrap(), StillOwed::default());
+    let said = |n| {
+        format!(
+            "purge of 3 prompt commitments (retention) by retention policy \
+             retention_policy.*.user, as the store's purge {n}"
+        )
+    };
+    let counted = crate::purge::tests::counted(&p, "retention_purged");
+    assert_eq!(counted, [said(1), said(2)]);
 }

@@ -5,7 +5,7 @@ use record::id::{Address, Seq, WriterId};
 use testkit::TempDir;
 
 use super::*;
-use crate::entry::{Counter, Kind, Occurrence};
+use crate::entry::{Counter, Erased, Kind, Occurrence};
 
 mod unfinished;
 
@@ -445,7 +445,7 @@ fn act(seq: u64, detail: &str) -> Occurrence<'_> {
 fn an_act_s_entry_is_appended_once_wherever_the_log_holds_it() {
     let dir = TempDir::new().unwrap();
     let log = log(&dir);
-    log.append_once(&act(1, "pin added"), 1).unwrap();
+    log.append_all_once(&[act(1, "pin added")], 1).unwrap();
     // The next entries go to a second file.
     let first = fs::read_to_string(log.file(1)).unwrap();
     while fs::metadata(log.file(1)).unwrap().len() < ROTATE_AT {
@@ -465,12 +465,12 @@ fn an_act_s_entry_is_appended_once_wherever_the_log_holds_it() {
     assert!(log.file(2).exists());
     let held = log.entries().unwrap().len();
 
-    log.append_once(&act(1, "pin added"), 3).unwrap();
+    log.append_all_once(&[act(1, "pin added")], 3).unwrap();
     assert_eq!(log.entries().unwrap().len(), held, "held already");
     assert!(fs::read_to_string(log.file(1)).unwrap().starts_with(&first));
 
-    log.append_once(&act(1, "pin edited"), 4).unwrap();
-    log.append_once(&act(2, "pin added"), 5).unwrap();
+    log.append_all_once(&[act(1, "pin edited")], 4).unwrap();
+    log.append_all_once(&[act(2, "pin added")], 5).unwrap();
     assert_eq!(log.entries().unwrap().len(), held + 2, "two new entries");
 }
 
@@ -479,10 +479,79 @@ fn an_entry_that_notes_no_act_is_always_appended() {
     let dir = TempDir::new().unwrap();
     let log = log(&dir);
 
-    log.append_once(&FAILED, 1).unwrap();
-    log.append_once(&FAILED, 1).unwrap();
+    log.append_all_once(&[FAILED], 1).unwrap();
+    log.append_all_once(&[FAILED], 1).unwrap();
 
     assert_eq!(log.entries().unwrap().len(), 2);
+}
+
+/// The occurrence of a retention purge, `number` of the store, of `count`
+/// prompt commitments.
+fn purge(number: u64, count: u64) -> Occurrence<'static> {
+    Occurrence::Purged {
+        what: Erased::Count {
+            count,
+            what: "prompt commitments",
+        },
+        reason: "retention",
+        by: "retention policy",
+        behind: &["retention_policy.*.user"],
+        act: None,
+        number: Some(number),
+        chosen: None,
+        counter: Some(Counter::RetentionPurged),
+    }
+}
+
+/// ADM-07, I6: two purges may erase as much under one policy, and each
+/// has its entry; one appended again has not.
+#[test]
+fn a_numbered_purge_s_entries_are_appended_once_and_another_purge_s_beside_them() {
+    let dir = TempDir::new().unwrap();
+    let log = log(&dir);
+    let first = [purge(1, 3), purge(1, 4)];
+    log.append_all_once(&first[..1], 1).unwrap();
+
+    log.append_all_once(&first, 2).unwrap();
+    log.append_all_once(&first, 3).unwrap();
+    log.append_all_once(&[purge(2, 3), purge(11, 3)], 4)
+        .unwrap();
+
+    let entries = log.entries().unwrap();
+    let got: Vec<(u64, &str)> = entries.iter().map(|e| (e.time, &*e.detail)).collect();
+    let said = |count, number| {
+        format!(
+            "purge of {count} prompt commitments (retention) by retention policy \
+             retention_policy.*.user, as the store's purge {number}"
+        )
+    };
+    let all = [said(3, 1), said(4, 1), said(3, 2), said(3, 11)];
+    assert_eq!(
+        got,
+        [(1, &*all[0]), (2, &*all[1]), (4, &*all[2]), (4, &*all[3])]
+    );
+}
+
+#[test]
+fn a_log_owed_nothing_is_not_made_and_many_entries_are_each_appended_once() {
+    let dir = TempDir::new().unwrap();
+    let log = Log::new(dir.path().join("none"));
+    log.append_all_once(&[], 1).unwrap();
+    assert!(!log.dir().exists());
+    let many: Vec<_> = (1..=AT_ONCE as u64 + 2).map(|n| purge(n, 1)).collect();
+
+    log.append_all_once(&many[1..], 1).unwrap();
+    log.append_all_once(&many, 2).unwrap();
+
+    let entries = log.entries().unwrap();
+    assert_eq!(entries.len(), many.len());
+    assert!(
+        entries
+            .last()
+            .unwrap()
+            .detail
+            .ends_with(", as the store's purge 1")
+    );
 }
 
 #[test]
@@ -493,7 +562,31 @@ fn an_act_s_entry_waits_for_the_lock_no_longer_than_its_deadline() {
     let held = fs::File::open(log.dir().join("lock")).unwrap();
     held.try_lock().unwrap();
 
-    let busy = log.append_once(&act(1, "pin added"), 1).unwrap_err();
+    let busy = log.append_all_once(&[act(1, "pin added")], 1).unwrap_err();
 
     assert!(matches!(busy, AuditError::Busy { .. }), "{busy}");
+}
+
+/// OPS-07: another process may append the entry between the search of the
+/// log and the lock, in the file that was last or in one after it.
+#[test]
+fn a_second_search_finds_an_entry_the_last_file_or_a_later_one_took_since() {
+    let dir = TempDir::new().unwrap();
+    let log = log(&dir);
+    log.append(&FAILED, 1).unwrap();
+    let acts = [
+        act(1, "pin added"),
+        act(2, "pin added"),
+        act(3, "pin added"),
+    ];
+    let mut wanted = Wanted::new(&acts, 1).unwrap();
+    let last = log.look_for(&mut wanted, 0).unwrap();
+    assert_eq!((last, &wanted.held), (1, &vec![None; 3]));
+    let first = log.append(&acts[0], 2).unwrap();
+    let second = Entry::next(&acts[1], first.number + 1, 2, first.hash).unwrap();
+    fs::write(log.file(2), format!("{}\n", second.line().unwrap())).unwrap();
+
+    assert_eq!(log.look_for(&mut wanted, last).unwrap(), 2);
+
+    assert_eq!(wanted.held, [Some(1), Some(2), None]);
 }

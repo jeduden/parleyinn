@@ -350,6 +350,7 @@ fn owing() -> Owing {
         count: None,
         selected: None,
         copy: false,
+        policies: Vec::new(),
     }
 }
 
@@ -370,8 +371,8 @@ fn the_act_owes_its_audit_entry_once_it_is_recorded_and_none_when_it_is_not() {
     let (again, still) = carry();
 
     let act = done.unwrap().act;
-    let owed_by: Vec<_> = owed.iter().map(|o| (o.act, &o.entry)).collect();
-    assert_eq!(owed_by, [(act, &owing())]);
+    let owed_by: Vec<_> = owed.iter().map(|o| (o.by, &o.entry)).collect();
+    assert_eq!(owed_by, [(store::OwedBy::Act(act), &owing())]);
     let why = again.unwrap_err().why;
     assert!(matches!(&why, Stopped::Failed(_)), "{why:?}");
     assert_eq!(

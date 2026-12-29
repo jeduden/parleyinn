@@ -8,7 +8,7 @@ use std::num::NonZeroUsize;
 
 use administration::act::Act;
 use administration::purge::{Done, Plan};
-use audit::entry::{Chosen, Counter, Erased, Kind, Occurrence};
+use audit::entry::{Counter, Kind, Occurrence};
 use record::id::Address;
 use store::{Beside, Owing};
 
@@ -76,59 +76,36 @@ pub(super) fn owed(act: &Act, scope: Option<&str>, plans: &[Plan], beside: Besid
     owed
 }
 
-/// The entry for `what`, purged under the retention policies `behind`.
-fn by_policies<'a>(
-    what: Erased<'a>,
-    behind: &'a [&'a str],
-    chosen: Option<Chosen<'a>>,
-) -> Occurrence<'a> {
-    Occurrence::Purged {
-        what,
-        reason: "retention",
-        by: "retention policy",
-        behind,
-        act: None,
-        chosen,
-        counter: Some(Counter::RetentionPurged),
-    }
-}
-
-/// Audits what `done` erased under the retention policies `policies`:
-/// each range by the policy its tombstone names, then each count.
-///
-/// # Errors
-///
-/// Fails, with the first cause, when the audit log took no note of one.
-pub(crate) fn audit_by_policies(
-    ctx: &Context,
-    done: &Done,
-    policies: &[&str],
-) -> Result<(), Box<dyn std::error::Error>> {
-    let ranges: Vec<_> = done
-        .plans
-        .iter()
-        .map(|plan| {
-            let policy = plan.tombstone.policy.as_deref().map(|p| [p]);
-            (
-                range_of(plan),
-                policy,
-                plan.copy.then_some(Chosen::Copy(None)),
-            )
-        })
-        .collect();
-    let ranges = ranges.iter().map(|(range, policy, copy)| {
-        let behind = policy.as_ref().map_or(policies, <[&str; 1]>::as_slice);
-        by_policies(Erased::Range(range), behind, *copy)
-    });
-    let beside = Beside {
-        prompt_commitments: done.prompt_commitments,
-        unreferenced: done.unreferenced,
+/// The audit entries a purge of `plans` and of what lies `beside` them
+/// owes that ran under the retention policies `behind`, their settings
+/// keys: one for each range, by the policy its tombstone names, and one
+/// for each count (ADM-07, SEC-22).
+pub(crate) fn owed_by_policies(plans: &[Plan], beside: Beside, behind: &[String]) -> Vec<Owing> {
+    let entry = Owing {
+        operation: OP.to_owned(),
+        detail: audit_outbox::PURGED.to_owned(),
+        range: None,
+        count: None,
+        selected: None,
+        copy: false,
+        policies: behind.to_vec(),
     };
-    let counts = counted(beside)
-        .map(|(count, what)| by_policies(Erased::Count { count, what }, policies, None));
-    let entries: Vec<Occurrence<'_>> = ranges.chain(counts).collect();
+    let ranges = plans.iter().map(|plan| {
+        let policy = plan.tombstone.policy.clone();
+        Owing {
+            range: Some(range_of(plan)),
+            copy: plan.copy,
+            policies: policy.map_or_else(|| behind.to_vec(), |policy| vec![policy]),
+            ..entry.clone()
+        }
+    });
+    let counts = counted(beside).map(|(count, what)| Owing {
+        detail: what.to_owned(),
+        count: Some(count),
+        ..entry.clone()
+    });
 
-    ctx.audit_all(&entries)
+    ranges.chain(counts).collect()
 }
 
 /// Audits what the purge `done` left: each event that may hold a copy,

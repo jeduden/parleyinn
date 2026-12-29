@@ -103,7 +103,16 @@ impl Fixture {
     fn applied(&mut self, policies: &[Policy], now: u64) -> Applied {
         let mut applied = Applied::default();
         let (store, node) = (&mut self.store, &self.node);
-        apply(store, node, policies, now, &mut OsEntropy, &mut applied).unwrap();
+        apply(
+            store,
+            node,
+            policies,
+            now,
+            &mut OsEntropy,
+            &owes,
+            &mut applied,
+        )
+        .unwrap();
 
         applied
     }
@@ -135,16 +144,41 @@ fn ranges(done: &Done) -> Vec<(u64, u64)> {
         .collect()
 }
 
+/// The one entry a purge of `plans` under the policies `behind` owes in
+/// these tests.
+fn owes(plans: &[Plan], _: Beside, behind: &[String]) -> Vec<Owing> {
+    vec![Owing {
+        operation: "purge".to_owned(),
+        detail: format!("{} ranges", plans.len()),
+        range: None,
+        count: None,
+        selected: None,
+        copy: false,
+        policies: behind.to_vec(),
+    }]
+}
+
+/// The number of each purge that owes an entry, what it says and the
+/// policies it names.
+fn owed(store: &Store) -> Vec<(u64, String, Vec<String>)> {
+    let owed = store.owed().unwrap().into_iter();
+
+    owed.map(|o| match o.by {
+        store::OwedBy::Purge(number) => (number, o.entry.detail, o.entry.policies),
+        by => panic!("{by:?} is no purge"),
+    })
+    .collect()
+}
+
 /// Whether applying the policies purged, refused and found nothing.
 fn did_nothing(applied: &Applied) -> bool {
     let Applied {
         purged,
-        behind,
         refused,
         undated,
     } = applied;
 
-    purged.is_none() && behind.is_empty() && refused.is_empty() && *undated == 0
+    purged.is_none() && refused.is_empty() && *undated == 0
 }
 
 #[test]
@@ -412,6 +446,7 @@ fn a_failure_to_draw_a_key_stops_the_application() {
         &policies,
         T0,
         &mut Draws(0),
+        &owes,
         &mut applied,
     );
 
@@ -435,7 +470,7 @@ fn a_key_that_cannot_be_drawn_for_one_range_leaves_every_range_whole() {
     let pass = |f: &mut Fixture, applied: &mut Applied| {
         let (store, now) = (&mut f.store, T0 + 31 * DAY);
         let keys = &mut Draws(2);
-        apply(store, &f.node, &policies, now, keys, applied).is_ok()
+        apply(store, &f.node, &policies, now, keys, &owes, applied).is_ok()
     };
 
     assert!(!pass(&mut f, &mut applied));
@@ -468,6 +503,7 @@ fn a_range_refused_before_a_key_cannot_be_drawn_is_still_reported() {
         &policies,
         T0 + 3 * DAY,
         &mut Draws(1),
+        &owes,
         &mut applied,
     );
 
@@ -620,7 +656,10 @@ fn applying_erases_an_aged_prompt_commitment_though_no_event_has_aged_out() {
         (done.plans.len(), done.erased, done.prompt_commitments),
         (0, 0, 1)
     );
-    assert_eq!(applied.behind, [policies[0].key.clone()]);
+    assert_eq!(
+        owed(&f.store),
+        [(1, "0 ranges".to_owned(), vec![policies[0].key.clone()])]
+    );
     let again = f.applied(&policies, T0 + 4 * DAY);
     assert!(again.purged.is_none(), "nothing is left to erase");
 }

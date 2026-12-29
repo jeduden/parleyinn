@@ -12,6 +12,7 @@
 //! continues in its next file, and the first entry there notes its
 //! length and hash.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, TryLockError};
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -171,28 +172,47 @@ impl Log {
         Ok(())
     }
 
-    /// Appends the entry of a principal act as [`append`](Self::append)
-    /// does, unless the log holds it already, and returns once it is on
-    /// disk: what the act owes the log may then be struck off, whatever
-    /// crashes (OPS-07). Two processes that append it at once append it
-    /// once, as the log is searched under its lock.
+    /// Appends the entry each of `occurrences` owes the log, in order, as
+    /// [`append_all`](Self::append_all) does, but for those the log holds
+    /// already, and returns once all of them are on disk: what an act or a
+    /// purge owes the log may then be struck off, whatever crashes
+    /// (OPS-07). Two processes that append one at once append it once, as
+    /// the log is searched under its lock. An occurrence of no act or
+    /// numbered purge may recur alike, so its entry is always appended.
     ///
     /// # Errors
     ///
-    /// As [`append`](Self::append), and when a file cannot be flushed.
-    pub fn append_once(&self, occurrence: &Occurrence, time: u64) -> Result<(), AuditError> {
+    /// As [`append_all`](Self::append_all), and when a file cannot be
+    /// flushed.
+    pub fn append_all_once(&self, occurrences: &[Occurrence], time: u64) -> Result<(), AuditError> {
+        if occurrences.is_empty() {
+            return Ok(());
+        }
         owner_only_dir()
             .create(&self.dir)
             .map_err(failed(&self.dir))?;
-        let lock = self.lock()?;
-        let new = Entry::next(occurrence, 1, time, Digest::ZERO)?;
-        let n = match self.holding(&new)? {
-            Some(n) => n,
-            None => self.add(occurrence, time)?.1,
-        };
-        self.flush(n)?;
-        self.flush_dir()?;
-        drop(lock);
+        for group in occurrences.chunks(AT_ONCE) {
+            // No file but the last is written again, so all are searched
+            // before the lock, and under it only what may have grown since:
+            // another append waits for no search of the whole log (I9).
+            let mut wanted = Wanted::new(group, time)?;
+            let last = self.look_for(&mut wanted, 0)?;
+            let lock = self.lock()?;
+            self.look_for(&mut wanted, last)?;
+            let held = wanted.held;
+            let mut files: BTreeSet<u32> = held.iter().flatten().copied().collect();
+            let new: Vec<Occurrence> = group
+                .iter()
+                .zip(&held)
+                .filter_map(|(occurrence, held)| held.is_none().then_some(*occurrence))
+                .collect();
+            if let Some((first, rest)) = new.split_first() {
+                let added = self.add_after((first, rest), time, |before| self.flush_all(before))?;
+                files.insert(added.1);
+            }
+            self.flush_all(&Vec::from_iter(files))?;
+            drop(lock);
+        }
 
         Ok(())
     }
@@ -232,27 +252,22 @@ impl Log {
         Ok(())
     }
 
-    /// The file that holds an entry of the act `new` notes saying what
-    /// `new` says, if one does. Only a whole line that names the act is
-    /// parsed: an unfinished entry is not in the log.
-    fn holding(&self, new: &Entry) -> Result<Option<u32>, AuditError> {
-        let Some(act) = new.act.map(|act| act.to_string()) else {
-            return Ok(None);
-        };
-        let same = |line: &str| {
-            line.contains(&act)
-                && Entry::parse(line).is_ok_and(|held| {
-                    (held.act, &held.kind, &held.operation, &held.detail)
-                        == (new.act, &new.kind, &new.operation, &new.detail)
-                })
-        };
-        for n in self.numbers()?.into_iter().rev() {
-            if self.read(n)?.whole.split_terminator('\n').any(same) {
-                return Ok(Some(n));
+    /// Looks for the entries `wanted` still lacks in the log's files from
+    /// number `from` on, and returns the last file's number. Only a whole
+    /// line that names the act or purge of one is parsed: an unfinished
+    /// entry is not in the log.
+    fn look_for(&self, wanted: &mut Wanted, from: u32) -> Result<u32, AuditError> {
+        let numbers = self.numbers()?;
+        for &n in numbers.iter().rev().take_while(|n| **n >= from) {
+            if wanted.lacking.is_empty() {
+                break;
+            }
+            for line in self.read(n)?.whole.split_terminator('\n') {
+                wanted.take(line, n);
             }
         }
 
-        Ok(None)
+        Ok(numbers.last().copied().unwrap_or(from))
     }
 
     /// Adds the entry reporting `occurrence` after the last one, the lock
@@ -612,6 +627,62 @@ fn last_entry(n: u32, text: &str) -> Result<Option<Entry>, AuditError> {
         .next_back()
         .map(|whole| Entry::parse(whole).map_err(|why| broken(n, text.matches('\n').count(), why)))
         .transpose()
+}
+
+/// The entries of some occurrences, as a search of the log finds them.
+struct Wanted {
+    /// The act or purge each one names.
+    names: BTreeSet<String>,
+    /// What each one not found yet says, and which occurrence it is of.
+    lacking: BTreeMap<Said, usize>,
+    /// The file that holds each occurrence's entry, once found.
+    held: Vec<Option<u32>>,
+}
+
+impl Wanted {
+    /// The entries of `occurrences`, but of those that may recur alike,
+    /// which no search finds.
+    fn new(occurrences: &[Occurrence], time: u64) -> Result<Self, AuditError> {
+        let mut names = BTreeSet::new();
+        let mut lacking = BTreeMap::new();
+        for (i, occurrence) in occurrences.iter().enumerate() {
+            if let Some(name) = occurrence.identity() {
+                names.insert(name);
+                lacking.insert(said(Entry::next(occurrence, 1, time, Digest::ZERO)?), i);
+            }
+        }
+
+        Ok(Self {
+            names,
+            lacking,
+            held: vec![None; occurrences.len()],
+        })
+    }
+
+    /// Notes that file `n` holds the entry `line` is, if it is one of
+    /// these.
+    fn take(&mut self, line: &str, n: u32) {
+        if !self.names.iter().any(|name| line.contains(name)) {
+            return;
+        }
+        let found = Entry::parse(line)
+            .ok()
+            .and_then(|entry| self.lacking.remove(&said(entry)));
+        if let Some(i) = found {
+            self.held[i] = Some(n);
+        }
+    }
+}
+
+/// An entry's act, kind, operation and detail.
+type Said = (Option<String>, String, String, String);
+
+/// What `entry` says, and of which act: what no other entry of an act or
+/// a numbered purge says.
+fn said(entry: Entry) -> Said {
+    let act = entry.act.map(|act| act.to_string());
+
+    (act, entry.kind, entry.operation, entry.detail)
 }
 
 fn broken(n: u32, line: usize, why: &'static str) -> AuditError {

@@ -182,7 +182,7 @@ version
   (I6), written to the node's append-only **audit log** of ParleyInn's own
   operations (OPS-01), shown by `parinn status` (ADM-11), failing
   `parinn doctor` until acknowledged (`parinn counter ack`, OPS-03). The audit
-  log also notes, uncounted, each principal act (OPS-07) and purge (ADM-07).
+  log also notes, uncounted, each principal act, purges too (OPS-07, ADM-07).
 - **Structured log**: One JSON line for each operation ParleyInn's components
   perform, in `logs/parinn.jsonl` or, where the `structured_log.destination`
   settings key says so, on stderr, a hook handler's

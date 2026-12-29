@@ -1,16 +1,20 @@
-//! Writes the audit entries principal acts owe to the audit log (OPS-07).
-//! An act and what it owes are recorded in one transaction; the command
-//! that took the act then writes the entry, and where a crash or an audit
+//! Writes the audit entries principal acts, and purges under a retention
+//! policy (ADM-07), owe to the audit log (OPS-07). An act or a purge and
+//! what it owes are recorded in one transaction; the command that took the
+//! act or purged then writes the entry, and where a crash or an audit
 //! log that takes no entry stops it, the next command that takes an act,
 //! ingests or rebuilds does. The log takes each entry once: one it holds
 //! already, as after a kill before the store struck it off, is not
 //! written again.
 
 use administration::act::Act;
-use audit::entry::{Chosen, Erased, Occurrence};
-use store::{Owed, Owing, Store, StoreError};
+use audit::entry::{Chosen, Counter, Erased, Occurrence};
+use store::{Owed, OwedBy, Owing, Store, StoreError};
 
 use crate::Context;
+
+/// What an owed entry says a purge did.
+pub(crate) const PURGED: &str = "content purged";
 
 /// The entry `act`, taken by `operation`, owes the audit log: what it did
 /// in fixed text, never what it holds (SEC-31).
@@ -22,6 +26,7 @@ pub(crate) fn owing(operation: &'static str, act: &Act) -> Owing {
         count: None,
         selected: None,
         copy: false,
+        policies: Vec::new(),
     }
 }
 
@@ -35,7 +40,7 @@ pub(crate) fn what_it_did(act: &Act) -> &'static str {
         Act::RepositoryBind { .. } => "repository identity bound",
         Act::QuarantineAdd { .. } => "quarantine added",
         Act::QuarantineRelease { .. } => "quarantine released",
-        Act::Purge { .. } => "content purged",
+        Act::Purge { .. } => PURGED,
         Act::BackupRestore { .. } => "backup restore made",
         Act::IngestPath { .. } => "transcript path named",
         Act::PinAdd { .. } => "pin added",
@@ -48,85 +53,163 @@ pub(crate) fn what_it_did(act: &Act) -> &'static str {
 }
 
 /// Writes every entry `store` owes to the audit log, oldest first, and
-/// strikes each off once the log holds it. The first that fails stops it,
-/// and it and those after it stay owed.
+/// strikes them off once the log holds them all. Where that fails, those
+/// not struck off stay owed, and the next settling writes none twice.
 ///
 /// # Errors
 ///
 /// Fails when the store cannot be read or the audit log takes no entry.
 pub(crate) fn settle(ctx: &Context, store: &mut Store) -> Result<(), Box<dyn std::error::Error>> {
-    for owed in store.owed()? {
-        write(ctx, &owed)?;
-        store.strike_off(&owed)?;
+    let owed = store.owed()?;
+    if owed.is_empty() {
+        return Ok(());
     }
+    write(ctx, &owed)?;
 
-    Ok(())
+    Ok(store.strike_off(&owed)?)
 }
 
-/// Writes the entry `owed` to the audit log, unless it holds it.
-fn write(ctx: &Context, owed: &Owed) -> Result<(), Box<dyn std::error::Error>> {
+/// Writes the entry of each of `owed` to the audit log, unless it holds
+/// it.
+fn write(ctx: &Context, owed: &[Owed]) -> Result<(), Box<dyn std::error::Error>> {
+    let behind: Vec<Vec<String>> = owed.iter().map(behind).collect();
+    let behind: Vec<Vec<&str>> = behind
+        .iter()
+        .map(|names| names.iter().map(String::as_str).collect())
+        .collect();
+    let occurrences: Vec<Occurrence<'_>> = owed
+        .iter()
+        .zip(&behind)
+        .map(|(owed, behind)| occurrence(owed, behind))
+        .collect();
+
+    ctx.audit_all_once(&occurrences)
+}
+
+/// What stands behind `owed`, as its entry names it: the act's address, or
+/// the settings key of each retention policy.
+fn behind(owed: &Owed) -> Vec<String> {
+    match owed.by {
+        OwedBy::Act(act) => vec![act.to_string()],
+        OwedBy::Purge(_) => owed.entry.policies.clone(),
+    }
+}
+
+/// The occurrence `owed` is to be noted as, with what stands `behind` it.
+fn occurrence<'a>(owed: &'a Owed, behind: &'a [&'a str]) -> Occurrence<'a> {
     let entry = &owed.entry;
-    let act = owed.act.to_string();
-    let what = &entry.detail;
-    let erased = match (&entry.range, entry.count) {
-        (Some(range), _) => Some(Erased::Range(range)),
-        (None, Some(count)) => Some(Erased::Count { count, what }),
-        (None, None) => None,
+    let detail = &entry.detail;
+    let what = match (&entry.range, entry.count) {
+        (Some(range), _) => Erased::Range(range),
+        (None, count) => Erased::Count {
+            count: count.unwrap_or_default(),
+            what: detail,
+        },
     };
-    let occurrence = match erased {
-        Some(what) => Occurrence::Purged {
+    let chosen = match (entry.copy, entry.selected.as_deref()) {
+        (true, scope) => Some(Chosen::Copy(scope)),
+        (false, scope) => scope.map(Chosen::Scope),
+    };
+    match owed.by {
+        OwedBy::Act(act) if entry.range.is_none() && entry.count.is_none() => {
+            Occurrence::PrincipalAct {
+                act,
+                operation: &entry.operation,
+                detail,
+            }
+        }
+        OwedBy::Act(act) => Occurrence::Purged {
             what,
             reason: "purged",
             by: "principal act",
-            behind: &[&act],
-            act: Some(owed.act),
-            chosen: match (entry.copy, entry.selected.as_deref()) {
-                (true, scope) => Some(Chosen::Copy(scope)),
-                (false, scope) => scope.map(Chosen::Scope),
-            },
+            behind,
+            act: Some(act),
+            number: None,
+            chosen,
             counter: None,
         },
-        None => Occurrence::PrincipalAct {
-            act: owed.act,
-            operation: &entry.operation,
-            detail: what,
+        OwedBy::Purge(number) => Occurrence::Purged {
+            what,
+            reason: "retention",
+            by: "retention policy",
+            behind,
+            act: None,
+            number: Some(number),
+            chosen,
+            counter: Some(Counter::RetentionPurged),
         },
-    };
-
-    ctx.audit_once(&occurrence)
+    }
 }
 
-/// What `parinn doctor` says of the principal acts at `owing`, whose audit
-/// entries are still owed: every one by address; none when there are none.
-pub(crate) fn finding(owing: &[String]) -> Option<String> {
-    let owed = match owing.len() {
-        0 => return None,
-        1 => "1 principal act is still owed its audit entry".to_owned(),
-        n => format!("{n} principal acts are still owed their audit entry"),
-    };
-
-    Some(format!(
-        "{owed}, which the next command that takes an act, `parinn ingest` or `parinn rebuild` \
-         writes: {}",
-        owing.join(", ")
-    ))
+/// What still owes the audit log an entry, each once, oldest first.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct StillOwed {
+    /// The addresses of the principal acts.
+    pub(crate) acts: Vec<String>,
+    /// The numbers, among the store's purges, of those under a retention
+    /// policy.
+    pub(crate) purges: Vec<u64>,
 }
 
-/// The acts `store` still owes an audit entry, each once, oldest first.
+impl StillOwed {
+    /// What `parinn doctor` says of the principal acts and of the purges
+    /// under a retention policy whose audit entries are still owed: every
+    /// act by address and every purge by number; nothing when there are
+    /// none.
+    pub(crate) fn findings(&self) -> Vec<String> {
+        let acts = match self.acts.len() {
+            0 => None,
+            1 => Some("1 principal act is still owed its audit entry".to_owned()),
+            n => Some(format!(
+                "{n} principal acts are still owed their audit entry"
+            )),
+        };
+        let purges = match self.purges.len() {
+            0 => None,
+            1 => {
+                Some("1 purge under a retention policy is still owed its audit entries".to_owned())
+            }
+            n => Some(format!(
+                "{n} purges under a retention policy are still owed their audit entries"
+            )),
+        };
+        let numbers: Vec<String> = self.purges.iter().map(|n| format!("purge {n}")).collect();
+
+        [(acts, &self.acts), (purges, &numbers)]
+            .into_iter()
+            .filter_map(|(owed, named)| Some((owed?, named.join(", "))))
+            .map(|(owed, named)| {
+                format!(
+                    "{owed}, which the next command that takes an act, `parinn ingest` or \
+                     `parinn rebuild` writes: {named}"
+                )
+            })
+            .collect()
+    }
+}
+
+/// What `store` still owes an audit entry.
 ///
 /// # Errors
 ///
 /// Fails when the store cannot be read.
-pub(crate) fn acts(store: &Store) -> Result<Vec<String>, StoreError> {
-    let mut acts: Vec<String> = Vec::new();
+pub(crate) fn still_owed(store: &Store) -> Result<StillOwed, StoreError> {
+    let mut owing = StillOwed::default();
     for owed in store.owed()? {
-        let act = owed.act.to_string();
-        if !acts.contains(&act) {
-            acts.push(act);
+        match owed.by {
+            OwedBy::Act(act) => push_new(&mut owing.acts, act.to_string()),
+            OwedBy::Purge(number) => push_new(&mut owing.purges, number),
         }
     }
 
-    Ok(acts)
+    Ok(owing)
+}
+
+/// Adds `item` to `items` unless they hold it.
+fn push_new<T: PartialEq>(items: &mut Vec<T>, item: T) {
+    if !items.contains(&item) {
+        items.push(item);
+    }
 }
 
 #[cfg(test)]

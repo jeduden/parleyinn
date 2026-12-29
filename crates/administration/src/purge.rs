@@ -783,13 +783,22 @@ pub struct Done {
 /// overtakes.
 pub const TRIES: usize = 8;
 
-/// The principal act that purges, and the audit entries it owes the audit
-/// log for the ranges it purged and what it erased beside them (OPS-07).
-pub type Acted<'a> = (NewEvent, &'a dyn Fn(&[Plan], Beside) -> Vec<Owing>);
+/// The audit entries a purge owes the audit log for the ranges it purged
+/// and what it erased beside them (OPS-07).
+pub type OwedFor<'a> = dyn Fn(&[Plan], Beside) -> Vec<Owing> + 'a;
+
+/// What stands behind a purge, with the audit entries it owes.
+pub enum Behind<'a> {
+    /// A principal act, which the purge records.
+    Act(NewEvent, &'a OwedFor<'a>),
+    /// Retention policies, whose purge is the node's own and records no
+    /// act (SEC-22).
+    Policies(&'a OwedFor<'a>),
+}
 
 /// Purges the planned ranges and every recall result that holds a copy of
-/// them (SEC-31): records `act` if there is one, with what it owes the
-/// audit log, then a tombstone for each range, in the node's device seat,
+/// them (SEC-31): records the act `behind` it if there is one, with what
+/// the purge owes the audit log, then a tombstone for each range, in the node's device seat,
 /// in the one transaction that erases their content and the prompt
 /// commitments whose `prompt_id` they carry or that `prompts` names
 /// (ADM-07). When another command overtakes it, by recording a line that
@@ -809,11 +818,15 @@ pub fn carry_out(
     store: &mut Store,
     node: &Node,
     plans: &[Plan],
-    act: Option<Acted<'_>>,
+    behind: Option<Behind<'_>>,
     prompts: &[PromptCommitmentName],
     entropy: &mut dyn Entropy,
 ) -> Result<Done, AdminError> {
-    let (act, owes) = act.unzip();
+    let (act, owes) = match behind {
+        Some(Behind::Act(act, owes)) => (Some(act), Some(owes)),
+        Some(Behind::Policies(owes)) => (None, Some(owes)),
+        None => (None, None),
+    };
     let mut lines = EnvelopeLines::new();
     let mut tries = 1;
     loop {
