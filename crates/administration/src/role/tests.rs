@@ -10,6 +10,18 @@ fn cert(device: &DeviceKey, kind: SeatKind, ingest: bool) -> SeatCertificate {
 }
 
 #[test]
+fn each_role_has_its_name() {
+    let names = [
+        (Role::Viewer, "viewer"),
+        (Role::Contributor, "contributor"),
+        (Role::Moderator, "moderator"),
+    ];
+    for (role, name) in names {
+        assert_eq!(role.as_str(), name);
+    }
+}
+
+#[test]
 fn each_role_carries_exactly_its_capabilities() {
     use Capability::*;
     assert_eq!(

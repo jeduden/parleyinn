@@ -1,7 +1,7 @@
 ---
 title: "13. Open questions and risks"
 summary: >-
-  Open questions OQ-01..59 with their resolution path, and the risk
+  Open questions OQ-01..62 with their resolution path, and the risk
   register with mitigations.
 ---
 # 13. Open questions and risks
@@ -515,9 +515,8 @@ summary: >-
   - Resolution path: Closed: PRV-14.
 - **OQ-55**: Moot (stakeholder, 21 October 2026): the MCP server mints every
   run-seat key, the main run's included, and nothing is handed over at launch
-  (SEC-10, ASM-21), because S4 found, on Claude Code 2.1.296, that a key in the
-  harness's environment reaches every tool the model runs and the model printed
-  it through the Bash tool.
+  (SEC-10, ASM-21), because S4 found that a key in the harness's environment
+  reaches every tool the model runs.
   Handing a key over only where a sandbox keeps it from the model's tools waits
   for a sandbox state under OWN-22.
   - Resolution path: Closed
@@ -535,8 +534,8 @@ summary: >-
   without `uuid`, or whose `uuid` redaction changes (SEC-08), waits for
   `parinn ingest`, recorded unchecked (REC-07).
   Open: another directory's copy, neither refused nor counted; a source
-  repeating the line, or a later generation past it, hashes its bytes.
-  Options: SEC-08's keyed hash, node-wide refusal, zeroing such sources.
+  repeating it, or a later generation past it, hashes its bytes.
+  Options: SEC-08's keyed hash, node-wide refusal, zeroing these.
   - Resolution path: M3 (SEC-31). By `uuid` for M1 (stakeholder, 15 November
     2026).
 - **OQ-58**: Should `parinn ingest --path`'s act name its path by a commitment?
@@ -551,6 +550,9 @@ summary: >-
   Direction ruled (stakeholder, 26 December 2026): the revocation names it.
   - Resolution path: Security review of the wording, before M7:
     [ADR-2612261501](../adr/ADR-2612261501-where-a-revocation-cuts-a-key.md).
+- **OQ-62**: Does an ambiguous compaction's restore block (INJ-05) name seat
+  ids (LANE-30)?
+  - Resolution path: Before M7.
 
 ## 13.2 Risks
 

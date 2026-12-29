@@ -45,7 +45,7 @@ use record::digest::{Digest, hex, unhex};
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
-use store::{NewEvent, Store, Stored, StoredSeat};
+use store::{NewEvent, Store, StoreError, Stored, StoredSeat};
 
 use crate::AdminError;
 use crate::home::Home;
@@ -69,6 +69,53 @@ pub struct Node {
     device_writer: WriterId,
     room: RoomId,
     change: Option<IdentityChange>,
+}
+
+/// This node as what reads its record needs it: the public half of its
+/// device key, which tells the seats it certified, and its personal room.
+/// It holds no secret, so what reads with it can sign nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThisNode {
+    pub device_key: PublicKey,
+    pub personal_room: RoomId,
+}
+
+/// Whether the device key `key` certified `seat` as a seat of `kind`, no
+/// ingest seat, and its certificate checks and names that very seat.
+pub(crate) fn certified_by(key: &PublicKey, seat: &StoredSeat, kind: SeatKind) -> bool {
+    SeatCertificate::from_value(&seat.certificate)
+        .ok()
+        .filter(|c| c.seat_kind == kind && !c.ingest_seat)
+        .filter(|c| c.certifying_key == *key)
+        .is_some_and(|c| c.check().is_ok() && seat_record(&c) == *seat)
+}
+
+impl ThisNode {
+    /// Whether this node's device key certified `seat` as a seat of
+    /// `kind`, no ingest seat, and its certificate checks and names that
+    /// very seat.
+    pub(crate) fn certified(&self, seat: &StoredSeat, kind: SeatKind) -> bool {
+        certified_by(&self.device_key, seat, kind)
+    }
+
+    /// Each room where this node's device key certified a device seat,
+    /// with that seat's writer: the personal room and `own`, its device
+    /// seat's writer there, first, then the others by writer id. It parses
+    /// no run seat, as a hook handler reads these (NFR-02).
+    pub(crate) fn device_seats(
+        &self,
+        store: &Store,
+        own: WriterId,
+    ) -> Result<Vec<(RoomId, WriterId)>, AdminError> {
+        let mut seats = vec![(self.personal_room, own)];
+        for seat in store.device_seats()? {
+            if self.certified(&seat, SeatKind::Device) && seat.room != self.personal_room {
+                seats.push((seat.room, seat.writer));
+            }
+        }
+
+        Ok(seats)
+    }
 }
 
 impl Node {
@@ -149,9 +196,7 @@ impl Node {
             if cert.certifying_key != key {
                 continue;
             }
-            let first = store.event(Address::new(seat.writer, Seq::FIRST))?;
-            let second_seq = Seq::FIRST.next().unwrap_or(Seq::FIRST);
-            let second = store.event(Address::new(seat.writer, second_seq))?;
+            let [first, second] = first_events(store, seat.writer)?;
             if holds_inception(first.as_ref(), second.as_ref(), &key) {
                 return Ok(Self {
                     device,
@@ -194,6 +239,15 @@ impl Node {
     #[must_use]
     pub fn personal_room(&self) -> RoomId {
         self.room
+    }
+
+    /// This node, for what only reads its record.
+    #[must_use]
+    pub fn this(&self) -> ThisNode {
+        ThisNode {
+            device_key: self.device.public(),
+            personal_room: self.room,
+        }
     }
 
     /// The node identity change this start recorded, if it recorded one.
@@ -295,19 +349,7 @@ impl Node {
     ///
     /// Fails when the store does.
     pub fn device_seats(&self, store: &Store) -> Result<Vec<(RoomId, WriterId)>, AdminError> {
-        let key = self.device.public();
-        let mut seats = vec![(self.room, self.device_writer)];
-        for seat in store.seats()? {
-            let certified = SeatCertificate::from_value(&seat.certificate)
-                .ok()
-                .filter(|c| c.seat_kind == SeatKind::Device && c.certifying_key == key)
-                .filter(|c| c.check().is_ok() && seat_record(c) == seat);
-            if certified.is_some() && seat.room != self.room {
-                seats.push((seat.room, seat.writer));
-            }
-        }
-
-        Ok(seats)
+        self.this().device_seats(store, self.device_writer)
     }
 
     /// Records the seat `cert` certifies, and its certificate record in
@@ -660,6 +702,26 @@ fn staged_entries() -> [Entry; 3] {
     ]
 }
 
+/// The first two events of the device seat's writer `writer`, where
+/// [`holds_inception`] looks. No inception follows a create room act
+/// (LANE-35), so none is read after one: an act of a created room that
+/// does not read keeps nothing from finding the node.
+pub(crate) fn first_events(
+    store: &Store,
+    writer: WriterId,
+) -> Result<[Option<Stored>; 2], StoreError> {
+    let first = store.event(Address::new(writer, Seq::FIRST))?;
+    let creates_room = first
+        .as_ref()
+        .is_some_and(|s| s.link.header.kind == EventKind::CreateRoom);
+    let second = match Seq::FIRST.next() {
+        Some(second) if !creates_room => store.event(Address::new(writer, second))?,
+        _ => None,
+    };
+
+    Ok([first, second])
+}
+
 /// Whether `first` and `second`, a device seat's first two events, hold
 /// the inception of `key`: its `minted` first, as the genesis log's, or
 /// a node identity change event naming it, then its `minted`.
@@ -707,7 +769,7 @@ fn refused_inception(events: [Option<Stored>; 2], key: &PublicKey) -> Option<Key
 }
 
 /// The store's record of the seat `cert` certifies.
-fn seat_record(cert: &SeatCertificate) -> StoredSeat {
+pub(crate) fn seat_record(cert: &SeatCertificate) -> StoredSeat {
     StoredSeat {
         writer: cert.writer_id(),
         seat: cert.seat_id(),
@@ -718,7 +780,7 @@ fn seat_record(cert: &SeatCertificate) -> StoredSeat {
 
 /// A certificate record's content: the certificate's digest and the
 /// seat and writer it names.
-fn certificate_record(cert: &SeatCertificate) -> Value {
+pub(crate) fn certificate_record(cert: &SeatCertificate) -> Value {
     json!({
         "certificate": cert.digest().to_hex(),
         "seat": cert.seat_id().to_string(),
@@ -727,7 +789,12 @@ fn certificate_record(cert: &SeatCertificate) -> Value {
 }
 
 /// A new event of `content`, under the commitment key `key`.
-fn new_event(key: [u8; 32], kind: EventKind, provenance: Provenance, content: Value) -> NewEvent {
+pub(crate) fn new_event(
+    key: [u8; 32],
+    kind: EventKind,
+    provenance: Provenance,
+    content: Value,
+) -> NewEvent {
     NewEvent {
         kind,
         provenance,

@@ -16,7 +16,6 @@ use store::{Reinstate, Reinstated, Store, StoredSeat};
 pub use carry_out::{Done, NotCarriedOut, Stopped, carry_out};
 pub use refusal::Refusal;
 
-use crate::act::acts;
 use crate::node::Node;
 use crate::pin::{self, Pin};
 use crate::quarantine::{device_writers, node_identity_change};
@@ -49,7 +48,7 @@ pub struct Plan {
     pub offered: Vec<Link>,
     /// The pins of the copy that qualify on their own node and will not
     /// restore here, those in a refused segment included: a node restores
-    /// the pins of its own device seat alone, by a version no quarantine
+    /// the pins of its own device seats alone, by a version no quarantine
     /// excludes (PIN-10, SEC-12).
     pub pins_not_restoring: Vec<PinOfCopy>,
 }
@@ -169,7 +168,7 @@ fn pins_not_restoring(
     node: &Node,
     copy: &Store,
 ) -> Result<Vec<PinOfCopy>, AdminError> {
-    let here = pin::qualifying(store, node, &acts(store, node)?)?;
+    let here = pin::qualifying(store, node, &pin::acts(store, node)?)?;
     let restoring: BTreeMap<_, _> = here.iter().map(|p| ((p.writer, p.seq), p)).collect();
     let restores = |of_copy: &Pin| {
         let here = restoring.get(&(of_copy.writer, of_copy.seq));
@@ -188,7 +187,8 @@ fn pins_not_restoring(
 
 /// The device seats in `copy` that lie in their node's personal room and
 /// that no other one of it replaced: each is its node's own when the copy
-/// was taken, and a node restores the pins of that one alone (PIN-10).
+/// was taken, and a node restores the pins of that one, and of those its
+/// key certified in the rooms its principal created, alone (PIN-10).
 /// One said to be replaced from another room is not (REC-24).
 fn current_device_seats(copy: &Store) -> Result<Vec<StoredSeat>, AdminError> {
     let mut seats = origin::personal_device_seats(copy)?;

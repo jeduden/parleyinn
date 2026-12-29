@@ -11,6 +11,7 @@ pub mod backup;
 pub mod backup_restore;
 pub mod current_device_seat;
 pub mod home;
+pub mod join;
 pub mod label;
 pub mod node;
 pub mod node_identity;

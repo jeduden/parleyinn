@@ -14,6 +14,7 @@ use testkit::TempDir;
 use super::*;
 use crate::act::{Act, Class, event, record, record_in};
 use crate::home::Home;
+use crate::join::{self, JoinedSeat};
 use crate::node_identity::IdentitySource;
 use crate::purge::{self, Reason, Scope, Selected};
 use crate::quarantine::Selector;
@@ -142,13 +143,37 @@ impl Fixture {
         self.store.append(writer, &[line(text)]).unwrap();
     }
 
-    /// Says that the ingest seat's log is of the run `name`: a harness
-    /// session, and the harness's agent id after a slash.
+    /// Says that the ingest seat's log is of the run `name`.
     pub(super) fn ingest_run(&mut self, name: &str) {
+        self.record_run(&self.ingest.clone(), name);
+    }
+
+    /// Joins the run whose run seat is `run` to a room created here.
+    pub(super) fn join_a_room(&mut self, run: &StoredSeat) -> JoinedSeat {
+        let (home, node) = (&self.home, &self.node);
+        let device = node
+            .create_room(home, &mut self.store, "release", &mut OsEntropy)
+            .unwrap();
+        let ask = Act::JoinAsk {
+            room: device.room,
+            personal_room_seat: run.seat,
+        };
+        let ask = event(&ask, &mut OsEntropy).unwrap();
+        let address = self.store.append(device.writer, &[ask]).unwrap()[0];
+        let ask = join::ask_at(&self.store, node.this(), address).unwrap();
+        let key = SeatKey::mint(&mut OsEntropy).unwrap();
+        let (store, writer) = (&mut self.store, run.writer);
+
+        join::record(store, node, &key, writer, &ask.unwrap(), &mut OsEntropy).unwrap()
+    }
+
+    /// Says that the log of `seat` is of the run `name`: a harness session,
+    /// and the harness's agent id after a slash.
+    pub(super) fn record_run(&mut self, seat: &StoredSeat, name: &str) {
         let (session, agent) = name.split_once('/').unzip();
         self.store
             .add_run(&IngestedRun {
-                writer: self.ingest.writer,
+                writer: seat.writer,
                 path: format!("/t/{name}.jsonl"),
                 harness_session: session.unwrap_or(name).to_owned(),
                 agent_id: agent.map(str::to_owned),
@@ -427,10 +452,10 @@ fn the_pins_of_another_node_that_qualify_are_named() {
     assert_eq!(named(&second), named(&first), "held here, and no pin here");
 }
 
-/// PIN-10: no run has a seat in a created room yet, so its pins restore
-/// nowhere, on the copy's node neither.
+/// PIN-10: the pins of a created room restore to the runs that joined it on
+/// the node that created it, and nowhere here.
 #[test]
-fn a_pin_of_a_room_the_copy_s_node_created_is_not_named() {
+fn a_pin_of_a_room_the_copy_s_node_created_is_named_unless_it_restores_here() {
     let (a, mut b) = (fixture("a"), fixture("b"));
     let personal = b.pin("constraint", "never push");
     let seat = b.room("release");
@@ -440,11 +465,21 @@ fn a_pin_of_a_room_the_copy_s_node_created_is_not_named() {
         priority: 1,
         text: "of the created room".to_owned(),
     };
-    record_in(&mut b.store, seat.writer, &pin, &[], &mut OsEntropy).unwrap();
+    let (store, node) = (&mut b.store, &b.node);
+    let of_room = record_in(store, node, seat.writer, &pin, &[], &mut OsEntropy).unwrap();
     let copy = b.copy();
 
-    assert_eq!(named(&ready(a.plan(&copy))), [(personal, "never push")]);
+    let restore_nowhere = [(personal, "never push"), (of_room, "of the created room")];
+    assert_eq!(named(&ready(a.plan(&copy))), restore_nowhere);
     assert_eq!(named(&ready(b.plan(&copy))), []);
+
+    b.act(&Act::QuarantineAdd {
+        selector: Selector::Room(seat.room),
+        reason: "poisoned page".to_owned(),
+        class: Class::Widening,
+        seen: Vec::new(),
+    });
+    assert_eq!(named(&ready(b.plan(&copy))), restore_nowhere[1..]);
 }
 
 #[test]
@@ -482,6 +517,7 @@ fn a_pin_of_this_node_that_it_quarantined_since_is_named() {
         },
         reason: String::new(),
         class: Class::Widening,
+        seen: Vec::new(),
     });
 
     assert_eq!(named(&ready(a.plan(&copy))), [(pin, "never push to main")]);
@@ -506,6 +542,7 @@ fn a_pin_the_copy_s_node_quarantined_is_named_by_the_version_that_restored_there
         },
         reason: String::new(),
         class: Class::Widening,
+        seen: Vec::new(),
     };
     let edited = pin.seq.next().unwrap();
     a.act(&quarantine(edited, edited));

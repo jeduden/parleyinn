@@ -12,6 +12,10 @@ use serde_json::{Map, Value, json};
 
 use crate::AuditError;
 
+mod detail;
+
+use detail::{act_of, fixed, shown};
+
 mod unfinished;
 
 pub use unfinished::UnfinishedEntry;
@@ -63,12 +67,20 @@ pub enum Counter {
     /// Managed policy is writable by the principal, or does not parse
     /// or validate (ADM-04).
     ManagedPolicyInvalid,
-    /// A principal act was refused: no terminal (OWN-12), or a widening
-    /// act OWN-22 or managed policy does not permit (SEC-22).
+    /// A principal act was refused: no terminal (OWN-12), a widening act
+    /// OWN-22 or managed policy does not permit (SEC-22), or an ask that
+    /// names no run or room a join could be recorded for (LANE-23).
     PrincipalActRefused,
     /// A room act was refused: no terminal (OWN-12), or a room title the
-    /// text bounds or redaction refuse.
+    /// text bounds or redaction refuse. A run's refused join is counted in
+    /// [`JoinRefused`](Self::JoinRefused) alone, and a refused ask for one
+    /// in [`PrincipalActRefused`](Self::PrincipalActRefused).
     RoomActRefused,
+    /// A run's join was refused, as its principal asked for none, could
+    /// not be recorded, or had not taken effect while the ask or the run's
+    /// join request waited; or an act that may ask for one could not be
+    /// read (LANE-23, I6).
+    JoinRefused,
     /// A secret or harness account identifier was redacted before it
     /// was written, once per redaction (SEC-08).
     Redacted,
@@ -167,17 +179,23 @@ pub enum Counter {
     HookBudgetExceeded,
     /// A hook handler failed to record its hook observation (I6).
     HookFailed,
-    /// A hook answered no restore block it should have: the record
-    /// could not be read, the injection could not be audited, or the
-    /// answer could not be written (I6, INJ-01, INJ-02, INJ-04).
+    /// A hook answered no restore block it should have, or one that may
+    /// lack a room's pins: the record or a run's join could not be read,
+    /// the injection could not be audited, or the answer could not be
+    /// written (I6, INJ-01, INJ-02, INJ-04).
     RestoreFailed,
-    /// A pin that restores was left out of a restore block because its
-    /// text no longer passes the pin bounds (I3, I6).
+    /// A qualifying pin was left out of a restore block because its
+    /// text no longer passes the pin bounds, or because its room id does not
+    /// read; the entry's detail says which (PIN-10, I3, I6).
     RestorePinRefused,
     /// The pin budget left pins out of a restore block, which names
     /// them; once per pin, in one entry as a block omits them
     /// together (PIN-08, I6).
     RestorePinOmitted,
+    /// A restore block after an ambiguous compaction names the pins that
+    /// qualify for only some of its candidate runs, restoring none of
+    /// them; once per pin, in one entry (INJ-05, I6).
+    RestoreRunAmbiguous,
     /// A restore block was over its total limit with nothing left that
     /// the limit may remove, and was kept whole; once per block (INJ-07,
     /// I6).
@@ -219,6 +237,9 @@ pub enum Counter {
     /// `parinn ingest` failed to read or record a transcript whole
     /// (REC-22, I6).
     IngestFailed,
+    /// The MCP server could not write its start marker, so no ask names a
+    /// run seat it holds; its next poll tries again (LANE-23, I6).
+    StartMarkerUnwritten,
     /// Whether capture is on could not be read: a hook handler then holds
     /// nothing, an MCP server goes by what it read last and records nothing
     /// before it read it once, and `parinn install` says so (ADM-02, I6).
@@ -398,6 +419,7 @@ impl Counter {
             Self::ManagedPolicyInvalid => "managed_policy_invalid",
             Self::PrincipalActRefused => "principal_act_refused",
             Self::RoomActRefused => "room_act_refused",
+            Self::JoinRefused => "join_refused",
             Self::Redacted => "redactions",
             Self::RedactionPatternRefused => "redaction_pattern_refused",
             Self::RedactionScanLimited => "redaction_scan_limited",
@@ -432,6 +454,7 @@ impl Counter {
             Self::RestoreFailed => "restore_failed",
             Self::RestorePinRefused => "restore_pin_refused",
             Self::RestorePinOmitted => "restore_pin_omitted",
+            Self::RestoreRunAmbiguous => "restore_run_ambiguous",
             Self::RestoreOverLimit => "restore_over_limit",
             Self::HookUnfinished => "hook_unfinished",
             Self::SessionBindingNotTaken => "session_binding_not_taken",
@@ -445,6 +468,7 @@ impl Counter {
             Self::ToolCallRunAmbiguous => "tool_call_run_ambiguous",
             Self::LiveIngestFailed => "live_ingest_failed",
             Self::IngestFailed => "ingest_failed",
+            Self::StartMarkerUnwritten => "start_marker_unwritten",
             Self::CaptureUnread => "capture_unread",
             Self::QueryCancelled => "query_cancelled",
             Self::SearchIndexWriterUnindexed => "search_index_writer_unindexed",
@@ -676,46 +700,6 @@ fn act_fields<'a>(
         fixed(operation),
         fixed(detail).to_owned(),
     )
-}
-
-/// `key` as an entry may hold it: as it is when it holds only the
-/// characters a settings key or a provenance class can, else a fixed
-/// phrase. The audit log owns this filter, so it trusts no caller to
-/// have checked the key (T5).
-fn shown(key: &str) -> &str {
-    let plain = !key.is_empty()
-        && key.len() <= 160
-        && key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_.:*-".contains(c));
-    if plain {
-        key
-    } else {
-        "a key no settings key spells"
-    }
-}
-
-/// The act `text` names, in the one form an entry writes an address in.
-fn act_of(text: &str) -> Option<Address> {
-    let (act, _) = Address::parse(text).ok()?;
-
-    (act.to_string() == text).then_some(act)
-}
-
-/// `text` as it is when it can be one ParleyInn ships for a principal act,
-/// else a fixed phrase: letters, spaces and hyphens, as an operation and
-/// what an act did are written.
-fn fixed(text: &str) -> &str {
-    let plain = !text.is_empty()
-        && text.len() <= 80
-        && text
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || " -".contains(c));
-    if plain {
-        text
-    } else {
-        "a text no principal act is noted with"
-    }
 }
 
 /// One entry of the audit log.

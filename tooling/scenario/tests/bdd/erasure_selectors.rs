@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use ::record::chain;
 use ::record::commitment::commit;
 use ::record::event::{EventKind, Provenance};
-use ::record::id::WriterId;
+use ::record::id::{Address, WriterId};
 use ::record::range::Range;
 use administration::act::{OpenRisks, open_residual_risks};
 use cucumber::{given, then};
@@ -307,7 +307,7 @@ const EDITED: &str = "Never push directly to main; open a pull request and wait 
 /// Fails unless the restore block after a compaction is the text
 /// ParleyInn ships around `pins`, byte for byte.
 fn restore_block_holds(w: &mut World, pins: &[&str]) -> Result<(), String> {
-    let (block, wanted) = (restore_block_of(w, "compact")?, expected(pins));
+    let (block, wanted) = (restore_block_of(w, "compact")?, expected(w, pins)?);
     if block == wanted {
         return Ok(());
     }
@@ -350,6 +350,147 @@ fn removes_a_pin_only_as_a_widening_act(w: &mut World) -> Result<(), String> {
     restore_block_holds(w, &[PIN])
 }
 
+#[then(
+    regex = r"^a pin version or landmark recorded after a cut quarantine, in whichever room, leaves a restore block only through a widening one$"
+)]
+fn leaves_after_a_cut_only_through_a_widening_one(w: &mut World) -> Result<(), String> {
+    // The step before proves it of the personal room's pins.
+    no_landmark(w)?;
+    let (room, first) = pinned_in_a_room(w, "release")?;
+    let (add, first) = (["quarantine", "add", "--room", &room], first.as_str());
+    succeeds(w, &["quarantine", "add", "--range", first])?;
+    restores_by(w, first, None)?;
+
+    // Nothing of the room restores now, so one of the room is a cut act.
+    succeeds(w, &add)?;
+    last_quarantine_is(w, "cut")?;
+    succeeds(w, &["pin", "edit", first, EDITED])?;
+    restores_by(w, first, Some(2))?;
+
+    succeeds(w, &add)?;
+    last_quarantine_is(w, "widening")?;
+    restores_by(w, first, None)
+}
+
+/// Creates the room `name` with the pin [`PIN`], and gives its id and that
+/// pin's address.
+fn pinned_in_a_room(w: &mut World, name: &str) -> Result<(String, String), String> {
+    let room = succeeds(w, &["room", "create", name])?.trim().to_owned();
+    let added = succeeds(w, &["pin", "add", "--room", &room, PIN])?;
+    let first = added.trim().strip_prefix("pinned at ");
+    let first = first.ok_or_else(|| format!("no address in {added:?}"))?;
+
+    Ok((room, first.to_owned()))
+}
+
+/// The address of the `n`th version of the pin at `first`, whose edits
+/// alone follow it in its room's device seat's writer.
+fn version_of(first: &str, n: u64) -> Result<String, String> {
+    let (pin, _) = Address::parse(first).map_err(|e| e.to_string())?;
+
+    Ok(format!("{}:{}", pin.writer, pin.seq.get() + n - 1))
+}
+
+#[then(
+    regex = r"^a cut quarantine names, for each other room holding a pin with a version its selector matches, the newest version of those pins it had seen$"
+)]
+fn a_cut_names_the_newest_versions_it_had_seen(w: &mut World) -> Result<(), String> {
+    let (_, first) = pinned_in_a_room(w, "named")?;
+    succeeds(w, &["pin", "edit", &first, EDITED])?;
+    let second = version_of(&first, 2)?;
+
+    // The pin restores by its second version, so one of the first is cut.
+    succeeds(w, &["quarantine", "add", "--range", &first])?;
+
+    last_quarantine_is(w, "cut")?;
+    let (_, act) = last_act(w, "quarantine_add")?;
+    if act["seen"] == json!([second]) {
+        return Ok(());
+    }
+
+    Err(format!("it names {} as seen, not {second}", act["seen"]))
+}
+
+#[then(
+    regex = r"^a cut quarantine whose named versions do not read counts as having seen every version$"
+)]
+fn a_cut_that_does_not_read_had_seen_every_version(w: &mut World) -> Result<(), String> {
+    let (room, first) = pinned_in_a_room(w, "damaged")?;
+    succeeds(w, &["quarantine", "add", "--range", &first])?;
+    // Nothing of the room restores now, so one of the room is a cut act.
+    succeeds(w, &["quarantine", "add", "--room", &room])?;
+    last_quarantine_is(w, "cut")?;
+    succeeds(w, &["pin", "edit", &first, EDITED])?;
+    succeeds(w, &["pin", "edit", &first, PIN])?;
+    let third = version_of(&first, 3)?;
+    damage_quarantine_of(w, &room, "seen")?;
+
+    // It spares the version the pin restores by, and no longer the second,
+    // which was recorded after it.
+    restores_by(w, &first, Some(3))?;
+    succeeds(w, &["quarantine", "add", "--range", &third])?;
+    last_quarantine_is(w, "widening")?;
+    restores_by(w, &first, None)
+}
+
+/// Has `field` of the one quarantine of the room `room` not read.
+fn damage_quarantine_of(w: &World, room: &str, field: &str) -> Result<(), String> {
+    let damage = "UPDATE events SET content = json_set(content, ?2, 'x') \
+                  WHERE json_valid(content) AND json_extract(content, '$.selector.room') = ?1";
+    let conn = rusqlite::Connection::open(home(w)?.store()).map_err(|e| e.to_string())?;
+    let damaged = conn
+        .execute(damage, [room, &format!("$.{field}")])
+        .map_err(|e| e.to_string())?;
+    if damaged == 1 {
+        return Ok(());
+    }
+
+    Err(format!("{damaged} quarantines were damaged, not one"))
+}
+
+#[then(
+    regex = r"^a widening quarantine whose selector does not read keeps every pin version out of a restore block until a release names the address of its act$"
+)]
+fn a_widening_one_that_does_not_read_covers_every_version(w: &mut World) -> Result<(), String> {
+    let (room, _) = pinned_in_a_room(w, "unread")?;
+    let (_, other) = pinned_in_a_room(w, "elsewhere")?;
+    succeeds(w, &["quarantine", "add", "--room", &room])?;
+    last_quarantine_is(w, "widening")?;
+    restores_by(w, &other, Some(1))?;
+    pinned(w, PIN)?;
+
+    damage_quarantine_of(w, &room, "selector")?;
+
+    restores_by(w, &other, None)?;
+    restore_block_holds(w, &[])?;
+
+    let shown = succeeds(w, &["quarantine", "list", "--json"])?;
+    let listed: Value = serde_json::from_str(&shown).map_err(|e| e.to_string())?;
+    let last = listed["quarantines"].as_array().and_then(|all| all.last());
+    let range = last.map(|held| &held["selector"]);
+    let act = range.and_then(|r| Some(format!("{}:{}", r["writer"].as_str()?, r["first"])));
+    let act = act.ok_or_else(|| format!("no range is listed last: {shown}"))?;
+    succeeds(w, &["quarantine", "release", "--range", &act])?;
+    restores_by(w, &other, Some(1))
+}
+
+/// Fails unless the pin list has the pin at `address` restore by its
+/// `version`th version, or by none. The list shows no text a quarantine
+/// matches, one that still restores included (VIEW-11).
+fn restores_by(w: &mut World, address: &str, version: Option<u64>) -> Result<(), String> {
+    let shown = succeeds(w, &["pin", "list", "--json"])?;
+    let listed: Value = serde_json::from_str(&shown).map_err(|e| e.to_string())?;
+    let mut pins = listed["pins"].as_array().into_iter().flatten();
+    let pin = pins
+        .find(|p| p["address"] == address)
+        .ok_or_else(|| format!("the pin list holds no pin at {address}: {shown}"))?;
+    if pin["restoring_version"] == json!(version) {
+        return Ok(());
+    }
+
+    Err(format!("{pin} does not restore by version {version:?}"))
+}
+
 /// Withdraws the risk acceptance and fails unless the quarantine `add`
 /// is then refused as a widening act is: it names each open residual risk
 /// and each run that leaves them open (OWN-12), and is not recorded.
@@ -363,7 +504,8 @@ fn refused_while_risks_are_open(w: &mut World, add: &[&str]) -> Result<(), Strin
     if out.status.success() {
         return Err(format!("parinn {add:?} needed no risk acceptance: {shown}"));
     }
-    let OpenRisks { risks, runs } = open_residual_risks(&open(w)?).map_err(|e| e.to_string())?;
+    let OpenRisks { risks, runs, .. } =
+        open_residual_risks(&open(w)?).map_err(|e| e.to_string())?;
     if risks.is_empty() || runs.is_empty() {
         return Err("no run leaves a residual risk open for the refusal to name".to_owned());
     }

@@ -8,7 +8,7 @@ use key::recovery_key::RecoveryKey;
 use key::signing::{DeviceKey, SeatKey};
 use record::digest::Digest;
 use record::event::{EventKind, Provenance};
-use record::id::RoomId;
+use record::id::{RoomId, SeatId};
 use serde_json::json;
 use store::{Store, StoredSeat};
 use testkit::TempDir;
@@ -152,6 +152,48 @@ fn an_acts_content_names_it_its_class_and_its_principal_surface() {
     assert_eq!(
         Act::RiskAcceptanceWithdraw.content(),
         json!({"act": "risk_acceptance_withdraw", "class": "cut", "principal_surface": "cli"})
+    );
+}
+
+/// SEC-12: a cut quarantine names what it had seen, and a widening one,
+/// which spares no version, nothing.
+#[test]
+fn a_quarantine_names_the_versions_it_had_seen_only_as_a_cut_act() {
+    let writer = WriterId::derive(&[4; 32]);
+    let seen = Address::new(writer, Seq::new(3).unwrap());
+    let named = |class| {
+        let add = Act::QuarantineAdd {
+            selector: crate::quarantine::Selector::Writer(writer),
+            reason: String::new(),
+            class,
+            seen: vec![seen],
+        };
+        add.content().get("seen").cloned()
+    };
+
+    assert_eq!(named(Class::Cut), Some(json!([seen.to_string()])));
+    assert_eq!(named(Class::Widening), None);
+}
+
+#[test]
+fn a_join_ask_names_its_room_the_run_seat_the_role_and_what_it_covers() {
+    let room = RoomId::derive(&[1; 32], &[2; 16]);
+    let personal_room_seat = SeatId::derive(&room, &[3; 32]);
+    let ask = Act::JoinAsk {
+        room,
+        personal_room_seat,
+    };
+
+    assert_eq!(ask.class(), Class::Widening);
+    assert_eq!(
+        ask.content(),
+        json!({
+            "act": "join_ask", "class": "widening", "principal_surface": "cli",
+            "room": room.to_string(),
+            "personal_room_seat": personal_room_seat.to_string(),
+            "role": "contributor",
+            "covers": "the branches the room names later by branch links",
+        })
     );
 }
 
@@ -384,6 +426,73 @@ fn no_run_leaves_no_risk_open_and_any_run_leaves_every_risk_open() {
     assert_eq!(open.runs, [seat.writer]);
 }
 
+/// Only this node's device seats hold its principal's acts (OWN-02, I8).
+#[test]
+fn an_act_is_recorded_in_no_writer_but_one_of_this_node_s_device_seats() {
+    let mut s = started();
+    let key = SeatKey::mint(&mut OsEntropy).unwrap();
+    let run = s
+        .node
+        .certify_run_seat(&mut s.store, &key, &mut OsEntropy)
+        .unwrap();
+    let created = s
+        .node
+        .create_room(&s.home, &mut s.store, "release", &mut OsEntropy)
+        .unwrap();
+    let act = Act::CaptureOff;
+
+    for writer in [run.writer, WriterId::derive(&[9; 32])] {
+        let before = s.store.head(writer).unwrap();
+        let refused = record_in(&mut s.store, &s.node, writer, &act, &[], &mut OsEntropy);
+        assert!(matches!(refused, Err(AdminError::Node(_))), "{refused:?}");
+        assert_eq!(s.store.head(writer).unwrap(), before);
+    }
+    for writer in [s.node.device_writer(), created.writer] {
+        let at = record_in(&mut s.store, &s.node, writer, &act, &[], &mut OsEntropy).unwrap();
+        assert_eq!(
+            (at.writer, Some(at.seq)),
+            (writer, s.store.head(writer).unwrap())
+        );
+    }
+}
+
+#[test]
+fn a_run_that_joined_a_room_leaves_its_risks_open_once() {
+    let mut s = started();
+    let key = || SeatKey::mint(&mut OsEntropy).unwrap();
+    let run = s
+        .node
+        .certify_run_seat(&mut s.store, &key(), &mut OsEntropy)
+        .unwrap();
+    let created = s
+        .node
+        .create_room(&s.home, &mut s.store, "release", &mut OsEntropy)
+        .unwrap();
+    let act = Act::JoinAsk {
+        room: created.room,
+        personal_room_seat: run.seat,
+    };
+    let address = record_in(
+        &mut s.store,
+        &s.node,
+        created.writer,
+        &act,
+        &[],
+        &mut OsEntropy,
+    )
+    .unwrap();
+    let ask = join::ask_at(&s.store, s.node.this(), address)
+        .unwrap()
+        .unwrap();
+    let writer = run.writer;
+    join::record(&mut s.store, &s.node, &key(), writer, &ask, &mut OsEntropy).unwrap();
+
+    let open = open_residual_risks(&s.store).unwrap();
+
+    assert_eq!(open.runs, [writer]);
+    assert_eq!(open.risks, all());
+}
+
 /// A seat of `kind` in `room` that `device` certified.
 fn seat_of(device: &DeviceKey, room: RoomId, kind: SeatKind) -> StoredSeat {
     let seat = SeatKey::mint(&mut OsEntropy).unwrap();
@@ -450,6 +559,7 @@ fn cut_and_neutral_acts_need_nothing_more() {
         open: OpenRisks {
             risks: all(),
             runs: Vec::new(),
+            unreadable_joins: 0,
         },
         standing: None,
     };
@@ -500,6 +610,7 @@ fn a_widening_act_is_refused_while_a_risk_is_open_that_no_acceptance_names() {
     let open = OpenRisks {
         risks: all(),
         runs: vec![writer],
+        unreadable_joins: 0,
     };
     let refused = Gate {
         open: open.clone(),
@@ -526,6 +637,7 @@ fn a_risk_acceptance_is_exempt_from_open_risks_but_not_from_a_forbidding_policy(
         open: OpenRisks {
             risks: all(),
             runs: Vec::new(),
+            unreadable_joins: 0,
         },
         ..gate()
     };
@@ -613,6 +725,7 @@ fn quarantine_add(selector: &Selector, class: Class) -> Act {
         selector: selector.clone(),
         reason: "suspect content".to_owned(),
         class,
+        seen: Vec::new(),
     }
 }
 
@@ -625,13 +738,15 @@ fn a_quarantine_has_the_class_it_is_taken_as_and_is_widening_by_its_name_alone()
         let add = quarantine_add(&selector, class);
 
         assert_eq!((add.name(), add.class()), ("quarantine_add", class));
-        assert_eq!(
-            add.content(),
-            json!({
-                "act": "quarantine_add", "class": name, "principal_surface": "cli",
-                "selector": selector.to_value(), "reason": "suspect content",
-            })
-        );
+        let mut content = json!({
+            "act": "quarantine_add", "class": name, "principal_surface": "cli",
+            "selector": selector.to_value(), "reason": "suspect content",
+        });
+        // What a cut one had seen, as it spares each later version.
+        if class == Class::Cut {
+            content["seen"] = json!([]);
+        }
+        assert_eq!(add.content(), content);
     }
 }
 
@@ -700,6 +815,7 @@ fn a_cut_quarantine_needs_a_terminal_alone_and_a_widening_one_the_risk_acceptanc
         open: OpenRisks {
             risks: all(),
             runs: vec![],
+            unreadable_joins: 0,
         },
         ..gate()
     };
@@ -724,8 +840,9 @@ fn the_acts_of_an_earlier_device_seat_are_read_by_its_writer() {
     std::fs::write(s.dir.path().join("machine-id"), "second").unwrap();
     s.node = Node::open(&s.home, &mut s.store, &mut OsEntropy).unwrap();
     let devices = quarantine::device_writers(&s.store, s.node.personal_room()).unwrap();
+    let kept = KeptActs::read(&s.store, &devices).unwrap();
 
-    let read = acts_in(&s.store, &devices, earlier).unwrap();
+    let read = acts_in(&s.store, &kept, earlier).unwrap();
 
     let named: Vec<_> = read.iter().map(|a| (a.writer, a.name.as_str())).collect();
     assert_eq!(named, [(earlier, "capture_off")]);

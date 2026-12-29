@@ -133,6 +133,7 @@ fn each_counter_of_hook_runs_and_prompts_has_its_name() {
         (Counter::HookFailed, "hook_failed"),
         (Counter::RestoreFailed, "restore_failed"),
         (Counter::RestorePinRefused, "restore_pin_refused"),
+        (Counter::RestoreRunAmbiguous, "restore_run_ambiguous"),
         (Counter::HookUnfinished, "hook_unfinished"),
         (Counter::SessionBindingNotTaken, "session_binding_not_taken"),
         (
@@ -166,6 +167,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::ToolCallRunAmbiguous, "tool_call_run_ambiguous"),
         (Counter::LiveIngestFailed, "live_ingest_failed"),
         (Counter::IngestFailed, "ingest_failed"),
+        (Counter::StartMarkerUnwritten, "start_marker_unwritten"),
         (Counter::CaptureUnread, "capture_unread"),
         (Counter::QueryCancelled, "query_cancelled"),
         (Counter::RecallTruncated, "recall_truncated"),
@@ -173,6 +175,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::RecallRefused, "recall_refused"),
         (Counter::RecallHitLeftOut, "recall_hit_left_out"),
         (Counter::PinCandidateRefused, "pin_candidate_refused"),
+        (Counter::JoinRefused, "join_refused"),
         (Counter::PinsUnread, "pins_unread"),
         (Counter::InstallRefused, "install_refused"),
         (Counter::UninstallLeft, "uninstall_left"),

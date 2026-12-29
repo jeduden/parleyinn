@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use key::random::OsEntropy;
 use record::digest::Digest;
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, RoomId, SeatId, Seq, WriterId};
 use serde_json::{Value, json};
 use store::StoreError;
 use testkit::TempDir;
@@ -18,6 +18,7 @@ fn every_act() -> Vec<Act> {
     let writer = WriterId::parse(&"0".repeat(64)).unwrap();
     let pin = Address::new(writer, Seq::FIRST);
     let selector = Selector::Writer(writer);
+    let room = RoomId::derive(&[1; 32], &[0; 16]);
 
     vec![
         Act::CounterAck {
@@ -39,6 +40,7 @@ fn every_act() -> Vec<Act> {
             selector: selector.clone(),
             reason: "secret words".to_owned(),
             class: Class::Cut,
+            seen: vec![pin],
         },
         Act::QuarantineRelease { selector },
         Act::Purge {
@@ -65,6 +67,10 @@ fn every_act() -> Vec<Act> {
         Act::PinUnpin { pin },
         Act::VerdictUnpin { pin },
         Act::CaptureOff,
+        Act::JoinAsk {
+            room,
+            personal_room_seat: SeatId::derive(&room, &[2; 32]),
+        },
         Act::CaptureOn,
     ]
 }
@@ -166,14 +172,16 @@ fn the_acts_in_the_log_read_where_the_content_of_a_large_one_is_lost() {
         selector: Selector::Writer(writer),
         reason: "x".repeat(9000),
         class: Class::Cut,
+        seen: Vec::new(),
     };
     for act in [&large, &Act::CaptureOff] {
         record(&mut store, &node, act, &[], &mut OsEntropy).unwrap();
     }
     std::fs::remove_dir_all(home.root().join("payloads")).unwrap();
 
-    let all = acts(&store, &[writer], writer);
-    let in_log = acts_in_log(&store, &[writer], writer).unwrap();
+    let kept = KeptActs::read(&store, &[writer]).unwrap();
+    let all = kept.acts(&store, writer);
+    let in_log = kept.acts_in_log(&store, writer).unwrap();
 
     assert!(
         matches!(all, Err(AdminError::Store(StoreError::Payload { .. }))),
