@@ -519,12 +519,21 @@ fn an_event_shows_its_classes_timestamp_and_erasure() {
     assert_eq!(facts.provenance, Provenance::Web);
     assert_eq!(facts.timestamp.as_deref(), Some("2026-01-01T00:00:00Z"));
     assert!(!facts.erased);
+    let erased = |s: &Store| s.erased_among(&[at(1), at(2)].into()).unwrap();
+    assert!(erased(&store).is_empty());
     assert_eq!(store.event_facts(at(2)).unwrap(), None);
+    let erase = "UPDATE events SET content = NULL, commitment_key = NULL";
+    store.conn.execute(erase, []).unwrap();
+    assert_eq!(erased(&store), [at(1)].into(), "the other is not there");
+    assert!(store.erased_among(&[].into()).unwrap().is_empty());
     store
         .conn
         .execute("UPDATE events SET kind = 'nonsense'", [])
         .unwrap();
     assert!(store.event_facts(at(1)).is_err());
+    let renamed = "ALTER TABLE events RENAME COLUMN payload TO other";
+    store.conn.execute(renamed, []).unwrap();
+    assert!(store.erased_among(&[at(1)].into()).is_err());
 }
 
 #[test]
