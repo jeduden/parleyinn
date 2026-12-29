@@ -1,5 +1,7 @@
 //! The store's search index, seats, writers, meta and closing appends.
 
+use std::collections::BTreeSet;
+
 use super::*;
 use record::digest::RecordDigest;
 
@@ -267,6 +269,16 @@ impl Store {
     /// Fails when SQLite does or the row does not parse.
     pub fn event_facts(&self, address: Address) -> Result<Option<EventFacts>, StoreError> {
         recall::event_facts(&self.conn, address)
+    }
+
+    /// The addresses of `named` whose event the store holds and a purge
+    /// erased.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn erased_among(&self, named: &BTreeSet<Address>) -> Result<BTreeSet<Address>, StoreError> {
+        recall::erased_among(&self.conn, named)
     }
 
     /// The counts of the events `reach` reaches (`stat_list`).

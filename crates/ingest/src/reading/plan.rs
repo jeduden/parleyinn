@@ -512,21 +512,21 @@ fn copied(
     text: &str,
     long: Option<&mut LongText>,
 ) -> Result<Option<Copied>, IngestError> {
-    let erased = |address: Address| Ok(store.event_facts(address)?.is_some_and(|f| f.erased));
     if let Some(long) = long {
+        let erased = |named: &BTreeSet<Address>| Ok(!store.erased_among(named)?.is_empty());
         return Ok(long.names_any(&erased)?.then_some(Copied::Possibly));
     }
-    let mut copied = None;
-    for named in recall_result::named_events(class, text) {
-        if erased(named.address)? {
-            if named.recalled {
-                return Ok(Some(Copied::Recalled));
-            }
-            copied = Some(Copied::Possibly);
-        }
-    }
+    let named = recall_result::named_events(class, text);
+    let erased = store.erased_among(&named.iter().map(|n| n.address).collect())?;
+    let recalled = named
+        .iter()
+        .any(|n| n.recalled && erased.contains(&n.address));
 
-    Ok(copied)
+    Ok(match (recalled, erased.is_empty()) {
+        (true, _) => Some(Copied::Recalled),
+        (false, false) => Some(Copied::Possibly),
+        (false, true) => None,
+    })
 }
 
 /// The text of `line` redacted, or, of a long one, the whole and the head

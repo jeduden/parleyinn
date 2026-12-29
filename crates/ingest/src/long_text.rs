@@ -4,12 +4,13 @@
 //! readable only by its owner and removed from it as soon as it is open,
 //! so none outlasts the ingest, and it only ever holds redacted text.
 
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use record::id::Address;
-use record::recall_result::Pieces;
+use record::recall_result::{Keys, Pieces};
 use redaction::stream::{Chunking, StreamError};
 use redaction::{Redacted, Redactor};
 use store::search_index::INDEXING_CAP;
@@ -26,6 +27,9 @@ const HEAD: usize = INDEXING_CAP + 4;
 
 /// How many bytes of the spool one read asks for.
 const READ: usize = 64 << 10;
+
+/// How many of the events a long line names are remembered as held.
+const ASKED: usize = 1 << 12;
 
 /// A long line's redacted text.
 pub(crate) struct LongText {
@@ -98,8 +102,8 @@ impl LongText {
             .map_err(IngestError::Spool)
     }
 
-    /// Whether an envelope in it names an event that `erased` says a
-    /// purge erased, or is escaped too deep to tell what it names, so
+    /// Whether an envelope in it names events of which `erased` says a
+    /// purge erased any, or is escaped too deep to tell what it names, so
     /// that it may hold a copy (SEC-31).
     ///
     /// # Errors
@@ -107,23 +111,42 @@ impl LongText {
     /// Fails when the spool cannot be read or `erased` does.
     pub(crate) fn names_any(
         &mut self,
-        erased: &dyn Fn(Address) -> Result<bool, IngestError>,
+        erased: &dyn Fn(&BTreeSet<Address>) -> Result<bool, IngestError>,
     ) -> Result<bool, IngestError> {
-        let (mut pieces, mut buffer) = (Pieces::default(), vec![0; READ]);
-        let mut named = false;
+        let mut keys = Keys::default();
+        if !self.any_piece(&mut |piece| Ok(keys.end_in(piece)))? {
+            return Ok(false);
+        }
+        let (mut pieces, mut held) = (Pieces::default(), BTreeSet::new());
+
+        self.any_piece(&mut |piece| {
+            let named = pieces.take(piece);
+            // One held is asked for once, and a line may name any number,
+            // so only so many are remembered.
+            let asked: BTreeSet<Address> = named.difference(&held).copied().collect();
+            if held.len() > ASKED {
+                held.clear();
+            }
+            held.extend(&asked);
+
+            Ok(pieces.too_deep() || erased(&asked)?)
+        })
+    }
+
+    /// Whether `is` holds of a piece of it, each taken in order until one
+    /// does.
+    fn any_piece(
+        &mut self,
+        is: &mut dyn FnMut(&[u8]) -> Result<bool, IngestError>,
+    ) -> Result<bool, IngestError> {
+        let mut buffer = vec![0; READ];
         self.spool
             .seek(SeekFrom::Start(0))
             .map_err(IngestError::Spool)?;
         loop {
             let n = self.spool.read(&mut buffer).map_err(IngestError::Spool)?;
-            if n == 0 {
-                return Ok(false);
-            }
-            for address in pieces.take(&buffer[..n]) {
-                named = named || erased(address)?;
-            }
-            if (named || pieces.too_deep()) && pieces.enveloped() {
-                return Ok(true);
+            if n == 0 || is(&buffer[..n])? {
+                return Ok(n > 0);
             }
         }
     }

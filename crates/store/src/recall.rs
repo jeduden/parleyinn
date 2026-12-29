@@ -3,7 +3,7 @@
 //! counts `stat_list` gives within a recall scope. Both are functions of
 //! the record alone (I10): nothing here is stored.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use record::commitment::Commitment;
 use record::digest::RecordDigest;
@@ -239,6 +239,31 @@ pub struct EventFacts {
     pub timestamp: Option<String>,
     /// Its content, commitment key and payload are all gone.
     pub erased: bool,
+}
+
+/// The addresses of `named` whose event is there and a purge erased. An
+/// ingest asks for all a recall result names, so one statement serves
+/// them (NFR-04).
+pub(crate) fn erased_among(
+    conn: &Connection,
+    named: &BTreeSet<Address>,
+) -> Result<BTreeSet<Address>, StoreError> {
+    if named.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let mut statement = conn.prepare(
+        "SELECT 1 FROM events WHERE writer = ?1 AND seq = ?2
+            AND content IS NULL AND commitment_key IS NULL AND payload IS NULL",
+    )?;
+    let mut erased = BTreeSet::new();
+    for address in named {
+        let at = rusqlite::params![address.writer.to_string(), crate::sql(address.seq)];
+        if statement.exists(at)? {
+            erased.insert(*address);
+        }
+    }
+
+    Ok(erased)
 }
 
 /// The facts of the event at `address`; none when it is not there.
