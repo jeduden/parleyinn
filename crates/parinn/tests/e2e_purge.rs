@@ -212,16 +212,27 @@ fn audited(home: &Path, counter: &str) -> usize {
         .count()
 }
 
-/// The files under `dir`, the harness's own directory left out, that
-/// hold `text`.
-fn holding(dir: &Path, text: &str) -> Vec<std::path::PathBuf> {
+/// The files under `home` that hold `text`, but for those of the
+/// harness's own directory there, which holds the transcripts.
+fn holding(home: &Path, text: &str) -> Vec<std::path::PathBuf> {
+    let harness = home.join(".claude");
+    let entries = std::fs::read_dir(home).unwrap();
+    let paths = entries.map(|entry| entry.unwrap().path());
+
+    paths
+        .filter(|path| *path != harness)
+        .flat_map(|path| holding_at(path, text))
+        .collect()
+}
+
+/// The files that hold `text` among `path` and all below it.
+fn holding_at(path: std::path::PathBuf, text: &str) -> Vec<std::path::PathBuf> {
     let mut found = Vec::new();
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
+    let mut left = vec![path];
+    while let Some(path) = left.pop() {
         if path.is_dir() {
-            if path.file_name().is_some_and(|n| n != ".claude") {
-                found.extend(holding(&path, text));
-            }
+            let entries = std::fs::read_dir(&path).unwrap();
+            left.extend(entries.map(|entry| entry.unwrap().path()));
             continue;
         }
         let bytes = std::fs::read(&path).unwrap();

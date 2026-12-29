@@ -216,7 +216,8 @@ fn a_line_that_names_a_purged_event_without_being_its_recall_result_is_kept_and_
 }
 
 /// SEC-05: an event carries only the head of a line too long to hold, so
-/// what it names is read from the whole line.
+/// what it names is read from the whole line. No recall result is so long
+/// (RCL-03): this is another tool's.
 #[test]
 fn a_line_too_long_to_hold_that_names_a_purged_event_past_its_head_is_kept_and_reported() {
     let dir = TempDir::new().unwrap();
@@ -225,7 +226,7 @@ fn a_line_too_long_to_hold_that_names_a_purged_event_past_its_head_is_kept_and_r
     let mut far = "far ".repeat(INDEXING_CAP / 4 + 1);
     far.push_str(&envelope(&owner, &[1]));
     let path = dir.path().join("long.jsonl");
-    std::fs::write(&path, called(RECALL, 1, &far)).unwrap();
+    std::fs::write(&path, called("Bash", 1, &far)).unwrap();
     let inputs = Inputs {
         window_bytes: Some(4 << 10),
         ..Inputs::default()

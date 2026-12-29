@@ -247,6 +247,7 @@ Feature: Record (REC)
     When the retention policy is applied
     Then the node purges the content of the "web" events, records each purge naming the policy "retention_policy.*.web", and leaves a tombstone, a structural event with provenance "structural", with reason "retention" in each purged range
     And the "user" events are kept and "parinn verify" exits 0
+    And with "retention_policy.*.user" set to 30 days, applying the policy erases the prompt commitment of a hook that ran 40 days ago
     And with no retention policy configured, applying the default policy removes nothing
 
   @REC-16 @P2 @I1 @pending

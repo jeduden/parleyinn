@@ -39,9 +39,10 @@ pub struct NamedEvent {
 }
 
 /// The events the envelopes in `text`, a line of `class`, name in their
-/// items, each once, by address. A range that a tombstone or a quarantine
-/// marker names holds no content and is not read, nor is an address
-/// `text` only mentions or one it is cut short in.
+/// items, each once, by address. What stands in an envelope for a purged
+/// or quarantined event is no item: it gives a range and no content, so
+/// there is no copy to keep and count. Nor does an address name an event
+/// here that `text` only mentions or is cut short in.
 #[must_use]
 pub fn named_events(class: &Provenance, text: &str) -> Vec<NamedEvent> {
     if !text.contains(ENVELOPE_KEY) {
@@ -64,8 +65,9 @@ const ITEM: usize = 4 << 10;
 
 /// The text of a line too long to hold (SEC-05), taken a piece at a time
 /// for the events the envelopes in it name. One call returns a bounded
-/// text (RCL-03), so no recall result is that long: the line may hold a
-/// copy of each event it names, and no more is told.
+/// text (RCL-03), so no recall result is that long, as a test beside the
+/// cap shows: the line may hold a copy of each event it names, and no
+/// more is told.
 #[derive(Debug, Default)]
 pub struct Pieces {
     /// The last bytes taken.
