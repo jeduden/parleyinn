@@ -17,7 +17,7 @@ use crate::{EXIT_FAILURE, EXIT_OK, EXIT_USAGE};
 /// Four lines the parser leaves unread, so each is an unparsed line.
 const LINES: &str = "one\ntwo\nthree\nfour\n";
 
-fn open(p: &Process) -> (Home, Store) {
+pub(crate) fn open(p: &Process) -> (Home, Store) {
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
     let store = Store::open(&home.store()).unwrap();
 
@@ -26,7 +26,7 @@ fn open(p: &Process) -> (Home, Store) {
 
 /// A process whose node ingested `LINES` and accepted the open risks,
 /// as a person must before a widening act; the run's writer too.
-fn with_a_run() -> (Process, WriterId) {
+pub(crate) fn with_a_run() -> (Process, WriterId) {
     let p = Process::new();
     let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript(LINES)], &DEV);
     assert_eq!(code, EXIT_OK, "{err}");
@@ -493,7 +493,9 @@ fn the_command_that_finishes_a_purge_audits_the_sources_it_could_not_confirm() {
     p.with_context(&DEV, |ctx| finish(ctx, &mut store, &mut Vec::new()));
 
     assert_eq!(counted(&p, "transcript_prefix_unconfirmed").len(), 2);
-    assert!(counted(&p, "purge_unfinished").is_empty(), "it finished");
+    let found = counted(&p, "purge_unfinished");
+    assert_eq!(found.len(), 1, "the residue it found, no failed step");
+    assert!(found[0].contains("not cleared: free pages"), "{found:?}");
     assert!(!store.purge_pending().unwrap(), "audited, so cleared");
     p.with_context(&DEV, |ctx| finish(ctx, &mut store, &mut Vec::new()));
     let again = counted(&p, "transcript_prefix_unconfirmed").len();
@@ -643,13 +645,25 @@ fn the_next_rebuild_or_ingest_finishes_what_a_purge_left_and_a_stuck_step_is_cou
         "a stuck step stops no command"
     );
     let said = counted(&p, "purge_unfinished");
-    assert_eq!(said.len(), before + 1);
-    let last = said.last().unwrap();
-    assert!(last.contains("an earlier command left residue"), "{last}");
-    assert!(last.contains("failed again"), "{last}");
+    let [payload, pages, step] = &said[before..] else {
+        panic!("the payload, the free pages and the step: {said:?}");
+    };
+    assert!(
+        payload.contains("not cleared: the payload of "),
+        "{payload}"
+    );
+    assert!(pages.contains("not cleared: free pages"), "{pages}");
+    assert!(step.ends_with("failed again"), "{step}");
+    let finished = || {
+        audited(&p)
+            .iter()
+            .filter(|e| e.kind == "purge_finished")
+            .count()
+    };
+    assert_eq!(finished(), 0);
     let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript("more\n")], &DEV);
     assert_eq!((code, err.as_str()), (EXIT_OK, ""));
-    assert_eq!(counted(&p, "purge_unfinished").len(), before + 2);
+    assert_eq!(counted(&p, "purge_unfinished").len(), before + 6);
 
     std::fs::remove_dir_all(&path).unwrap();
     let (code, _, _) = p.invoke(&["rebuild"], &DEV);
@@ -657,9 +671,12 @@ fn the_next_rebuild_or_ingest_finishes_what_a_purge_left_and_a_stuck_step_is_cou
     assert_eq!(code, EXIT_OK);
     assert_eq!(
         counted(&p, "purge_unfinished").len(),
-        before + 2,
-        "finished, nothing more counted"
+        before + 8,
+        "what it found is counted, and no step failed"
     );
+    assert_eq!(finished(), 1, "and noted once");
+    assert_eq!(p.invoke(&["rebuild"], &DEV).0, EXIT_OK);
+    assert_eq!(finished(), 1, "nothing was left to finish");
     let (_, store) = open(&p);
     assert!(!store.purge_pending().unwrap());
 }

@@ -15,15 +15,15 @@ fn room() -> RoomId {
     RoomId::derive(&[1; 32], &[2; 16])
 }
 
-fn writer(n: u8) -> WriterId {
+pub(super) fn writer(n: u8) -> WriterId {
     WriterId::derive(&[n; 32])
 }
 
-fn seq(n: u64) -> Seq {
+pub(super) fn seq(n: u64) -> Seq {
     Seq::new(n).unwrap()
 }
 
-fn open(dir: &TempDir) -> Store {
+pub(super) fn open(dir: &TempDir) -> Store {
     Store::open(&dir.path().join("store.db")).unwrap()
 }
 
@@ -39,7 +39,7 @@ fn seated(store: &mut Store, n: u8) {
 }
 
 /// A transcript line of `text`, keyed by `n`, stamped with a time.
-fn line(n: u64, text: &str) -> NewEvent {
+pub(super) fn line(n: u64, text: &str) -> NewEvent {
     NewEvent {
         kind: EventKind::TranscriptLine,
         provenance: Provenance::Web,
@@ -50,7 +50,7 @@ fn line(n: u64, text: &str) -> NewEvent {
 }
 
 /// A tombstone-like event the caller records with the erasure.
-fn recorded(n: u64) -> NewEvent {
+pub(super) fn recorded(n: u64) -> NewEvent {
     NewEvent {
         kind: EventKind::Tombstone,
         provenance: Provenance::Structural,
@@ -61,7 +61,7 @@ fn recorded(n: u64) -> NewEvent {
 }
 
 /// A store with writer 1 holding `lines`, and writer 2 the device seat.
-fn filled(dir: &TempDir, lines: &[&str]) -> Store {
+pub(super) fn filled(dir: &TempDir, lines: &[&str]) -> Store {
     let mut store = open(dir);
     seated(&mut store, 1);
     seated(&mut store, 2);
@@ -77,7 +77,7 @@ fn device_filled(dir: &TempDir, lines: &[&str]) -> Store {
     store
 }
 
-fn range(first: u64, last: u64) -> Erase {
+pub(super) fn range(first: u64, last: u64) -> Erase {
     Erase {
         writer: writer(1),
         first: seq(first),
@@ -450,6 +450,8 @@ fn a_log_another_connection_holds_open_leaves_the_vacuum_for_later() {
     store.purge(writer(2), &[], &[range(2, 2)]).unwrap();
 
     assert!(store.purge_pending().unwrap());
+    let again = store.finish_purge().unwrap();
+    assert!(!again.nothing && !again.vacuumed, "the vacuum is left");
     reader.conn.execute_batch("COMMIT").unwrap();
     let done = store.finish_purge().unwrap();
     assert!(done.vacuumed);

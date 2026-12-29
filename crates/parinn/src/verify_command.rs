@@ -239,7 +239,8 @@ pub(crate) fn unfinished_purges(
 ) -> Result<Vec<String>, store::StoreError> {
     let unfinished = store.unfinished_purges()?;
     if !unfinished.is_empty() {
-        purge::audit_residue(ctx, purge::Pending::CutShort);
+        let pending = purge::unnamed_residue(purge::Pending::CutShort);
+        crate::logged("audit a pending purge", ctx.audit(&pending));
     }
 
     Ok(unfinished)

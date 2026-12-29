@@ -15,7 +15,7 @@
 //! What cannot be done inside the transaction is journalled in it and
 //! finished after it, by [`Store::finish_purge`], which the next purge,
 //! ingest or rebuild also runs when a crash cut the first attempt short
-//! ([`Store::unfinished_purges`] names what is left):
+//! ([`Store::residue`] names what is left):
 //! the search index's postings of the erased events, the payload files,
 //! and, once both are gone, a checkpoint of the write-ahead logs and a
 //! vacuum of both database files with SQLite's secure delete on, so no
@@ -23,6 +23,7 @@
 
 mod ends;
 mod prompts;
+mod residue;
 mod scan;
 mod unreferenced;
 
@@ -33,6 +34,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 
 pub use prompts::{HeldPromptCommitment, PromptCommitmentName};
+pub use residue::Residue;
 pub use scan::Scan;
 
 use crate::outbox::{self, Owing};
@@ -117,7 +119,7 @@ pub struct Finished {
     /// when another connection held a log open, which leaves the
     /// vacuum for the next attempt.
     pub vacuumed: bool,
-    /// Whether anything was left to finish.
+    /// Whether no step was left to finish.
     pub nothing: bool,
 }
 
@@ -252,6 +254,9 @@ impl Store {
                 ..Finished::default()
             });
         }
+        let nothing = !self
+            .conn
+            .query_row(HAS_STEPS, [UNCONFIRMED], |r| r.get::<_, bool>(0))?;
         let postings = self.finish_postings()?;
         let payloads = self.finish_payloads()?;
         let vacuumed = self.finish_vacuum()?;
@@ -265,7 +270,7 @@ impl Store {
             payloads,
             postings,
             vacuumed,
-            nothing: postings == 0 && payloads == 0 && !vacuumed,
+            nothing,
         })
     }
 
@@ -367,8 +372,9 @@ impl Store {
     /// Removes the journalled payload files.
     fn finish_payloads(&self) -> Result<u64, StoreError> {
         let mut count = 0;
-        for (id, name) in journalled(&self.conn, PAYLOAD)? {
-            self.payloads.remove(&name).map_err(StoreError::Io)?;
+        for (id, target) in journalled(&self.conn, PAYLOAD)? {
+            let (name, _) = residue::payload_of(&target);
+            self.payloads.remove(name).map_err(StoreError::Io)?;
             self.conn
                 .execute("DELETE FROM purge_journal WHERE id = ?1", [id])?;
             count += 1;
@@ -402,8 +408,9 @@ impl Store {
 /// The statements the purge runs more than once, or that read best apart.
 const CLEAR_KIND: &str = "DELETE FROM purge_journal WHERE kind = ?1";
 const HAS_JOURNAL: &str = "SELECT count(*) FROM sqlite_master WHERE name = 'purge_journal'";
+const HAS_STEPS: &str = "SELECT EXISTS (SELECT 1 FROM purge_journal WHERE kind != ?1)";
 const JOURNAL_ROW: &str = "INSERT OR IGNORE INTO purge_journal (kind, target) VALUES (?1, ?2)";
-const REFERENCES: &str = "SELECT payload, commitment_key FROM events
+const REFERENCES: &str = "SELECT payload, commitment_key, seq FROM events
     WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3";
 const ERASE: &str = "UPDATE events SET content = NULL, commitment_key = NULL, preview = NULL,
         payload = NULL, payload_size = NULL, transcript_timestamp = NULL
@@ -489,7 +496,9 @@ pub(crate) fn pending_payloads(conn: &Connection) -> Result<Vec<String>, StoreEr
     }
     let pending = journalled(conn, PAYLOAD)?;
 
-    Ok(pending.into_iter().map(|(_, name)| name).collect())
+    let name = |target: &str| residue::payload_of(target).0.to_owned();
+
+    Ok(pending.iter().map(|(_, target)| name(target)).collect())
 }
 
 /// Whether the store made the journal.
@@ -547,11 +556,16 @@ fn erase(conn: &Connection, range: &Erase) -> Result<u64, StoreError> {
     let (first, last) = (sql(range.first), sql(range.last));
     let mut statement = conn.prepare(REFERENCES)?;
     let rows = statement.query_map(params![writer, first, last], |r| {
-        Ok(unreferenced::referenced_by(r))
+        Ok((r.get(2)?, unreferenced::referenced_by(r)))
     })?;
-    let held: Vec<Vec<String>> = rows.collect::<Result<_, _>>()?;
-    for name in held.iter().flatten() {
-        journal(conn, PAYLOAD, name)?;
+    let held: Vec<(i64, Vec<String>)> = rows.collect::<Result<_, _>>()?;
+    for (seq, names) in &held {
+        let at = seq_of(*seq);
+        let at = at.map(|seq| Address::new(range.writer, seq));
+        for name in names {
+            let target = at.map_or(name.clone(), |at| residue::payload_target(name, at));
+            journal(conn, PAYLOAD, &target)?;
+        }
     }
     matched_calls(conn, range)?;
     conn.execute(ERASE, params![writer, first, last])?;

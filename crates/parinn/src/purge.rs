@@ -20,6 +20,7 @@
 
 pub(crate) mod backups;
 pub(crate) mod erased;
+pub(crate) mod pending;
 
 use std::io::Write;
 
@@ -33,7 +34,7 @@ use key::random::OsEntropy;
 use record::id::{RoomId, SeatId, Seq, WriterId};
 use record::range::{Range, Writer};
 use serde_json::json;
-use store::Store;
+use store::{Residue, Store};
 
 use crate::act::{Taking, at_terminal, unnoted};
 use crate::event::safe_json;
@@ -165,9 +166,6 @@ enum Failure {
     Plain(String),
     /// The range may not be purged (ADM-07).
     Refused(Vec<Refusal>),
-    /// The erasure stands, but a step after it waits: one failed, for
-    /// the cause it gives, or the logs were held open.
-    Residue(Option<String>),
 }
 
 /// `parinn purge`.
@@ -192,7 +190,6 @@ pub(crate) fn purge(
         Err(Failure::Code(code)) => code,
         Err(Failure::Plain(why)) => failed(OP, &why, stderr),
         Err(Failure::Refused(refusals)) => refused(ctx, &refusals, stderr),
-        Err(Failure::Residue(cause)) => residue(ctx, cause.as_deref(), stderr),
     }
 }
 
@@ -270,7 +267,8 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
             let _ = writeln!(stderr, "{kept}");
         }
         let cause = done.finish_failure.map(|e| e.to_string());
-        return Err(Failure::Residue(cause));
+        residue_left(ctx, store, cause.as_deref(), stderr);
+        return Err(Failure::Code(EXIT_FAILURE));
     }
     let ranges: Vec<String> = done.plans.iter().map(range_of).collect();
     let tombstones: Vec<String> = done.tombstones.iter().map(ToString::to_string).collect();
@@ -458,13 +456,18 @@ fn describe(refusals: &[Refusal], limit: usize) -> String {
 /// only reports it. The transcript sources a purge could not confirm,
 /// and whose command failed or was killed before it audited them, are
 /// audited and counted here, whether or not the steps finish (SEC-31).
-/// A step that still cannot finish is audited and counted (I6), and
-/// never stops the command that found it (I9).
+/// Each residue found is audited and counted before any step clears it, as
+/// a purge a kill stopped never did so itself (SEC-31, I6). A step that
+/// still cannot finish is audited and counted too, and never stops the
+/// command that found it (I9); a purge that finished is noted.
 pub(crate) fn finish(ctx: &Context, store: &mut Store, stderr: &mut dyn Write) {
     crate::logged(
         "audit the acts owed an entry",
         audit_outbox::settle(ctx, store),
     );
+    if !matches!(store.residue(), Ok(left) if left.is_empty()) {
+        audit_residue(ctx, store, Pending::CutShort);
+    }
     let done = store.finish_purge();
     if !matches!(&done, Ok(done) if done.nothing) {
         backups::warn(ctx, stderr);
@@ -472,7 +475,11 @@ pub(crate) fn finish(ctx: &Context, store: &mut Store, stderr: &mut dyn Write) {
     crate::logged("finish a purge", done.as_ref());
     audit_unconfirmed(ctx, store);
     if left_over(&done) {
-        audit_residue(ctx, Pending::still(done.is_err()));
+        let still = unnamed_residue(Pending::still(done.is_err()));
+        crate::logged("audit a step that still fails", ctx.audit(&still));
+    } else if matches!(&done, Ok(done) if done.vacuumed) {
+        let finished = Occurrence::PurgeFinished { operation: OP };
+        crate::logged("audit a finished purge", ctx.audit(&finished));
     }
 }
 
@@ -586,29 +593,73 @@ impl Pending {
     }
 }
 
-/// Audits and counts the residue a purge left, and why (I6).
-pub(crate) fn audit_residue(ctx: &Context, why: Pending) {
-    let occurrence = Occurrence::Degraded {
+/// What the audit log says is left when the purge journal does not read.
+const UNREAD: &str = "residue that cannot be named, as the purge journal does not read";
+
+/// Audits and counts each residue a purge left in `store`, and why, and
+/// returns them (SEC-31, I6). Where none can be named, one entry says that
+/// the purge is pending, and that its journal does not read if that is why.
+pub(crate) fn audit_residue(ctx: &Context, store: &Store, why: Pending) -> Vec<Residue> {
+    let read = store.residue();
+    crate::logged("read a purge's residue", read.as_ref());
+    let unread = read.is_err();
+    let residue = read.unwrap_or_default();
+    let at: Vec<Option<String>> = residue.iter().map(Residue::at).collect();
+    let mut entries: Vec<Occurrence<'_>> = residue
+        .iter()
+        .zip(&at)
+        .map(|(left, at)| Occurrence::PurgeResidue {
+            operation: OP,
+            why: why.detail(),
+            what: left.what(),
+            at: at.as_deref(),
+        })
+        .collect();
+    if unread {
+        entries.push(Occurrence::PurgeResidue {
+            operation: OP,
+            why: why.detail(),
+            what: UNREAD,
+            at: None,
+        });
+    } else if entries.is_empty() {
+        entries.push(unnamed_residue(why));
+    }
+    crate::logged("audit a purge's residue", ctx.audit_all(&entries));
+
+    residue
+}
+
+/// The entry of a pending purge that names no residue, and why it is
+/// pending.
+pub(crate) fn unnamed_residue(why: Pending) -> Occurrence<'static> {
+    Occurrence::Degraded {
         kind: Kind::Failed,
         counter: Counter::PurgeUnfinished,
         operation: OP,
         detail: why.detail(),
-    };
-    crate::logged("audit a purge's residue", ctx.audit(&occurrence));
+    }
 }
 
 /// Audits and counts the residue a purge left for its next attempt, and
 /// says so, with the `cause` of the step that failed if one did: the
 /// purge is pending, and never that the range is erased (SEC-31).
-fn residue(ctx: &Context, cause: Option<&str>, stderr: &mut dyn Write) -> u8 {
-    audit_residue(ctx, Pending::of(cause.is_some()));
+fn residue_left(ctx: &Context, store: &Store, cause: Option<&str>, stderr: &mut dyn Write) {
+    let left = audit_residue(ctx, store, Pending::of(cause.is_some()));
+    let left: Vec<String> = left.iter().map(ToString::to_string).collect();
+    let named = match left.is_empty() {
+        true => String::new(),
+        false => format!(" ({})", listed(&left)),
+    };
     let _ = writeln!(
         stderr,
-        "parinn purge: pending, not finished: residue remains (payload files, search postings, or free pages the store could not yet vacuum); the next parinn purge, parinn ingest or parinn rebuild finishes it"
+        "parinn purge: pending, not finished: residue remains{named}; {}",
+        pending::FINISHES
     );
     backups::warn(ctx, stderr);
-
-    cause.map_or(EXIT_FAILURE, |why| failed(OP, &why, stderr))
+    if let Some(why) = cause {
+        failed(OP, &why, stderr);
+    }
 }
 
 #[cfg(test)]
