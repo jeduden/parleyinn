@@ -284,6 +284,11 @@ pub enum Counter {
     /// level or quarantine could not be derived, so its hits may fall
     /// short; once per search (RCL-02, RCL-06, I6).
     RecallHitLeftOut,
+    /// A recall by a run passed over a join that names no ask of this
+    /// node's principal for that run and room, or whose seat this node's
+    /// device key did not certify as a run seat; each such join once per
+    /// recall (LANE-23, RCL-05, I6, I8).
+    RecallJoinLeftOut,
     /// A pin candidate an agent proposed was refused, or its event could
     /// not be appended to the record (PIN-02, PIN-03, I6).
     PinCandidateRefused,
@@ -459,6 +464,7 @@ impl Counter {
             Self::RecallNotRecorded => "recall_not_recorded",
             Self::RecallRefused => "recall_refused",
             Self::RecallHitLeftOut => "recall_hit_left_out",
+            Self::RecallJoinLeftOut => "recall_join_left_out",
             Self::PinCandidateRefused => "pin_candidate_refused",
             Self::PinsUnread => "pins_unread",
             Self::InstallRefused => "install_refused",

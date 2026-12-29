@@ -177,6 +177,30 @@ fn a_hit_a_search_left_out_is_dropped_under_a_counter_of_its_own() {
     );
 }
 
+/// I6: one entry stands for the joins a call passed over, with their
+/// number; no entry stands for none.
+#[test]
+fn joins_a_recall_passed_over_are_counted_each_in_one_entry() {
+    let p = Process::new();
+    let at = |n| record::id::Address::new(WriterId::derive(&[n; 32]), record::id::Seq::FIRST);
+    let tool = "stat_list";
+    let joins = [NoRunSeat::Unasked(at(1)), NoRunSeat::Uncertified(at(2))].into();
+    let none = BTreeSet::new();
+
+    let notes = [
+        Note::JoinsLeftOut { tool, joins },
+        Note::JoinsLeftOut { tool, joins: none },
+    ];
+    let got = entries(&p, &notes);
+
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, "rejected");
+    assert_eq!(got[0].1.as_deref(), Some("recall_join_left_out"));
+    assert_eq!(got[0].2, tool);
+    assert!(got[0].3.contains("name no ask"), "{}", got[0].3);
+    assert_eq!(audited(&p)[0].cases, Some(2));
+}
+
 /// At a terminal a verb is the principal's own reading: what it came to
 /// leaves no entry but for a failure.
 #[test]
