@@ -28,6 +28,14 @@ fn open(p: &Process) -> (Home, Store, Node) {
     (home, store, node)
 }
 
+/// A store that holds nothing, beside no process's home.
+fn no_events() -> (testkit::TempDir, Store) {
+    let dir = testkit::TempDir::new().unwrap();
+    let store = Store::open(&dir.path().join("store.db")).unwrap();
+
+    (dir, store)
+}
+
 /// The retention policies the process's settings hold.
 fn policies_of(p: &Process) -> Vec<administration::retention::Policy> {
     let home = Home::locate(Some(p.parinn_home().as_os_str()), None).unwrap();
@@ -389,8 +397,8 @@ fn a_purge_whose_last_step_failed_audits_each_range_and_the_residue_and_lists_th
     assert_eq!(code, EXIT_OK, "it stops no ingest: {err}");
     assert!(err.contains("backups this purge did not erase"), "{err}");
     assert_eq!(counted(&p, "retention_purged").len(), 2);
-    let [pending] = &counted(&p, "purge_unfinished")[..] else {
-        panic!("one entry");
+    let [pending, _pages] = &counted(&p, "purge_unfinished")[..] else {
+        panic!("an entry for the payload and one for the free pages");
     };
     assert!(pending.contains("removing a payload file"), "{pending}");
     assert!(counted(&p, "retention_failed").is_empty(), "it was applied");
@@ -401,6 +409,7 @@ fn a_purge_whose_last_step_failed_audits_each_range_and_the_residue_and_lists_th
 #[test]
 fn a_retention_purge_says_which_events_it_could_not_read_and_names_each_range_by_its_policy() {
     let p = Process::new();
+    let (_dir, store) = no_events();
     let policies = ["web", "user"].map(|class| format!("retention_policy.*.{class}"));
     let done = Done {
         unread: 1,
@@ -411,7 +420,7 @@ fn a_retention_purge_says_which_events_it_could_not_read_and_names_each_range_by
         ])
     };
 
-    p.with_context(&DEV, |ctx| audit_purged(ctx, &done, &policies));
+    p.with_context(&DEV, |ctx| audit_purged(ctx, &store, &done, &policies));
 
     let named = counted(&p, "retention_purged");
     let [web, user] = &policies;
@@ -478,14 +487,15 @@ fn ingest_erases_an_aged_prompt_commitment_and_audits_the_policy_behind_it() {
 #[test]
 fn a_prompt_commitment_no_policy_can_date_is_audited_and_counted() {
     let p = Process::new();
+    let (_dir, store) = no_events();
     let applied = |undated| Applied {
         undated,
         ..Applied::default()
     };
 
-    p.with_context(&DEV, |ctx| audit(ctx, &applied(0)));
+    p.with_context(&DEV, |ctx| audit(ctx, &store, &applied(0)));
     assert!(audited(&p).is_empty());
-    p.with_context(&DEV, |ctx| audit(ctx, &applied(2)));
+    p.with_context(&DEV, |ctx| audit(ctx, &store, &applied(2)));
 
     assert_eq!(
         counted(&p, "purge_refused"),

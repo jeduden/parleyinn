@@ -3,7 +3,7 @@
 //! room, or of one its principal created, leaves what the record says of
 //! its room state and key set as it was but for the purged content, a
 //! purge leaves no copy of the purged content in any file of the home,
-//! and a purge cut short is finished by the next.
+//! and a purge cut short or killed is finished by the next command.
 
 #![allow(
     clippy::unwrap_used,
@@ -330,16 +330,23 @@ fn an_envelope_another_tool_forges_costs_its_line_neither_in_a_purge_nor_in_an_i
     assert_eq!(kept.count(), 2);
 }
 
+/// A connection that holds the store's log open until it commits or is
+/// dropped, so no purge can vacuum meanwhile.
+fn holding_the_log(home: &Path) -> rusqlite::Connection {
+    let reader = rusqlite::Connection::open(home.join(".parinn").join("store.db")).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let read = reader.query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0));
+    read.unwrap();
+
+    reader
+}
+
 #[test]
 fn a_purge_cut_short_is_finished_by_the_next_purge_before_its_own_work() {
     let dir = TempDir::new().unwrap();
     let home = dir.path();
     let (_, address) = ingested(home, &said("u1", CANARY));
-    let reader = rusqlite::Connection::open(home.join(".parinn").join("store.db")).unwrap();
-    reader.execute_batch("BEGIN").unwrap();
-    reader
-        .query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0))
-        .unwrap();
+    let reader = holding_the_log(home);
     let cut = core()
         .run_at_terminal(Path::new(CORE), &["purge", "--range", &address], home, &[])
         .unwrap();
@@ -368,6 +375,84 @@ fn a_purge_cut_short_is_finished_by_the_next_purge_before_its_own_work() {
         !open(home).purge_pending().unwrap(),
         "it finished the first"
     );
-    assert_eq!(audited(home, "purge_unfinished"), 1, "and left no residue");
+    assert_eq!(audited(home, "purge_unfinished"), 2, "counted by each");
     assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
+}
+
+/// Kills the purge of `address` once its erasure is recorded, while it
+/// waits for a log another connection holds: each kill comes later than
+/// the last, until one leaves the purge pending.
+fn kill_after_the_erasure(home: &Path, address: &str) {
+    let purge = ["purge", "--range", address];
+    for after in (1..=50).map(|n| std::time::Duration::from_millis(n * 100)) {
+        let killed = core().run_killed_at_terminal(Path::new(CORE), &purge, home, &[], after);
+        assert!(
+            killed.unwrap(),
+            "the purge ended by itself within {after:?}"
+        );
+        if open(home).purge_pending().unwrap() {
+            return;
+        }
+    }
+    panic!("no kill came after the erasure");
+}
+
+/// `parinn doctor`'s exit status and what it said.
+fn doctor(home: &Path) -> (Option<i32>, String) {
+    let out = core().run(Path::new(CORE), &["doctor"], home).unwrap();
+
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// How many entries of `kind` the audit log of `home` holds.
+fn noted(home: &Path, kind: &str) -> usize {
+    let entries = audit::log::Log::new(home.join(".parinn").join("audit")).entries();
+
+    entries.unwrap().iter().filter(|e| e.kind == kind).count()
+}
+
+/// SEC-31, ADM-07: a purge a kill stopped stays pending, `parinn doctor`
+/// failing and naming what is left whatever was acknowledged, until the
+/// next command finishes it.
+#[test]
+fn a_purge_killed_after_its_erasure_fails_doctor_until_the_next_rebuild_finishes_it() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path();
+    let (_, address) = ingested(home, &said("u1", CANARY));
+    act(home, &["counter", "ack"]);
+    assert_eq!(doctor(home).0, Some(0));
+    let reader = holding_the_log(home);
+
+    kill_after_the_erasure(home, &address);
+
+    assert_eq!(noted(home, "purge"), 0, "killed before it wrote its entry");
+    assert!(!holding(home, CANARY).is_empty(), "residue remains");
+    let pending = "a purge is pending";
+    let left = "free pages and write-ahead log frames of the store's files";
+    let (code, said) = doctor(home);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains(pending) && said.contains(left), "{said}");
+    act(home, &["counter", "ack"]);
+    let (code, said) = doctor(home);
+    assert_eq!(code, Some(1), "acknowledged, and still pending: {said}");
+    assert!(said.contains(pending) && said.contains(left), "{said}");
+
+    reader.execute_batch("COMMIT").unwrap();
+    drop(reader);
+    act(home, &["rebuild"]);
+
+    assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
+    assert_eq!(noted(home, "purge"), 1, "its one range, once");
+    assert_eq!(noted(home, "purge_finished"), 1);
+    assert_eq!(
+        audited(home, "purge_unfinished"),
+        1,
+        "the residue the kill left"
+    );
+    act(home, &["counter", "ack"]);
+    assert_eq!(doctor(home), (Some(0), String::new()));
+    act(home, &["verify"]);
 }

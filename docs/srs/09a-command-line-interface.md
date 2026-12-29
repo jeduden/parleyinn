@@ -23,8 +23,10 @@ summary: >-
 - `parinn doctor [--fix]`: Read-only diagnosis, reporting the executable each
   installed command resolves to (ADM-17), a recovery key that is missing,
   cannot be read or does not match (OPS-03), an audit log that ends in an
-  unfinished entry (OPS-02) and each principal act still owed its audit entry
-  (OPS-07); `--fix` shows each change before applying it
+  unfinished entry (OPS-02), each principal act still owed its audit entry
+  (OPS-07), each residue of a pending purge (SEC-31) and whether the audit log
+  lacks an entry for a transcript source whose consumed-prefix hash a purge
+  could not recompute (SEC-31); `--fix` shows each change before applying it
 - `parinn licenses`: Print the third-party license texts embedded in the core
   executable for its release target (ENG-31); read-only, opens no store
 - `parinn counter ack`: Acknowledge counters (OPS-03); neutral

@@ -69,7 +69,7 @@ pub(crate) fn apply(
     let outcome = retention::apply(store, node, &policies, (ctx.clock)(), entropy, &mut applied);
     // Whatever the outcome: a range purged or refused before a failure
     // stays so (ADM-07).
-    audit(ctx, &applied);
+    audit(ctx, store, &applied);
     if applied.purged.as_ref().is_some_and(backups::may_hold) {
         backups::warn(ctx, stderr);
     }
@@ -116,9 +116,9 @@ pub(crate) fn apply_opened(
 }
 
 /// Audits each range purged and each refused (SEC-22, ADM-07, I6).
-fn audit(ctx: &Context, applied: &Applied) {
+fn audit(ctx: &Context, store: &Store, applied: &Applied) {
     if let Some(done) = &applied.purged {
-        audit_purged(ctx, done, &applied.behind);
+        audit_purged(ctx, store, done, &applied.behind);
     }
     for (_, refusals) in &applied.refused {
         audit_refusals(ctx, refusals);
@@ -128,7 +128,7 @@ fn audit(ctx: &Context, applied: &Applied) {
 
 /// Audits what the purge under `policies`, their settings keys, erased,
 /// and what it could not read or clear.
-fn audit_purged(ctx: &Context, done: &Done, policies: &[String]) {
+fn audit_purged(ctx: &Context, store: &Store, done: &Done, policies: &[String]) {
     let names: Vec<&str> = policies.iter().map(String::as_str).collect();
     let noted = erased::audit_by_policies(ctx, done, &names);
     crate::logged("audit a retention purge", noted);
@@ -137,7 +137,7 @@ fn audit_purged(ctx: &Context, done: &Done, policies: &[String]) {
         crate::logged("finish a retention purge", Err::<(), _>(cause));
     }
     if !done.finished.vacuumed {
-        audit_residue(ctx, Pending::of(done.finish_failure.is_some()));
+        audit_residue(ctx, store, Pending::of(done.finish_failure.is_some()));
     }
 }
 
