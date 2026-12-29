@@ -135,6 +135,18 @@ fn ranges(done: &Done) -> Vec<(u64, u64)> {
         .collect()
 }
 
+/// Whether applying the policies purged, refused and found nothing.
+fn did_nothing(applied: &Applied) -> bool {
+    let Applied {
+        purged,
+        behind,
+        refused,
+        undated,
+    } = applied;
+
+    purged.is_none() && behind.is_empty() && refused.is_empty() && *undated == 0
+}
+
 #[test]
 fn a_mark_is_recorded_when_none_is_or_the_last_is_an_interval_old() {
     let mut f = fixture();
@@ -334,9 +346,8 @@ fn applying_marks_the_time_then_purges_what_a_window_has_passed_naming_the_polic
     let policies = [policy(Provenance::Web, 30)];
 
     let first = f.applied(&policies, T0);
-    assert_eq!(
-        first,
-        Applied::default(),
+    assert!(
+        did_nothing(&first),
         "the mark dates the events; nothing is old yet"
     );
     let later = f.applied(&policies, T0 + 31 * DAY);
@@ -364,7 +375,7 @@ fn with_no_policy_applying_records_no_mark_and_removes_nothing() {
 
     let applied = f.applied(&[], T0 + 900 * DAY);
 
-    assert_eq!(applied, Applied::default());
+    assert!(did_nothing(&applied));
     assert_eq!(f.store.head(f.node.device_writer()).unwrap(), before);
     assert!(f.store.log(f.ingest.writer).unwrap()[0].content.is_some());
 }
@@ -379,7 +390,7 @@ fn a_range_a_purge_refuses_is_reported_not_purged() {
 
     let applied = f.applied(&policies, T0 + 3 * DAY);
 
-    assert_eq!(applied.purged, None);
+    assert!(applied.purged.is_none());
     assert_eq!(
         applied.refused[0].1,
         [Refusal::PendingIngest {
@@ -405,7 +416,7 @@ fn a_failure_to_draw_a_key_stops_the_application() {
     );
 
     assert!(e.is_err());
-    assert_eq!(applied, Applied::default());
+    assert!(did_nothing(&applied));
 }
 
 /// ADM-07: whatever aged out goes in one purge, so a failure before it
@@ -429,7 +440,7 @@ fn a_key_that_cannot_be_drawn_for_one_range_leaves_every_range_whole() {
 
     assert!(!pass(&mut f, &mut applied));
 
-    assert_eq!(applied, Applied::default());
+    assert!(did_nothing(&applied));
     let log = f.store.log(f.ingest.writer).unwrap();
     assert!(log.iter().all(|e| e.content.is_some()));
     assert!(pass(&mut f, &mut applied));
@@ -461,7 +472,7 @@ fn a_range_refused_before_a_key_cannot_be_drawn_is_still_reported() {
     );
 
     assert!(e.is_err());
-    assert_eq!(applied.purged, None);
+    assert!(applied.purged.is_none());
     let refused: Vec<WriterId> = applied.refused.iter().map(|(a, _)| a.writer).collect();
     assert_eq!(refused, [f.ingest.writer]);
 }
@@ -582,7 +593,7 @@ fn applying_erases_an_aged_prompt_commitment_though_no_event_has_aged_out() {
     let policies = [policy(Provenance::User, 1), policy(Provenance::Web, 1)];
 
     let early = f.applied(&policies, T0 + DAY);
-    assert_eq!(early.purged, None, "not older than its window");
+    assert!(early.purged.is_none(), "not older than its window");
     let applied = f.applied(&policies, T0 + 3 * DAY);
 
     let done = applied.purged.unwrap();
@@ -592,5 +603,5 @@ fn applying_erases_an_aged_prompt_commitment_though_no_event_has_aged_out() {
     );
     assert_eq!(applied.behind, [policies[0].key.clone()]);
     let again = f.applied(&policies, T0 + 4 * DAY);
-    assert_eq!(again.purged, None, "nothing is left to erase");
+    assert!(again.purged.is_none(), "nothing is left to erase");
 }

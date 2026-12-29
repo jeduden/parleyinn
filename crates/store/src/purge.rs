@@ -21,6 +21,7 @@
 //! vacuum of both database files with SQLite's secure delete on, so no
 //! free page, log frame or index segment keeps the content (SEC-14).
 
+mod ends;
 mod prompts;
 mod scan;
 mod unreferenced;
@@ -84,7 +85,7 @@ pub struct Beside {
 pub type Owes<'a> = dyn Fn(Beside) -> Vec<Owing> + 'a;
 
 /// What a purge did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Purged {
     /// The events appended with the erasure, in order.
     pub appended: Vec<Address>,
@@ -95,13 +96,14 @@ pub struct Purged {
     /// How many payloads no event references it erased besides.
     pub unreferenced: u64,
     /// The events of the ranges, and the prompt matches, it could not
-    /// read for the `prompt_id` they carry.
+    /// read for the `prompt_id` they carry, and each event that stays
+    /// whose payload it could not tell from one no event references.
     pub unread: Unread,
     /// What finishing the purge did straight after it.
     pub finished: Finished,
     /// Why a step of finishing it failed, if one did: the erasure stands,
     /// and the step stays journalled.
-    pub finish_failure: Option<String>,
+    pub finish_failure: Option<StoreError>,
 }
 
 /// What finishing a purge did.
@@ -164,7 +166,7 @@ impl Store {
         scan: Option<&Scan>,
         owes: &Owes<'_>,
     ) -> Result<Purged, StoreError> {
-        let (carried, unread) = self.carried_prompt_ids(ranges)?;
+        let (carried, mut unread) = self.carried_prompt_ids(ranges)?;
         let unreferenced = self.unreferenced_payloads()?;
         let to = Out {
             payloads: &self.payloads,
@@ -192,7 +194,7 @@ impl Store {
         };
         let beside = Beside {
             prompt_commitments: prompts::forget(&tx, &carried, prompts)?,
-            unreferenced: unreferenced.journal(&tx)?,
+            unreferenced: unreferenced.journal(&tx, &mut unread)?,
         };
         if let Some(act) = appended.first() {
             outbox::owe(&tx, *act, &owes(beside))?;
@@ -203,7 +205,7 @@ impl Store {
         tx.commit()?;
         let (finished, finish_failure) = match self.finish_purge() {
             Ok(finished) => (finished, None),
-            Err(e) => (Finished::default(), Some(e.to_string())),
+            Err(e) => (Finished::default(), Some(e)),
         };
 
         Ok(Purged {

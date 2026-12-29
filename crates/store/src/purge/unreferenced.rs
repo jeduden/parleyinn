@@ -10,19 +10,23 @@ use std::collections::BTreeSet;
 use record::commitment::CommitmentKey;
 use rusqlite::{Connection, Row};
 
-use super::{PAYLOAD, journal, scan};
+use super::{PAYLOAD, Unread, journal, scan};
 use crate::{Store, StoreError, payload};
 
 /// What [`referenced_by`] reads of each event past a row id that
 /// references a payload.
-const REFERENCES: &str = "SELECT payload, commitment_key FROM events
+const REFERENCES: &str = "SELECT payload, commitment_key, rowid FROM events
     WHERE rowid > ?1 AND payload IS NOT NULL";
+const STAYS: &str = "SELECT 1 FROM events WHERE rowid = ?1 AND payload IS NOT NULL";
 
 /// The payloads no event referenced when a purge was planned.
 pub(super) struct Unreferenced {
     names: BTreeSet<String>,
     /// The row id of the newest event there was before they were listed.
     newest: i64,
+    /// The events, by row id, whose payload cannot be told: one of
+    /// `names` may be theirs.
+    untold: Unread,
 }
 
 impl Store {
@@ -34,9 +38,13 @@ impl Store {
             .payloads
             .names_with_temporary()
             .map_err(StoreError::Io)?;
-        remove_referenced(&self.conn, &mut names, 0)?;
+        let untold = remove_referenced(&self.conn, &mut names, 0)?;
 
-        Ok(Unreferenced { names, newest })
+        Ok(Unreferenced {
+            names,
+            newest,
+            untold,
+        })
     }
 }
 
@@ -44,9 +52,34 @@ impl Unreferenced {
     /// Journals the removal of each payload no event references yet, and
     /// returns how many there are. `tx` is the purge's transaction: it
     /// holds the write lock, so no append is under way, and one that was
-    /// has committed or never will.
-    pub(super) fn journal(mut self, tx: &Connection) -> Result<u64, StoreError> {
-        remove_referenced(tx, &mut self.names, self.newest)?;
+    /// has committed or never will. No later event takes a name so
+    /// journalled: an append draws a new commitment key, and a backup
+    /// restore refuses a payload a pending purge still removes.
+    ///
+    /// While an event that stays has a payload that cannot be told, any
+    /// of them may be its, so none is removed (I1), and the event joins
+    /// `unread` (I6).
+    pub(super) fn journal(
+        mut self,
+        tx: &Connection,
+        unread: &mut Unread,
+    ) -> Result<u64, StoreError> {
+        let later = remove_referenced(tx, &mut self.names, self.newest)?;
+        self.untold.extend(later);
+        if self.names.is_empty() {
+            return Ok(0);
+        }
+        let mut stays = tx.prepare(STAYS)?;
+        let mut kept = false;
+        for row in self.untold {
+            if stays.exists([row])? {
+                unread.insert(row);
+                kept = true;
+            }
+        }
+        if kept {
+            return Ok(0);
+        }
         for name in &self.names {
             journal(tx, PAYLOAD, name)?;
         }
@@ -56,24 +89,33 @@ impl Unreferenced {
 }
 
 /// Takes out of `names` each payload an event whose row id is past
-/// `after` references.
+/// `after` references, and returns the events whose payload cannot be
+/// told: their name or key is damaged, and no payload there is has the
+/// name either gives.
 fn remove_referenced(
     conn: &Connection,
     names: &mut BTreeSet<String>,
     after: i64,
-) -> Result<(), StoreError> {
+) -> Result<Unread, StoreError> {
+    let mut untold = Unread::new();
     if names.is_empty() {
-        return Ok(());
+        return Ok(untold);
     }
+    let listed = names.clone();
     let mut statement = conn.prepare(REFERENCES)?;
     let mut rows = statement.query([after])?;
     while let Some(row) = rows.next()? {
-        for name in referenced_by(row) {
+        let given = referenced_by(row);
+        let told = matches!(&given[..], [named, by_key] if named == by_key);
+        if !told && !given.iter().any(|name| listed.contains(name)) {
+            untold.insert(row.get(2)?);
+        }
+        for name in given {
             names.remove(&name);
         }
     }
 
-    Ok(())
+    Ok(untold)
 }
 
 /// The payload an event references, `row` reading its `payload` and

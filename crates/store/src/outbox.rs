@@ -42,7 +42,8 @@ pub struct Owing {
     /// How many of what `detail` names a purge erased that lies in no
     /// range, such as prompt commitments (SEC-31).
     pub count: Option<u64>,
-    /// The selector that chose what it names, when it was not named itself.
+    /// The selector that chose what it names, or what that is a copy of,
+    /// when no one named it.
     pub selected: Option<String>,
     /// Whether the range holds a copy of an event the purge erased (SEC-31).
     pub copy: bool,

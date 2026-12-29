@@ -6,16 +6,15 @@
 //! planned from it can tell, inside its own transaction, whether another
 //! command recorded such an event since.
 
-use std::collections::BTreeMap;
-
 use record::event::{EventKind, Provenance};
-use record::id::{Address, WriterId};
+use record::id::Address;
 use rusqlite::{Connection, Row, ToSql};
 use serde_json::Value;
 
+use super::ends::Ends;
 use super::{Unread, text_of};
 use crate::payload::Payloads;
-use crate::{Store, StoreError, segment, seq_of};
+use crate::{Store, StoreError};
 
 /// A scan for the events of some kinds whose content holds a needle, and
 /// how far it has read.
@@ -72,7 +71,7 @@ impl Scan {
         let (sql, bound) = self.query();
         let mut statement = conn.prepare(&sql)?;
         let mut rows = statement.query(rusqlite::params_from_iter(bound))?;
-        let mut ends = BTreeMap::new();
+        let mut ends = Ends::default();
         let mut unread = Unread::new();
         while let Some(row) = rows.next()? {
             match self.found(conn, payloads, row, &mut ends)? {
@@ -103,41 +102,17 @@ impl Scan {
         Ok(gained || !unread.is_empty())
     }
 
-    /// What the event in `row` holds. `ends` keeps the seq each writer's
-    /// first segment of an unsupported version starts at.
+    /// What the event in `row` holds.
     fn found(
         &self,
         conn: &Connection,
         payloads: &Payloads,
         row: &Row<'_>,
-        ends: &mut BTreeMap<WriterId, i64>,
+        ends: &mut Ends,
     ) -> Result<Found, StoreError> {
-        // A column that does not convert is a damaged row, never a
-        // failure of SQLite: that one ends the walk over the rows.
-        let (writer, seq) = (row.get::<_, String>(0), row.get::<_, i64>(1));
-        let Some(address) = writer
-            .ok()
-            .and_then(|w| WriterId::parse(&w).ok())
-            .zip(seq.ok().and_then(seq_of))
-            .map(|(writer, seq)| Address::new(writer, seq))
-        else {
+        let Some(address) = ends.supported(conn, row.get(0), row.get(1))? else {
             return Ok(Found::Unread);
         };
-        let end = match ends.get(&address.writer) {
-            Some(end) => *end,
-            None => {
-                let end = match segment::unsupported(conn, address.writer)? {
-                    None => i64::MAX,
-                    Some(Ok(segment)) => crate::sql(segment.first),
-                    Some(Err(_)) => 0,
-                };
-                ends.insert(address.writer, end);
-                end
-            }
-        };
-        if crate::sql(address.seq) >= end {
-            return Ok(Found::Unread);
-        }
         let text = text_of(payloads, row.get(2), row.get(3));
         if text
             .as_ref()

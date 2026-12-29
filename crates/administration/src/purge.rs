@@ -747,7 +747,7 @@ fn pending_ingest(store: &Store, writer: WriterId) -> Result<bool, AdminError> {
 }
 
 /// What a purge did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Done {
     /// The principal act, when a principal took one.
     pub act: Option<Address>,
@@ -777,7 +777,7 @@ pub struct Done {
     pub finished: store::Finished,
     /// Why a step of finishing it failed, if one did: the erasure stands
     /// all the same, and is the caller's to audit (I6).
-    pub finish_failure: Option<String>,
+    pub finish_failure: Option<store::StoreError>,
 }
 
 /// How many times [`carry_out`] plans a purge again that another command

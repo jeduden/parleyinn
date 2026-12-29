@@ -11,6 +11,7 @@ use record::event::EventKind;
 use rusqlite::{Connection, Rows, params};
 use serde_json::Value;
 
+use super::ends::Ends;
 use super::{Erase, Unread, names, text_of};
 use crate::{Store, StoreError, sql};
 
@@ -35,11 +36,11 @@ const HELD: &str = "SELECT c.harness_session, c.prompt_id, o.at
 
 /// The contents of a range that may carry a `prompt_id`: in the event's
 /// own field, or as `promptId` in the transcript line it records.
-const CARRYING: &str = "SELECT content, payload, rowid FROM events
+const CARRYING: &str = "SELECT content, payload, rowid, writer, seq FROM events
     WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3 AND (payload IS NOT NULL
         OR instr(content, 'prompt_id') > 0 OR instr(content, 'promptId') > 0)";
 
-const MATCHES: &str = "SELECT content, payload, rowid FROM events
+const MATCHES: &str = "SELECT content, payload, rowid, writer, seq FROM events
     WHERE kind = ?1 AND (content IS NOT NULL OR payload IS NOT NULL)";
 
 /// Erases the key and commitment of the held rows a condition picks.
@@ -96,16 +97,20 @@ impl Store {
     }
 
     /// Hands `visit` the content of each of `rows`, which read
-    /// `content`, `payload` and the row number; one that cannot be read
-    /// joins `unread`.
+    /// `content`, `payload`, the row number, `writer` and `seq`; one that
+    /// cannot be read, or that lies in a segment of an unsupported format
+    /// version (REC-21), joins `unread`.
     fn contents_of(
         &self,
         mut rows: Rows<'_>,
         unread: &mut Unread,
         visit: &mut dyn FnMut(&Value),
     ) -> Result<(), StoreError> {
+        let mut ends = Ends::default();
         while let Some(row) = rows.next()? {
-            let read = text_of(&self.payloads, row.get(0), row.get(1))
+            let read = ends
+                .supported(&self.conn, row.get(3), row.get(4))?
+                .and_then(|_| text_of(&self.payloads, row.get(0), row.get(1)))
                 .and_then(|text| serde_json::from_str::<Value>(&text).ok());
             match read {
                 Some(content) => visit(&content),

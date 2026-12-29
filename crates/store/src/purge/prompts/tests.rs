@@ -257,3 +257,26 @@ fn the_hook_observations_are_read_once_not_for_each_prompt() {
     let again = |s: &String| s.contains("CORRELATED") || s.starts_with("SEARCH o USING INDEX");
     assert!(!steps.iter().any(again), "{steps:?}");
 }
+
+/// REC-21: nothing is read of an event in a segment of an unsupported
+/// format version, so a `prompt_id` it carries is not told: the event
+/// counts as unread, as the scan for copies counts it.
+#[test]
+fn an_event_of_an_unsupported_segment_is_unread_and_names_no_prompt() {
+    let dir = TempDir::new().unwrap();
+    let named = json!({"event": format!("{}:1", writer(1)), "prompt_id": "p"});
+    let store = {
+        let mut store = filled(&dir, &[line(1, "p", 0)]);
+        let matched = event(2, EventKind::PromptMatch, named);
+        store.append(writer(2), &[matched]).unwrap();
+        store
+    };
+    let told = || store.carried_prompt_ids(&[range(1, 1)]).unwrap();
+    assert_eq!(told(), (BTreeSet::from(["p".to_owned()]), Unread::new()));
+
+    let set = "UPDATE segments SET format_version = 9";
+    store.conn.execute(set, []).unwrap();
+
+    let (ids, unread) = told();
+    assert_eq!((ids, unread.len()), (BTreeSet::new(), 2));
+}

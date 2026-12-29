@@ -81,7 +81,9 @@ fn a_payload_whose_append_commits_before_the_purge_does_stays() {
     store.append(writer(1), &[line(3, true)]).unwrap();
     store.conn.execute_batch(super::super::SCHEMA).unwrap();
 
-    assert_eq!(unreferenced.journal(&store.conn).unwrap(), 1);
+    let mut unread = Unread::new();
+    assert_eq!(unreferenced.journal(&store.conn, &mut unread).unwrap(), 1);
+    assert_eq!(unread, Unread::new());
 
     let journalled = super::super::journalled(&store.conn, PAYLOAD).unwrap();
     let names: Vec<String> = journalled.into_iter().map(|(_, name)| name).collect();
@@ -130,8 +132,8 @@ fn a_payload_goes_with_its_event_and_only_then_though_its_name_or_key_is_damaged
             let done = store.purge(writer(2), &[], &[range]).unwrap();
 
             assert_eq!(
-                (done.unreferenced, done.finish_failure),
-                (1, None),
+                (done.unreferenced, done.finish_failure.is_none()),
+                (1, true),
                 "{damage}"
             );
             assert!(!stray.exists());
@@ -139,4 +141,45 @@ fn a_payload_goes_with_its_event_and_only_then_though_its_name_or_key_is_damaged
             assert_eq!(whole.exists(), purged == 1, "{damage}");
         }
     }
+}
+
+/// I1: with its name and its key both damaged, an event no longer tells
+/// which payload is its own, so the one no event seems to reference may
+/// be. It stays while the event does, and the event counts as unread.
+#[test]
+fn a_payload_that_may_be_a_damaged_event_s_own_stays_until_that_event_is_purged() {
+    for (purged, kept) in [(1, true), (2, false)] {
+        let dir = TempDir::new().unwrap();
+        let mut store = filled(&dir);
+        let damage = "UPDATE events SET payload = 'no name', commitment_key = 'no key'
+            WHERE seq = 2";
+        assert_eq!(store.conn.execute(damage, []).unwrap(), 1);
+        let seq = Seq::new(purged).unwrap();
+        let range = Erase {
+            writer: writer(1),
+            first: seq,
+            last: seq,
+        };
+
+        let done = store.purge(writer(2), &[], &[range]).unwrap();
+
+        let own = dir.path().join("payloads").join(payload(2));
+        assert_eq!(own.exists(), kept, "{purged}");
+        assert_eq!(done.unreferenced, u64::from(!kept));
+        assert_eq!(done.unread.len(), 1);
+    }
+}
+
+/// The payload of an event whose name and key agree is told, also when
+/// it is gone: it keeps no other from going.
+#[test]
+fn a_missing_payload_keeps_no_unreferenced_one() {
+    let dir = TempDir::new().unwrap();
+    let mut store = filled(&dir);
+    std::fs::remove_file(dir.path().join("payloads").join(payload(2))).unwrap();
+    let stray = left(&dir, &payload(8));
+
+    let done = store.purge(writer(2), &[], &[]).unwrap();
+
+    assert_eq!((done.unreferenced, stray.exists()), (1, false));
 }

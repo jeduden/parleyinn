@@ -285,7 +285,7 @@ fn aged_prompt_commitments<'a>(
 }
 
 /// What applying the policies did.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub struct Applied {
     /// The purge of the ranges and prompt commitments they aged out and
     /// of every copy of those ranges, each range's tombstone naming the
