@@ -25,7 +25,19 @@ pub(super) struct Fixture {
 }
 
 impl Fixture {
+    /// A home whose node has started, as an MCP server starts it before
+    /// its live ingest.
     pub(super) fn new() -> Self {
+        let fixture = Self::unstarted();
+        let mut store = Store::open(&fixture.home.store()).unwrap();
+        administration::node::Node::open(&fixture.home, &mut store, &mut key::random::OsEntropy)
+            .unwrap();
+
+        fixture
+    }
+
+    /// A home in which no node has started.
+    pub(super) fn unstarted() -> Self {
         let dir = TempDir::new().unwrap();
         let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
         home.create().unwrap();
@@ -771,9 +783,6 @@ fn a_gap_of_the_search_index_is_audited_once_by_the_live_ingest() {
 #[test]
 fn a_session_binding_taken_after_the_server_started_binds_the_repository_it_showed() {
     let f = Fixture::new();
-    let mut store = Store::open(&f.home.store()).unwrap();
-    administration::node::Node::open(&f.home, &mut store, &mut key::random::OsEntropy).unwrap();
-    drop(store);
     let app = f.dir.path().join("app");
     std::fs::create_dir_all(app.join(".git/refs/heads")).unwrap();
     std::fs::write(app.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
@@ -797,9 +806,6 @@ fn a_session_binding_taken_after_the_server_started_binds_the_repository_it_show
 #[test]
 fn a_clone_a_taken_binding_shows_unreadable_is_counted_by_the_server() {
     let f = Fixture::new();
-    let mut store = Store::open(&f.home.store()).unwrap();
-    administration::node::Node::open(&f.home, &mut store, &mut key::random::OsEntropy).unwrap();
-    drop(store);
     let app = f.dir.path().join("app");
     std::fs::create_dir_all(app.join(".git/refs/heads")).unwrap();
     std::fs::write(app.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
