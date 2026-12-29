@@ -14,12 +14,13 @@ summary: >-
 
 - A subagent's join names its main run's seat in the room in place of an ask,
   and adds its seat only when that seat joined on an ask of this node's
-  principal (LANE-23, I8). It has that seat's role, with no assignment of its
-  own (LANE-16). A subagent that a subagent started joins under the main run
-  too. A run's seats still derive from the record alone (I10).
+  principal (LANE-23, I8). Both have the contributor role, the subagent's
+  with no assignment of its own (LANE-16). A subagent that a subagent started
+  joins under the main run too. A run's seats still derive from the record
+  alone (I10).
 - The MCP server joins each subagent whose run-seat key it holds, at the poll
-  that takes up the ask or at the subagent's start. Each try
-  that fails is audited and counted as `join_refused`, and the next is a second
+  that takes up the ask or at the subagent's start. Each try that
+  fails is audited and counted as `join_refused`, and the next is a second
   later (I6). While capture is off no subagent joins (ADM-02).
 - `parinn run join` says that the ask covers the subagents, and lists each with
   its seat or why it has none (§9.5), its name safe for a terminal (SEC-06).
