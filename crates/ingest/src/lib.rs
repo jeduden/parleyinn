@@ -116,7 +116,8 @@ pub enum IngestError {
     Store(StoreError),
     /// The ingest stopped once it had begun to record the `lines` lines
     /// it read: what `report` counts stays, and the ingest position
-    /// stands after it. The caller audits that report as any other (I6).
+    /// stands after it. The caller audits that report as any other, and
+    /// audits and counts each failure on its own (I6).
     /// `other_failures` is what failed beside `source` as the report was
     /// made, such as reading back the runs it appended to. No line is
     /// recorded without what follows from it, a prompt match included.

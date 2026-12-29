@@ -37,7 +37,8 @@ summary: >-
   address, and `parinn purge` lists its range, in `possible_copy_ranges` with
   `--json`, for you to purge.
 - An ingest that fails partway keeps and reports what it recorded, and
-  names every failure. `parinn ingest` says how often it read a transcript
+  names every failure; `parinn ingest` audits each, under the new counter
+  `ingest_failed`. `parinn ingest` says how often it read a transcript
   again because another ingest or a purge went first, in `read_again` with
   `--json`.
 - `parinn purge` first finishes a purge that is pending.

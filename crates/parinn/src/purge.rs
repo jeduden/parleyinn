@@ -275,8 +275,9 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
     let ranges: Vec<String> = done.plans.iter().map(range_of).collect();
     let tombstones: Vec<String> = done.tombstones.iter().map(ToString::to_string).collect();
 
-    // A prompt commitment is kept outside every backup (PRV-08), so a
-    // purge that erased no event leaves nothing in any.
+    // A prompt commitment is kept outside every backup (PRV-08), and a
+    // backup copies only the payloads its events name, so a purge that
+    // erased no event leaves nothing in any.
     let backups = match done.erased {
         0 => backups::Backups::Listed(Vec::new()),
         _ => backups::recorded(ctx),

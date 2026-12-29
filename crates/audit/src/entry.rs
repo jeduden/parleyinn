@@ -216,6 +216,9 @@ pub enum Counter {
     /// The MCP server failed to ingest a transcript of its harness
     /// session; the next read tries again (REC-13, I6).
     LiveIngestFailed,
+    /// `parinn ingest` failed to read or record a transcript whole
+    /// (REC-22, I6).
+    IngestFailed,
     /// Whether capture is on could not be read: a hook handler then holds
     /// nothing, an MCP server goes by what it read last and records nothing
     /// before it read it once, and `parinn install` says so (ADM-02, I6).
@@ -441,6 +444,7 @@ impl Counter {
             Self::ToolCallRunNotFound => "tool_call_run_not_found",
             Self::ToolCallRunAmbiguous => "tool_call_run_ambiguous",
             Self::LiveIngestFailed => "live_ingest_failed",
+            Self::IngestFailed => "ingest_failed",
             Self::CaptureUnread => "capture_unread",
             Self::QueryCancelled => "query_cancelled",
             Self::SearchIndexWriterUnindexed => "search_index_writer_unindexed",

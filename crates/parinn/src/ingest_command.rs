@@ -150,9 +150,17 @@ pub(crate) fn ingest_all(
     for path in paths {
         let ingested = redactor.as_ref().map_err(Clone::clone).and_then(|r| {
             ingest::ingest_with(home, path, r, inputs, &mut OsEntropy).map_err(|e| {
-                if let ingest::IngestError::Partial { report, .. } = &e {
+                let mut others = 0;
+                if let ingest::IngestError::Partial {
+                    report,
+                    other_failures,
+                    ..
+                } = &e
+                {
                     record_ingested(ctx, report, stderr);
+                    others = other_failures.len();
                 }
+                audit_failures(ctx, 1 + others);
                 e.to_string()
             })
         });
@@ -169,6 +177,20 @@ pub(crate) fn ingest_all(
     }
 
     (reports, failures)
+}
+
+/// Audits and counts each of the `count` failures of one ingest (I6),
+/// never by its own text, which may name a path.
+pub(crate) fn audit_failures(ctx: &Context, count: usize) {
+    for _ in 0..count {
+        let noted = ctx.audit(&Occurrence::Degraded {
+            kind: Kind::Failed,
+            counter: Counter::IngestFailed,
+            operation: "ingest",
+            detail: "a transcript could not be read or recorded whole; the next ingest goes on past what this one recorded",
+        });
+        crate::logged("audit a failed ingest", noted);
+    }
 }
 
 /// Takes each observation held beside `store` (REC-28), then counts,

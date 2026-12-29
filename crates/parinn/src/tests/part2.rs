@@ -17,6 +17,13 @@ fn ingest_all_goes_on_past_a_transcript_it_cannot_ingest_and_fails() {
     assert_eq!(code, EXIT_FAILURE);
     assert!(out.starts_with("ingested 1 lines into writer "), "{out}");
     assert!(err.contains("is not UTF-8"), "{err}");
+    let failed = |p: &Process| {
+        let counters = audited(p).into_iter().filter_map(|e| e.counter);
+        counters.filter(|c| c == "ingest_failed").count()
+    };
+    assert_eq!(failed(&p), 1, "audited and counted");
+    p.with_context(&DEV, |ctx| crate::ingest_command::audit_failures(ctx, 2));
+    assert_eq!(failed(&p), 3, "each failure of one ingest");
 }
 
 #[cfg(unix)]
