@@ -84,15 +84,17 @@ jobs:
   # calibration workload (only the scenario runner's NFR-02 steps do),
   # so it starts at once instead of waiting on release-core.
   #
-  # The crates divide over three jobs, each running cargo test on a
+  # The crates divide over four jobs, each running cargo test on a
   # package list of its own: the shard is the job's position among the
   # jobs of the matrix, and a matrix with more or fewer jobs than lists
   # fails. The gate test the_ci_test_shards_run_every_crate_once fails
   # when a crate runs in no shard or in two; the last list takes every
-  # crate the others leave, so a new crate lands there. Together they
-  # ran 120 s of tests after an 80 s build; the lists split that 44, 37
-  # and 39 s, the review tooling (cucumber, no SQLite) apart from the
-  # store's crates and the core's.
+  # crate the others leave, so a new crate lands there. The lists keep
+  # apart the review tooling (cucumber, no SQLite), the store's crates,
+  # the three slower crates that use the store (administration, ingest
+  # and mcp) and the core with the rest. Before the last two were
+  # separate they were one job, which ran 164 s of tests after a 74 s
+  # build and could miss its budget on a slow runner.
   test:
     name: test (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -100,7 +102,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     env:
       JOB_INDEX: ${{ strategy.job-index }}
       JOB_TOTAL: ${{ strategy.job-total }}
@@ -136,11 +138,13 @@ jobs:
             "-p adr -p calibrate -p coverage -p drift -p engineering \
               -p review-bundle -p review-eval -p review-gate -p review-report -p review-run -p srs"
             "-p redaction -p repository -p store -p testkit"
+            "-p administration -p ingest -p mcp"
             "--workspace --exclude scenario \
               --exclude adr --exclude calibrate --exclude coverage --exclude drift \
               --exclude engineering --exclude review-bundle --exclude review-eval \
               --exclude review-gate --exclude review-report --exclude review-run --exclude srs \
-              --exclude redaction --exclude repository --exclude store --exclude testkit"
+              --exclude redaction --exclude repository --exclude store --exclude testkit \
+              --exclude administration --exclude ingest --exclude mcp"
           )
           if [ "${#shards[@]}" -ne "$JOB_TOTAL" ]; then
             echo "::error::the matrix has $JOB_TOTAL shards but the step lists ${#shards[@]}: give each shard one package list"
