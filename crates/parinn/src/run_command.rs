@@ -11,7 +11,8 @@
 //! not joined yet, and lists each subagent of that harness session with
 //! its seat in the room, or why it has none (§9.5). A transcript names
 //! those runs, so what a person reads shows a character a terminal acts
-//! on in a run's name as a placeholder (SEC-06).
+//! on in a run's name as a placeholder, and the JSON form as its escape
+//! (SEC-06).
 
 use std::io::Write;
 use std::num::NonZeroUsize;
@@ -26,7 +27,7 @@ use serde_json::{Value, json};
 use store::{IngestedRun, StoredSeat};
 
 use crate::act::{Taking, at_terminal, refused};
-use crate::event::inline;
+use crate::event::{inline, safe_json};
 use crate::{Context, EXIT_OK, EXIT_USAGE, capture, failed, logged, written};
 
 mod subagents;
@@ -241,7 +242,7 @@ impl Outcome {
         }
     }
 
-    /// The JSON form of it.
+    /// The JSON form of it, safe to put on a terminal (SEC-06).
     fn json(&self, asked: &Join) -> String {
         let subagents: Vec<Value> = self.found.subagents.iter().map(Subagent::json).collect();
         let mut out = json!({
@@ -255,7 +256,7 @@ impl Outcome {
             out["covers"] = json!(join::COVERS);
         }
 
-        out.to_string()
+        safe_json(&out)
     }
 }
 

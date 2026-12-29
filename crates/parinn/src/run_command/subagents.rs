@@ -46,7 +46,7 @@ impl Found {
         let (runs, unread_run_seats) =
             subagents_run_seats(taking, harness_session, named.run_seat.writer)?;
         let own = named.run_seat.seat;
-        let of_subagents = runs.values().flatten().map(|run_seat| run_seat.seat);
+        let of_subagents = runs.values().flatten().filter_map(|run_seat| run_seat.seat);
         let personal_room_seats = of_subagents.chain([own]).collect();
         let (joined, left_out) = join::readable_joined_seats(store, node, &personal_room_seats)?;
         let in_room = |seat: SeatId| {
@@ -93,10 +93,11 @@ impl Found {
     }
 }
 
-/// A run seat of a subagent in the personal room, and whether the main
-/// run's MCP server holds its key: none when that is not known.
+/// A run seat of a subagent, and whether the main run's MCP server holds
+/// its key: none when that is not known.
 struct RunSeat {
-    seat: SeatId,
+    /// Its seat in the personal room; none when the record holds none.
+    seat: Option<SeatId>,
     key_held: Option<bool>,
 }
 
@@ -120,9 +121,9 @@ fn subagents_run_seats(
             false if unread > 0 => None,
             named => Some(named),
         };
-        let seats = join::personal_room_seats(store, node, &[row.writer])?.into_iter();
+        let seat = join::personal_room_seats(store, node, &[row.writer])?.pop_first();
         let run_seats = runs.entry(row.run_name()).or_default();
-        run_seats.extend(seats.map(|seat| RunSeat { seat, key_held }));
+        run_seats.push(RunSeat { seat, key_held });
     }
 
     Ok((runs, unread))
@@ -146,9 +147,10 @@ impl Subagent {
     /// seat counts; with none held it is the newest joined.
     fn new(run: String, run_seats: &[RunSeat], in_room: &dyn Fn(SeatId) -> Option<SeatId>) -> Self {
         let held = run_seats.iter().rev().find(|s| s.key_held == Some(true));
+        let joined = |s: &RunSeat| s.seat.and_then(in_room);
         let seat = match held {
-            Some(held) => in_room(held.seat),
-            None => run_seats.iter().rev().find_map(|s| in_room(s.seat)),
+            Some(held) => joined(held),
+            None => run_seats.iter().rev().find_map(joined),
         };
 
         Self {

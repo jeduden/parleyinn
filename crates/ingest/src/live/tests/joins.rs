@@ -136,7 +136,7 @@ fn a_run_joins_with_a_new_seat_key_when_its_run_seat_is_held_here() {
     assert_eq!(found, [joined]);
     assert_eq!(a.seats.runs().len(), 1, "it still holds one run");
     let rows = a.store.ingested_runs().unwrap();
-    assert_eq!(rows.len(), 1, "no table maps the run to the seat");
+    assert_eq!(rows.len(), 1, "the join adds no row to the runs ingested");
 }
 
 #[test]

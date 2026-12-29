@@ -315,29 +315,30 @@ add where it has one (beside a personal-room seat, a member while that seat is),
 whose key the core MUST keep like a device seat's, and which only the key that
 certified the run seat it names, or the key a rotation names in its place
 (PRV-12), MAY certify, by a seat certificate naming it an ingest seat beside
-that run seat (PRV-11, PRV-13); any other seat naming a run seat MUST share no
-add or role (SEC-27), but a subagent's has the role of its main run's seat it
-names (LANE-23); after a node identity change (REC-24), or once a key such
-a seat needs is missing (SEC-10), `parinn ingest` MUST append what remains of a
-run recorded before it to such a seat in the personal room, certified by a
-device key or token key that makes its writer `witnessed` (PRV-13), by a seat
-certificate naming it an ingest seat. Until a witnessed run's MCP server holds
-its run-seat key, the hook handlers MUST append nothing for that run, holding
-what they observed at the transcript's ingest marker, at the offset where its
-hook fired, for the MCP server to append once it does; a run no MCP server
-serves MUST reach the record only through `parinn ingest` (REC-22), and each
-harness session for whose `SessionStart` hook observation no MCP server took the
-session binding within 30 s†, which the first of each later hook handler of that
-harness session, `parinn status` and `parinn ingest` to find it MUST count and
-audit as a failure, once, saying whether any MCP server has taken a session
-binding on this node (`parinn status` MUST say so too), each run whose harness
-session ends before any MCP server holds its run-seat key, and each run whose
-MCP server stopped with part of its transcript past an ingest marker, MUST be
-counted and audited until its events reach the record (I6), each earlier wait
-only audited. A writer MUST close its open segment at every turn end and
-subagent end its transcripts record, at its harness session's end, and at least
-every 30 s† while a run is active. `parinn verify` and `parinn status` MUST
-report every writer chain ended without a closed segment.
+that run seat (PRV-11, PRV-13); a subagent's seat has the role of its main run's
+seat it names (LANE-23), and any other seat naming a run seat, such as one with
+a key minted for a lost one (SEC-27), MUST share no add or role; after a node
+identity change (REC-24), or once a key such a seat needs is missing (SEC-10),
+`parinn ingest` MUST append what remains of a run recorded before it to such a
+seat in the personal room, certified by a device key or token key that makes its
+writer `witnessed` (PRV-13), by a seat certificate naming it an ingest seat.
+Until a witnessed run's MCP server holds its run-seat key, the hook handlers
+MUST append nothing for that run, holding what they observed at the transcript's
+ingest marker, at the offset where its hook fired, for the MCP server to append
+once it does; a run no MCP server serves MUST reach the record only through
+`parinn ingest` (REC-22), and each harness session for whose `SessionStart` hook
+observation no MCP server took the session binding within 30 s†, which the first
+of each later hook handler of that harness session, `parinn status` and `parinn
+ingest` to find it MUST count and audit as a failure, once, saying whether any
+MCP server has taken a session binding on this node (`parinn status` MUST say so
+too), each run whose harness session ends before any MCP server holds its
+run-seat key, and each run whose MCP server stopped with part of its transcript
+past an ingest marker, MUST be counted and audited until its events reach the
+record (I6), each earlier wait only audited. A writer MUST close its open
+segment at every turn end and subagent end its transcripts record, at its
+harness session's end, and at least every 30 s† while a run is active. `parinn
+verify` and `parinn status` MUST report every writer chain ended without a
+closed segment.
 
 ### REC-20
 

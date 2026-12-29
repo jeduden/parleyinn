@@ -699,7 +699,7 @@ fn an_ask_shows_a_run_it_refuses_with_placeholders() {
 }
 
 /// Whether a terminal acts on `c`, other than by ending a line.
-fn acted_on(c: char) -> bool {
+pub(super) fn acted_on(c: char) -> bool {
     c != '\n' && (c.is_control() || c == '\u{202e}')
 }
 
@@ -725,7 +725,7 @@ fn an_ask_refused_for_a_start_marker_shows_its_run_with_placeholders() {
 }
 
 #[test]
-fn the_first_line_shows_the_run_asked_for_with_placeholders() {
+fn the_run_asked_for_is_shown_with_placeholders_and_escaped_in_json() {
     let seat = SeatId::derive(&RoomId::parse(&"0".repeat(64)).unwrap(), &[1; 32]);
     let act = Address::new(WriterId::derive(&[1; 32]), Seq::FIRST);
     let asked = Join {
@@ -744,10 +744,14 @@ fn the_first_line_shows_the_run_asked_for_with_placeholders() {
             unread_run_seats: 0,
         };
 
-        let line = Outcome { act, found }.first_line(&asked);
+        let outcome = Outcome { act, found };
+        let (line, json) = (outcome.first_line(&asked), outcome.json(&asked));
 
         assert!(line.contains(&format!("run {SHOWN} ")), "{line:?}");
         assert!(!line.contains(char::is_control), "{line:?}");
+        assert!(!json.contains(acted_on), "{json:?}");
+        let read: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(read["run"], HOSTILE, "as recorded");
     }
 }
 

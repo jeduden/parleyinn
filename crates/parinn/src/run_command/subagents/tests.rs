@@ -140,7 +140,31 @@ fn an_ask_waits_for_a_subagent_whose_key_the_server_may_hold_and_counts_the_line
 
     assert_eq!(code, EXIT_OK);
     assert!(out.contains(&format!("\n{}\n", not_known("a1"))), "{out}");
-    assert!(out.contains("/b2 has a seat there, "), "{out}");
+    let b2 = s.subagents_seat("b2");
+    let joined = format!("\n  subagent {SESSION}/b2 has a seat there, run seat {b2}\n");
+    assert!(out.contains(&joined), "{out}");
+    assert_eq!(joins_refused(&s.p), [unread(1), waited()]);
+}
+
+/// I6: the record may name no run seat of a subagent that runs.
+#[test]
+fn a_subagent_with_no_run_seat_in_the_record_is_not_said_to_be_not_held() {
+    let s = served_run(None);
+    let ingested = s.store().ingested_runs().unwrap().remove(0);
+    let run = store::IngestedRun {
+        writer: WriterId::derive(&[1; 32]),
+        agent_id: Some("c3".to_owned()),
+        ..ingested
+    };
+    s.store().add_run(&run).unwrap();
+    s.serve_subagent("a1");
+    s.damage_marker_line("a1");
+
+    let (_, out, _) = s.join(&[SESSION, &s.room, "--json"], true);
+
+    let a1 = s.subagents_seat("a1");
+    let want = [entry("a1", Some(a1), None), entry("c3", None, None)];
+    assert_eq!(as_json(&out)["subagents"], json!(want));
     assert_eq!(joins_refused(&s.p), [unread(1), waited()]);
 }
 
@@ -298,6 +322,7 @@ fn an_ask_shows_what_a_terminal_acts_on_in_a_subagents_name_as_placeholders() {
     assert_eq!(lines[1..], [not_held(SHOWN).as_str(), COVERED]);
     let want = [entry(HOSTILE, None, false)];
     assert_eq!(as_json(&json)["subagents"], json!(want), "as recorded");
+    assert!(!json.contains(acted_on), "{json:?}");
 }
 
 #[test]

@@ -33,6 +33,12 @@ summary: >-
 
 ### Next
 
+- No join says which harness session its run is of, so the record cannot check
+  that a subagent's join names its own main run's seat (LANE-23). The MCP
+  server that records the join picks it. Both seats are this node's own (I8).
+- No role assignment changes a run seat's role before M7, so each has the
+  contributor role from its certificate. From then on a subagent's role must
+  derive from its main run's seat (LANE-16).
 - A restore reads every join on the node. In a release build that took 9 ms for
   1,000 joins and 20 ms for 2,000, and 40 ms at 2,000 when 100 subagents'
   certificates are checked. It grows in step, so near 10,000 joins it nears
