@@ -59,6 +59,31 @@ fn either_side_without_samples_fails() {
     assert!(within_multiple(&ms(&[1]), &[], 5).is_err());
 }
 
+#[test]
+fn one_run_past_the_timeout_decides_nothing() {
+    let runs = ms(&[35, 1181, 35, 36, 34]);
+
+    assert_eq!(ends_before(&runs, Duration::from_millis(1050)), Ok(()));
+}
+
+#[test]
+fn a_program_that_reaches_its_timeout_twice_fails_naming_both_times() {
+    let runs = ms(&[35, 1181, 35, 1050, 34]);
+
+    let err = ends_before(&runs, Duration::from_millis(1050)).unwrap_err();
+
+    assert!(
+        err.contains("1.181s") && err.contains("1.05s") && err.contains("two of 5 runs"),
+        "{err}"
+    );
+}
+
+#[test]
+fn fewer_than_two_runs_show_no_program_ending_before_its_timeout() {
+    assert!(ends_before(&[], Duration::from_secs(1)).is_err());
+    assert!(ends_before(&ms(&[35]), Duration::from_secs(1)).is_err());
+}
+
 /// A timing double that logs `name` each time it runs and takes the
 /// next of `times`.
 fn double<'a>(

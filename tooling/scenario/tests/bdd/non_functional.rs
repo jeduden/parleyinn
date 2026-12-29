@@ -46,12 +46,12 @@ const ROUNDS: usize = 11;
 /// holds the workload's source to its recorded hash.
 const CALIBRATION_UNIT_MS: u128 = 10;
 
-/// How many calibration units a hook handler may take at the median: its
+/// How many calibration units a hook handler's fastest run may take: its
 /// hook budget in units, which is 5 for the 50 ms hooks and 15 for
 /// `SessionStart`'s 150 ms. The run is confined (ENG-12) and the
 /// confinement adds tens of milliseconds to every run, a hook handler's
 /// and the calibration workload's alike, so the row compares the two
-/// medians, not a hook with the wall clock.
+/// programs' fastest runs, not a hook with the wall clock.
 fn limit_of(hook: &str) -> u32 {
     let (budget, _) = budget_of(hook);
     u32::try_from(budget.as_millis() / CALIBRATION_UNIT_MS).unwrap_or(u32::MAX)
@@ -61,9 +61,9 @@ fn limit_of(hook: &str) -> u32 {
 /// reference's, and the last hook's.
 #[derive(Debug, Default)]
 struct BudgetSteps {
-    /// The slowest hook run and the harness timeout it must stay below.
-    took: Option<(Duration, Duration)>,
-    /// The median check of the hook's runs against the reference's.
+    /// The check that the hook's runs end before the harness timeout.
+    ended: Option<Result<(), String>>,
+    /// The check of the hook's fastest run against the reference's.
     relative: Option<Result<(), String>>,
     hook: String,
 }
@@ -114,7 +114,7 @@ fn runs_within_budget(w: &mut World, hook: String) -> Result<(), String> {
     // the wall clock cannot hold it to 50 ms. The reference is the
     // frozen calibration workload, which shares no code with the
     // product and gains the same from the same confinement: the ratio
-    // of the medians of alternating pairs does not.
+    // of the fastest runs of alternating pairs does not.
     let calibrate = testkit::calibrate_executable()?;
     let mut reference = || {
         let mut w = world.borrow_mut();
@@ -136,10 +136,10 @@ fn runs_within_budget(w: &mut World, hook: String) -> Result<(), String> {
     };
     let (hooks, references) = relative::interleaved(ROUNDS, &mut reference, &mut handler)?;
     let relative = relative::within_multiple(&hooks, &references, limit_of(&hook));
-    let slowest = hooks.iter().max().copied().unwrap_or_default();
+    let ended = relative::ends_before(&hooks, budget + JUST_ABOVE);
     let w = world.into_inner();
     let state = w.section::<BudgetSteps>();
-    state.took = Some((slowest, budget + JUST_ABOVE));
+    state.ended = Some(ended);
     state.relative = Some(relative);
     state.hook = hook;
     Ok(())
@@ -166,16 +166,16 @@ fn exits_within_budget(w: &mut World) -> Result<(), String> {
                 state.hook
             )
         })?;
-    let (took, timeout) = w
-        .section::<BudgetSteps>()
-        .took
-        .ok_or("no step ran a hook within its budget")?;
-    if took < timeout {
-        return Ok(());
-    }
-    Err(format!(
-        "the hook took {took:?}, past its harness timeout {timeout:?}"
-    ))
+    state
+        .ended
+        .take()
+        .ok_or("no step ran a hook within its budget")?
+        .map_err(|e| {
+            format!(
+                "the {} hook handler does not end before its harness timeout: {e}",
+                state.hook
+            )
+        })
 }
 
 #[then(regex = r"^it left a start marker and cleared it before it exited$")]

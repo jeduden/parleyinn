@@ -39,6 +39,29 @@ pub fn within_multiple(
     ))
 }
 
+/// Judges whether `program` ends before `timeout`, by its second slowest
+/// run: a stall of the machine under one run is not the program's, and a
+/// program that reaches its timeout does so again.
+///
+/// # Errors
+///
+/// Fails, naming the two slowest times and the timeout, when two runs
+/// took `timeout` or longer, or when there are fewer than two runs.
+pub fn ends_before(program: &[Duration], timeout: Duration) -> Result<(), String> {
+    let mut slowest_first = program.to_vec();
+    slowest_first.sort_unstable_by(|a, b| b.cmp(a));
+    let [slowest, second, ..] = slowest_first[..] else {
+        return Err("a timeout check needs two runs of the program".to_owned());
+    };
+    if second < timeout {
+        return Ok(());
+    }
+    Err(format!(
+        "at least two of {} runs reached the timeout {timeout:?}: the slowest took {slowest:?} and {second:?}",
+        program.len()
+    ))
+}
+
 /// A timing a step takes: how long one run of a program took.
 pub type Timing<'a> = &'a mut dyn FnMut() -> Result<Duration, String>;
 
