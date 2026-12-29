@@ -84,17 +84,13 @@ jobs:
   # calibration workload (only the scenario runner's NFR-02 steps do),
   # so it starts at once instead of waiting on release-core.
   #
-  # The crates divide over four jobs, each running cargo test on a
-  # package list of its own: the shard is the job's position among the
-  # jobs of the matrix, and a matrix with more or fewer jobs than lists
-  # fails. The gate test the_ci_test_shards_run_every_crate_once fails
+  # The crates divide over four jobs, each running cargo test on the
+  # package list at its position in the matrix; a matrix with more or
+  # fewer jobs than lists fails. The lists keep each job well inside its
+  # budget: administration, ingest and mcp share one, apart from the
+  # core. The gate test the_ci_test_shards_run_every_crate_once fails
   # when a crate runs in no shard or in two; the last list takes every
-  # crate the others leave, so a new crate lands there. The lists keep
-  # apart the review tooling (cucumber, no SQLite), the store's crates,
-  # the three slower crates that use the store (administration, ingest
-  # and mcp) and the core with the rest. Before the last two were
-  # separate they were one job, which ran 164 s of tests after a 74 s
-  # build and could miss its budget on a slow runner.
+  # crate the others leave, so a new crate lands there.
   test:
     name: test (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
