@@ -1,11 +1,13 @@
 use super::*;
 use crate::Note;
+use record::id::Seq;
 
 /// Why a read failed, as no answer may repeat it.
 const CAUSE: &str = "the payload of w:3: no such file";
 
 #[test]
 fn each_thing_that_cannot_be_read_has_a_fixed_text_of_its_own() {
+    let act = Address::new(crate::tests::fixture().ingested.writer, Seq::FIRST);
     for (what, text) in [
         (
             Unread::SearchIndex,
@@ -22,6 +24,12 @@ fn each_thing_that_cannot_be_read_has_a_fixed_text_of_its_own() {
         (
             Unread::RecordAtAddress,
             "the record cannot be read at this address: run parinn verify",
+        ),
+        (
+            Unread::WideningQuarantine(act),
+            &format!(
+                "the selector of the widening quarantine at {act} cannot be read, so every recall is refused until this node's principal releases it at a terminal: parinn quarantine release --range {act}"
+            ),
         ),
     ] {
         assert_eq!(what.refusal(), text);

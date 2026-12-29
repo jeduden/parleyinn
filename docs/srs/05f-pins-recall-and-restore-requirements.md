@@ -235,7 +235,7 @@ agent has left or lost to a kick or a bar, which neither scope reaches, is open
 - Traces: I5
 
 A quarantined address MUST return a quarantine marker, and a purged range a
-tombstone (SEC-12).
+tombstone, but for a call SEC-12 refuses.
 
 ### RCL-07
 
@@ -254,7 +254,8 @@ with the addresses of the returned events).
 
 Every address form ParleyInn shows, and the ASCII input form, MUST be accepted
 wherever an address is taken, on the CLI and by `event_get` or `event_expand`,
-resolving to the same events, a tombstone or a quarantine marker.
+resolving to the same events, a tombstone or a quarantine marker, but for
+a call SEC-12 refuses.
 Writer labels MUST be unique per node, each writer-label assignment a structural
 event in the assigning device seat's personal-room writer.
 

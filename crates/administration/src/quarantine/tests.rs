@@ -520,9 +520,29 @@ fn a_widening_quarantine_that_does_not_read_is_listed_by_its_act_until_released(
         .map(|a| a.selector.clone())
         .collect();
     assert_eq!(held, std::slice::from_ref(&its_act));
+    let act = Address::new(device, recorded[0].seq);
+    let unread = |f: &Fixture| f.quarantine().set().unread_widening_quarantine();
+    assert_eq!(unread(&f), Some(act));
 
     f.act(&Act::QuarantineRelease { selector: its_act });
     assert!(f.quarantine().set().is_empty());
+    assert_eq!(unread(&f), None);
+}
+
+#[test]
+fn a_quarantine_that_reads_is_no_unread_widening_quarantine() {
+    let mut f = fixture();
+    for class in [Class::Cut, Class::Widening] {
+        f.act(&Act::QuarantineAdd {
+            selector: Selector::Writer(f.ingest.writer),
+            reason: "forensics".to_owned(),
+            class,
+            seen: Vec::new(),
+        });
+    }
+
+    assert_eq!(f.quarantine().set().active().len(), 2);
+    assert_eq!(f.quarantine().set().unread_widening_quarantine(), None);
 }
 
 #[test]

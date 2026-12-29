@@ -60,10 +60,9 @@ summary: >-
   restore-block step, which fills `RunRooms::earlier`, the rooms of an agent's
   earlier runs.
 - A widening quarantine whose selector does not read keeps every pin version out
-  of a restore block until it is released by its act's address (SEC-12, I5). A
-  cut one then excludes nothing there. Recall answers as if neither was there,
-  as SEC-12 does not say what it does. Each is counted when a restore block is
-  built (I6).
+  of a restore block, and recall refuses every call, until it is released by its
+  act's address (SEC-12, I5). A cut one then excludes nothing. Each is counted
+  when a restore block is built (I6).
 - `parinn verify` shows no join that names no ask of this node's principal.
 - Room acts are not signed with the seat key yet, as LANE-24 ships in M7:
   `@LANE-23` stays `@pending` for it. The seat a run joins with is certified by
