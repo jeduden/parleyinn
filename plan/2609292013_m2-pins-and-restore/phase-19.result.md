@@ -15,7 +15,8 @@ summary: >-
 - A subagent's join names its main run's seat in the room in place of an ask,
   and adds its seat only when that seat joined on an ask of this node's
   principal (LANE-23, I8). It has that seat's role, with no assignment of its
-  own (LANE-16). A run's seats still derive from the record alone (I10).
+  own (LANE-16). A subagent that a subagent started joins under the main run
+  too. A run's seats still derive from the record alone (I10).
 - The MCP server joins each subagent whose run-seat key it holds, at the poll
   that takes up the ask or at the subagent's start. Each try
   that fails is audited and counted as `join_refused`, and the next is a second
@@ -32,8 +33,6 @@ summary: >-
 
 ### Next
 
-- A subagent that a subagent started joins under the main run too: the ask
-  covers every subagent of the harness session.
 - A restore reads every join on the node. In a release build that took 9 ms for
   1,000 joins and 20 ms for 2,000, and 40 ms at 2,000 when 100 subagents'
   certificates are checked. It grows in step, so near 10,000 joins it nears

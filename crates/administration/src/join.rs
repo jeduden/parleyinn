@@ -668,11 +668,12 @@ pub fn record(
 }
 
 /// Records the join of the subagent whose run seat in the personal room is
-/// `personal_room_seat` under `main`, its harness session's main run's
-/// seat in that room, with the seat key `key`, which its caller keeps in
-/// memory alone (SEC-10): in one transaction the join, the first event of
-/// the joining seat's writer, and that seat's certificate record, in this
-/// node's device seat. A subagent makes no join request (LANE-23).
+/// `personal_room_seat` to `room` under `main_run_seat`, its harness
+/// session's main run's seat in that room, with the seat key `key`, which
+/// its caller keeps in memory alone (SEC-10): in one transaction the join,
+/// the first event of the joining seat's writer, and that seat's
+/// certificate record, in this node's device seat. A subagent makes no join
+/// request (LANE-23).
 ///
 /// # Errors
 ///
@@ -681,12 +682,13 @@ pub fn record_under(
     store: &mut Store,
     node: &Node,
     key: &SeatKey,
-    main: &JoinedSeat,
+    room: RoomId,
+    main_run_seat: SeatId,
     personal_room_seat: SeatId,
     entropy: &mut dyn Entropy,
 ) -> Result<JoinedSeat, AdminError> {
-    let on = JoinedOn::MainRunSeat(main.seat);
-    let joined = JoinedSeat::new(key, main.room, personal_room_seat, on);
+    let on = JoinedOn::MainRunSeat(main_run_seat);
+    let joined = JoinedSeat::new(key, room, personal_room_seat, on);
 
     record_join(store, node, key, joined, &[], entropy)
 }

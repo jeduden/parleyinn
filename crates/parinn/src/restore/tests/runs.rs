@@ -214,8 +214,16 @@ impl Runs {
             .unwrap();
         let key = SeatKey::mint(&mut OsEntropy).unwrap();
 
-        join::record_under(store, node, &key, &main, subagent.seat, &mut OsEntropy)
-            .unwrap()
-            .room
+        join::record_under(
+            store,
+            node,
+            &key,
+            main.room,
+            main.seat,
+            subagent.seat,
+            &mut OsEntropy,
+        )
+        .unwrap()
+        .room
     }
 }

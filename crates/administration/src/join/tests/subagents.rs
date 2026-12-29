@@ -14,7 +14,8 @@ fn a_subagents_join_names_its_main_runs_seat_and_is_recorded_with_no_request() {
         &mut f.store,
         &f.node,
         &key,
-        &main,
+        main.room,
+        main.seat,
         subagent.seat,
         &mut OsEntropy,
     )

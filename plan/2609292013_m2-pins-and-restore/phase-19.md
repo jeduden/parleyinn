@@ -37,7 +37,8 @@ join` says why it has no seat in the room, and an ambiguous compaction names
 that room's pins and holds none of them.
 
 `parinn run join` waits for the run and for each subagent whose run-seat key
-its server holds, as the server's start marker names those keys. It lists
+its server holds, or may hold when the server's start marker does not read
+whole. It lists
 every subagent the record holds of that harness session, with its seat, or
 that it joins later, or why it has none. `room_join_request` of a subagent
 gives its seat, or waits for it when its main run's join was asked for.

@@ -156,7 +156,16 @@ impl Reopened {
         let key = SeatKey::mint(&mut OsEntropy).unwrap();
         let (store, node) = (&mut self.store, &self.node);
 
-        record_under(store, node, &key, main, subagent.seat, &mut OsEntropy).unwrap()
+        record_under(
+            store,
+            node,
+            &key,
+            main.room,
+            main.seat,
+            subagent.seat,
+            &mut OsEntropy,
+        )
+        .unwrap()
     }
 }
 

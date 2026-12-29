@@ -784,11 +784,14 @@ fn an_ask_naming_a_run_seat_not_held_here_joins_no_run() {
     assert_eq!(a.store.seats().unwrap(), seats);
 }
 
-struct Dry;
+/// Random bytes for that many draws, then none.
+struct Draws(usize);
 
-impl Entropy for Dry {
-    fn fill<'b>(&mut self, _: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
-        Err(key::KeyError::Entropy("no entropy".to_owned()))
+impl Entropy for Draws {
+    fn fill<'b>(&mut self, buf: &'b mut [MaybeUninit<u8>]) -> Result<&'b mut [u8], key::KeyError> {
+        let left = self.0.checked_sub(1);
+        self.0 = left.ok_or_else(|| key::KeyError::Entropy("no entropy".to_owned()))?;
+        OsEntropy.fill(buf)
     }
 }
 
@@ -798,7 +801,7 @@ fn a_join_that_fails_is_returned_and_can_be_tried_again() {
     let (_, seat) = a.held();
     let ask = a.ask(seat);
 
-    let failed = a.seats.join(&mut a.store, &a.node, &ask, &mut Dry);
+    let failed = a.seats.join(&mut a.store, &a.node, &ask, &mut Draws(0));
 
     assert!(matches!(failed, Err(IngestError::Key(_))), "{failed:?}");
     assert!(a.join(&ask).unwrap().is_some());
@@ -882,12 +885,33 @@ fn a_subagents_join_that_fails_records_nothing_and_can_be_tried_again() {
 
     let failed = a
         .seats
-        .join_under(&mut a.store, &a.node, &run, room, &mut Dry);
+        .join_under(&mut a.store, &a.node, &run, room, &mut Draws(0));
 
     assert!(matches!(failed, Err(IngestError::Key(_))), "{failed:?}");
     assert_eq!(a.store.seats().unwrap(), seats);
     assert_eq!(a.seats.subagents_to_join(), [(run.clone(), room)]);
     assert!(a.join_under(&run).is_some());
+}
+
+#[test]
+fn a_join_not_recorded_once_its_key_is_minted_leaves_the_run_not_joined() {
+    let mut a = asked();
+    let (run, room) = (a.subagent(SESSION, "a1"), a.created.room);
+    let writer = a.seats.writer(&main_run(SESSION)).unwrap();
+    let ask = a.ask(a.seat_of(writer));
+
+    let failed = a.seats.join(&mut a.store, &a.node, &ask, &mut Draws(1));
+
+    assert!(matches!(failed, Err(IngestError::Admin(_))), "{failed:?}");
+    assert_eq!(a.seats.subagents_to_join(), [], "the main run joined none");
+    assert!(a.join(&ask).unwrap().is_some(), "the next try joins it");
+
+    let (store, node) = (&mut a.store, &a.node);
+    let failed = a.seats.join_under(store, node, &run, room, &mut Draws(1));
+
+    assert!(matches!(failed, Err(IngestError::Admin(_))), "{failed:?}");
+    assert_eq!(a.seats.subagents_to_join(), [(run.clone(), room)]);
+    assert!(a.join_under(&run).is_some(), "the next try joins it");
 }
 
 #[test]

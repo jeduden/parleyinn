@@ -111,17 +111,33 @@ fn a_subagent_whose_main_run_was_not_asked_for_is_refused_at_once() {
     j.add_subagent(RUN, "a1");
     let other = j.add_run("s2");
     j.ask(other.seat);
+
+    let answer = request(&j, Some(SUBAGENT), &no_pause);
+
+    assert_eq!(answer, refused(SUBAGENT_NOT_ASKED, NOT_ASKED_FOR));
+}
+
+#[test]
+fn a_subagent_whose_main_run_has_no_run_seat_is_refused_at_once() {
+    let mut j = Joining::new();
+    j.ask(j.run.seat);
     j.add_subagent("s3", "a1");
-    let want = refused(SUBAGENT_NOT_ASKED, NOT_ASKED_FOR);
 
-    assert_eq!(request(&j, Some(SUBAGENT), &no_pause), want);
-    let unrecorded = request(&j, Some("s3/a1"), &no_pause);
-    assert_eq!(unrecorded, want, "its main run has no run seat");
+    let answer = request(&j, Some("s3/a1"), &no_pause);
 
-    // The ask named the main run's seat of a server that stopped since.
+    assert_eq!(answer, refused(SUBAGENT_NOT_ASKED, NOT_ASKED_FOR));
+}
+
+#[test]
+fn a_subagent_is_refused_at_once_when_the_ask_named_its_main_runs_seat_of_a_stopped_server() {
+    let mut j = Joining::new();
+    j.add_subagent(RUN, "a1");
     j.joined();
     j.add_run(RUN);
-    assert_eq!(request(&j, Some(SUBAGENT), &no_pause), want);
+
+    let answer = request(&j, Some(SUBAGENT), &no_pause);
+
+    assert_eq!(answer, refused(SUBAGENT_NOT_ASKED, NOT_ASKED_FOR));
 }
 
 #[test]

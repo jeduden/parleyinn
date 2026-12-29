@@ -101,7 +101,16 @@ impl Fixture {
         let key = SeatKey::mint(&mut OsEntropy).unwrap();
         let (store, node) = (&mut self.store, &self.node);
 
-        record_under(store, node, &key, main, subagent, &mut OsEntropy).unwrap()
+        record_under(
+            store,
+            node,
+            &key,
+            main.room,
+            main.seat,
+            subagent,
+            &mut OsEntropy,
+        )
+        .unwrap()
     }
 
     /// The seats the run joined with.
@@ -344,7 +353,8 @@ fn a_join_no_random_bytes_can_be_drawn_for_records_nothing() {
     let subagent = f.subagent().seat;
     let before = f.store.seats().unwrap();
 
-    let failed = record_under(&mut f.store, &f.node, &key, &main, subagent, &mut Dry);
+    let (store, node) = (&mut f.store, &f.node);
+    let failed = record_under(store, node, &key, main.room, main.seat, subagent, &mut Dry);
 
     assert!(matches!(failed, Err(AdminError::Key(_))), "{failed:?}");
     assert_eq!(f.store.seats().unwrap(), before);
@@ -482,6 +492,34 @@ fn a_join_that_does_not_read_or_names_another_room_adds_none() {
         matches!(every, Err(AdminError::Node(why)) if why == MALFORMED),
         "{every:?}"
     );
+}
+
+#[test]
+fn a_join_whose_ground_is_no_text_is_malformed() {
+    let mut f = fixture();
+    let main = f.join(f.created.clone()).seat;
+    let (room, seat) = (f.created.room, f.subagent().seat);
+    let ask = f.ask_in(f.created.writer, room, seat);
+    let grounds = [
+        ("join_ask", content(room, seat, ask)),
+        ("main_run_seat", content_under(room, seat, main)),
+    ];
+    for (field, whole) in grounds {
+        for no_text in [json!(1), Value::Null] {
+            let mut content = whole.clone();
+            content[field] = no_text;
+            let cert = Fixture::certificate(f.node.device(), room, SeatKind::Run);
+            f.forge(&cert, content);
+        }
+    }
+
+    let runs = [seat].into();
+    let (found, left_out) = readable_joined_seats(&f.store, f.node.this(), &runs).unwrap();
+
+    assert_eq!(found, []);
+    assert_eq!(left_out.len(), 4, "{left_out:?}");
+    let malformed = |join: &LeftOut| matches!(join, LeftOut::Malformed { .. });
+    assert!(left_out.iter().all(malformed), "{left_out:?}");
 }
 
 /// I3, I6: a join that cannot be read back is named, as its run would

@@ -1,11 +1,12 @@
 //! A room's roles and capabilities (LANE-16), as far as M2 reaches: the
 //! personal room and the rooms the node's own principal created, where the
 //! owner's device seat has every capability but writing a room summary.
-//! Each run's seat in the personal room, the seat ingest starts included,
-//! has the contributor role, and so has each seat a run joined another
-//! room with: the owner's ask for its own run assigns that run's seat the
-//! role, and a subagent's seat has the role of its main run's, with no
-//! assignment of its own (LANE-16).
+//! Every run seat this node certified has the contributor role: each run's
+//! seat in the personal room, the seat ingest starts included, and each
+//! seat a run joined another room with. The owner's ask for its own run
+//! assigns that run's seat the role. A subagent's seat has no assignment of
+//! its own and has its main run's seat's role (LANE-16): today it does
+//! because this node certified both.
 //! Every other seat is a viewer.
 //!
 //! A seat's capabilities are a deterministic function of its seat

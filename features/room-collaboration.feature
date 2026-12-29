@@ -122,7 +122,7 @@ Feature: Room collaboration (LANE)
     And "sub-1" and "sub-2" each join under that join with no further principal act, with their own seat id, the run's seat's role, no appointment and no join request, each join naming the run's seat, and each one's run is tied to its parent's run by a parent link
     And the seat id derived from the room id and that key is returned to that MCP server
     And a second node holding the record derives the same id
-    And no table maps the run to the seat, and a rebuild derives which seats the run has from the record alone: its personal-room seat, the create room and join acts its seats' writers record, and the seats naming one of its seats, but a subagent's, which names its main run's
+    And no table maps the run to the seat, and a rebuild derives which seats the run has from the record alone: its personal-room seat, the create room and join acts its seats' writers record, and the seats naming one of its seats, except that a subagent's seat, which names its main run's, is that subagent's own
     And a join by "mallory", whose principal key the admission list does not name, is refused, audited and counted
     And a run of "bob" joins on his acceptance though the admission list does not name his principal key, since the owner's principal key always satisfies its room's admission, for its device and run seats alike, and that acceptance, saying so, records a contributor role assignment for the seat that run joins with
     And a join "alice" neither asked for nor accepted does not happen
@@ -137,7 +137,7 @@ Feature: Room collaboration (LANE)
     And the phone joins no room: its answer goes to its device seat in her personal room, a member there from its pairing with no add, naming the room, and the room shows it by address
     And the phone signs with its own device key and seals its device seat's writer with that seat's key, and the node it pairs with only holds the writer
     When that run starts another subagent, and "sub-3" continues on a new run seat whose key that MCP server holds
-    Then each joins the room the way "sub-1" did, with no further principal act
+    Then that new subagent and "sub-3" each join under the run's join with no further principal act, with their own seat id, the run's seat's role, no appointment and no join request, each join naming the run's seat, and each one's run is tied to its parent's run by a parent link
     When "alice"'s run leaves the room
     Then acts under its seat id are refused and the id stays in the room's history
     When the run joins the room again on "alice"'s acceptance

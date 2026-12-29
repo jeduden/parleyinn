@@ -51,7 +51,10 @@ pub(super) fn transcript_in(dir: &TempDir, session: &str, subagent: Option<&str>
             .join(format!("agent-{id}.jsonl")),
     };
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let before = std::fs::read_to_string(&path).unwrap_or_default();
+    let before = match std::fs::read_to_string(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        read => read.unwrap(),
+    };
     std::fs::write(&path, before + LINE).unwrap();
 
     path
@@ -171,6 +174,18 @@ impl Served {
         self.seats.replace(seats);
     }
 
+    /// Damages the line of the server's start marker that names the run
+    /// seat of the subagent `agent`, so it names no writer.
+    pub(super) fn damage_marker_line(&self, agent: &str) {
+        let runs = self.seats.borrow().runs().into_iter();
+        let mut of_run = runs.filter(|(run, _)| run.agent_id.as_deref() == Some(agent));
+        let line = format!("run-seat writer {}", of_run.next().unwrap().1);
+        let named = std::fs::read_to_string(marker_of(&self.p)).unwrap();
+        assert!(named.contains(&line), "{named}");
+        let damaged = named.replace(&line, "run-seat writer x");
+        std::fs::write(marker_of(&self.p), damaged).unwrap();
+    }
+
     /// Takes up every ask, and joins the subagents under their main run's
     /// join, as the run's MCP server does.
     pub(super) fn take_up(&self) {
@@ -286,8 +301,19 @@ pub(super) const WAITED: [&str; 3] = [
     "timed-out",
     "run join",
     "the run's MCP server did not record the join of the run and of each subagent whose run-seat \
-     key it holds while the ask waited",
+     key it holds, or may hold, while the ask waited",
 ];
+
+/// [`WAITED`], beside what else a listing is audited as.
+pub(super) fn waited() -> [String; 3] {
+    WAITED.map(str::to_owned)
+}
+
+/// What `count` run seats the server's start marker names by no writer are
+/// audited as.
+pub(super) fn unread(count: usize) -> [String; 3] {
+    ["failed", OP, &format!("{count} {UNREAD}")].map(str::to_owned)
+}
 
 /// What `count` joins left out of a listing are audited as.
 pub(super) fn left_out(count: usize) -> [String; 3] {
@@ -668,7 +694,34 @@ fn an_ask_shows_a_run_it_refuses_with_placeholders() {
 
         assert_eq!(code, EXIT_FAILURE);
         assert!(err.contains(&why), "{err:?}");
+        assert!(!err.contains(acted_on), "{err:?}");
     }
+}
+
+/// Whether a terminal acts on `c`, other than by ending a line.
+fn acted_on(c: char) -> bool {
+    c != '\n' && (c.is_control() || c == '\u{202e}')
+}
+
+#[test]
+fn an_ask_refused_for_a_start_marker_shows_its_run_with_placeholders() {
+    let s = served_run(None);
+    let ingested = s.store().ingested_runs().unwrap().remove(0);
+    let run = IngestedRun {
+        writer: WriterId::derive(&[1; 32]),
+        harness_session: HOSTILE.to_owned(),
+        ..ingested
+    };
+    s.store().add_run(&run).unwrap();
+    s.serve_subagent("a1");
+    s.damage_marker_line("a1");
+
+    let (code, _, err) = s.join(&[HOSTILE, &s.room], true);
+
+    assert_eq!(code, EXIT_FAILURE);
+    let why = format!("of run {SHOWN}, as a start marker names one by a writer id");
+    assert!(err.contains(&why), "{err:?}");
+    assert!(!err.contains(acted_on), "{err:?}");
 }
 
 #[test]
@@ -688,6 +741,7 @@ fn the_first_line_shows_the_run_asked_for_with_placeholders() {
             subagents,
             room: RoomId::parse(&asked.room).unwrap(),
             left_out,
+            unread_run_seats: 0,
         };
 
         let line = Outcome { act, found }.first_line(&asked);
@@ -796,7 +850,7 @@ fn an_ask_warns_once_of_a_main_runs_join_that_cannot_be_read_back() {
 
     assert_eq!((code, err.as_str()), (EXIT_OK, UNREAD_WARNING));
     assert!(out.starts_with("your ask is recorded, but run "), "{out}");
-    assert_eq!(joins_refused(&s.p), [left_out(1)]);
+    assert_eq!(joins_refused(&s.p), [left_out(1), waited()]);
 }
 
 #[test]
@@ -815,10 +869,10 @@ fn a_look_that_fails_after_the_ask_says_that_the_ask_is_recorded() {
     assert_eq!(s.asks().len(), 1);
 }
 
-/// I6: a join left out while the ask waited may be this run's, so the wait
-/// is not told as a timeout alone.
+/// I6: a join left out while the ask waited may be this run's, and the wait
+/// timed out all the same: two unlike failures, each with its own entry.
 #[test]
-fn a_wait_that_ends_with_a_join_left_out_says_so_in_the_audit_log() {
+fn a_wait_that_ends_with_a_join_left_out_audits_both() {
     let s = served_run(None);
     let (code, ..) = s.join(&[SESSION, &s.room], true);
     assert_eq!(code, EXIT_OK);
@@ -829,7 +883,7 @@ fn a_wait_that_ends_with_a_join_left_out_says_so_in_the_audit_log() {
     let (_, out, _) = s.join(&[SESSION, &s.room], false);
 
     assert!(out.contains(" has not joined room "), "{out}");
-    assert_eq!(joins_refused(&s.p), [left_out(1)]);
+    assert_eq!(joins_refused(&s.p), [left_out(1), waited()]);
 }
 
 /// I6: the seat of a join that cannot be read back counts as a run's own,

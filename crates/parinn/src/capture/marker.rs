@@ -29,9 +29,11 @@ pub(crate) struct Named {
     /// The writer of each run seat.
     pub(crate) run_seats: Vec<WriterId>,
     /// How many of its lines are of a run seat but name no writer. An ask
-    /// for a run none of whose run seats another line names is refused with that cause, audited and
-    /// counted ([`held_run_seats`](super::held_run_seats), I6). A server
-    /// writes its own marker from the keys it holds, never from this.
+    /// for a run none of whose run seats another line names is refused with
+    /// that cause, and a listing says of a subagent without a seat that its
+    /// key may be held; both are audited and counted
+    /// ([`held_run_seats`](super::held_run_seats), I6). A server writes its
+    /// own marker from the keys it holds, never from this.
     pub(crate) unread: usize,
 }
 

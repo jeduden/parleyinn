@@ -28,6 +28,9 @@ pub(super) struct Found {
     /// Each join left out that may be one of these runs', or names one of
     /// them but adds no seat.
     pub(super) left_out: Vec<LeftOut>,
+    /// How many run seats the start marker of the run's MCP server names by
+    /// a writer id that does not read.
+    pub(super) unread_run_seats: usize,
 }
 
 impl Found {
@@ -40,7 +43,8 @@ impl Found {
         named: &Named,
     ) -> Result<Self, AdminError> {
         let (store, node) = (&taking.store, taking.node.this());
-        let runs = subagents_run_seats(taking, harness_session, named.run_seat.writer)?;
+        let (runs, unread_run_seats) =
+            subagents_run_seats(taking, harness_session, named.run_seat.writer)?;
         let own = named.run_seat.seat;
         let of_subagents = runs.values().flatten().map(|run_seat| run_seat.seat);
         let personal_room_seats = of_subagents.chain([own]).collect();
@@ -60,18 +64,27 @@ impl Found {
                 .collect(),
             room: named.room,
             left_out,
+            unread_run_seats,
         })
     }
 
     /// Whether no join the run's MCP server records under the ask is
     /// missing: the run's, and that of each subagent whose run-seat key
-    /// it holds.
+    /// it holds, or may hold.
     pub(super) fn is_complete(&self) -> bool {
         self.seat.is_some()
             && self
                 .subagents
                 .iter()
-                .all(|s| s.seat.is_some() || !s.key_held)
+                .all(|s| s.seat.is_some() || s.key_held == Some(false))
+    }
+
+    /// Whether a subagent has no seat in the room and it is not known if
+    /// the run's MCP server holds its run-seat key.
+    pub(super) fn may_miss_a_held_key(&self) -> bool {
+        self.subagents
+            .iter()
+            .any(|s| s.seat.is_none() && s.key_held.is_none())
     }
 
     /// Whether the run and each of its subagents has a seat in the room.
@@ -81,32 +94,38 @@ impl Found {
 }
 
 /// A run seat of a subagent in the personal room, and whether the main
-/// run's MCP server holds its key.
+/// run's MCP server holds its key: none when that is not known.
 struct RunSeat {
     seat: SeatId,
-    key_held: bool,
+    key_held: Option<bool>,
 }
 
 /// The run seats of each subagent the record holds of `harness_session`,
 /// by run name, in the order they were kept. `main` is the writer of the
-/// main run's run seat, which its MCP server holds the key of.
+/// main run's run seat, which its MCP server holds the key of. Then how
+/// many run seats that server's start marker names by no writer: with any,
+/// it is not known whether the server holds the key of a run seat it does
+/// not name.
 fn subagents_run_seats(
     taking: &Taking,
     harness_session: &str,
     main: WriterId,
-) -> Result<BTreeMap<String, Vec<RunSeat>>, AdminError> {
+) -> Result<(BTreeMap<String, Vec<RunSeat>>, usize), AdminError> {
     let (store, node) = (&taking.store, taking.node.this());
     let mut runs: BTreeMap<String, Vec<RunSeat>> = BTreeMap::new();
     let rows = store.runs_of(harness_session)?;
-    let held = held_beside(&taking.home, main);
+    let (held, unread) = held_beside(&taking.home, main);
     for row in rows.iter().filter(|row| row.agent_id.is_some()) {
-        let key_held = held.contains(&row.writer);
+        let key_held = match held.contains(&row.writer) {
+            false if unread > 0 => None,
+            named => Some(named),
+        };
         let seats = join::personal_room_seats(store, node, &[row.writer])?.into_iter();
         let run_seats = runs.entry(row.run_name()).or_default();
         run_seats.extend(seats.map(|seat| RunSeat { seat, key_held }));
     }
 
-    Ok(runs)
+    Ok((runs, unread))
 }
 
 /// A subagent of the run's harness session.
@@ -115,8 +134,9 @@ pub(super) struct Subagent {
     run: String,
     /// Its seat in the room.
     seat: Option<SeatId>,
-    /// Whether the main run's MCP server holds its run-seat key.
-    key_held: bool,
+    /// Whether the main run's MCP server holds its run-seat key: none when
+    /// that is not known.
+    key_held: Option<bool>,
 }
 
 impl Subagent {
@@ -125,7 +145,7 @@ impl Subagent {
     /// with. Only the run seat whose key is held can still join, so its
     /// seat counts; with none held it is the newest joined.
     fn new(run: String, run_seats: &[RunSeat], in_room: &dyn Fn(SeatId) -> Option<SeatId>) -> Self {
-        let held = run_seats.iter().rev().find(|s| s.key_held);
+        let held = run_seats.iter().rev().find(|s| s.key_held == Some(true));
         let seat = match held {
             Some(held) => in_room(held.seat),
             None => run_seats.iter().rev().find_map(|s| in_room(s.seat)),
@@ -134,7 +154,9 @@ impl Subagent {
         Self {
             run,
             seat,
-            key_held: held.is_some(),
+            key_held: held
+                .or(run_seats.last())
+                .map_or(Some(false), |s| s.key_held),
         }
     }
 
@@ -143,8 +165,12 @@ impl Subagent {
         let run = inline(&self.run);
         match (self.seat, self.key_held) {
             (Some(seat), _) => format!("  subagent {run} has a seat there, run seat {seat}"),
-            (None, true) => format!("  subagent {run} joins with it, but has not yet"),
-            (None, false) => format!(
+            (None, Some(true)) => format!("  subagent {run} joins with it, but has not yet"),
+            (None, None) => format!(
+                "  subagent {run} has no seat there yet: whether the run's MCP server holds its \
+                 run-seat key cannot be read, so it may join only once the harness continues it"
+            ),
+            (None, Some(false)) => format!(
                 "  subagent {run} has no seat there: the run's MCP server does not hold its \
                  run-seat key, so it joins once the harness continues it"
             ),
@@ -162,12 +188,13 @@ impl Subagent {
 }
 
 /// The writers of every run seat whose key the running MCP server holds
-/// that holds the one of `writer`: none once it stopped.
-fn held_beside(home: &Home, writer: WriterId) -> Vec<WriterId> {
-    let (servers, _) = capture::held_run_seats(home);
-    let mut of_run = servers.into_iter().filter(|held| held.contains(&writer));
+/// that holds the one of `writer`, and how many its start marker names by
+/// no writer: none once it stopped.
+fn held_beside(home: &Home, writer: WriterId) -> (Vec<WriterId>, usize) {
+    let mut servers = capture::held_run_seats(home).into_iter();
+    let of_run = servers.find(|(held, _)| held.contains(&writer));
 
-    of_run.next().unwrap_or_default()
+    of_run.unwrap_or_default()
 }
 
 #[cfg(test)]

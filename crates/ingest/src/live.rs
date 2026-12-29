@@ -44,13 +44,13 @@ use crate::{IngestError, Ingested, Inputs, read, reading};
 pub struct RunSeats {
     /// Each run's seat in the personal room.
     seats: BTreeMap<RunKey, SeatKey>,
-    /// The key of the seat each run joined another room with, and that
-    /// seat (LANE-23). They are here for the keys, no table of a run's
-    /// seats: those derive from the record. A server that starts again
+    /// The key of the seat each run joined another room with (LANE-23).
+    /// These are keys, no table of a run's seats: those derive from the
+    /// record. A server that starts again
     /// holds no key of an earlier run seat, so no ask for one adds a second
     /// seat: the run goes on on a new run seat, and joins again only on an
     /// ask naming that one, and its subagents under it.
-    joined: BTreeMap<(RunKey, RoomId), (SeatKey, JoinedSeat)>,
+    joined: BTreeMap<(RunKey, RoomId), SeatKey>,
 }
 
 impl std::fmt::Debug for RunSeats {
@@ -141,14 +141,14 @@ impl RunSeats {
         entropy: &mut dyn Entropy,
     ) -> Result<Option<JoinedSeat>, IngestError> {
         let main = self.joined.get(&(run.main_run(), room));
-        let Some((own, (_, main))) = self.seats.get(run).zip(main) else {
+        let Some((own, main)) = self.seats.get(run).zip(main) else {
             return Ok(None);
         };
         let own = SeatId::derive(&node.personal_room(), own.public().as_bytes());
-        let main = *main;
+        let main = SeatId::derive(&room, main.public().as_bytes());
 
         self.join_once((run.clone(), room), entropy, |key, entropy| {
-            join::record_under(store, node, key, &main, own, entropy)
+            join::record_under(store, node, key, room, main, own, entropy)
         })
     }
 
@@ -166,7 +166,7 @@ impl RunSeats {
         }
         let key = SeatKey::mint(entropy).map_err(IngestError::Key)?;
         let joined = record(&key, entropy).map_err(IngestError::Admin)?;
-        self.joined.insert(place, (key, joined));
+        self.joined.insert(place, key);
 
         Ok(Some(joined))
     }

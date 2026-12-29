@@ -168,8 +168,8 @@ it, both widening principal acts, and only as the room's admission permits,
 which the owner's principal key always satisfies; joining any room MUST stay
 explicit.
 Either act MUST say that it covers branches the room names later and every
-subagent of the run's harness session, later ones included, and MUST list each
-subagent that harness session has, with whether it joins.
+subagent of the run's harness session, later ones included; its principal
+surface MUST list each that harness session has, with whether it joins.
 A join request MUST be a room act of the run's personal-room seat naming the
 room, needing that acceptance unless its principal asked, an ask covering only
 the run seat whose key its MCP server then holds and the subagents that join
@@ -191,7 +191,8 @@ The seat id MUST be derived from the room's id and that seat key.
 For a run, ParleyInn MUST return the id to its harness session's MCP server.
 ParleyInn MUST keep no run-to-seat table, deriving a run's seats only from its
 personal-room seat, the create room and join acts its seats' writers record, and
-the seats naming one of its seats, but a subagent's, which names its main run's.
+the seats naming one of its seats, except that a subagent's seat, which names
+its main run's, is that subagent's own.
 A subagent that joins MUST get its own seat id, as MUST any other joining run; a
 seat its principal adds again after a kick or a leave MUST keep its seat id and
 writer.

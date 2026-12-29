@@ -386,14 +386,14 @@ fn a_run_seat_is_named_in_the_start_marker_once_the_server_holds_its_key() {
     running.bind();
     running.poll();
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
-    assert_eq!(held_run_seats(&f.home), (vec![vec![]], 0), "it holds none");
+    assert_eq!(held_run_seats(&f.home), [(vec![], 0)], "it holds none");
 
     std::fs::write(f.main(), line(1, None)).unwrap();
     running.poll();
 
     let held = held_by(&running);
     assert_eq!(held.len(), 1);
-    assert_eq!(held_run_seats(&f.home), (vec![held], 0));
+    assert_eq!(held_run_seats(&f.home), [(held, 0)]);
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
 }
 
@@ -416,7 +416,7 @@ fn a_run_seat_is_named_in_the_start_marker_before_what_was_read_is_audited() {
 
     assert_eq!(s.f.counted(), ["events_unparsed"]);
     let at_the_audit = named.lock().unwrap().pop();
-    assert_eq!(at_the_audit, Some((vec![held_by(&s.running)], 0)));
+    assert_eq!(at_the_audit, Some(vec![(held_by(&s.running), 0)]));
     assert_eq!(held_by(&s.running).len(), 3);
 }
 
@@ -430,13 +430,13 @@ fn the_held_run_seats_are_listed_apart_for_each_running_server() {
     other.bind();
     other.poll();
 
-    let (mut held, _) = held_run_seats(&s.f.home);
+    let mut held = held_run_seats(&s.f.home);
 
     held.sort();
-    let mut want = vec![held_by(&s.running), held_by(&other)];
+    let mut want = vec![(held_by(&s.running), 0), (held_by(&other), 0)];
     want.sort();
     assert_eq!(held, want);
-    assert!(want.iter().all(|seats| seats.len() == 1), "{want:?}");
+    assert!(want.iter().all(|(seats, _)| seats.len() == 1), "{want:?}");
 }
 
 #[test]
@@ -453,13 +453,13 @@ fn a_start_marker_is_tried_each_second_until_written_and_each_failure_counted() 
         running.poll();
         assert_eq!(f.counted(), vec!["start_marker_unwritten"; failures]);
     }
-    assert_eq!(held_run_seats(&f.home), (vec![], 0));
+    assert_eq!(held_run_seats(&f.home), []);
 
     std::fs::remove_file(&markers).unwrap();
     f.at(3);
     running.poll();
 
-    assert_eq!(held_run_seats(&f.home), (vec![held_by(&running)], 0));
+    assert_eq!(held_run_seats(&f.home), [(held_by(&running), 0)]);
     assert_eq!(crate::capture::served(&f.home), [f.main()]);
     assert_eq!(f.counted().len(), 2);
 }

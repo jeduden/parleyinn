@@ -53,7 +53,7 @@ const TIMED_OUT: Occurrence = Occurrence::Degraded {
     counter: Counter::JoinRefused,
     operation: OP,
     detail: "the run's MCP server did not record the join of the run and of each subagent whose \
-             run-seat key it holds while the ask waited",
+             run-seat key it holds, or may hold, while the ask waited",
 };
 
 /// What a listing with a run without a seat in the room is audited as where
@@ -69,6 +69,21 @@ const fn left_out_joins(count: NonZeroUsize) -> Occurrence<'static> {
 }
 
 const LEFT_OUT: &str = "joins in the record that could not be read, rest on no ask of this node's principal or are of a seat its device key did not certify, and a run of the harness session was found with no seat in the room";
+
+/// What a listing with a subagent without a seat in the room, whose
+/// run-seat key the run's MCP server may hold, is audited as where that
+/// server's start marker names `count` run seats by no writer (I6).
+const fn unread_run_seats(count: NonZeroUsize) -> Occurrence<'static> {
+    Occurrence::Counted {
+        kind: Kind::Failed,
+        counter: Counter::JoinRefused,
+        operation: OP,
+        count,
+        detail: UNREAD,
+    }
+}
+
+const UNREAD: &str = "run seats named by a writer id that does not read in the start marker of the run's MCP server, and a subagent was found with no seat in the room whose run-seat key that server may hold";
 
 /// What `parinn run join` was asked.
 #[derive(Debug)]
@@ -148,10 +163,11 @@ fn run_with(
     }
 }
 
-/// Reports to the audit log a wait that ended with a join missing (I6), and
-/// the joins left out wherever the listing has a run without a seat, as one
-/// of them may be its own: each to the log, and all of them in one audit
-/// entry, which then stands for the wait's end too.
+/// Reports to the audit log, each in an entry of its own (I6): the joins
+/// left out wherever the listing has a run without a seat, as one of them
+/// may be its own, each of them to the log too; the run seats the start
+/// marker names by no writer, wherever one may be a listed subagent's
+/// without a seat; and a wait that ended with a join missing.
 fn report_wait(ctx: &Context, outcome: &Outcome, stderr: &mut dyn Write) {
     let Outcome { act, found } = outcome;
     if found.seats_all() {
@@ -162,11 +178,17 @@ fn report_wait(ctx: &Context, outcome: &Outcome, stderr: &mut dyn Write) {
         tracing::warn!(why = %join, "leave a run's join out");
     }
     let timed_out = act.is_some() && !found.is_complete();
-    let came_to = NonZeroUsize::new(left_out.len())
-        .map(left_out_joins)
-        .or(timed_out.then_some(TIMED_OUT));
-    if let Some(came_to) = came_to {
-        logged("audit an ask's wait", ctx.audit(&came_to));
+    let unread = match found.may_miss_a_held_key() {
+        true => found.unread_run_seats,
+        false => 0,
+    };
+    let came_to = [
+        NonZeroUsize::new(left_out.len()).map(left_out_joins),
+        NonZeroUsize::new(unread).map(unread_run_seats),
+        timed_out.then_some(TIMED_OUT),
+    ];
+    for came_to in came_to.iter().flatten() {
+        logged("audit an ask's wait", ctx.audit(came_to));
     }
     if left_out.iter().any(|join| join.room() == Some(found.room)) {
         let _ = writeln!(
@@ -358,7 +380,7 @@ fn checked(taking: &Taking, asked: &Join) -> Result<Named, No> {
                 "refused: a running MCP server's start marker names a run seat by a writer id that does not read, and no other it names is of that run",
                 format!(
                     "no running MCP server is known to hold the key of a run seat of run {}, as a start marker names one by a writer id that does not read",
-                    asked.run
+                    inline(&asked.run)
                 ),
             ),
         };
@@ -407,8 +429,9 @@ fn served_run_seat(
     taking: &Taking,
     rows: &[IngestedRun],
 ) -> Result<(Option<StoredSeat>, usize), AdminError> {
-    let (held, unread) = capture::held_run_seats(&taking.home);
-    let held = held.concat();
+    let servers = capture::held_run_seats(&taking.home);
+    let unread = servers.iter().map(|(_, unread)| unread).sum();
+    let held: Vec<WriterId> = servers.into_iter().flat_map(|(held, _)| held).collect();
     let mut writers: Vec<WriterId> = rows.iter().map(|row| row.writer).collect();
     writers.retain(|writer| held.contains(writer));
 

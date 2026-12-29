@@ -14,12 +14,21 @@ fn not_held(agent: &str) -> String {
     )
 }
 
+/// The line of a subagent that has no seat in the room, and whose run-seat
+/// key the server may hold.
+fn not_known(agent: &str) -> String {
+    format!(
+        "  subagent {SESSION}/{agent} has no seat there yet: whether the run's MCP server holds \
+         its run-seat key cannot be read, so it may join only once the harness continues it"
+    )
+}
+
 /// An entry of the listing as JSON.
-fn entry(agent: &str, seat: Option<SeatId>, held: bool) -> Value {
+fn entry(agent: &str, seat: Option<SeatId>, held: impl Into<Option<bool>>) -> Value {
     json!({
         "run": format!("{SESSION}/{agent}"),
         "seat": seat.map(|s| s.to_string()),
-        "run_seat_key_held": held,
+        "run_seat_key_held": held.into(),
     })
 }
 
@@ -117,6 +126,68 @@ fn an_ask_waits_for_no_subagent_whose_key_the_server_does_not_hold() {
 
     assert_eq!(code, EXIT_OK);
     assert!(joins_refused(&s.p).is_empty(), "nothing timed out");
+}
+
+/// I6: a start marker line that names no writer may be the subagent's.
+#[test]
+fn an_ask_waits_for_a_subagent_whose_key_the_server_may_hold_and_counts_the_lines() {
+    let s = served_run(None);
+    s.serve_subagent("b2");
+    s.serve_subagent("a1");
+    s.damage_marker_line("a1");
+
+    let (code, out, _) = s.join_pausing(&[SESSION, &s.room], &|| s.take_up_but(Some("a1")));
+
+    assert_eq!(code, EXIT_OK);
+    assert!(out.contains(&format!("\n{}\n", not_known("a1"))), "{out}");
+    assert!(out.contains("/b2 has a seat there, "), "{out}");
+    assert_eq!(joins_refused(&s.p), [unread(1), waited()]);
+}
+
+#[test]
+fn an_ask_lists_a_subagent_that_joined_though_its_key_was_not_known_to_be_held() {
+    let s = served_run(None);
+    s.serve_subagent("a1");
+    s.damage_marker_line("a1");
+
+    let (_, out, _) = s.join(&[SESSION, &s.room, "--json"], true);
+
+    let want = [entry("a1", Some(s.subagents_seat("a1")), None)];
+    assert_eq!(as_json(&out)["subagents"], json!(want));
+    assert!(joins_refused(&s.p).is_empty(), "no subagent is without one");
+}
+
+#[test]
+fn a_listing_with_no_ask_counts_the_lines_that_may_be_a_subagents() {
+    let s = served_run(None);
+    s.join(&[SESSION, &s.room], true);
+    s.serve_subagent("a1");
+    s.damage_marker_line("a1");
+
+    let (_, out, _) = s.join(&[SESSION, &s.room, "--json"], true);
+
+    let want = [entry("a1", None, None)];
+    assert_eq!(as_json(&out)["subagents"], json!(want));
+    assert_eq!(joins_refused(&s.p), [unread(1)], "no wait timed out");
+}
+
+/// The lines of a start marker that name no writer say nothing of a
+/// subagent whose key another line names.
+#[test]
+fn a_subagent_the_start_marker_names_is_held_whatever_another_line_says() {
+    let s = served_run(None);
+    s.serve_subagent("a1");
+    s.serve_subagent("b2");
+    s.damage_marker_line("b2");
+
+    let (_, out, _) = s.join_pausing(&[SESSION, &s.room, "--json"], &|| {
+        s.take_up_but(Some("a1"));
+    });
+
+    let b2 = s.subagents_seat("b2");
+    let want = [entry("a1", None, true), entry("b2", Some(b2), None)];
+    assert_eq!(as_json(&out)["subagents"], json!(want));
+    assert_eq!(joins_refused(&s.p), [WAITED]);
 }
 
 #[test]
@@ -232,7 +303,12 @@ fn an_ask_shows_what_a_terminal_acts_on_in_a_subagents_name_as_placeholders() {
 #[test]
 fn a_subagents_line_shows_its_name_with_placeholders_whatever_it_says() {
     let seat = SeatId::derive(&RoomId::parse(&"0".repeat(64)).unwrap(), &[1; 32]);
-    for (seat, key_held) in [(Some(seat), true), (None, true), (None, false)] {
+    for (seat, key_held) in [
+        (Some(seat), Some(true)),
+        (None, Some(true)),
+        (None, Some(false)),
+        (None, None),
+    ] {
         let run = HOSTILE.to_owned();
         let text = Subagent {
             run,
