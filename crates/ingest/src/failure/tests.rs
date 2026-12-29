@@ -55,6 +55,8 @@ fn each_failure_has_a_cause_of_its_own_that_names_no_path() {
 #[test]
 fn the_causes_of_one_ingest_name_what_stopped_it_and_each_failure_beside_it() {
     let report = crate::report::tests::report(1, "a", Vec::new());
+    let said = format!("read back the runs recorded: {}", store_failed());
+    assert_eq!(unreported().to_string(), said);
     let read_back = unreported().cause();
     assert!(read_back.contains("read back"), "{read_back}");
     let stopped = IngestError::Partial {

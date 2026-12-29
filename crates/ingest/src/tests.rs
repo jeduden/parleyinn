@@ -318,6 +318,8 @@ fn an_identifier_too_long_to_redact_records_nothing() {
     let err = ingest_path(&home, &path, &redactor(), &mut OsEntropy).unwrap_err();
 
     assert!(matches!(err, IngestError::Redaction(_)));
+    let cause = "a harness account identifier is too long to redact";
+    assert_eq!(err.causes(), [cause]);
     assert!(err.to_string().starts_with("redact the transcript: "));
     assert!(std::error::Error::source(&err).is_some());
     assert!(!home.store().exists());

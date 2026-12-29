@@ -39,9 +39,9 @@ summary: >-
   `--json`, for you to purge.
 - An ingest that fails partway keeps and reports what it recorded, and
   names every failure; the audit log names the cause of each, which
-  `parinn ingest` counts under the new counter `ingest_failed`. `parinn ingest` says how often it read a transcript
-  again because another ingest or a purge went first, in `read_again` with
-  `--json`.
+  `parinn ingest` counts under the new counter `ingest_failed`. `parinn
+  ingest` says how often it read a transcript again because another
+  ingest or a purge went first, in `read_again` with `--json`.
 - `parinn purge` first finishes a purge that is pending.
 - `parinn ingest` no longer fails on a line that carries the `prompt_id`
   of an erased prompt commitment: the line matches no prompt, and is a
