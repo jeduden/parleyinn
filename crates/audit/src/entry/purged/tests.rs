@@ -21,6 +21,8 @@ fn how_a_purge_came_to_a_range_is_its_scope_or_that_it_is_a_copy() {
     assert_eq!(Chosen::Copy(None).to_string(), copy);
     let selected = format!("{copy} run r-1 selected");
     assert_eq!(Chosen::Copy(Some("run r-1")).to_string(), selected);
+    let longest = "r".repeat(220);
+    assert_eq!(by(&longest), format!(", selected by {longest}"));
     for unspelled in ["", HOSTILE, &"r".repeat(221)] {
         assert_eq!(by(unspelled), ", selected by a scope no selector spells");
     }

@@ -298,6 +298,9 @@ pub enum Counter {
     /// transaction could not finish: the residue stays journalled for the
     /// next attempt (ADM-07, SEC-14, I6).
     PurgeUnfinished,
+    /// A purge a principal asked for failed before its transaction
+    /// committed: it erased nothing (ADM-07, I6).
+    PurgeFailed,
     /// A purge could not read an event to look for a recall result, which
     /// may hold a copy of what it purged, or for a prompt id (SEC-31, I6).
     PurgeEventUnread,
@@ -459,6 +462,7 @@ impl Counter {
             Self::UninstallLeft => "uninstall_left",
             Self::PurgeRefused => "purge_refused",
             Self::PurgeUnfinished => "purge_unfinished",
+            Self::PurgeFailed => "purge_failed",
             Self::PurgeEventUnread => "purge_event_unread",
             Self::TranscriptPrefixUnconfirmed => "transcript_prefix_unconfirmed",
             Self::IngestSourceUnread => "ingest_source_unread",

@@ -177,6 +177,7 @@ fn each_counter_of_the_mcp_server_has_its_name() {
         (Counter::UninstallLeft, "uninstall_left"),
         (Counter::PurgeRefused, "purge_refused"),
         (Counter::PurgeUnfinished, "purge_unfinished"),
+        (Counter::PurgeFailed, "purge_failed"),
         (Counter::PurgeEventUnread, "purge_event_unread"),
         (Counter::IngestSourceUnread, "ingest_source_unread"),
         (

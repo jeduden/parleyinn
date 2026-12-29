@@ -201,6 +201,31 @@ fn plain(e: impl std::fmt::Display) -> Failure {
     Failure::Plain(e.to_string())
 }
 
+/// The failure of a purge that erased nothing, audited and counted (I6)
+/// with a typed reason, never the text of an error, which may name a
+/// path (SEC-31).
+fn uncarried(ctx: &Context, e: &administration::AdminError) -> Failure {
+    let occurrence = Occurrence::Degraded {
+        kind: Kind::Failed,
+        counter: Counter::PurgeFailed,
+        operation: OP,
+        detail: uncarried_because(e),
+    };
+    crate::logged("audit a failed purge", ctx.audit(&occurrence));
+
+    plain(e)
+}
+
+/// What the audit log says of why a purge erased nothing.
+fn uncarried_because(e: &administration::AdminError) -> &'static str {
+    match e {
+        administration::AdminError::Store(e) if e.moved() => {
+            "a purge erased nothing: other commands kept recording events while it looked for copies"
+        }
+        _ => "a purge erased nothing: the store or the random source failed",
+    }
+}
+
 /// Takes the purge `asked` for and says what it did.
 fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String, Failure> {
     let mut taking = Taking::open(ctx).map_err(plain)?;
@@ -228,8 +253,8 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
     let acted = Some((event, &owes as _));
     // It fails only before its one transaction commits, so nothing is
     // erased or owed then; a failure after comes back in `done` (ADM-07).
-    let done =
-        purge::carry_out(store, node, plans, acted, prompts, &mut OsEntropy).map_err(plain)?;
+    let done = purge::carry_out(store, node, plans, acted, prompts, &mut OsEntropy)
+        .map_err(|e| uncarried(ctx, &e))?;
     let act_at = done.act.map(|a| a.to_string()).unwrap_or_default();
     let noted = audit_outbox::settle(ctx, store);
     erased::audit_left(ctx, &done);
@@ -250,8 +275,8 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
     let ranges: Vec<String> = done.plans.iter().map(range_of).collect();
     let tombstones: Vec<String> = done.tombstones.iter().map(ToString::to_string).collect();
 
-    // A backup holds no prompt commitment (PRV-08), so one that erased no
-    // event leaves nothing in any.
+    // A prompt commitment is kept outside every backup (PRV-08), so a
+    // purge that erased no event leaves nothing in any.
     let backups = match done.erased {
         0 => backups::Backups::Listed(Vec::new()),
         _ => backups::recorded(ctx),

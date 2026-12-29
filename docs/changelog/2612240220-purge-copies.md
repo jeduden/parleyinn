@@ -19,6 +19,8 @@ summary: >-
   event as unread.
 - `--json` counts the events a purge could not read in `unread`, and the
   new counter `purge_event_unread` rises for each.
+- A `parinn purge` that fails before it erases anything is audited, and
+  counted under the new counter `purge_failed`.
 - The audit log names a copy's range as one, with the scope that selected
   what it copies, and counts what lies in no range. It names the ranges of
   a purge whose last step failed too.

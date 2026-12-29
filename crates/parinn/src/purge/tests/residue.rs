@@ -81,6 +81,8 @@ fn a_purge_that_failed_before_erasing_reports_its_cause_and_no_residue() {
     assert!(store.log(writer).unwrap()[0].content.is_some());
     assert!(audited(&p).iter().all(|e| e.kind != "purge"));
     assert!(counted(&p, "purge_unfinished").is_empty());
+    let failed = "a purge erased nothing: the store or the random source failed";
+    assert_eq!(counted(&p, "purge_failed"), [failed]);
 }
 
 #[test]
@@ -108,4 +110,15 @@ fn a_purge_whose_erasure_stands_but_whose_residue_remains_says_so() {
         "the erasure stands"
     );
     assert!(store.purge_pending().unwrap());
+}
+
+#[test]
+fn a_purge_other_commands_overtook_too_often_says_so() {
+    let overtaken = administration::AdminError::Store(store::StoreError::Overtaken);
+
+    assert!(uncarried_because(&overtaken).contains("other commands kept recording"));
+    assert!(
+        uncarried_because(&administration::AdminError::NoHome)
+            .contains("the store or the random source")
+    );
 }
