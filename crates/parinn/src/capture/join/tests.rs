@@ -64,7 +64,9 @@ impl Served {
     }
 
     fn joined(&self) -> Vec<JoinedSeat> {
-        joined_seats(&self.store(), self.node().this(), &[self.seat].into()).unwrap()
+        joined_seats(&self.store(), self.node().this(), &[self.seat].into())
+            .unwrap()
+            .0
     }
 
     fn execute(&self, sql: &str) {
@@ -132,7 +134,7 @@ fn a_join_keeps_to_the_payload_threshold() {
         EventKind::CertificateRecord,
     ] {
         let (found, _) = store.recorded_past(from, kind).unwrap();
-        let [(address, _)] = found.as_slice() else {
+        let [Ok((address, _))] = found.as_slice() else {
             panic!("one {kind:?} is recorded with the join: {found:?}");
         };
         let event = store.event(*address).unwrap().unwrap();
@@ -170,6 +172,25 @@ fn an_act_that_does_not_read_is_counted_and_keeps_no_later_ask_from_its_run() {
     s.ask_in(s.created.writer, s.seat);
     s.execute("UPDATE events SET content = '{' WHERE kind = 'principal_act'");
     s.ask_in(s.created.writer, s.seat);
+
+    s.running.poll();
+    s.running.poll();
+
+    assert_eq!(s.joined().len(), 1);
+    assert_eq!(s.f.counted(), ["join_refused"], "counted once");
+}
+
+/// I6: a principal act whose address does not read asks for no join anyone
+/// can take up; it is counted, and hides no later ask from this server.
+#[test]
+fn an_act_whose_address_does_not_read_is_counted_and_keeps_no_later_ask_from_its_run() {
+    let mut s = served();
+    s.ask_in(s.created.writer, s.seat);
+    s.ask_in(s.created.writer, s.seat);
+    s.execute(
+        "UPDATE events SET seq = 0 WHERE rowid = (SELECT min(rowid) FROM events \
+         WHERE kind = 'principal_act' AND content LIKE '%join_ask%')",
+    );
 
     s.running.poll();
     s.running.poll();
