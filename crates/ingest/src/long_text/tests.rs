@@ -151,6 +151,25 @@ fn a_line_not_redacted_is_said_as_the_change_read_or_spool_that_failed() {
     ));
 }
 
+/// SEC-31, I6: an envelope escaped too deep to read in pieces may name an
+/// erased event, so its line counts as one that does.
+#[test]
+fn a_long_line_that_escapes_an_envelope_too_deep_to_tell_may_name_an_erased_event() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("t.jsonl");
+    let named = |key: &str, escapes: usize| {
+        let line = json!({"a": "x".repeat(READ), key: "\\".repeat(escapes)}).to_string();
+        std::fs::write(&path, format!("{line}\n")).unwrap();
+        let redacted = LongText::redact(&path, dir.path(), &long(&line), &redactor());
+
+        redacted.unwrap().0.names_any(&|_| Ok(false)).unwrap()
+    };
+
+    assert!(named("parinn_envelope", 300));
+    assert!(!named("parinn_envelope", 200));
+    assert!(!named("other", 300), "in no envelope");
+}
+
 /// SEC-31: one address held, one erased, each named in an item of its own.
 #[test]
 fn a_long_line_names_an_erased_event_only_when_an_envelope_does() {

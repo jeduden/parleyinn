@@ -257,3 +257,25 @@ fn a_text_too_long_to_hold_names_the_same_events_a_piece_at_a_time() {
     let named = bare.take(format!("{{\"address\":\"{first}\"}}").as_bytes());
     assert_eq!((named, bare.enveloped()), ([a].into(), false));
 }
+
+/// SEC-31, I6: an item escaped more than nine times over may begin before
+/// what is read again, so the text says it may name any event.
+#[test]
+fn a_text_escaped_too_deep_to_read_in_pieces_says_so() {
+    let (a, address) = full(12);
+    let mut levels = envelope(&address, "x");
+    for level in 0..=10 {
+        let line = json!({"text": levels}).to_string();
+        for size in [1000, line.len()] {
+            let (mut pieces, mut named) = (Pieces::default(), BTreeSet::new());
+            for piece in line.as_bytes().chunks(size) {
+                named.extend(pieces.take(piece));
+            }
+
+            assert!(pieces.enveloped());
+            assert!(pieces.too_deep() || named == [a].into(), "{level}");
+            assert_eq!(pieces.too_deep(), level > 8, "{level}");
+        }
+        levels = serde_json::Value::String(levels).to_string();
+    }
+}

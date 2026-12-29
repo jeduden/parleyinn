@@ -59,9 +59,14 @@ pub fn named_events(class: &Provenance, text: &str) -> Vec<NamedEvent> {
 }
 
 /// How many bytes before a piece are read with it again, as an item may
-/// have begun in them: more than its key and address take, escaped up to
-/// nine times over.
+/// have begun in them: more than its key and address take while none of
+/// its quotes has more than [`ESCAPES`] backslashes.
 const ITEM: usize = 4 << 10;
+
+/// The most backslashes that escape one quote of an item read from
+/// pieces: those of nine levels of escaping. Where more stand in a row,
+/// an item may name an event that is not read there.
+const ESCAPES: usize = 511;
 
 /// The text of a line too long to hold (SEC-05), taken a piece at a time
 /// for the events the envelopes in it name. One call returns a bounded
@@ -73,6 +78,9 @@ pub struct Pieces {
     /// The last bytes taken.
     before: Vec<u8>,
     enveloped: bool,
+    /// How many backslashes the last piece ended in.
+    run: usize,
+    too_deep: bool,
 }
 
 impl Pieces {
@@ -80,6 +88,10 @@ impl Pieces {
     /// end in it or just before it. It keeps none of them, as a line may
     /// name any number.
     pub fn take(&mut self, piece: &[u8]) -> BTreeSet<Address> {
+        for byte in piece {
+            self.run = if *byte == b'\\' { self.run + 1 } else { 0 };
+            self.too_deep |= self.run > ESCAPES;
+        }
         self.before.extend_from_slice(piece);
         let text = String::from_utf8_lossy(&self.before);
         self.enveloped |= text.contains(ENVELOPE_KEY);
@@ -94,6 +106,13 @@ impl Pieces {
     #[must_use]
     pub fn enveloped(&self) -> bool {
         self.enveloped
+    }
+
+    /// Whether the text is escaped too deep to tell every event its items
+    /// name, so that it may name any.
+    #[must_use]
+    pub fn too_deep(&self) -> bool {
+        self.too_deep
     }
 }
 

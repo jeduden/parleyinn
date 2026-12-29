@@ -99,7 +99,8 @@ impl LongText {
     }
 
     /// Whether an envelope in it names an event that `erased` says a
-    /// purge erased, so that it may hold a copy (SEC-31).
+    /// purge erased, or is escaped too deep to tell what it names, so
+    /// that it may hold a copy (SEC-31).
     ///
     /// # Errors
     ///
@@ -121,7 +122,7 @@ impl LongText {
             for address in pieces.take(&buffer[..n]) {
                 named = named || erased(address)?;
             }
-            if named && pieces.enveloped() {
+            if (named || pieces.too_deep()) && pieces.enveloped() {
                 return Ok(true);
             }
         }
