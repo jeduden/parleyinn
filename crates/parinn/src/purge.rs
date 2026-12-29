@@ -244,12 +244,18 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
         if let Some(kept) = erased::possible_said(&done) {
             let _ = writeln!(stderr, "{kept}");
         }
-        return Err(Failure::Residue(done.finish_failure));
+        let cause = done.finish_failure.map(|e| e.to_string());
+        return Err(Failure::Residue(cause));
     }
     let ranges: Vec<String> = done.plans.iter().map(range_of).collect();
     let tombstones: Vec<String> = done.tombstones.iter().map(ToString::to_string).collect();
 
-    let backups = backups::recorded(ctx);
+    // A backup holds no prompt commitment (PRV-08), so one that erased no
+    // event leaves nothing in any.
+    let backups = match done.erased {
+        0 => backups::Backups::Listed(Vec::new()),
+        _ => backups::recorded(ctx),
+    };
 
     Ok(if asked.as_json {
         let mut out = json!({"purged": done.erased, "ranges": ranges, "act": act_at,
@@ -262,7 +268,7 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
         safe_json(&out)
     } else {
         let mut out = said(&done, &ranges, &tombstones, &selection);
-        if let Some(listed) = backups.said().filter(|_| done.erased > 0) {
+        if let Some(listed) = backups.said() {
             out.push('\n');
             out.push_str(&listed);
         }
@@ -443,7 +449,7 @@ pub(crate) fn finish(ctx: &Context, store: &mut Store, stderr: &mut dyn Write) {
     crate::logged("finish a purge", done.as_ref());
     audit_unconfirmed(ctx, store);
     if left_over(&done) {
-        audit_residue(ctx, Pending::of(done.is_err()));
+        audit_residue(ctx, Pending::still(done.is_err()));
     }
 }
 
@@ -508,6 +514,10 @@ pub(crate) enum Pending {
     LogHeld,
     /// It stopped before it cleared its residue, or could not then.
     CutShort,
+    /// The same, and a step failed again when this command took it up.
+    CutShortThenFailed,
+    /// The same, and a log was held open when this command took it up.
+    CutShortThenHeld,
 }
 
 impl Pending {
@@ -517,6 +527,16 @@ impl Pending {
             Self::StepFailed
         } else {
             Self::LogHeld
+        }
+    }
+
+    /// Why one an earlier command left is still pending, a step having
+    /// `failed` or none.
+    fn still(failed: bool) -> Self {
+        if failed {
+            Self::CutShortThenFailed
+        } else {
+            Self::CutShortThenHeld
         }
     }
 
@@ -532,6 +552,12 @@ impl Pending {
             }
             Self::CutShort => {
                 "a purge is pending: its transaction committed, but an earlier command left residue it did not clear"
+            }
+            Self::CutShortThenFailed => {
+                "a purge is pending: an earlier command left residue it did not clear, and removing a payload file, clearing the search index or vacuuming the store failed again"
+            }
+            Self::CutShortThenHeld => {
+                "a purge is pending: an earlier command left residue it did not clear, and another connection held a log of the store open, so it could not be vacuumed"
             }
         }
     }

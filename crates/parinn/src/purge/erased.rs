@@ -59,7 +59,7 @@ pub(super) fn owed(act: &Act, scope: Option<&str>, plans: &[Plan], beside: Besid
     let ranges = plans.iter().map(|plan| Owing {
         range: Some(range_of(plan)),
         copy: plan.copy,
-        selected: selected.clone().filter(|_| !plan.copy),
+        selected: selected.clone(),
         ..entry.clone()
     });
     let counts = counted(beside).map(|(count, what)| Owing {
@@ -109,7 +109,11 @@ pub(crate) fn audit_by_policies(
         .iter()
         .map(|plan| {
             let policy = plan.tombstone.policy.as_deref().map(|p| [p]);
-            (range_of(plan), policy, plan.copy.then_some(Chosen::Copy))
+            (
+                range_of(plan),
+                policy,
+                plan.copy.then_some(Chosen::Copy(None)),
+            )
         })
         .collect();
     let ranges = ranges.iter().map(|(range, policy, copy)| {

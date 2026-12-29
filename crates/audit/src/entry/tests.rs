@@ -736,7 +736,7 @@ fn a_purge_entry_names_a_copy_s_range_and_counts_what_no_range_names() {
         by: "principal act",
         behind: &["w2:9"],
         act: Some(act_address()),
-        chosen: Some(Chosen::Copy),
+        chosen: Some(Chosen::Copy(None)),
         counter: None,
     };
     let of_prompts = Occurrence::Purged {

@@ -615,6 +615,21 @@ fn a_purge_the_vacuum_could_not_follow_is_counted_and_fails_though_the_erasure_s
     );
 }
 
+/// SEC-31, I6: what an earlier command left is named as such, with what
+/// keeps it pending now.
+#[test]
+fn why_a_purge_is_pending_names_the_earlier_command_that_left_it_and_what_holds_it_now() {
+    let earlier = "an earlier command left residue";
+
+    for (failed, now) in [(true, "failed"), (false, "held a log")] {
+        let (own, left) = (Pending::of(failed), Pending::still(failed));
+
+        assert!(own.detail().contains(now) && !own.detail().contains(earlier));
+        assert!(left.detail().contains(now) && left.detail().contains(earlier));
+    }
+    assert!(Pending::CutShort.detail().contains(earlier));
+}
+
 #[test]
 fn the_next_rebuild_or_ingest_finishes_what_a_purge_left_and_a_stuck_step_is_counted_again() {
     let (p, path) = with_residue();
@@ -627,7 +642,11 @@ fn the_next_rebuild_or_ingest_finishes_what_a_purge_left_and_a_stuck_step_is_cou
         (EXIT_OK, ""),
         "a stuck step stops no command"
     );
-    assert_eq!(counted(&p, "purge_unfinished").len(), before + 1);
+    let said = counted(&p, "purge_unfinished");
+    assert_eq!(said.len(), before + 1);
+    let last = said.last().unwrap();
+    assert!(last.contains("an earlier command left residue"), "{last}");
+    assert!(last.contains("failed again"), "{last}");
     let (code, _, err) = p.invoke(&["ingest", "--path", &p.transcript("more\n")], &DEV);
     assert_eq!((code, err.as_str()), (EXIT_OK, ""));
     assert_eq!(counted(&p, "purge_unfinished").len(), before + 2);

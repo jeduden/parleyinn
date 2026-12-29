@@ -96,6 +96,7 @@ fn a_purge_owes_an_entry_for_each_range_a_copy_s_too_and_each_count() {
         Owing {
             range: Some(format!("{w}:5-5")),
             copy: true,
+            selected: Some("before 2026-01-01".to_owned()),
             ..entry.clone()
         },
         Owing {

@@ -17,7 +17,10 @@ fn how_a_purge_came_to_a_range_is_its_scope_or_that_it_is_a_copy() {
     let by = |scope| Chosen::Scope(scope).to_string();
 
     assert_eq!(by("run r-1"), ", selected by run r-1");
-    assert_eq!(Chosen::Copy.to_string(), ", as a copy of a purged event");
+    let copy = ", as a copy of a purged event";
+    assert_eq!(Chosen::Copy(None).to_string(), copy);
+    let selected = format!("{copy} run r-1 selected");
+    assert_eq!(Chosen::Copy(Some("run r-1")).to_string(), selected);
     for unspelled in ["", HOSTILE, &"r".repeat(221)] {
         assert_eq!(by(unspelled), ", selected by a scope no selector spells");
     }
@@ -26,6 +29,6 @@ fn how_a_purge_came_to_a_range_is_its_scope_or_that_it_is_a_copy() {
 #[test]
 fn what_stands_behind_a_purge_is_named_in_order_then_how_it_came_to_it() {
     assert_eq!(behind_it(&["w:3"], None), "w:3");
-    let both = behind_it(&["a.web", "a.user"], Some(Chosen::Copy));
+    let both = behind_it(&["a.web", "a.user"], Some(Chosen::Copy(None)));
     assert_eq!(both, "a.web, a.user, as a copy of a purged event");
 }

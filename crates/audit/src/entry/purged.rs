@@ -28,15 +28,23 @@ impl std::fmt::Display for Erased<'_> {
 pub enum Chosen<'a> {
     /// This scope selected it.
     Scope(&'a str),
-    /// Its events hold a copy of an event the purge erased.
-    Copy,
+    /// Its events hold a copy of an event the purge erased, which this
+    /// scope selected if no one named that event's range.
+    Copy(Option<&'a str>),
 }
 
 impl std::fmt::Display for Chosen<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Scope(scope) => write!(f, ", selected by {}", selector(scope)),
-            Self::Copy => f.write_str(", as a copy of a purged event"),
+            Self::Copy(None) => f.write_str(", as a copy of a purged event"),
+            Self::Copy(Some(scope)) => {
+                write!(
+                    f,
+                    ", as a copy of a purged event {} selected",
+                    selector(scope)
+                )
+            }
         }
     }
 }

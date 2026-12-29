@@ -14,11 +14,14 @@ summary: >-
   ingest has recorded the harness session's main run, only `--before`,
   `--provenance user` or a retention policy for every room reaches them.
 - A purge removes each payload file no event references, which a crash can
-  leave. `--json` counts them in `unreferenced_payloads`.
+  leave. `--json` counts them in `unreferenced_payloads`. It keeps them all
+  while damage hides which payload an event that stays has, and counts that
+  event as unread.
 - `--json` counts the events a purge could not read in `unread`, and the
   new counter `purge_event_unread` rises for each.
-- The audit log names a copy's range as one, and counts what lies in no
-  range. It names the ranges of a purge whose last step failed too.
+- The audit log names a copy's range as one, with the scope that selected
+  what it copies, and counts what lies in no range. It names the ranges of
+  a purge whose last step failed too.
 - Ingest refuses, audits and counts a recall result that names a purged
   event, so one still in a transcript does not come back. The new counter
   `recall_result_of_purged_refused` rises for each.

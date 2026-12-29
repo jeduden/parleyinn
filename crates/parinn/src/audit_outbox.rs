@@ -79,9 +79,9 @@ fn write(ctx: &Context, owed: &Owed) -> Result<(), Box<dyn std::error::Error>> {
             by: "principal act",
             behind: &[&act],
             act: Some(owed.act),
-            chosen: match entry.copy {
-                true => Some(Chosen::Copy),
-                false => entry.selected.as_deref().map(Chosen::Scope),
+            chosen: match (entry.copy, entry.selected.as_deref()) {
+                (true, scope) => Some(Chosen::Copy(scope)),
+                (false, scope) => scope.map(Chosen::Scope),
             },
             counter: None,
         },

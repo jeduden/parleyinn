@@ -84,3 +84,25 @@ fn a_time_window_holding_only_a_prompt_commitment_erases_it_and_the_audit_log_co
     assert_eq!(code, EXIT_FAILURE, "nothing is left");
     assert!(err.contains("no prompt commitment left to purge"), "{err}");
 }
+
+/// SEC-31, PRV-08: the JSON names no backup either when only prompt
+/// commitments went, as no backup holds one.
+#[test]
+fn a_purge_of_only_a_prompt_commitment_gives_an_empty_list_of_backups_in_json() {
+    let mut p = Process::new();
+    hook(&mut p, "UserPromptSubmit", |p| {
+        user_prompt_submit(p, "s1", "p1", "hello")
+    });
+    p.invoke(&["risk-acceptance", "record"], &DEV);
+    back_up(&p);
+
+    let (code, out, _) = p.invoke(&["purge", "--before", "2100-01-01", "--json"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{out}");
+    let got: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        (&got["purged"], &got["prompt_commitments"]),
+        (&0.into(), &1.into())
+    );
+    assert_eq!(got["backups"], Value::Array(Vec::new()));
+}
