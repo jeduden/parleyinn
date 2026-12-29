@@ -115,7 +115,8 @@ impl Server {
     }
 
     /// How many runs have a seat `scope` reaches: one ingest recorded
-    /// them in, or one they joined a room with (LANE-23).
+    /// them in, or one they joined a room with (LANE-23). A join of any
+    /// run's that adds it no seat is kept for the call's note (I6).
     fn count_runs(&self, scope: &scope::Scope) -> Result<u64, AdminError> {
         let mut found = BTreeSet::new();
         let mut names = BTreeMap::new();
@@ -128,7 +129,9 @@ impl Server {
             }
         }
         let seats = names.keys().copied().collect();
-        for joined in join::joined_seats(&self.store, self.node, &seats)? {
+        let (joined, left_out) = join::joined_seats(&self.store, self.node, &seats)?;
+        self.joins_left_out.borrow_mut().extend(left_out);
+        for joined in joined {
             if scope.covers(joined.writer, joined.room) {
                 found.extend(names.get(&joined.personal_room_seat).cloned());
             }

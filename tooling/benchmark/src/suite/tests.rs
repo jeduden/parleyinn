@@ -137,6 +137,23 @@ fn the_session_start_handler_is_timed_building_a_restore_block_too() {
 }
 
 #[test]
+fn the_session_start_handler_is_timed_over_a_run_that_joined_rooms() {
+    let b = SUITE
+        .iter()
+        .find(|b| b.name == "hook_session_start_joined_rooms")
+        .unwrap();
+
+    assert_eq!(
+        (b.requirement, b.coverage, b.args),
+        ("NFR-02", Coverage::Target, &["hook", "SessionStart"][..])
+    );
+    let (rooms, pins) = (JOINED_ROOMS, RESTORE_PINS);
+    assert_eq!(b.fixture, Fixture::JoinedRooms { rooms, pins });
+    let held = format!("joined {rooms} rooms holding {pins} pins");
+    assert!(b.measures.contains(&held), "{}", b.measures);
+}
+
+#[test]
 fn both_hook_handlers_are_timed_over_a_home_that_recorded_many_runs() {
     for (name, hook, requirement, coverage) in [
         (

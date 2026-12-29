@@ -87,7 +87,9 @@ impl Fixture {
 
     /// The seats the run joined with.
     fn joined(&self) -> Vec<JoinedSeat> {
-        joined_seats(&self.store, self.node.this(), &[self.run.seat].into()).unwrap()
+        joined_seats(&self.store, self.node.this(), &[self.run.seat].into())
+            .unwrap()
+            .0
     }
 
     /// Records a seat under `cert` whose writer begins with a join of
@@ -212,13 +214,13 @@ fn a_runs_joined_seats_derive_from_the_record_alone() {
     let other = SeatId::derive(&f.created.room, &[7; 32]);
     let of = |seats: &[SeatId]| {
         let seats = seats.iter().copied().collect();
-        joined_seats(&f.store, f.node.this(), &seats).unwrap()
+        joined_seats(&f.store, f.node.this(), &seats).unwrap().0
     };
     assert_eq!(of(&[other]), []);
     assert_eq!(of(&[]), []);
     assert_eq!(of(&[other, f.run.seat]), [joined]);
     let again = Node::find(&f.home, &f.store).unwrap();
-    let found = joined_seats(&f.store, again.this(), &[f.run.seat].into()).unwrap();
+    let (found, _) = joined_seats(&f.store, again.this(), &[f.run.seat].into()).unwrap();
     assert_eq!(found, [joined], "a later start derives the same");
 }
 
@@ -333,7 +335,7 @@ fn a_join_naming_no_ask_of_this_nodes_principal_for_that_run_and_room_adds_no_ro
     let (_, left_out) = readable_joined_seats(&f.store, f.node.this(), &runs).unwrap();
     assert_eq!(left_out.len(), asks.len(), "each is told (I6)");
     for join in &left_out {
-        assert!(matches!(join, LeftOut::Unasked(at) if at.seq == Seq::FIRST));
+        assert!(matches!(join, LeftOut::NoRunSeat(NoRunSeat::Unasked(at)) if at.seq == Seq::FIRST));
         assert!(join.to_string().contains("names no ask"), "{join}");
         assert_eq!(join.room(), None, "it adds no room (I8)");
     }
@@ -379,12 +381,6 @@ fn a_join_that_does_not_read_or_names_another_room_adds_none() {
         let cert = Fixture::certificate(f.node.device(), room, SeatKind::Run);
         f.forge(&cert, content);
     }
-    // One of another node says nothing of this node's runs.
-    let peer = DeviceKey::mint(&mut OsEntropy).unwrap();
-    f.forge(
-        &Fixture::certificate(&peer, room, SeatKind::Run),
-        json!("x"),
-    );
     let cert = Fixture::certificate(f.node.device(), room, SeatKind::Run);
     f.forge(&cert, whole);
 
@@ -445,6 +441,41 @@ fn a_join_that_cannot_be_read_back_is_named_and_hides_no_other() {
     assert_eq!(seat_in(damaged.room), None, "it may be asked for again");
 }
 
+/// I6, I8: a join of a seat this node's device key did not certify adds no
+/// seat to this node's runs whatever it says, so one that does not say it
+/// or cannot be read back is counted, names no room and fails no lookup.
+#[test]
+fn an_uncertified_seats_join_that_does_not_read_is_told_and_names_no_room() {
+    let mut f = fixture();
+    let kept = f.join(f.created.clone());
+    let peer = DeviceKey::mint(&mut OsEntropy).unwrap();
+    let mut forged = Vec::new();
+    for _ in 0..2 {
+        let cert = Fixture::certificate(&peer, f.created.room, SeatKind::Run);
+        f.forge(&cert, json!("x"));
+        forged.push(Address::new(cert.writer_id(), Seq::FIRST));
+    }
+    f.damage_join(forged[0].writer);
+    let runs = [f.run.seat].into();
+
+    let (found, left_out) = readable_joined_seats(&f.store, f.node.this(), &runs).unwrap();
+
+    assert_eq!(found, [kept]);
+    let told: BTreeSet<Address> = left_out
+        .iter()
+        .map(|join| match join {
+            LeftOut::NoRunSeat(NoRunSeat::Uncertified(at)) => *at,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(told, BTreeSet::from_iter(forged.clone()));
+    let (_, none) = joined_seats(&f.store, f.node.this(), &runs).unwrap();
+    let forged = forged.into_iter().map(NoRunSeat::Uncertified);
+    assert_eq!(BTreeSet::from_iter(none), forged.collect());
+    assert!(left_out.iter().all(|join| join.room().is_none()));
+    assert_eq!(f.joined(), [kept]);
+}
+
 #[test]
 fn a_join_of_a_seat_this_nodes_device_key_did_not_certify_as_a_run_seat_adds_no_room() {
     let mut f = fixture();
@@ -470,7 +501,9 @@ fn a_join_of_a_seat_this_nodes_device_key_did_not_certify_as_a_run_seat_adds_no_
     let (_, left_out) = readable_joined_seats(&f.store, f.node.this(), &runs).unwrap();
     assert_eq!(left_out.len(), count, "each is told (I6)");
     for join in &left_out {
-        assert!(matches!(join, LeftOut::Uncertified(at) if at.seq == Seq::FIRST));
+        assert!(
+            matches!(join, LeftOut::NoRunSeat(NoRunSeat::Uncertified(at)) if at.seq == Seq::FIRST)
+        );
         assert!(join.to_string().contains("did not certify"), "{join}");
         assert_eq!(join.room(), None, "it adds no room (I8)");
     }

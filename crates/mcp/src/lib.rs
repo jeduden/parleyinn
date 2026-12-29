@@ -51,12 +51,13 @@ mod tools;
 
 use std::cell::Cell;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
+use administration::join::NoRunSeat;
 use administration::node::ThisNode;
 use administration::origin::{KeySet, Origin as Derived};
 use administration::quarantine::Quarantine;
@@ -122,6 +123,8 @@ pub struct Server {
     any_held_room: bool,
     /// What the calls since `take_notes` came to, for the caller to log.
     notes: RefCell<Vec<Note>>,
+    /// The joins the call being served passed over (LANE-23, I6).
+    joins_left_out: RefCell<BTreeSet<NoRunSeat>>,
 }
 
 impl std::fmt::Debug for Server {
@@ -155,6 +158,7 @@ impl Server {
             labeller: None,
             any_held_room: false,
             notes: RefCell::new(Vec::new()),
+            joins_left_out: RefCell::default(),
         }
     }
 
@@ -300,12 +304,24 @@ impl Server {
             return text_result(NO_TOOL, true);
         };
         let arguments = &params["arguments"];
-        match self.serve(tool, arguments, run.as_deref()) {
+        let served = self.serve(tool, arguments, run.as_deref());
+        self.note_joins_left_out(tool);
+        match served {
             Ok(served) => {
                 self.record(tool, arguments, run.as_deref(), &served);
                 text_result(&served.envelope.render(), false)
             }
             Err(refusal) => text_result(&self.answer(tool, refusal), true),
+        }
+    }
+
+    /// Notes the joins the call of `tool` passed over, a refused call's
+    /// too (I6).
+    fn note_joins_left_out(&self, tool: &'static str) {
+        let joins = self.joins_left_out.take();
+        if !joins.is_empty() {
+            let note = Note::JoinsLeftOut { tool, joins };
+            self.notes.borrow_mut().push(note);
         }
     }
 
@@ -456,6 +472,7 @@ impl Server {
             node: self.node,
             run,
             any_held_room: self.any_held_room,
+            joins_left_out: &self.joins_left_out,
         }
     }
 

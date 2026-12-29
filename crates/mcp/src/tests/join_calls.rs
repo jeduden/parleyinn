@@ -4,6 +4,8 @@
 use super::joined::{Joining, RUN};
 use super::recall_calls::bound;
 use super::*;
+use administration::join::NoRunSeat;
+use record::id::{Address, Seq};
 
 #[test]
 fn the_counts_of_a_room_hold_the_run_that_joined_it() {
@@ -35,6 +37,57 @@ fn the_counts_of_a_room_leave_out_a_run_whose_writer_has_no_seat() {
     let personal = bound(&mut server, "stat_list", json!({"scope": "room"}));
 
     assert_eq!(envelope_of(&personal)["structural"]["runs"], 1);
+}
+
+/// I6, I8: a join on no ask of this node's principal adds its run no seat.
+/// Each recall by the run says so, one refused for that seat too; the
+/// counts of a room say so of any run's, each join once.
+#[test]
+fn a_join_on_no_ask_is_noted_by_every_recall_of_its_run_and_by_a_rooms_counts() {
+    let mut j = Joining::new();
+    j.add_run("s2");
+    let writer = j.joined().writer;
+    j.sql(
+        "UPDATE events SET content = json_set(content, '$.act', 'x') \
+         WHERE kind = 'principal_act' AND content LIKE '%join_ask%'",
+    );
+    let left_out = |tool| {
+        let join = Address::new(writer, Seq::FIRST);
+        let joins = [NoRunSeat::Unasked(join)].into();
+        Note::JoinsLeftOut { tool, joins }
+    };
+    let mut server = j.server(RUN);
+    let own = json!({"address": format!("{}:1", j.run.writer)});
+    let calls = [
+        ("event_get", own),
+        ("event_search", json!({"query": "x"})),
+        ("landmark_list", json!({})),
+        ("pin_list", json!({})),
+        ("stat_list", json!({})),
+    ];
+    for (tool, arguments) in calls {
+        bound(&mut server, tool, arguments);
+        assert_eq!(server.take_notes(), [left_out(tool)]);
+    }
+
+    let room = json!({"scope": "room", "room": j.room().to_string()});
+    let refused = bound(&mut server, "stat_list", room);
+    assert_eq!(refused["isError"], true);
+    let notes = server.take_notes();
+    assert!(notes.contains(&left_out("stat_list")), "{notes:?}");
+
+    let personal = json!({"scope": "room"});
+    for (run, runs) in [(RUN, 2), ("s2", 2)] {
+        let mut server = j.server(run);
+        let counts = bound(&mut server, "stat_list", personal.clone());
+        assert_eq!(envelope_of(&counts)["structural"]["runs"], runs);
+        let notes = server.take_notes();
+        let told: Vec<_> = notes
+            .iter()
+            .filter(|n| matches!(n, Note::JoinsLeftOut { .. }))
+            .collect();
+        assert_eq!(told, [&left_out("stat_list")], "{run}");
+    }
 }
 
 #[test]

@@ -172,7 +172,7 @@ impl Served {
         let store = self.store();
         let writer = self.seats.borrow().runs()[0].1;
         let seat = store.seat(writer).unwrap().unwrap().seat;
-        let found = join::joined_seats(&store, self.node().this(), &[seat].into()).unwrap();
+        let (found, _) = join::joined_seats(&store, self.node().this(), &[seat].into()).unwrap();
 
         (found, seat)
     }

@@ -16,6 +16,9 @@ pub type ReadBack = Result<Option<Value>, StoreError>;
 /// An event's address and its content read back.
 pub type AddressedContent = (Address, ReadBack);
 
+/// An event recorded past a position, or why its address does not read.
+pub type Recorded = Result<AddressedContent, StoreError>;
+
 /// The events of one kind recorded past one position and up to another. A
 /// writer's row takes the next row id and none is ever deleted, so a
 /// later transaction's rows lie past every earlier one's.
@@ -92,16 +95,17 @@ impl Store {
 
     /// The events of kind `kind` recorded past `from`, in the order the
     /// store recorded them, each with its content read back, and the
-    /// position past all it looked at.
+    /// position past all it looked at. One whose address does not parse
+    /// says why, and keeps no other from the reader (I6).
     ///
     /// # Errors
     ///
-    /// Fails when SQLite does or an event's address does not parse.
+    /// Fails when SQLite does.
     pub fn recorded_past(
         &self,
         from: RecordedTo,
         kind: EventKind,
-    ) -> Result<(Vec<AddressedContent>, RecordedTo), StoreError> {
+    ) -> Result<(Vec<Recorded>, RecordedTo), StoreError> {
         let to = self.recorded_to()?;
         let mut statement = self.conn.prepare(RECORDED)?;
         let rows = statement.query_map(params![from.0, to.0, kind.as_str()], |r| {
@@ -117,9 +121,11 @@ impl Store {
                 .ok_or_else(|| StoreError::Corrupt {
                     address: None,
                     what: format!("the address of a {} event", kind.as_str()),
-                })?;
-            let content = self.content(address, inline, payload.as_deref());
-            found.push((address, content));
+                });
+            found.push(address.map(|address| {
+                let content = self.content(address, inline, payload.as_deref());
+                (address, content)
+            }));
         }
 
         Ok((found, to))

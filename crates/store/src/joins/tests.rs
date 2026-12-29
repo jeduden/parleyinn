@@ -243,9 +243,10 @@ fn at(n: u8, seq: u64) -> Address {
 }
 
 /// `found`, each content read back.
-fn read_back(found: Vec<AddressedContent>) -> Vec<(Address, Option<Value>)> {
+fn read_back(found: Vec<Recorded>) -> Vec<(Address, Option<Value>)> {
     let unwrapped = found
         .into_iter()
+        .map(Result::unwrap)
         .map(|(at, content)| (at, content.unwrap()));
 
     unwrapped.collect()
@@ -297,7 +298,7 @@ fn a_recorded_event_whose_content_does_not_read_back_says_why() {
 
     let (found, _) = store.recorded_past(from, EventKind::PrincipalAct).unwrap();
 
-    let [(first, unread), (second, read)] = found.as_slice() else {
+    let [Ok((first, unread)), Ok((second, read))] = found.as_slice() else {
         panic!("two acts were recorded: {found:?}");
     };
     assert_eq!((*first, *second), (at(1, 1), at(1, 2)));
@@ -305,8 +306,10 @@ fn a_recorded_event_whose_content_does_not_read_back_says_why() {
     assert_eq!(*read.as_ref().unwrap(), Some(json!({"n": 2})));
 }
 
+/// I6: an event whose address does not read says so, and keeps none
+/// recorded after it from a reader.
 #[test]
-fn a_recorded_event_whose_address_does_not_read_is_corrupt() {
+fn a_recorded_event_whose_address_does_not_read_says_why_and_hides_no_other() {
     for damage in ["writer = 'x'", "seq = 0"] {
         let dir = TempDir::new().unwrap();
         let mut store = open(&dir);
@@ -315,13 +318,24 @@ fn a_recorded_event_whose_address_does_not_read_is_corrupt() {
             .append(writer(1), &[event(EventKind::PrincipalAct, 1)])
             .unwrap();
         store
+            .append(writer(2), &[event(EventKind::PrincipalAct, 2)])
+            .unwrap();
+        let first = "rowid = (SELECT min(rowid) FROM events)";
+        store
             .conn
-            .execute(&format!("UPDATE events SET {damage}"), [])
+            .execute(&format!("UPDATE events SET {damage} WHERE {first}"), [])
             .unwrap();
 
-        assert!(matches!(
-            store.recorded_past(from, EventKind::PrincipalAct),
-            Err(StoreError::Corrupt { address: None, .. })
-        ));
+        let (found, next) = store.recorded_past(from, EventKind::PrincipalAct).unwrap();
+
+        let [
+            Err(StoreError::Corrupt { address: None, .. }),
+            Ok((second, _)),
+        ] = found.as_slice()
+        else {
+            panic!("{damage}: {found:?}");
+        };
+        assert_eq!(*second, at(2, 1), "{damage}");
+        assert_eq!(next, store.recorded_to().unwrap(), "it is read once");
     }
 }

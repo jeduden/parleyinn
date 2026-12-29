@@ -7,9 +7,12 @@
 //! and one that went unrecorded; and those for a refused pin candidate or
 //! join request. A verb at a terminal leaves an entry of a failure alone.
 
+use std::collections::BTreeSet;
 use std::io::Write;
+use std::num::NonZeroUsize;
 
 use administration::home::Home;
+use administration::join::NoRunSeat;
 use administration::node::Node;
 use audit::entry::{Counter, Kind, Occurrence};
 use redaction::Redactor;
@@ -135,6 +138,12 @@ pub(crate) fn audit_notes(ctx: &Context, notes: &[mcp::Note]) {
             }
             mcp::Note::Unread { tool, what, cause } => unread(tool, *what, cause),
             mcp::Note::HitLeftOut { tool, cause } => hit_left_out(tool, cause),
+            mcp::Note::JoinsLeftOut { tool, joins } => {
+                let Some(left_out) = joins_left_out(tool, joins) else {
+                    continue;
+                };
+                left_out
+            }
             mcp::Note::PinCandidateRefused(detail) => refused_pin_candidate(Kind::Rejected, detail),
             mcp::Note::PinCandidateNotRecorded => {
                 refused_pin_candidate(Kind::Failed, "a pin candidate could not be recorded")
@@ -233,6 +242,22 @@ fn hit_left_out(tool: &'static str, cause: &str) -> Occurrence<'static> {
         operation: tool,
         detail: "a search left out an event whose trust level or quarantine could not be derived",
     }
+}
+
+/// The occurrence of a call of `tool` that passed over `joins`, logged once
+/// with their number and the first; none without one. No recall was refused and nothing is missing
+/// from the answer, as such a join adds no run a seat (LANE-23, I8).
+fn joins_left_out(tool: &'static str, joins: &BTreeSet<NoRunSeat>) -> Option<Occurrence<'static>> {
+    let first = joins.first()?;
+    tracing::warn!(tool, joins = joins.len(), first = %first, "leave joins out of a recall");
+
+    Some(Occurrence::Counted {
+        kind: Kind::Rejected,
+        counter: Counter::RecallJoinLeftOut,
+        operation: tool,
+        count: NonZeroUsize::new(joins.len())?,
+        detail: "joins that name no ask of this node's principal for their run and room, or whose seat this node's device key did not certify as a run seat, so recall leaves those seats out",
+    })
 }
 
 #[cfg(test)]
