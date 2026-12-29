@@ -160,7 +160,7 @@ impl Store {
     ///
     /// As [`purge`](Self::purge), and [`StoreError::Overtaken`], erasing
     /// and recording nothing, when the store gained an event since that
-    /// `scan` has not read, or when the count of purges does not parse.
+    /// `scan` has not read.
     pub fn purge_unless_overtaken(
         &mut self,
         device: WriterId,

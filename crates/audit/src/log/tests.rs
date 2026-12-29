@@ -590,3 +590,22 @@ fn a_second_search_finds_an_entry_the_last_file_or_a_later_one_took_since() {
 
     assert_eq!(wanted.held, [Some(1), Some(2), None]);
 }
+
+/// I9: a search ends once it found every entry, newest file first.
+#[test]
+fn a_search_reads_no_older_file_once_it_found_every_entry() {
+    let dir = TempDir::new().unwrap();
+    let log = log(&dir);
+    fs::create_dir_all(log.dir()).unwrap();
+    fs::write(log.file(1), b"\xff\n").unwrap();
+    let acts = [act(1, "pin added"), act(2, "pin added")];
+    let entry = Entry::next(&acts[0], 1, 1, Digest::ZERO).unwrap();
+    fs::write(log.file(2), format!("{}\n", entry.line().unwrap())).unwrap();
+    let mut found = Wanted::new(&acts[..1], 1).unwrap();
+    let mut lacks_one = Wanted::new(&acts, 1).unwrap();
+
+    assert_eq!(log.look_for(&mut found, 0).unwrap(), 2);
+
+    assert_eq!(found.held, [Some(2)]);
+    assert!(log.look_for(&mut lacks_one, 0).is_err(), "it reads file 1");
+}

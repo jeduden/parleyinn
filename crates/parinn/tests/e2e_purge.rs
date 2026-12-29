@@ -509,7 +509,8 @@ fn a_retention_purge_killed_after_its_erasure_is_audited_once_by_the_next_rebuil
     let entries = audit::log::Log::new(home.join(".parinn").join("audit")).entries();
     let entry = entries.unwrap().into_iter().find(|e| e.kind == "purge");
     let detail = entry.unwrap().detail;
-    assert!(detail.contains(policy), "{detail}");
+    let behind = format!("{policy}, as the store's purge 1");
+    assert!(detail.ends_with(&behind), "{detail}");
     act(home, &["counter", "ack"]);
     assert_eq!(doctor(home), (Some(0), String::new()));
     act(home, &["verify"]);
