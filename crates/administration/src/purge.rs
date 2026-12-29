@@ -803,6 +803,9 @@ pub type Acted<'a> = (NewEvent, &'a dyn Fn(&[Plan], Beside) -> Vec<Owing>);
 /// Fails, changing nothing, when no key can be drawn or the store
 /// fails. A step after the transaction that fails stays journalled
 /// (`store::Store::finish_purge`), and [`Done::finish_failure`] says why.
+/// The caller audits and counts either (I6): this crate writes no audit
+/// log. A purge the node's principal asked for is counted as
+/// `purge_failed`, one under a retention policy as `retention_failed`.
 pub fn carry_out(
     store: &mut Store,
     node: &Node,

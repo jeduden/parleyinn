@@ -250,8 +250,8 @@ structural event the node records at intervals, never from a transcript
 timestamp.
 A prompt commitment, which no writer log holds (PRV-08), MUST age from the first
 time mark not earlier than its hook, by the policy for the `user` class in the
-room of its harness session's main run, or by the one for every room where
-ingest has recorded no such run or its writer holds no seat.
+room of its harness session's main run, or by the one for every room where the
+node records no seat of such a run.
 Its erasure (SEC-31) is the node's own act and changes no derived artifact, as a
 prompt match is an event of its own (I10).
 The default policy MUST retain everything.

@@ -454,12 +454,12 @@ fn a_cleared_plan_holds_no_line_and_keeps_what_the_whole_ingest_reports() {
         long,
         hold,
         unread,
-        // What was found of the lines and what they say in the device
-        // seat is `keep`'s to take.
+        // What was found of the lines is `keep`'s to take.
         found: _,
-        prompts: _,
-        completions: _,
+        prompts,
+        completions,
     } = plan;
+    assert!(prompts.is_empty() && completions.is_empty());
     assert!(events.is_empty() && places.is_empty() && ends.is_empty());
     assert!(refused_places.is_empty() && refused_to.is_none() && long.is_empty());
     assert!(hold);

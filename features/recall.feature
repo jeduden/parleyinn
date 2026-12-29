@@ -50,6 +50,7 @@ Feature: Recall (RCL)
     Then the recall result is wrapped in the envelope
     And the items carry the exact post-redaction content with payload references resolved
     And the envelope is at most 8,000 estimated model tokens with "truncated" true and a "next_cursor"
+    And a transcript line holding the envelope fits the window ingest reads whole
     And calling "event_expand" with that cursor returns the following events without gap or overlap
 
   @RCL-04 @P0 @I2

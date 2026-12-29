@@ -937,4 +937,5 @@ fn a_store_counts_its_purges_and_refuses_a_count_it_cannot_read() {
     );
     assert!(!refused.moved());
     assert!(StoreError::Overtaken.moved());
+    assert!(StoreError::PositionMoved { source: 1 }.moved());
 }

@@ -564,8 +564,8 @@ fn a_user_policy_takes_the_prompt_commitments_older_than_its_window_in_its_room(
     );
 }
 
-/// REC-15: a prompt commitment ages from the first time mark after it, as
-/// an event does, and not at all before there is one.
+/// REC-15: a prompt commitment ages from the first time mark not earlier
+/// than its hook, and not at all before there is one.
 #[test]
 fn a_prompt_commitment_ages_from_the_first_time_mark_after_it() {
     let mut f = fixture();
