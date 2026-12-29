@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use crate::World;
 use crate::pins::{edit_pin, pinned, succeeds};
 use crate::record::{home, last_run, run_core, run_core_at_terminal};
-use crate::record_search::call_tool;
+use crate::record_search::{audited, call_tool};
 use crate::record_transcript::ingest;
 use crate::restore::{expected, restore_block_of};
 use crate::security_redaction::{found_in_home, name_transcript};
@@ -464,14 +464,81 @@ fn a_widening_one_that_does_not_read_covers_every_version(w: &mut World) -> Resu
     restores_by(w, &other, None)?;
     restore_block_holds(w, &[])?;
 
+    let act = last_quarantine_act(w)?;
+    succeeds(w, &["quarantine", "release", "--range", &act])?;
+    restores_by(w, &other, Some(1))
+}
+
+/// The address `parinn quarantine list` gives the last quarantine, one
+/// that stands by the range of its act.
+fn last_quarantine_act(w: &mut World) -> Result<String, String> {
     let shown = succeeds(w, &["quarantine", "list", "--json"])?;
     let listed: Value = serde_json::from_str(&shown).map_err(|e| e.to_string())?;
     let last = listed["quarantines"].as_array().and_then(|all| all.last());
     let range = last.map(|held| &held["selector"]);
     let act = range.and_then(|r| Some(format!("{}:{}", r["writer"].as_str()?, r["first"])));
-    let act = act.ok_or_else(|| format!("no range is listed last: {shown}"))?;
+
+    act.ok_or_else(|| format!("no range is listed last: {shown}"))
+}
+
+#[then(
+    regex = r#"^while a widening quarantine's selector does not read, every recall tool and "parinn event" at a terminal refuse in fixed text naming the address of its act, audited and counted, until a release names it$"#
+)]
+fn a_widening_one_that_does_not_read_refuses_recall(w: &mut World) -> Result<(), String> {
+    let (room, pin) = pinned_in_a_room(w, "unread recall")?;
+    succeeds(w, &["quarantine", "add", "--room", &room])?;
+    last_quarantine_is(w, "widening")?;
+    let own = pinned(w, PIN)?;
+    let calls = [
+        ("event_search", json!({"query": "main"})),
+        ("event_expand", json!({"range": own})),
+        ("event_get", json!({"address": own})),
+        ("landmark_list", json!({})),
+        ("pin_list", json!({})),
+        ("stat_list", json!({})),
+    ];
+    let at_terminal = ["event", "expand", own.as_str()];
+    recall_answers(w, &calls)?;
+    succeeds(w, &at_terminal)?;
+
+    damage_quarantine_of(w, &room, "selector")?;
+
+    let act = last_quarantine_act(w)?;
+    let before = audited(w, "recall_refused")?;
+    for (tool, arguments) in &calls {
+        let answer = call_tool(w, tool, arguments.clone())?;
+        if !answer.is_error || !answer.text.contains(&format!("--range {act}")) {
+            return Err(format!("{tool} did not refuse: {}", answer.text));
+        }
+    }
+    run_core_at_terminal(w, &at_terminal)?;
+    let out = last_run(w)?;
+    // A terminal shows both streams as one.
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    if out.status.success() || said.contains(PIN) || !said.contains(&format!("--range {act}")) {
+        return Err(format!("parinn {at_terminal:?} did not refuse: {said}"));
+    }
+    let refused = audited(w, "recall_refused")? - before;
+    if refused != calls.len() + 1 {
+        return Err(format!("{refused} refusals are audited, not each one"));
+    }
+
     succeeds(w, &["quarantine", "release", "--range", &act])?;
-    restores_by(w, &other, Some(1))
+    recall_answers(w, &calls)?;
+    succeeds(w, &at_terminal)?;
+    restores_by(w, &pin, Some(1))
+}
+
+/// Fails unless each of `calls` is answered.
+fn recall_answers(w: &mut World, calls: &[(&str, Value)]) -> Result<(), String> {
+    for (tool, arguments) in calls {
+        let answer = call_tool(w, tool, arguments.clone())?;
+        if answer.is_error {
+            return Err(format!("{tool} is refused: {}", answer.text));
+        }
+    }
+
+    Ok(())
 }
 
 /// Fails unless the pin list has the pin at `address` restore by its

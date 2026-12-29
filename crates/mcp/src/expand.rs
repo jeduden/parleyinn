@@ -415,8 +415,7 @@ impl<'a> Reading<'a> {
             seat,
             keys: administration::origin::KeySet::load(&server.store, &server.node.device_key)
                 .map_err(unread(Unread::Record))?,
-            quarantine: Quarantine::load(&server.store, server.node.personal_room)
-                .map_err(unread(Unread::QuarantineSet))?,
+            quarantine: server.quarantine()?,
             purged: None,
             budget: Budget::new(),
             items: Vec::new(),

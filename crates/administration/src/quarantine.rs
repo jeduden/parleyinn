@@ -393,6 +393,9 @@ pub struct Active {
     /// The seq of the act in that log.
     pub act: Seq,
     pub reason: String,
+    /// Whether the act's own selector reads: where that of a widening
+    /// quarantine does not, `selector` is the range of its act.
+    pub selector_reads: bool,
 }
 
 /// The selectors in force (SEC-12).
@@ -499,11 +502,12 @@ impl QuarantineSet {
                     Some(ADD) => {
                         let class = recorded_class(ADD, &act);
                         let added = added(&act, Address::new(*device, seq), class);
-                        active.extend(added.map(|(selector, _)| Active {
+                        active.extend(added.map(|(selector, selector_reads)| Active {
                             selector,
                             writer: *device,
                             act: seq,
                             reason: act["reason"].as_str().unwrap_or_default().to_owned(),
+                            selector_reads,
                         }));
                     }
                     Some(RELEASE) => {
@@ -522,6 +526,16 @@ impl QuarantineSet {
     #[must_use]
     pub fn active(&self) -> &[Active] {
         &self.active
+    }
+
+    /// The act of the oldest widening quarantine in force whose selector
+    /// does not read: no one can tell what it covers, so nothing is
+    /// recalled until it is released (SEC-12, I5).
+    #[must_use]
+    pub fn unread_widening_quarantine(&self) -> Option<Address> {
+        let unread = self.active.iter().find(|a| !a.selector_reads)?;
+
+        Some(Address::new(unread.writer, unread.act))
     }
 
     /// Whether nothing is quarantined.

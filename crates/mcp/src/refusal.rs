@@ -7,6 +7,9 @@
 
 use std::fmt::Display;
 
+use administration::quarantine::Quarantine;
+use record::id::Address;
+
 use crate::{Note, Server};
 
 /// What a recall tool could not read.
@@ -17,6 +20,10 @@ pub enum Unread {
     /// The quarantine set, without which no event may be returned
     /// (RCL-06).
     QuarantineSet,
+    /// The selector of the widening quarantine whose act is at this
+    /// address: no one can tell what it covers, so every recall is
+    /// refused until a release names that act (SEC-12, I5).
+    WideningQuarantine(Address),
     /// The record, for whatever the call asked.
     Record,
     /// The record at an address the call asked for: another may still
@@ -25,15 +32,23 @@ pub enum Unread {
 }
 
 impl Unread {
-    /// The fixed text the call is refused with.
+    /// The fixed text the call is refused with, naming at most the
+    /// address of an act.
     #[must_use]
-    pub fn refusal(self) -> &'static str {
-        match self {
+    pub fn refusal(self) -> String {
+        let fixed = match self {
+            Self::WideningQuarantine(act) => {
+                return format!(
+                    "the selector of the widening quarantine at {act} cannot be read, so every recall is refused until this node's principal releases it at a terminal: parinn quarantine release --range {act}"
+                );
+            }
             Self::SearchIndex => "the search index cannot be read: run parinn verify",
             Self::QuarantineSet => "the quarantine set cannot be read: run parinn verify",
             Self::Record => "the record cannot be read: run parinn verify",
             Self::RecordAtAddress => "the record cannot be read at this address: run parinn verify",
-        }
+        };
+
+        fixed.to_owned()
     }
 }
 
@@ -74,6 +89,22 @@ impl Refusal {
 }
 
 impl Server {
+    /// This node's quarantine, which every recall reads before it is
+    /// served: a widening one whose selector does not read refuses it
+    /// (SEC-12, I5).
+    pub(crate) fn quarantine(&self) -> Result<Quarantine<'_>, Refusal> {
+        let quarantine = Quarantine::load(&self.store, self.node.personal_room)
+            .map_err(unread(Unread::QuarantineSet))?;
+        if let Some(act) = quarantine.set().unread_widening_quarantine() {
+            return Err(Refusal::Unread {
+                what: Unread::WideningQuarantine(act),
+                cause: "its selector does not parse".to_owned(),
+            });
+        }
+
+        Ok(quarantine)
+    }
+
     /// The fixed text `tool` answers a refused call with. A failed read
     /// is noted here and nowhere else, so a failed call leaves one note
     /// of it (I6).
@@ -84,7 +115,7 @@ impl Server {
                 let note = Note::Unread { tool, what, cause };
                 self.notes.borrow_mut().push(note);
 
-                what.refusal().to_owned()
+                what.refusal()
             }
         }
     }

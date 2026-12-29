@@ -60,7 +60,6 @@ use std::time::Duration;
 use administration::join::NoRunSeat;
 use administration::node::ThisNode;
 use administration::origin::{KeySet, Origin as Derived};
-use administration::quarantine::Quarantine;
 use administration::trust_policy::{self, TrustLevel as Level};
 use envelope::{Envelope, Origin, TrustLevel};
 use key::signing::PublicKey;
@@ -407,16 +406,15 @@ impl Server {
             search::compile(&params.request()).map_err(|e| Refusal::Text(e.to_string()))?;
         let scope = self.scope_of(arguments, run, "event_search")?;
         self.note_extended("event_search", &scope);
+        let keys =
+            KeySet::load(&self.store, &self.node.device_key).map_err(unread(Unread::Record))?;
+        let quarantine = self.quarantine()?;
         let Some((rooms, writers)) = scope.limits(params.writer) else {
             return Ok(Served {
                 envelope: Envelope::default(),
                 scope: Some(scope.name),
             });
         };
-        let keys =
-            KeySet::load(&self.store, &self.node.device_key).map_err(unread(Unread::Record))?;
-        let quarantine = Quarantine::load(&self.store, self.node.personal_room)
-            .map_err(unread(Unread::QuarantineSet))?;
         let seats = RefCell::new(BTreeMap::new());
         let left_out = RefCell::new(None);
         // The trust filter keeps matches before the ranking cuts them; an

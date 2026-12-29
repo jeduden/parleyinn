@@ -222,6 +222,9 @@ fn unread(tool: &'static str, what: mcp::Unread, cause: &str) -> Occurrence<'sta
     let detail = match what {
         mcp::Unread::SearchIndex => "a call was refused: the search index could not be read",
         mcp::Unread::QuarantineSet => "a call was refused: the quarantine set could not be read",
+        mcp::Unread::WideningQuarantine(_) => {
+            "a call was refused: the selector of a widening quarantine could not be read"
+        }
         mcp::Unread::Record | mcp::Unread::RecordAtAddress => {
             "a call was refused: the record could not be read"
         }
