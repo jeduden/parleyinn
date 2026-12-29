@@ -557,6 +557,20 @@ pub(super) fn release_budget_cases() -> Vec<Case> {
             ),
             "a_hook_made_slow_against_the_reference_fails_the_check",
         ),
+        case(
+            "the NFR-02 timeout check letting a hook that reaches its timeout twice through",
+            "a_program_that_reaches_its_timeout_twice_fails_naming_both_times",
+            Injection::replace(
+                "tooling/testkit/src/relative.rs",
+                "if second < timeout {",
+                "if second < timeout * 1_000 {",
+            ),
+            cargo_lib_test(
+                "testkit",
+                "relative::tests::a_program_that_reaches_its_timeout_twice_fails_naming_both_times",
+            ),
+            "a_program_that_reaches_its_timeout_twice_fails_naming_both_times",
+        ),
     ]
 }
 

@@ -23,11 +23,16 @@ recorded-shape input. The order swaps every round
 (`testkit::relative::interleaved`). Whatever slows one run slows the
 other.
 
-`within_multiple` then compares the two medians. The hook's median must
+`within_multiple` then compares the fastest run of each. The hook's must
 be at most a limit times the calibration workload's. Each run must also
 exit 0, and a hook run must give an empty answer with no stderr. The
-slowest hook must stay below its harness timeout. The start-marker steps
-are unchanged.
+start-marker steps are unchanged.
+
+`ends_before` holds the hook below the row's harness timeout, one second
+above its budget. It judges the second slowest of the 11 runs. A busy
+runner sometimes stalls one run for over a second while its neighbours
+take about 35 ms, and that stall is not the handler's. A handler that
+reaches the timeout in two runs or more fails.
 
 ## The reference is the calibration workload
 
@@ -87,7 +92,8 @@ definition and not tuned:
 | UserPromptSubmit  | 50 ms  | 5     | 1.43               | 3.5x     |
 | PermissionRequest | 50 ms  | 5     | 1.41               | 3.5x     |
 
-The ratio is the hook's median over the workload's, both confined. The
+The ratios were measured on medians, before the check took the fastest
+run of each: the hook's median over the workload's, both confined. The
 largest ratio is the worst row of three conditions. They ran on the
 4-core development machine:
 
@@ -137,5 +143,6 @@ recorded run adds to a hook shows.
 ## What proves the check
 
 A unit test with timing doubles shows a slowed hook fails the relative
-check and a healthy one passes. A drift case (ENG-27) shows the test
-fails when the check is loosened.
+check and a healthy one passes. Others show that one run past the
+timeout decides nothing and that two fail. A drift case (ENG-27) for each
+check shows its test fails when the check is loosened.
