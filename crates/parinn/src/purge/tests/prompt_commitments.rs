@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::*;
 use crate::hook_handlers::tests::{hook, prompt_matched_twice, user_prompt_submit};
+use crate::tests::owner_only_dirs;
 
 /// Has the person make a backup of the home.
 pub(crate) fn back_up(p: &Process) {
@@ -105,4 +106,33 @@ fn a_purge_of_only_a_prompt_commitment_gives_an_empty_list_of_backups_in_json() 
         (&0.into(), &1.into())
     );
     assert_eq!(got["backups"], Value::Array(Vec::new()));
+}
+
+/// SEC-31: a payload no event references may be what an event a backup
+/// holds says, left by a command cut short before it ran again, so a
+/// purge that erases no event and removes one names every backup.
+#[test]
+fn a_purge_that_erases_no_event_but_removes_a_payload_lists_the_backups() {
+    let mut p = Process::new();
+    hook(&mut p, "UserPromptSubmit", |p| {
+        user_prompt_submit(p, "s1", "p1", "hello")
+    });
+    p.invoke(&["risk-acceptance", "record"], &DEV);
+    back_up(&p);
+    let payloads = p.parinn_home().join("payloads");
+    owner_only_dirs(&payloads);
+    let left = payloads.join("ab".repeat(32));
+    fs::write(&left, "left").unwrap();
+    #[cfg(unix)]
+    crate::tests::set_mode(&left, 0o600);
+
+    let (code, out, err) = p.invoke(&["purge", "--before", "2100-01-01", "--json"], &DEV);
+
+    assert_eq!(code, EXIT_OK, "{err}");
+    let got: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        (&got["purged"], &got["unreferenced_payloads"]),
+        (&0.into(), &1.into())
+    );
+    assert_eq!(got["backups"].as_array().unwrap().len(), 1, "{out}");
 }
