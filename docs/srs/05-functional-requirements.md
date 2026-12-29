@@ -243,15 +243,16 @@ transcript roots.
 - Traces: I1, I5
 
 ParleyInn SHOULD support retention policies (`retention_policy.*`) per room and
-provenance class, executed as purges the node records naming the policy, each
-audited and counted (SEC-22).
+provenance class, executed as purges the node records naming the policy behind
+each range, each audited and counted (SEC-22).
 An event MUST age from the first time mark after it in causal order, a
 structural event the node records at intervals, never from a transcript
 timestamp.
-A prompt commitment, which no writer log holds (PRV-08), MUST age from the first
-time mark not earlier than its hook, by the policy for the `user` class in the
-room of its harness session's main run, or by the one for every room where the
-node records no seat of such a run.
+A prompt commitment, kept outside every segment (PRV-08), MUST age from the
+first time mark not earlier than its hook, by the policy for the `user` class in
+the personal room, where its harness session's main run has its run seat,
+whatever other room that run joins, or by the one for every room until ingest
+records that run.
 Its erasure (SEC-31) is the node's own act and changes no derived artifact, as a
 prompt match is an event of its own (I10).
 The default policy MUST retain everything.

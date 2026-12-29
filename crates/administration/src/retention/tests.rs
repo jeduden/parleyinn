@@ -419,7 +419,7 @@ fn a_failure_to_draw_a_key_stops_the_application() {
     assert!(did_nothing(&applied));
 }
 
-/// ADM-07: whatever aged out goes in one purge, so a failure before it
+/// REC-15, ADM-07: whatever aged out goes in one purge, so a failure before it
 /// leaves every range whole for the next ingest, none erased and not
 /// reported.
 #[test]
@@ -477,7 +477,7 @@ fn a_range_refused_before_a_key_cannot_be_drawn_is_still_reported() {
     assert_eq!(refused, [f.ingest.writer]);
 }
 
-/// SEC-22, SEC-31: whatever aged out goes in one purge, each range under
+/// REC-15, SEC-31: whatever aged out goes in one purge, each range under
 /// its own policy, with every copy of it however young.
 #[test]
 fn applying_purges_all_that_aged_out_at_once_and_the_copies_of_it() {
@@ -603,7 +603,7 @@ fn a_prompt_commitment_ages_from_a_mark_of_its_own_second_on_any_device() {
     assert_eq!(aged(&[elsewhere, device]), 1);
 }
 
-/// SEC-31: a prompt commitment ages like the prompt it commits to, also
+/// REC-15, SEC-31: a prompt commitment ages like the prompt it commits to, also
 /// when no line was ever matched to it and nothing else has aged out.
 #[test]
 fn applying_erases_an_aged_prompt_commitment_though_no_event_has_aged_out() {

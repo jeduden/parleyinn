@@ -229,9 +229,9 @@ type AgedPrompts<'a> = Vec<(PromptCommitmentName, &'a Policy)>;
 /// The prompt commitments `policies` have aged out at `now`: those whose
 /// window has passed since the first time mark after them, by the policy
 /// covering the `user` class, which is what they commit to, in the room
-/// the main run of its harness session is in, or in every room when no
-/// ingest has recorded that run or its writer holds no seat (SEC-31). A
-/// prompt commitment is in no log, so the first mark after it is the
+/// of the run seat ingest recorded the main run of its harness session
+/// with, the personal room whatever other room that run joins, or in
+/// every room until an ingest records that run (REC-15). A prompt commitment is in no log, so the first mark after it is the
 /// first of any of the `devices` as late as its hook, both read off the
 /// node's clock and neither from a transcript (REC-15). No derived
 /// artifact depends on it: a prompt match is an event of its own (I10).
