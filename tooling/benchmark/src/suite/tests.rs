@@ -149,7 +149,8 @@ fn the_session_start_handler_is_timed_over_a_run_that_joined_rooms() {
     );
     let (rooms, pins) = (JOINED_ROOMS, RESTORE_PINS);
     assert_eq!(b.fixture, Fixture::JoinedRooms { rooms, pins });
-    assert_eq!(JOINED_ROOMS, 8);
+    let held = format!("joined {rooms} rooms holding {pins} pins");
+    assert!(b.measures.contains(&held), "{}", b.measures);
 }
 
 #[test]

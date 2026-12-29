@@ -287,7 +287,7 @@ pub enum Counter {
     /// A recall by a run passed over a join that names no ask of this
     /// node's principal for that run and room, or whose seat this node's
     /// device key did not certify as a run seat; each such join once per
-    /// recall (LANE-23, RCL-05, I6, I8).
+    /// recall (LANE-23, I6, I8).
     RecallJoinLeftOut,
     /// A pin candidate an agent proposed was refused, or its event could
     /// not be appended to the record (PIN-02, PIN-03, I6).

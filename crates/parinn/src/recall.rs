@@ -244,13 +244,12 @@ fn hit_left_out(tool: &'static str, cause: &str) -> Occurrence<'static> {
     }
 }
 
-/// The occurrence of a call of `tool` that passed over `joins`, each
-/// logged; none without one. No recall was refused and nothing is missing
+/// The occurrence of a call of `tool` that passed over `joins`, logged once
+/// with their number and the first; none without one. No recall was refused and nothing is missing
 /// from the answer, as such a join adds no run a seat (LANE-23, I8).
 fn joins_left_out(tool: &'static str, joins: &BTreeSet<NoRunSeat>) -> Option<Occurrence<'static>> {
-    for join in joins {
-        tracing::warn!(tool, why = %join, "leave a run's join out");
-    }
+    let first = joins.first()?;
+    tracing::warn!(tool, joins = joins.len(), first = %first, "leave joins out of a recall");
 
     Some(Occurrence::Counted {
         kind: Kind::Rejected,

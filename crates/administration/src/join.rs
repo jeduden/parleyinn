@@ -372,7 +372,7 @@ impl std::fmt::Display for LeftOut {
         match self {
             Self::Unreadable { why, .. } => write!(f, "a join cannot be read back: {why}"),
             Self::Malformed { join, .. } => write!(f, "{MALFORMED}: the one at {join}"),
-            Self::NoRunSeat(join) => join.fmt(f),
+            Self::NoRunSeat(join) => write!(f, "{join}"),
         }
     }
 }

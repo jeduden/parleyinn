@@ -516,8 +516,7 @@ summary: >-
 - **OQ-55**: Moot (stakeholder, 21 October 2026): the MCP server mints every
   run-seat key, the main run's included, and nothing is handed over at launch
   (SEC-10, ASM-21): S4 found, on Claude Code 2.1.296, that a key in the
-  harness's environment reaches every tool, and the model printed it through
-  Bash.
+  harness's environment reached the Bash tool, and the model printed it.
   Handing one over where a sandbox keeps it from those tools waits for OWN-22.
   - Resolution path: Closed
 - **OQ-56**: Should PIN-03 bound a pin by its estimated model tokens as well as

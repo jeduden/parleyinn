@@ -468,7 +468,10 @@ fn an_uncertified_seats_join_that_does_not_read_is_told_and_names_no_room() {
             other => panic!("{other:?}"),
         })
         .collect();
-    assert_eq!(told, BTreeSet::from_iter(forged));
+    assert_eq!(told, BTreeSet::from_iter(forged.clone()));
+    let (_, none) = joined_seats(&f.store, f.node.this(), &runs).unwrap();
+    let forged = forged.into_iter().map(NoRunSeat::Uncertified);
+    assert_eq!(BTreeSet::from_iter(none), forged.collect());
     assert!(left_out.iter().all(|join| join.room().is_none()));
     assert_eq!(f.joined(), [kept]);
 }

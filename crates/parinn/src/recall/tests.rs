@@ -197,7 +197,10 @@ fn joins_a_recall_passed_over_are_counted_each_in_one_entry() {
     assert_eq!(got[0].0, "rejected");
     assert_eq!(got[0].1.as_deref(), Some("recall_join_left_out"));
     assert_eq!(got[0].2, tool);
-    assert!(got[0].3.contains("name no ask"), "{}", got[0].3);
+    assert_eq!(
+        got[0].3,
+        "2 joins that name no ask of this node's principal for their run and room, or whose seat this node's device key did not certify as a run seat, so recall leaves those seats out"
+    );
     assert_eq!(audited(&p)[0].cases, Some(2));
 }
 
