@@ -30,7 +30,11 @@ fn how_a_purge_came_to_a_range_is_its_scope_or_that_it_is_a_copy() {
 
 #[test]
 fn what_stands_behind_a_purge_is_named_in_order_then_how_it_came_to_it() {
-    assert_eq!(behind_it(&["w:3"], None), "w:3");
-    let both = behind_it(&["a.web", "a.user"], Some(Chosen::Copy(None)));
-    assert_eq!(both, "a.web, a.user, as a copy of a purged event");
+    assert_eq!(behind_it(&["w:3"], None, None), "w:3");
+    let both = behind_it(&["a.web", "a.user"], Some(Chosen::Copy(None)), Some(7));
+    let copy = "as a copy of a purged event";
+    assert_eq!(
+        both,
+        format!("a.web, a.user, {copy}, as the store's purge 7")
+    );
 }

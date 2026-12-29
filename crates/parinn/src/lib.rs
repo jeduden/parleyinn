@@ -245,13 +245,14 @@ impl Context<'_> {
         Ok(Log::new(home.audit()).append_all(occurrences, (self.clock)())?)
     }
 
-    /// Appends the entry of a principal act unless the audit log holds it,
-    /// and flushes it to disk (OPS-07).
-    fn audit_once(&self, occurrence: &Occurrence) -> Result<(), Box<dyn std::error::Error>> {
+    /// Appends the entry of each of `occurrences`, acts and purges that owe
+    /// one, unless the audit log holds it, and flushes them to disk
+    /// (OPS-07).
+    fn audit_all_once(&self, occurrences: &[Occurrence]) -> Result<(), Box<dyn std::error::Error>> {
         let home = self.home()?;
         home.create()?;
 
-        Ok(Log::new(home.audit()).append_once(occurrence, (self.clock)())?)
+        Ok(Log::new(home.audit()).append_all_once(occurrences, (self.clock)())?)
     }
 }
 

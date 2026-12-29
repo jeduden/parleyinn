@@ -23,11 +23,11 @@ use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
 use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::json;
-use store::{NewEvent, PromptCommitmentName, Store};
+use store::{Beside, NewEvent, Owing, PromptCommitmentName, Store};
 
 use crate::AdminError;
 use crate::node::Node;
-use crate::purge::{self, Done, PURGEABLE, Planned, Reason, Refusal};
+use crate::purge::{self, Behind, Done, PURGEABLE, Plan, Planned, Reason, Refusal};
 use crate::quarantine::device_writers;
 
 /// How long, in seconds, a time mark waits for the next.
@@ -292,8 +292,6 @@ pub struct Applied {
     /// of every copy of those ranges, each range's tombstone naming the
     /// policy behind it; none when nothing had aged out.
     pub purged: Option<Done>,
-    /// The settings keys of the policies behind that purge, in order.
-    pub behind: Vec<String>,
     /// The ranges a purge refused, with the causes (ADM-07).
     pub refused: Vec<(Aged, Vec<Refusal>)>,
     /// How many prompt commitments under a policy have no hook time, so
@@ -301,11 +299,17 @@ pub struct Applied {
     pub undated: u64,
 }
 
+/// The audit entries a retention purge owes the audit log for the ranges it
+/// purged and what it erased beside them, the settings keys of every
+/// policy behind it coming last, in order (ADM-07).
+pub type OwedUnder<'a> = dyn Fn(&[Plan], Beside, &[String]) -> Vec<Owing> + 'a;
+
 /// Applies `policies` at `now`: records a time mark if one is due, then
 /// purges every range and prompt commitment the policies have aged out,
 /// in one purge of the node's own whose tombstones name each range's
 /// policy (SEC-22, SEC-31). With no policy it does nothing: the default
-/// policy keeps everything (REC-15). It adds what it did to `applied` as
+/// policy keeps everything (REC-15). The purge owes the audit log what
+/// `owes` gives, in the transaction that erases (ADM-07). It adds what it did to `applied` as
 /// it goes, so that a range refused before a failure is still reported.
 ///
 /// # Errors
@@ -317,6 +321,7 @@ pub fn apply(
     policies: &[Policy],
     now: u64,
     entropy: &mut dyn Entropy,
+    owes: &OwedUnder<'_>,
     applied: &mut Applied,
 ) -> Result<(), AdminError> {
     if policies.is_empty() {
@@ -342,9 +347,11 @@ pub fn apply(
     let mut behind: BTreeSet<String> = aged.iter().map(|(_, p)| p.key.clone()).collect();
     behind.extend(plans.iter().filter_map(|p| p.tombstone.policy.clone()));
     let prompts: Vec<PromptCommitmentName> = aged.into_iter().map(|(name, _)| name).collect();
-    let done = purge::carry_out(store, node, &plans, None, &prompts, entropy)?;
+    let behind: Vec<String> = behind.into_iter().collect();
+    let owed = |plans: &[Plan], beside| owes(plans, beside, &behind);
+    let by = Some(Behind::Policies(&owed));
+    let done = purge::carry_out(store, node, &plans, by, &prompts, entropy)?;
     applied.purged = Some(done);
-    applied.behind = behind.into_iter().collect();
 
     Ok(())
 }

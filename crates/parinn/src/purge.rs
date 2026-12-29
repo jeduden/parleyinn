@@ -27,7 +27,7 @@ use std::io::Write;
 use administration::act::Act;
 use administration::node::Node;
 use administration::purge::{
-    self, Done, Plan, Planned, Reason, Refusal, Scope, Selected, Selection,
+    self, Behind, Done, Plan, Planned, Reason, Refusal, Scope, Selected, Selection,
 };
 use audit::entry::{Counter, Kind, Occurrence};
 use key::random::OsEntropy;
@@ -247,10 +247,10 @@ fn carry(ctx: &Context, asked: &Asked, stderr: &mut dyn Write) -> Result<String,
     let event = administration::act::event(&act, &mut OsEntropy).map_err(plain)?;
     let owes = |plans: &[Plan], beside| erased::owed(&act, scope.as_deref(), plans, beside);
     let (plans, prompts) = (&selection.plans, &selection.prompt_commitments);
-    let acted = Some((event, &owes as _));
+    let behind = Some(Behind::Act(event, &owes));
     // It fails only before its one transaction commits, so nothing is
     // erased or owed then; a failure after comes back in `done` (ADM-07).
-    let done = purge::carry_out(store, node, plans, acted, prompts, &mut OsEntropy)
+    let done = purge::carry_out(store, node, plans, behind, prompts, &mut OsEntropy)
         .map_err(|e| uncarried(ctx, &e))?;
     let act_at = done.act.map(|a| a.to_string()).unwrap_or_default();
     let noted = audit_outbox::settle(ctx, store);
@@ -449,7 +449,7 @@ fn describe(refusals: &[Refusal], limit: usize) -> String {
     lines.join("\n")
 }
 
-/// Writes the audit entries acts still owe (OPS-07), then
+/// Writes the audit entries acts and retention purges still owe (OPS-07), then
 /// finishes a purge a crash or a busy log cut short, when `store`
 /// holds one (ADM-07, SEC-14), and lists on `stderr` the backups it
 /// leaves (SEC-31): the next purge, ingest or rebuild does it; verify
@@ -462,7 +462,7 @@ fn describe(refusals: &[Refusal], limit: usize) -> String {
 /// command that found it (I9); a purge that finished is noted.
 pub(crate) fn finish(ctx: &Context, store: &mut Store, stderr: &mut dyn Write) {
     crate::logged(
-        "audit the acts owed an entry",
+        "audit the acts and purges owed an entry",
         audit_outbox::settle(ctx, store),
     );
     if !matches!(store.residue(), Ok(left) if left.is_empty()) {

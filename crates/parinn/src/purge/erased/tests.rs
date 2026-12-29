@@ -123,43 +123,44 @@ fn a_purge_that_erased_nothing_owes_the_entry_of_any_act() {
     assert_eq!(got, [audit_outbox::owing(OP, &act())]);
 }
 
-/// SEC-31, I6: a retention purge has no act, so its entries are written
-/// straight, what lies in no range by its count.
+/// ADM-07, SEC-31: a retention purge has no act, so its entries name its
+/// policies, what lies in no range by its count.
 #[test]
 fn a_retention_purge_s_ranges_name_their_policy_and_its_counts_every_one() {
-    let p = Process::new();
-    let done = Done {
+    let policies = ["retention_policy.*.web", "retention_policy.*.user"].map(str::to_owned);
+    let plans = [plan(1, Some(&policies[0]), false), plan(5, None, true)];
+    let beside = Beside {
         prompt_commitments: 3,
         unreferenced: 2,
-        ..done(vec![
-            plan(1, Some("retention_policy.*.web"), false),
-            plan(5, None, true),
-        ])
     };
-    let policies = ["retention_policy.*.web", "retention_policy.*.user"];
 
-    p.with_context(&DEV, |ctx| {
-        audit_by_policies(ctx, &done, &policies).unwrap()
-    });
+    let got = owed_by_policies(&plans, beside, &policies);
 
-    let (w, all) = (writer(), policies.join(", "));
-    let got: Vec<String> = audited(&p).into_iter().map(|e| e.detail).collect();
-    assert_eq!(
-        got,
-        [
-            format!(
-                "purge of {w}:1-1 (retention) by retention policy {}",
-                policies[0]
-            ),
-            format!(
-                "purge of {w}:5-5 (retention) by retention policy {all}, as a copy of a purged event"
-            ),
-            format!("purge of 3 prompt commitments (retention) by retention policy {all}"),
-            format!(
-                "purge of 2 payload files no event references (retention) by retention policy {all}"
-            ),
-        ]
-    );
+    let w = writer();
+    let counted = |count, what: &str| Owing {
+        operation: OP.to_owned(),
+        detail: what.to_owned(),
+        range: None,
+        count: Some(count),
+        selected: None,
+        copy: false,
+        policies: policies.to_vec(),
+    };
+    let range = |range: String, copy, policies: &[String]| Owing {
+        range: Some(range),
+        copy,
+        count: None,
+        policies: policies.to_vec(),
+        ..counted(0, "content purged")
+    };
+    let expected = [
+        range(format!("{w}:1-1"), false, &policies[..1]),
+        range(format!("{w}:5-5"), true, &policies),
+        counted(3, "prompt commitments"),
+        counted(2, "payload files no event references"),
+    ];
+    assert_eq!(got, expected);
+    assert_eq!(owed_by_policies(&[], Beside::default(), &policies), []);
 }
 
 #[test]

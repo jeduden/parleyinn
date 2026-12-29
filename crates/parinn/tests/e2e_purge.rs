@@ -379,13 +379,12 @@ fn a_purge_cut_short_is_finished_by_the_next_purge_before_its_own_work() {
     assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
 }
 
-/// Kills the purge of `address` once its erasure is recorded, while it
+/// Kills `args`, which purges, once its erasure is recorded, while it
 /// waits for a log another connection holds: each kill comes later than
 /// the last, until one leaves the purge pending.
-fn kill_after_the_erasure(home: &Path, address: &str) {
-    let purge = ["purge", "--range", address];
+fn kill_after_the_erasure(home: &Path, args: &[&str]) {
     for after in (1..=50).map(|n| std::time::Duration::from_millis(n * 100)) {
-        let killed = core().run_killed_at_terminal(Path::new(CORE), &purge, home, &[], after);
+        let killed = core().run_killed_at_terminal(Path::new(CORE), args, home, &[], after);
         assert!(
             killed.unwrap(),
             "the purge ended by itself within {after:?}"
@@ -426,7 +425,7 @@ fn a_purge_killed_after_its_erasure_fails_doctor_until_the_next_rebuild_finishes
     assert_eq!(doctor(home).0, Some(0));
     let reader = holding_the_log(home);
 
-    kill_after_the_erasure(home, &address);
+    kill_after_the_erasure(home, &["purge", "--range", &address]);
 
     assert_eq!(noted(home, "purge"), 0, "killed before it wrote its entry");
     assert!(!holding(home, CANARY).is_empty(), "residue remains");
@@ -452,6 +451,66 @@ fn a_purge_killed_after_its_erasure_fails_doctor_until_the_next_rebuild_finishes
         1,
         "the residue the kill left"
     );
+    act(home, &["counter", "ack"]);
+    assert_eq!(doctor(home), (Some(0), String::new()));
+    act(home, &["verify"]);
+}
+
+/// Makes `text` the principal's configuration, theirs alone to read.
+fn configure(home: &Path, text: &str) {
+    let config = home.join(".parinn").join("config.toml");
+    std::fs::write(&config, text).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&config, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+}
+
+/// Records the time mark an ingest in 2001 would have, which every window
+/// has passed: the built core reads the machine's clock, which no test
+/// turns.
+fn mark_long_ago(home: &Path) {
+    let then = 1_000_000_000;
+    let parinn = home.join(".parinn");
+    let located = administration::home::Home::locate(Some(parinn.as_os_str()), None).unwrap();
+    let mut store = open(home);
+    let node = administration::node::Node::find(&located, &store).unwrap();
+    let entropy = &mut key::random::OsEntropy;
+    let mark = administration::retention::mark(&mut store, &node, then, entropy);
+    assert!(mark.unwrap().is_some());
+}
+
+/// ADM-07, SEC-22, I6: a purge under a retention policy, killed after its
+/// erasure, is no principal act, and owes its audit entries all the same:
+/// `parinn doctor` says so until the next command writes each once.
+#[test]
+fn a_retention_purge_killed_after_its_erasure_is_audited_once_by_the_next_rebuild() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path();
+    let policy = "retention_policy.*.harness_text";
+    ingested(home, &said("u1", CANARY));
+    configure(home, "[retention_policy.\"*\"]\nharness_text = 1\n");
+    act(home, &["configuration", "accept"]);
+    act(home, &["counter", "ack"]);
+    mark_long_ago(home);
+    let reader = holding_the_log(home);
+
+    kill_after_the_erasure(home, &["ingest", "--all"]);
+
+    assert_eq!(audited(home, "retention_purged"), 0, "killed before it");
+    let owed = "1 purge under a retention policy is still owed its audit entries";
+    let (code, said) = doctor(home);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains(owed), "{said}");
+    reader.execute_batch("COMMIT").unwrap();
+    drop(reader);
+    act(home, &["rebuild"]);
+    act(home, &["rebuild"]);
+
+    assert_eq!(audited(home, "retention_purged"), 1, "its one range, once");
+    let entries = audit::log::Log::new(home.join(".parinn").join("audit")).entries();
+    let entry = entries.unwrap().into_iter().find(|e| e.kind == "purge");
+    let detail = entry.unwrap().detail;
+    let behind = format!("{policy}, as the store's purge 1");
+    assert!(detail.ends_with(&behind), "{detail}");
     act(home, &["counter", "ack"]);
     assert_eq!(doctor(home), (Some(0), String::new()));
     act(home, &["verify"]);

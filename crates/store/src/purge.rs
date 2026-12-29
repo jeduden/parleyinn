@@ -29,6 +29,7 @@ mod unreferenced;
 
 use std::collections::BTreeSet;
 
+use record::event::EventKind;
 use record::id::{Address, Seq, WriterId};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
@@ -37,7 +38,7 @@ pub use prompts::{HeldPromptCommitment, PromptCommitmentName};
 pub use residue::Residue;
 pub use scan::Scan;
 
-use crate::outbox::{self, Owing};
+use crate::outbox::{self, OwedBy, Owing};
 use crate::payload::Payloads;
 use crate::{NewEvent, Out, Store, StoreError, search_index, seq_of, source, sql};
 
@@ -82,9 +83,9 @@ pub struct Beside {
     pub unreferenced: u64,
 }
 
-/// The audit entries the principal act of a purge owes, which erased this
-/// much beside its ranges (OPS-07).
-pub type Owes<'a> = dyn Fn(Beside) -> Vec<Owing> + 'a;
+/// The audit entries a purge owes, which erased this much beside its
+/// ranges (OPS-07, ADM-07).
+pub type OwedBeside<'a> = dyn Fn(Beside) -> Vec<Owing> + 'a;
 
 /// What a purge did.
 #[derive(Debug)]
@@ -150,15 +151,16 @@ impl Store {
 
     /// [`purge`](Self::purge), erasing the prompt commitments `prompts`
     /// names too, in the same transaction. `scan` is the scan the copies
-    /// among `ranges` were found by. The first event of `record`, its
-    /// principal act, owes the audit log each entry `owes` gives, in that
-    /// transaction too (OPS-07).
+    /// among `ranges` were found by. The purge owes the audit log each
+    /// entry `owed` gives, in that transaction too (OPS-07): by the
+    /// principal act that `record` starts with, or, when it starts with
+    /// none, by its own number among the store's purges.
     ///
     /// # Errors
     ///
     /// As [`purge`](Self::purge), and [`StoreError::Overtaken`], erasing
     /// and recording nothing, when the store gained an event since that
-    /// `scan` has not read. Nothing is owed when no act is appended.
+    /// `scan` has not read.
     pub fn purge_unless_overtaken(
         &mut self,
         device: WriterId,
@@ -166,7 +168,7 @@ impl Store {
         ranges: &[Erase],
         prompts: &[PromptCommitmentName],
         scan: Option<&Scan>,
-        owes: &Owes<'_>,
+        owed: &OwedBeside<'_>,
     ) -> Result<Purged, StoreError> {
         let (carried, mut unread) = self.carried_prompt_ids(ranges)?;
         let unreferenced = self.unreferenced_payloads()?;
@@ -198,12 +200,16 @@ impl Store {
             prompt_commitments: prompts::forget(&tx, &carried, prompts)?,
             unreferenced: unreferenced.journal(&tx, &mut unread)?,
         };
-        if let Some(act) = appended.first() {
-            outbox::owe(&tx, *act, &owes(beside))?;
-        }
         journal(&tx, VACUUM, "")?;
         journal_unconfirmed(&tx, unconfirmed)?;
         tx.execute(COUNT_PURGE, [])?;
+        let act = record.first().zip(appended.first());
+        let act = act.filter(|(event, _)| event.kind == EventKind::PrincipalAct);
+        let by = match act {
+            Some((_, act)) => OwedBy::Act(*act),
+            None => OwedBy::Purge(purges(&tx)?),
+        };
+        outbox::owe(&tx, by, &owed(beside))?;
         tx.commit()?;
         let (finished, finish_failure) = match self.finish_purge() {
             Ok(finished) => (finished, None),

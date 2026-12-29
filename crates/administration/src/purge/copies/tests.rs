@@ -1,7 +1,7 @@
 use super::super::tests::{Fixture, fixture, line, ready, seq};
 use super::*;
 use crate::act::{Act, event};
-use crate::purge::{TRIES, Tombstone, carry_out};
+use crate::purge::{Behind, TRIES, Tombstone, carry_out};
 use key::random::OsEntropy;
 use record::event::Provenance;
 use record::id::{RoomId, WriterId};
@@ -418,15 +418,17 @@ fn an_act_owes_its_audit_entries_for_the_copies_the_purge_took_too() {
             count: None,
             selected: None,
             copy: p.copy,
+            policies: Vec::new(),
         };
         plans.iter().map(owing).collect()
     };
 
-    let acted = Some((act, &owes as _));
+    let acted = Some(Behind::Act(act, &owes));
     let done = carry_out(&mut f.store, &f.node, &[plan], acted, &[], &mut OsEntropy).unwrap();
 
     let owed: Vec<_> = f.store.owed().unwrap();
-    assert!(owed.iter().all(|o| Some(o.act) == done.act));
+    let act = done.act.unwrap();
+    assert!(owed.iter().all(|o| o.by == store::OwedBy::Act(act)));
     let owed: Vec<_> = owed
         .into_iter()
         .map(|o| (o.entry.range, o.entry.copy))

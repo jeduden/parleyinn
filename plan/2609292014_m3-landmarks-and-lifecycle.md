@@ -170,12 +170,12 @@ purge finished by the next command. SEC-31 in part; its backup clauses
 are phase 11's.
 
 Done so far: a purge also takes recall results that name a purged event,
-unreferenced payload files and prompt commitments. Ingest refuses such a
-recall result, and keeps and names any other line naming the event. `parinn
-doctor` fails on a pending purge, killed or not, and names its residue.
-Open: a retention purge killed before its audit owes no entry; verify is
-silent once no index residue is left. Copies whole under one `uuid`, harness
-lines copying a prompt and OQ-57's hash stay. SEC-33 has no milestone.
+unreferenced payload files and prompt commitments. Ingest refuses such a recall
+result, and keeps and names any other line naming the event. `parinn doctor`
+fails on a pending purge, killed or not, and names its residue. A retention
+purge owes its entries as an act does. Open: verify is silent once no index
+residue is left. Copies whole under one `uuid`, harness lines copying a prompt
+and OQ-57's hash stay. SEC-33 has no milestone.
 
 ## Phase 4: Spans
 

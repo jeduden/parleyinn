@@ -368,6 +368,7 @@ fn an_entry_of_another_kind_that_names_an_act_is_refused() {
         by: "principal act",
         behind: &["w:3"],
         act: None,
+        number: None,
         chosen: None,
         counter: None,
     };
@@ -511,6 +512,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         by: "principal act",
         behind: &["w2:9"],
         act: Some(act_address()),
+        number: None,
         chosen: None,
         counter: None,
     };
@@ -520,6 +522,7 @@ fn a_purge_entry_names_its_range_reason_and_the_act_or_policy_behind_it() {
         by: "retention policy",
         behind: &["retention_policy.*.web"],
         act: None,
+        number: None,
         chosen: None,
         counter: Some(Counter::RetentionPurged),
     };
@@ -549,6 +552,7 @@ fn a_purge_entry_never_holds_text_no_range_or_policy_could_spell() {
         by: "principal act",
         behind: &["x\ny"],
         act: None,
+        number: None,
         chosen: None,
         counter: None,
     };
@@ -745,6 +749,7 @@ fn a_purge_entry_names_the_scope_that_selected_and_no_text_no_selector_spells() 
             by: "principal act",
             behind: &["w2:9"],
             act: Some(act_address()),
+            number: None,
             chosen: Some(Chosen::Scope(scope)),
             counter: None,
         };
@@ -771,6 +776,7 @@ fn a_purge_entry_names_a_copy_s_range_and_counts_what_no_range_names() {
         by: "principal act",
         behind: &["w2:9"],
         act: Some(act_address()),
+        number: None,
         chosen: Some(Chosen::Copy(None)),
         counter: None,
     };
@@ -783,6 +789,7 @@ fn a_purge_entry_names_a_copy_s_range_and_counts_what_no_range_names() {
         by: "retention policy",
         behind: &["retention_policy.*.user", "x\ny"],
         act: None,
+        number: None,
         chosen: None,
         counter: Some(Counter::RetentionPurged),
     };

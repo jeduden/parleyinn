@@ -81,11 +81,14 @@ exactly one kind (LANE-31).
   Applying a quarantine request takes the class of the quarantine it applies
   (PEER-11). Every principal act a requirement names is classed here, and
   OWN-11 follows and classes the rest.
-- **Owed audit entry**: An audit entry recorded together with the principal act
-  it names, for the audit log that [Counter](trust-and-flow.md) defines: one for
-  an act, or one for each range a purge purged (ADM-07). It stays owed until it
-  is struck off, once the audit log holds it, flushed to disk; `parinn doctor`
-  fails while there is one (OPS-07).
+- **Owed audit entry**: An audit entry recorded together with what it notes, a
+  principal act or a purge under a retention policy, for the audit log that
+  [Counter](trust-and-flow.md) defines: one for an act, or for a purge one for
+  each range it purged and one, with a count, for each kind of content it erased
+  outside every range (ADM-07, OPS-07). It names the act by its address, or the
+  purge under a retention policy, which is no act, by its number among the
+  store's purges. It stays owed until it is struck off, once the audit log holds
+  it, flushed to disk; `parinn doctor` fails while there is one (OPS-07).
 - **Unfinished entry**: What a file of the audit log keeps after its last line
   break, as a crash or a full disk leaves it. It stays as it is, outside the
   hash chain; the next whole entry, first in a new file, names it (OPS-02).

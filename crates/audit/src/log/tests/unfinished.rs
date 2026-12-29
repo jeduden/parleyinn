@@ -221,12 +221,12 @@ fn an_act_s_entry_that_lacks_only_its_line_break_is_written_again() {
     let dir = TempDir::new().unwrap();
     let log = log(&dir);
     log.append(&FAILED, 1).unwrap();
-    log.append_once(&act(1, "pin added"), 2).unwrap();
+    log.append_all_once(&[act(1, "pin added")], 2).unwrap();
     let whole = fs::read(log.file(1)).unwrap();
     fs::write(log.file(1), &whole[..whole.len() - 1]).unwrap();
 
-    log.append_once(&act(1, "pin added"), 3).unwrap();
-    log.append_once(&act(1, "pin added"), 4).unwrap();
+    log.append_all_once(&[act(1, "pin added")], 3).unwrap();
+    log.append_all_once(&[act(1, "pin added")], 4).unwrap();
 
     let entries = log.entries().unwrap();
     assert_eq!(entries.iter().filter(|e| e.act.is_some()).count(), 1);

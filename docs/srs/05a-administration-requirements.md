@@ -205,6 +205,13 @@ Every purge, by the principal, under a retention policy or by an applied erasure
 request, MUST append one audit-log entry for each range it purged, naming its
 scope, that range, its reason and the principal act or retention policy behind
 it, never purged content.
+A purge under a retention policy, which is no principal act, MUST owe
+these entries, and one, with a count, for each kind of content it erased outside
+every range (SEC-31), recorded in the transaction that erases, each naming the
+purge by its number among the store's purges and counted (SEC-22). They stay
+owed and are appended as OPS-07 says, and
+`parinn doctor` MUST exit non-zero, whatever counters were acknowledged, and
+give the number of each purge that still owes one.
 No purge scope MAY cover an arrival event, a node identity change event, a key
 event or a certificate record, which hold no content and from which origin
 derives (PRV-13, REC-24, PRV-12, PRV-16).
@@ -504,9 +511,9 @@ The component that takes a principal act on the node MUST record, in the one
 transaction that records the act, each audit entry the act owes, and then append
 it to the audit log. The entry names the act's address, the operation and, in
 fixed text, what the act did, never the act's content, and increments no
-counter. A purge owes ADM-07's entries instead, one for each range it purged and
-one, with a count, for each kind of content it erased outside every range
-(SEC-31), each naming the act's address.
+counter. A purge by a principal act owes ADM-07's entries instead, one for
+each range it purged and one, with a count, for each kind of content it erased
+outside every range (SEC-31), each naming the act's address.
 An entry MUST stay owed until the audit log holds it, flushed to disk. The next
 command that takes a principal act, `parinn ingest` and `parinn rebuild` MUST
 append every entry still owed, and the audit log MUST take each entry once,

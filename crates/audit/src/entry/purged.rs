@@ -64,13 +64,23 @@ fn selector(scope: &str) -> &str {
     }
 }
 
-/// The acts or policies `behind` a purge, then how the purge came to what
-/// it erased.
-pub(super) fn behind_it(behind: &[&str], chosen: Option<Chosen<'_>>) -> String {
+/// The acts or policies `behind` a purge, how the purge came to what it
+/// erased, then which purge of the store it is, for one with a `number`.
+pub(super) fn behind_it(
+    behind: &[&str],
+    chosen: Option<Chosen<'_>>,
+    number: Option<u64>,
+) -> String {
     let behind: Vec<&str> = behind.iter().map(|key| shown(key)).collect();
     let chosen = chosen.map(|c| c.to_string()).unwrap_or_default();
+    let number = number.map(numbered).unwrap_or_default();
 
-    format!("{}{chosen}", behind.join(", "))
+    format!("{}{chosen}{number}", behind.join(", "))
+}
+
+/// How an entry names purge `number` of the store.
+pub(super) fn numbered(number: u64) -> String {
+    format!(", as the store's purge {number}")
 }
 
 #[cfg(test)]

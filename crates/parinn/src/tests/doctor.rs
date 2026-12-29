@@ -43,7 +43,7 @@ fn doctor_fails_while_a_counter_rose_since_the_last_acknowledgement() {
     assert_eq!(code, EXIT_FAILURE);
     assert_eq!(
         out,
-        "{\"acts_owed_audit_entry\":[],\"commands\":[],\"files_with_unfinished_entry\":[],\"purge_residue\":[],\"recovery_key\":\"kept\",\"risen\":{\"hook_rejected\":2},\"transcript_source_unaudited\":false}\n"
+        "{\"acts_owed_audit_entry\":[],\"commands\":[],\"files_with_unfinished_entry\":[],\"purge_residue\":[],\"recovery_key\":\"kept\",\"retention_purges_owed_audit_entry\":[],\"risen\":{\"hook_rejected\":2},\"transcript_source_unaudited\":false}\n"
     );
 
     p.invoke(&["counter", "ack"], &DEV);
@@ -52,7 +52,7 @@ fn doctor_fails_while_a_counter_rose_since_the_last_acknowledgement() {
         (code, out.as_str()),
         (
             EXIT_OK,
-            "{\"acts_owed_audit_entry\":[],\"commands\":[],\"files_with_unfinished_entry\":[],\"purge_residue\":[],\"recovery_key\":\"kept\",\"risen\":{},\"transcript_source_unaudited\":false}\n"
+            "{\"acts_owed_audit_entry\":[],\"commands\":[],\"files_with_unfinished_entry\":[],\"purge_residue\":[],\"recovery_key\":\"kept\",\"retention_purges_owed_audit_entry\":[],\"risen\":{},\"transcript_source_unaudited\":false}\n"
         )
     );
 }

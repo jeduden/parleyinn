@@ -19,7 +19,7 @@ use record::digest::RecordDigest;
 use rusqlite::{Transaction, TransactionBehavior};
 
 use crate::insert::Inserts;
-use crate::outbox::{self, Owing};
+use crate::outbox::{self, OwedBy, Owing};
 use crate::search_index::{CHUNK, Indexing, slot_holder};
 use crate::segment::{self, Segment};
 use crate::{
@@ -240,7 +240,7 @@ impl<'t> Reinstating<'t> {
 
         let appended = self.out.append_chunk(self.tx, device, record, true)?;
         if let Some(act) = appended.first() {
-            outbox::owe(self.tx, *act, owed)?;
+            outbox::owe(self.tx, OwedBy::Act(*act), owed)?;
         }
 
         Ok(appended)

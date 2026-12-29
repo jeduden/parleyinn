@@ -18,9 +18,9 @@ use record::event::Provenance;
 use record::id::RoomId;
 use store::Store;
 
-use crate::Context;
 use crate::purge::{Pending, audit_refusals, audit_residue, audit_undated};
 use crate::purge::{backups, erased};
+use crate::{Context, audit_outbox};
 
 /// The retention policies `settings` holds, by key. A key that does not
 /// read as a room and a provenance class holds none.
@@ -66,7 +66,15 @@ pub(crate) fn apply(
 ) {
     let policies = policies(settings);
     let mut applied = Applied::default();
-    let outcome = retention::apply(store, node, &policies, (ctx.clock)(), entropy, &mut applied);
+    let outcome = retention::apply(
+        store,
+        node,
+        &policies,
+        (ctx.clock)(),
+        entropy,
+        &erased::owed_by_policies,
+        &mut applied,
+    );
     // Whatever the outcome: a range purged or refused before a failure
     // stays so (ADM-07).
     audit(ctx, store, &applied);
@@ -116,9 +124,9 @@ pub(crate) fn apply_opened(
 }
 
 /// Audits each range purged and each refused (SEC-22, ADM-07, I6).
-fn audit(ctx: &Context, store: &Store, applied: &Applied) {
+fn audit(ctx: &Context, store: &mut Store, applied: &Applied) {
     if let Some(done) = &applied.purged {
-        audit_purged(ctx, store, done, &applied.behind);
+        audit_purged(ctx, store, done);
     }
     for (_, refusals) in &applied.refused {
         audit_refusals(ctx, refusals);
@@ -126,12 +134,11 @@ fn audit(ctx: &Context, store: &Store, applied: &Applied) {
     audit_undated(ctx, "retention", applied.undated);
 }
 
-/// Audits what the purge under `policies`, their settings keys, erased,
-/// and what it could not read or clear.
-fn audit_purged(ctx: &Context, store: &Store, done: &Done, policies: &[String]) {
-    let names: Vec<&str> = policies.iter().map(String::as_str).collect();
-    let noted = erased::audit_by_policies(ctx, done, &names);
-    crate::logged("audit a retention purge", noted);
+/// Writes the entries the purge that did `done` owes for what it erased,
+/// and audits what it could not read or clear. An entry the audit log
+/// refuses stays owed for the next command (ADM-07, I6).
+fn audit_purged(ctx: &Context, store: &mut Store, done: &Done) {
+    crate::logged("audit a retention purge", audit_outbox::settle(ctx, store));
     erased::audit_left(ctx, done);
     if let Some(cause) = &done.finish_failure {
         crate::logged("finish a retention purge", Err::<(), _>(cause));

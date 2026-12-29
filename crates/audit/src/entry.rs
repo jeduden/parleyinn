@@ -621,6 +621,8 @@ pub enum Occurrence<'a> {
         behind: &'a [&'a str],
         /// The address of the principal act behind it, when one is.
         act: Option<Address>,
+        /// Which of the store's purges it is, for one with no act.
+        number: Option<u64>,
         /// How the purge came to it, when it was not named itself.
         chosen: Option<Chosen<'a>>,
         counter: Option<Counter>,
@@ -638,6 +640,19 @@ impl Occurrence<'_> {
             Self::PrincipalAct { act, .. } => Some(act),
             Self::Purged { act, .. } => act,
             _ => None,
+        }
+    }
+
+    /// What its entry's detail or act says that no other act's or purge's
+    /// entry does; none for one that may recur alike.
+    pub(crate) fn identity(&self) -> Option<String> {
+        match *self {
+            Self::Purged {
+                act: None,
+                number: Some(number),
+                ..
+            } => Some(purged::numbered(number)),
+            _ => self.act().map(|act| act.to_string()),
         }
     }
 
@@ -808,6 +823,7 @@ impl Entry {
                 reason,
                 by,
                 behind,
+                number,
                 chosen,
                 counter,
                 ..
@@ -817,7 +833,7 @@ impl Entry {
                 "purge",
                 format!(
                     "purge of {what} ({reason}) by {by} {}",
-                    behind_it(behind, chosen)
+                    behind_it(behind, chosen, number)
                 ),
             ),
             Occurrence::UnfinishedEntries { entries } => unfinished_fields(entries),

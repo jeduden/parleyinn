@@ -72,12 +72,12 @@ pub use hook::{
 use insert::{Body, Inserts};
 pub use joins::{AddressedContent, Recorded, RecordedTo};
 pub use long_line::{HeldContent, HeldLine, LongText};
-pub use outbox::{Owed, Owing};
+pub use outbox::{Owed, OwedBy, Owing};
 pub use payload::{Disk, OsDisk, PayloadReference, Payloads};
 use permissions::{create_owner_only, owner_only};
 pub use purge::{
-    Beside, Erase, Finished, HeldPromptCommitment, Owes, PromptCommitmentName, Purged, Residue,
-    Scan, Unread,
+    Beside, Erase, Finished, HeldPromptCommitment, OwedBeside, PromptCommitmentName, Purged,
+    Residue, Scan, Unread,
 };
 pub use recall::{EventFacts, HeldHash, RangeEvent, RecallReach, Stats};
 pub use reinstate::{NotReinstated, PayloadsLeft, Reinstate, Reinstated};
