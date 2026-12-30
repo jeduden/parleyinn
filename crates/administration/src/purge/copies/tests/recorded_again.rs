@@ -194,6 +194,10 @@ fn a_store_that_cannot_look_for_the_same_line_fails_the_purge() {
 
     let failed = carry_out(&mut f.store, &f.node, &[plan], None, &[], &mut OsEntropy);
 
-    assert!(failed.is_err());
+    let failure = failed.unwrap_err();
+    assert!(
+        matches!(failure, AdminError::Store(store::StoreError::Sqlite(_))),
+        "{failure}"
+    );
     assert!(f.store.log(f.ingest.writer).unwrap()[0].content.is_some());
 }
