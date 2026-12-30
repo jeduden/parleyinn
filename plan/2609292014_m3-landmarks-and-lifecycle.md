@@ -164,7 +164,7 @@ as quarantine's does.
 
 ## Phase 3: Purge erases every copy
 
-Copies found by address or commitment (recall results, payloads, index
+Copies found by address, commitment or `uuid` (recall results, payloads, index
 entries), prompt commitments, the purge receipt's residue, and a killed
 purge finished by the next command. SEC-31 in part; its backup clauses
 are phase 11's.

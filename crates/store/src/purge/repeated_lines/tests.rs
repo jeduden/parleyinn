@@ -178,6 +178,15 @@ fn each_event_that_cannot_be_read_or_compared_is_returned_once() {
     assert_eq!(pairs(&store, &range(3, 1, 1)), (Vec::new(), 1));
 }
 
+#[test]
+fn a_range_holds_its_first_to_its_last_seq_of_its_own_writer() {
+    let two_to_three = range(1, 2, 3);
+    let held = |w| [1, 2, 3, 4].map(|n| two_to_three.holds(at(w, n)));
+
+    assert_eq!(held(1), [false, true, true, false]);
+    assert_eq!(held(2), [false; 4]);
+}
+
 fn scanned(store: &Store) -> Scan {
     let mut scan = Scan::new(&LINES, "no line holds this");
     store.scan(&mut scan, &mut |_, _, _| true).unwrap();
