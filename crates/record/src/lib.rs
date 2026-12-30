@@ -15,6 +15,8 @@
 //! - [`range`]: the forms an address and a range are written in (RCL-08).
 //! - [`recall_result`]: the events a recorded line names, and whether it
 //!   is a recall result of them (SEC-31).
+//! - [`repeated_line`]: whether two lines hold the same content but for
+//!   the harness session's own fields (REC-04).
 //! - [`fork`]: two different events at one address (PEER-10).
 //! - [`chain`]: each writer's hash chain, the heads it cites, and the
 //!   causal order they give (REC-06, REC-10).
@@ -30,3 +32,4 @@ pub mod id;
 pub mod message_pack;
 pub mod range;
 pub mod recall_result;
+pub mod repeated_line;

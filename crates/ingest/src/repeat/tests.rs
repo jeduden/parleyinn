@@ -89,15 +89,6 @@ fn a_held_line_whose_owner_s_transcript_is_gone_is_released() {
 }
 
 #[test]
-fn content_compares_without_the_harness_session_s_fields() {
-    assert!(same_content(LINE, FORKED));
-    assert!(!same_content(LINE, OTHER));
-    assert!(same_content("not json", "not json"));
-    assert!(!same_content("not json", LINE));
-    assert!(same_content("[1]", "[1]"));
-}
-
-#[test]
 fn a_line_whose_uuid_names_a_purged_event_is_refused() {
     let purged = Owner {
         text: String::new(),

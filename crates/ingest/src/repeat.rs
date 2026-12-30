@@ -13,15 +13,11 @@
 
 use record::event::Provenance;
 use record::id::Address;
-use serde_json::Value;
+use record::repeated_line::same_content;
 
 /// How long an ingest marker holds a harness fork's repeated lines, in
 /// milliseconds (REC-04's 30 s).
 pub const HOLD_MS: u64 = 30_000;
-
-/// The fields a harness session writes into each of its lines, which a
-/// fork rewrites in the lines it repeats: no part of the line's content.
-const SESSION_FIELDS: [&str; 2] = ["sessionId", "promptId"];
 
 /// Why a repeated line's owner is the run it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,26 +113,6 @@ fn unowned(facts: &Facts) -> Decision {
         (true, true) if !expired => Decision::Hold,
         (true, _) if facts.held_since.is_some() => Decision::Released,
         _ => Decision::Own,
-    }
-}
-
-/// Whether the redacted lines `a` and `b` hold the same content: the
-/// same JSON value but for the harness session's own fields, or, when
-/// either does not parse, the same text.
-#[must_use]
-pub fn same_content(a: &str, b: &str) -> bool {
-    let parse = |text: &str| -> Option<Value> {
-        let mut value: Value = serde_json::from_str(text).ok()?;
-        if let Some(fields) = value.as_object_mut() {
-            for field in SESSION_FIELDS {
-                fields.remove(field);
-            }
-        }
-        Some(value)
-    };
-    match (parse(a), parse(b)) {
-        (Some(a), Some(b)) => a == b,
-        _ => a == b,
     }
 }
 
