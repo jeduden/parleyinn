@@ -3,8 +3,8 @@
 //! room, or of one its principal created, leaves what the record says of
 //! its room state and key set as it was but for the purged content, a
 //! purge leaves no copy of the purged content, a line recorded again
-//! included, in any file of the home,
-//! and a purge cut short or killed is finished by the next command.
+//! included, in any file of the home, and a purge cut short or killed is
+//! finished by the next command.
 
 #![allow(
     clippy::unwrap_used,

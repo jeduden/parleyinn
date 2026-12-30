@@ -42,6 +42,10 @@ const RECORDED_SINCE: &str = "SELECT o.writer, o.seq, e.writer, e.seq
     CROSS JOIN events e ON e.rowid = p.event
     WHERE q.event > ?1 AND o.kind IN (?2, ?3) AND e.kind IN (?2, ?3)";
 
+/// What is told of a line of a range and another event's, each by its
+/// address with its content: whether the two could be compared.
+pub type UnderOneUuid<'a> = dyn FnMut((Address, &Value), (Address, &Value)) -> bool + 'a;
+
 impl Store {
     /// Hands `visit` each line of `range` with each other event, in any
     /// writer, holding a line of its `uuid` in its transcript directory,
@@ -58,7 +62,7 @@ impl Store {
         &self,
         range: &Erase,
         goes: &dyn Fn(Address) -> bool,
-        visit: &mut dyn FnMut((Address, &Value), (Address, &Value)) -> bool,
+        visit: &mut UnderOneUuid<'_>,
     ) -> Result<Unread, StoreError> {
         let mut unread = Unread::new();
         let mut ends = Ends::default();

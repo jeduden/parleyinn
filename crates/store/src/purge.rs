@@ -36,6 +36,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 
 pub use prompts::{HeldPromptCommitment, PromptCommitmentName};
+pub use repeated_lines::UnderOneUuid;
 pub use residue::Residue;
 pub use scan::Scan;
 
