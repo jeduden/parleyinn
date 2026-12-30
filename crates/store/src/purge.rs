@@ -23,6 +23,7 @@
 
 mod ends;
 mod prompts;
+mod repeated_lines;
 mod residue;
 mod scan;
 mod unreferenced;
@@ -68,6 +69,13 @@ pub struct Erase {
     pub writer: WriterId,
     pub first: Seq,
     pub last: Seq,
+}
+
+impl Erase {
+    /// Whether `address` lies in it.
+    fn holds(&self, address: Address) -> bool {
+        address.writer == self.writer && self.first <= address.seq && address.seq <= self.last
+    }
 }
 
 /// Events a purge could not read, by the store's own row number: a
@@ -160,7 +168,7 @@ impl Store {
     ///
     /// As [`purge`](Self::purge), and [`StoreError::Overtaken`], erasing
     /// and recording nothing, when the store gained an event since that
-    /// `scan` has not read.
+    /// `scan` has not read, or a line under the `uuid` of one of `ranges`.
     pub fn purge_unless_overtaken(
         &mut self,
         device: WriterId,
@@ -181,7 +189,7 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if scan.map_or(Ok(false), |s| s.overtaken(&tx, &self.payloads))? {
+        if scan.map_or(Ok(false), |s| s.overtaken(&tx, &self.payloads, ranges))? {
             return Err(StoreError::Overtaken);
         }
         tx.execute_batch(SCHEMA)?;
