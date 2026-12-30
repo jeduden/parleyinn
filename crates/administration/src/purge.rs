@@ -266,8 +266,8 @@ pub struct Plan {
     /// How many of its events still hold content.
     pub held: u64,
     /// Whether nothing selected it: its events are copies of one that
-    /// another plan erases, a recall result naming it or the same line
-    /// recorded again (SEC-31).
+    /// another plan erases, of two kinds SEC-31 names: a recall result
+    /// naming it, or its line recorded again under its harness `uuid`.
     pub copy: bool,
 }
 

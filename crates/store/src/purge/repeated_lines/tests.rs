@@ -221,8 +221,8 @@ fn a_line_of_a_purged_uuid_recorded_since_the_scan_overtakes_the_purge_unless_it
     assert!(!overtaken(&store, &scan, &[one]), "it was read");
 }
 
-/// Two lines of one `uuid` past a scan, one of which cannot be told: the
-/// purge reads on, as it does for any event it could not read.
+/// Two lines of one `uuid`, one of which cannot be told: whichever it is,
+/// the purge is overtaken, so its caller looks for copies again.
 #[test]
 fn a_line_recorded_since_beside_one_that_cannot_be_told_overtakes_the_purge() {
     let dir = TempDir::new().unwrap();
@@ -240,6 +240,14 @@ fn a_line_recorded_since_beside_one_that_cannot_be_told_overtakes_the_purge() {
     assert!(recorded_since(&store.conn, scan.read, &other).unwrap());
     let both = [range(2, 1, 1)];
     assert!(!recorded_since(&store.conn, scan.read, &both).unwrap());
+
+    let repair = "UPDATE events SET writer = ?1 WHERE writer = 'no writer'";
+    let args = [writer(1).to_string()];
+    store.conn.execute(repair, args).unwrap();
+    let args = [writer(2).to_string()];
+    store.conn.execute(damage, args).unwrap();
+    let old = [range(1, 1, 1)];
+    assert!(recorded_since(&store.conn, scan.read, &old).unwrap());
 }
 
 /// How SQLite plans `query`, one step a line.

@@ -158,11 +158,11 @@ its sources, its control and how far that holds.
   bytes, open as OQ-57. The audit's purge entry names the
   range and the act, never the content. The store's tests pin what is left
   (`crates/store/src/source/purged/tests.rs`).
-- **A copy a purge does not find** (S3). A purge takes the recall results
-  that name what it erases, by address, and each other event in the
-  transcript directory that holds the same line under its harness `uuid`. One
-  under that `uuid` with other content is an event of its own and stays,
-  unnamed. Any other line that names it in an
+- **A copy a purge does not find** (S3). A purge takes the two kinds of copy
+  SEC-31 names in the record: the recall results that name what it erases, by
+  address, and its line recorded again, by harness `uuid` within the transcript
+  directory and by content. An event under that `uuid` with other content is its
+  own and stays, unnamed. Any other line that names a purged event in an
   envelope may hold a copy: `parinn event` run in a shell, a tool result whose
   call ingest did not read, a line cut short. Such a line stays, is audited and
   counted, and is named to purge by its own range (I6). No address reaches a
