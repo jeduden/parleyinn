@@ -799,13 +799,14 @@ pub enum Behind<'a> {
 }
 
 /// Purges the planned ranges and every copy of their events, a recall
-/// result or the same line recorded again (SEC-31): records the act `behind` it if there is one, with what
-/// the purge owes the audit log, then a tombstone for each range, in the node's device seat,
-/// in the one transaction that erases their content and the prompt
-/// commitments whose `prompt_id` they carry or that `prompts` names
-/// (ADM-07). When another command overtakes it, by recording a line that
-/// may be a copy or moving an ingest position, it looks for the copies of
-/// `plans` again, up to [`TRIES`] times; `plans` themselves stay as the
+/// result or the same line recorded again (SEC-31): records the act
+/// `behind` it if there is one, with what the purge owes the audit log,
+/// then a tombstone for each range, in the node's device seat, in the one
+/// transaction that erases their content and the prompt commitments whose
+/// `prompt_id` they carry or that `prompts` names (ADM-07). When another
+/// command overtakes it, by recording a line that may be a copy or moving
+/// an ingest position, it looks for the copies of `plans` again, up to
+/// [`TRIES`] times; `plans` themselves stay as the
 /// caller planned them.
 ///
 /// # Errors
