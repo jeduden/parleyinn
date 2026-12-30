@@ -686,10 +686,9 @@ jobs:
           path: ${{ runner.temp }}/suites/
           if-no-files-found: ${{ matrix.side == 'head' && 'error' || 'ignore' }}
 
-  # Thirty rounds of ten samples a side, one round a shard: each shard
-  # runs both sides on its one runner, and the side that goes first
-  # alternates from shard to shard. Two rounds a shard overran the
-  # limit on a slow disk.
+  # Thirty rounds of ten samples a side, one a shard, each on its one
+  # runner; which side goes first alternates from shard to shard. Two
+  # rounds a shard overran the limit on a slow disk.
   benchmark-rounds:
     name: benchmark (shard ${{ matrix.shard }})
     needs: benchmark-suites
