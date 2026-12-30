@@ -182,10 +182,10 @@ decides from two samples files. CI's `benchmark` job runs both.
 The benchmark jobs (ENG-15) compare the head with its first parent: the
 `main` a pull request's merge commit sits on, or `main` before a push. A
 `benchmark suite` job a side builds its suite and core once, in release
-mode, side by side. Fifteen `benchmark (shard N)` jobs each sample both
-on one runner, two of the thirty rounds of ten samples a side. A shard
-interleaves them, each side first in one round, and the side that opens
-turns from shard to shard, so a drift in a runner's speed lands on both.
+mode, side by side. Thirty `benchmark (shard N)` jobs each sample both
+on one runner, one of the thirty rounds of ten samples a side. The side
+that opens turns from shard to shard, so a gain to whichever side runs
+second lands on both alike.
 `benchmark` pools the samples; the head's gate writes its report into the
 job summary and fails naming each benchmark that regressed more than 10%
 with significance. Each shard is one stratum: a sample is ranked only

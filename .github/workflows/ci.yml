@@ -686,9 +686,9 @@ jobs:
           path: ${{ runner.temp }}/suites/
           if-no-files-found: ${{ matrix.side == 'head' && 'error' || 'ignore' }}
 
-  # Thirty rounds of ten samples a side, sharded across runners: each
-  # shard interleaves both sides on its one runner, in two rounds with
-  # each side first once. Three overran the limit on a slow disk.
+  # Thirty rounds of ten samples a side, one a shard, each on its one
+  # runner; which side goes first alternates from shard to shard. Two
+  # rounds a shard overran the limit on a slow disk.
   benchmark-rounds:
     name: benchmark (shard ${{ matrix.shard }})
     needs: benchmark-suites
@@ -699,7 +699,7 @@ jobs:
       matrix:
         # One shard when both sides built the same programs: it samples
         # nothing. A base without a suite has no digest, so all start.
-        shard: ${{ fromJSON(needs.benchmark-suites.outputs.head == needs.benchmark-suites.outputs.base && '[0]' || '[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]') }}
+        shard: ${{ fromJSON(needs.benchmark-suites.outputs.head == needs.benchmark-suites.outputs.base && '[0]' || '[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]') }}
     env:
       ROUNDS: 30
       SHARDS: ${{ strategy.job-total }}
@@ -742,7 +742,7 @@ jobs:
             exit 1
           fi
           for i in $(seq "$per"); do
-            # The side first turns each round, and from shard to shard.
+            # The side first turns from shard to shard, and by round.
             order="base head"
             [ $(((SHARD + i) % 2)) -eq 0 ] && order="head base"
             for side in $order; do
