@@ -173,9 +173,9 @@ Done so far: a purge also takes recall results that name a purged event,
 unreferenced payload files and prompt commitments. Ingest refuses such a recall
 result, and keeps and names any other line naming the event. `parinn doctor`
 fails on a pending purge, killed or not, and names its residue. A retention
-purge owes its entries as an act does. Open: verify is silent once no index
-residue is left. Copies whole under one `uuid`, harness lines copying a prompt
-and OQ-57's hash stay. SEC-33 has no milestone.
+purge owes its entries as an act does. `parinn verify` reports a pending purge
+until no residue is left. Open: copies whole under one `uuid`, harness lines
+copying a prompt and OQ-57's hash stay. SEC-33 has no milestone.
 
 ## Phase 4: Spans
 

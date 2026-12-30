@@ -341,26 +341,6 @@ impl Store {
             })?)
     }
 
-    /// The ranges whose search index postings a purge has still to take
-    /// out, each `writer:first-last`, in writer and seq order: what a
-    /// purge cut short before it finished leaves for its next attempt.
-    ///
-    /// # Errors
-    ///
-    /// Fails when SQLite does.
-    pub fn unfinished_purges(&self) -> Result<Vec<String>, StoreError> {
-        if !has_journal(&self.conn)? {
-            return Ok(Vec::new());
-        }
-        let mut ranges: Vec<String> = journalled(&self.conn, INDEX)?
-            .into_iter()
-            .map(|(_, target)| target)
-            .collect();
-        ranges.sort_by_key(|r| parse_range(r).map(|(w, f, l)| (w.to_string(), f, l)));
-
-        Ok(ranges)
-    }
-
     /// Takes the journalled ranges out of the search index.
     fn finish_postings(&self) -> Result<u64, StoreError> {
         let mut count = 0;

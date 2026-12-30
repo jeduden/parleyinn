@@ -28,7 +28,7 @@ fn verify_shows_each_void_create_room_act_by_its_full_address() {
             &crate::sources::Completeness::default(),
             crate::verify_command::Checks {
                 shape: administration::verify::Shape::Checked,
-                unfinished: &[],
+                residue: &[],
             },
         )
     };

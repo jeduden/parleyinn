@@ -191,3 +191,71 @@ fn a_purge_other_commands_overtook_too_often_says_so() {
             .contains("the store or the random source")
     );
 }
+
+/// ADM-09, I6: a purge whose search index entries are gone is pending
+/// while a payload or the free pages are left, and verify says so.
+#[test]
+fn verify_reports_a_pending_purge_that_left_no_search_index_entries() {
+    let (p, _) = with_residue();
+    let writer = writer_of(&p);
+    let before = counted(&p, "purge_unfinished").len();
+    let payload = format!("the payload of {writer}:1");
+    let pages = "free pages and write-ahead log frames of the store's files";
+
+    let (code, out, err) = p.invoke(&["verify"], &DEV);
+
+    assert_eq!((code, err.as_str()), (EXIT_OK, ""));
+    let said = format!(
+        "; a purge is pending; {}; not cleared: {payload}, {pages}\n",
+        pending::FINISHES
+    );
+    assert!(out.ends_with(&said), "the whole index is checked: {out}");
+    let found = counted(&p, "purge_unfinished");
+    assert_eq!(found.len(), before + 1, "once for each verify run");
+    assert_eq!(found[before], Pending::CutShort.detail());
+    let (_, json, _) = p.invoke(&["verify", "--json"], &DEV);
+    let report: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(report["purge_residue"], serde_json::json!([payload, pages]));
+    assert_eq!(report["index_residue_ranges"], serde_json::json!([]));
+    assert_eq!(report["index_checked"], true);
+    assert_eq!(report["index_checked_outside_pending_purges"], false);
+}
+
+/// ADM-09: every range whose search index entries verify leaves unchecked
+/// is named, however many there are; of the rest it names the first few.
+#[test]
+fn verify_names_every_range_it_leaves_unchecked_and_the_first_of_the_payloads() {
+    let (p, writer) = with_a_run();
+    let ranges: Vec<String> = (1..=SHOWN + 5)
+        .map(|n| format!("('index', '{writer}:{n}-{n}')"))
+        .collect();
+    let payloads: Vec<String> = (1..=SHOWN + 2)
+        .map(|n| format!("('payload', '{n:064x} {writer}:{n}')"))
+        .collect();
+    let rows = format!("{}, {}", ranges.join(", "), payloads.join(", "));
+    drop(journalling(&p, &rows));
+
+    let (code, out, _) = p.invoke(&["verify"], &DEV);
+
+    assert_eq!(code, EXIT_OK);
+    let entries = out.matches("the search index entries of").count();
+    assert_eq!(entries, SHOWN + 5, "{out}");
+    assert_eq!(out.matches("the payload of").count(), SHOWN, "{out}");
+    assert!(out.contains(" and 2 more; the search index was"), "{out}");
+}
+
+/// I6: a purge journal verify cannot read fails it, audited and counted,
+/// never a purge that finished.
+#[test]
+fn verify_fails_on_a_purge_journal_it_cannot_read_and_counts_it() {
+    let (p, _) = with_a_run();
+    drop(journalling(&p, "('index', 'no range')"));
+
+    let (code, out, err) = p.invoke(&["verify"], &DEV);
+
+    assert_eq!((code, out.as_str()), (EXIT_FAILURE, ""));
+    assert!(err.contains("journalled range of a pending purge"), "{err}");
+    let why = Pending::CutShort.detail();
+    let found = counted(&p, "purge_unfinished");
+    assert_eq!(found, [format!("{why}; not cleared: {UNREAD}")]);
+}
