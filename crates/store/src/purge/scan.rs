@@ -12,7 +12,8 @@ use rusqlite::{Connection, Row, ToSql};
 use serde_json::Value;
 
 use super::ends::Ends;
-use super::{Unread, text_of};
+use super::repeated_lines::recorded_since;
+use super::{Erase, Unread, text_of};
 use crate::payload::Payloads;
 use crate::{Store, StoreError};
 
@@ -24,7 +25,7 @@ pub struct Scan {
     /// The needle as a stored content's encoding writes it.
     needle: String,
     /// The row id of the newest event the store held when it last read.
-    read: i64,
+    pub(super) read: i64,
 }
 
 impl Scan {
@@ -87,11 +88,13 @@ impl Scan {
     }
 
     /// Whether the store gained, since it last read, an event it looks
-    /// for or one it cannot read to tell.
+    /// for, one it cannot read to tell, or, outside `ranges`, a line
+    /// under the `uuid` of one in them.
     pub(super) fn overtaken(
         &self,
         conn: &Connection,
         payloads: &Payloads,
+        ranges: &[Erase],
     ) -> Result<bool, StoreError> {
         let mut gained = false;
         let unread = self.walk(conn, payloads, &mut |_, _, _| {
@@ -99,7 +102,7 @@ impl Scan {
             true
         })?;
 
-        Ok(gained || !unread.is_empty())
+        Ok(gained || !unread.is_empty() || recorded_since(conn, self.read, ranges)?)
     }
 
     /// What the event in `row` holds.

@@ -1,8 +1,14 @@
-//! The copies a purge finds of what it erases (SEC-31): the recorded
-//! recall results, in any writer, that name an event it purges, and in
-//! turn those naming such a recall result. What ParleyInn's own MCP
-//! server returned to an agent holds the content of each event it names,
-//! and the line the harness wrote of it is recorded like any other.
+//! The copies a purge finds of what it erases (SEC-31), in any writer,
+//! and in turn the copies of those:
+//!
+//! - The recorded recall results that name an event it purges. What
+//!   ParleyInn's own MCP server returned to an agent holds the content of
+//!   each event it names, and the line the harness wrote of it is
+//!   recorded like any other.
+//! - The same line recorded again: another event under its harness `uuid`
+//!   in its transcript directory with the same content (REC-04, REC-07).
+//!   One with other content is an event of its own, and stays (I1).
+//!
 //! Every other line naming one may hold a copy as well, or more: it
 //! stays, and the purge names it (I1, I6).
 
@@ -11,7 +17,9 @@ use std::collections::BTreeMap;
 use record::event::EventKind;
 use record::id::{Address, Seq};
 use record::recall_result::{self, NamedEvent};
-use store::{Scan, Store, Unread};
+use record::repeated_line::same_content;
+use serde_json::Value;
+use store::{Erase, Scan, Store, Unread};
 
 use super::{Plan, Reason, planned};
 use crate::AdminError;
@@ -26,15 +34,16 @@ pub(super) struct EnvelopeLines {
     pub(super) scan: Scan,
     /// Each, with the events it names.
     lines: BTreeMap<Address, Vec<NamedEvent>>,
-    /// The lines that could not be read to look for one.
+    /// The lines that could not be read to look for one, or to tell
+    /// whether another holds the same.
     pub(super) unread: Unread,
 }
 
 /// What names an event a purge erases, or a copy of one.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Copies {
-    /// One plan for each contiguous range of the recall results among
-    /// them: copies, which go too, each for the reason the event does.
+    /// One plan for each contiguous range of the copies among them, which
+    /// go too, each for the reason the event does.
     pub(super) plans: Vec<Plan>,
     /// Every other line: it may hold a copy, and stays.
     pub(super) possible: Vec<Address>,
@@ -59,7 +68,7 @@ impl EnvelopeLines {
     pub(super) fn read_on(&mut self, store: &Store) -> Result<(), AdminError> {
         let lines = &mut self.lines;
         let unread = store.scan(&mut self.scan, &mut |address, class, content| {
-            let Some(text) = content["text"].as_str() else {
+            let Some(text) = text(content) else {
                 return false;
             };
             let named = recall_result::named_events(class, text);
@@ -79,22 +88,22 @@ impl EnvelopeLines {
     /// # Errors
     ///
     /// Fails when the store does.
-    pub(super) fn copies(&self, store: &Store, plans: &[Plan]) -> Result<Copies, AdminError> {
+    pub(super) fn copies(&mut self, store: &Store, plans: &[Plan]) -> Result<Copies, AdminError> {
         let mut erasing = Erasing::of(plans);
-        loop {
-            let before = erasing.copies.len();
-            for (line, named) in &self.lines {
-                if erasing.reason(*line).is_some() {
-                    continue;
-                }
-                let mut recalled = named.iter().filter(|n| n.recalled);
-                if let Some(reason) = recalled.find_map(|n| erasing.reason(n.address)) {
-                    erasing.copies.insert(*line, reason);
-                }
+        let mut unsearched: Vec<Erase> = plans.iter().map(|p| p.erase).collect();
+        while !unsearched.is_empty() {
+            let mut found = Vec::new();
+            for range in &unsearched {
+                let (again, unread) = recorded_again(store, range, &erasing)?;
+                self.unread.extend(unread);
+                found.extend(erasing.take(again));
             }
-            if erasing.copies.len() == before {
-                break;
-            }
+            let results = self.lines.iter().flat_map(|(line, named)| {
+                let recalled = named.iter().filter(|n| n.recalled);
+                recalled.map(|n| (n.address, *line))
+            });
+            found.extend(erasing.take(results));
+            unsearched = found.into_iter().map(alone).collect();
         }
         let gone = |a: Address| erasing.reason(a).is_some();
         let possible = self
@@ -116,6 +125,41 @@ impl EnvelopeLines {
     }
 }
 
+/// The range that holds the event at `address` alone.
+fn alone(address: Address) -> Erase {
+    Erase {
+        writer: address.writer,
+        first: address.seq,
+        last: address.seq,
+    }
+}
+
+/// Each line of `range` with each event that holds the same line again
+/// and that `erasing` does not take yet; and the events that could not be
+/// read to tell.
+fn recorded_again(
+    store: &Store,
+    range: &Erase,
+    erasing: &Erasing<'_>,
+) -> Result<(Vec<(Address, Address)>, Unread), AdminError> {
+    let mut again = Vec::new();
+    let goes = |address| erasing.reason(address).is_some();
+    let unread = store.repeated_lines(range, &goes, &mut |(line, held), (other, found)| {
+        let texts = text(held).zip(text(found));
+        if texts.is_some_and(|(held, found)| same_content(held, found)) {
+            again.push((line, other));
+        }
+        texts.is_some()
+    })?;
+
+    Ok((again, unread))
+}
+
+/// The redacted line an event's `content` holds.
+fn text(content: &Value) -> Option<&str> {
+    content["text"].as_str()
+}
+
 /// What a purge erases: what was planned, and the copies found so far.
 struct Erasing<'p> {
     /// Each plan by the first address of its range.
@@ -132,6 +176,24 @@ impl<'p> Erasing<'p> {
                 .collect(),
             copies: BTreeMap::new(),
         }
+    }
+
+    /// Takes the second event of each of `copies` that it does not take
+    /// yet, for the reason the first goes, where that one does; returns
+    /// those it took.
+    fn take(&mut self, copies: impl IntoIterator<Item = (Address, Address)>) -> Vec<Address> {
+        let mut taken = Vec::new();
+        for (of, copy) in copies {
+            if self.reason(copy).is_some() {
+                continue;
+            }
+            if let Some(reason) = self.reason(of) {
+                self.copies.insert(copy, reason);
+                taken.push(copy);
+            }
+        }
+
+        taken
     }
 
     /// Why the event at `address` goes, if it does.

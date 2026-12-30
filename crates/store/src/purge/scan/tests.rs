@@ -245,25 +245,25 @@ fn a_scan_reads_on_from_where_it_stopped_and_knows_when_it_was_overtaken() {
     store.append(writer(2), &[line(1, NEEDLE)]).unwrap();
     let mut scan = scan();
     assert!(
-        scan.overtaken(&store.conn, &store.payloads).unwrap(),
+        scan.overtaken(&store.conn, &store.payloads, &[]).unwrap(),
         "it has read nothing"
     );
     assert_eq!(addresses(&read_on(&store, &mut scan).0), [at(2, 1)]);
-    assert!(!scan.overtaken(&store.conn, &store.payloads).unwrap());
+    assert!(!scan.overtaken(&store.conn, &store.payloads, &[]).unwrap());
 
     // Neither another kind nor a line without the needle overtakes it,
     // wherever that line's content is kept.
     let recall = event(2, EventKind::Recall, NEEDLE);
     let others = [recall, line(3, "no"), line(4, &long)];
     store.append(writer(2), &others).unwrap();
-    assert!(!scan.overtaken(&store.conn, &store.payloads).unwrap());
+    assert!(!scan.overtaken(&store.conn, &store.payloads, &[]).unwrap());
 
     let kept_beside = format!("{NEEDLE} {long}");
     for (n, text) in [(1, NEEDLE), (2, &kept_beside)] {
         store.append(writer(1), &[line(5, text)]).unwrap();
-        assert!(scan.overtaken(&store.conn, &store.payloads).unwrap());
+        assert!(scan.overtaken(&store.conn, &store.payloads, &[]).unwrap());
         assert_eq!(addresses(&read_on(&store, &mut scan).0), [at(1, n)]);
-        assert!(!scan.overtaken(&store.conn, &store.payloads).unwrap());
+        assert!(!scan.overtaken(&store.conn, &store.payloads, &[]).unwrap());
     }
 
     // Nor does it pass over one it cannot read.
@@ -271,7 +271,7 @@ fn a_scan_reads_on_from_where_it_stopped_and_knows_when_it_was_overtaken() {
     for entry in std::fs::read_dir(dir.path().join("payloads")).unwrap() {
         std::fs::write(entry.unwrap().path(), [0xff]).unwrap();
     }
-    assert!(scan.overtaken(&store.conn, &store.payloads).unwrap());
+    assert!(scan.overtaken(&store.conn, &store.payloads, &[]).unwrap());
     assert_eq!(read_on(&store, &mut scan), (Vec::new(), 1));
 }
 
@@ -342,7 +342,7 @@ fn a_failing_store_is_returned() {
 
     assert!(matches!(failed, Err(StoreError::Sqlite(_))));
     assert!(matches!(
-        scan().overtaken(&store.conn, &store.payloads),
+        scan().overtaken(&store.conn, &store.payloads, &[]),
         Err(StoreError::Sqlite(_))
     ));
 }

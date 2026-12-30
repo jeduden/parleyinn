@@ -6,6 +6,7 @@ use std::path::Path;
 
 use record::event::EventKind;
 use record::id::Address;
+use record::repeated_line::same_content;
 use redaction::Redactor;
 use store::source::Zeroed;
 use store::{Placed, Position, Source, Store};
@@ -14,7 +15,7 @@ use super::Named;
 use crate::held::{self, Text};
 use crate::long_text::LongText;
 use crate::survey::Survey;
-use crate::{IngestError, in_time, read, repeat};
+use crate::{IngestError, in_time, read};
 
 /// Where an ingest resumes its transcript source.
 pub(super) struct Resume {
@@ -152,7 +153,7 @@ fn same_as_before(
             let same = match line.long {
                 Some(long) => {
                     let (mut text, _) = LongText::redact(survey.path(), spools, &long, redactor)?;
-                    repeat::same_content(&text.comparable()?, &was.comparable()?)
+                    same_content(&text.comparable()?, &was.comparable()?)
                 }
                 None => {
                     let now = redactor.redact_line(line.text).text;
@@ -161,9 +162,9 @@ fn same_as_before(
                             text: now,
                             skeletal: false,
                         };
-                        repeat::same_content(&now.comparable()?, &was.text)
+                        same_content(&now.comparable()?, &was.text)
                     } else {
-                        repeat::same_content(&now, &was.text)
+                        same_content(&now, &was.text)
                     }
                 }
             };

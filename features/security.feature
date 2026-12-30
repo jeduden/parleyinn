@@ -430,7 +430,8 @@ Feature: Security (SEC)
     Given an isolated ParleyInn home
     And an event whose content a recorded recall result names, and a payload, the index and a ParleyInn backup contain
     When the person purges the event
-    Then every copy in any writer's log, found by address or commitment, is erased or tombstoned, and the backup is erased or listed
+    Then every copy in any writer's log, found by address, commitment or harness `uuid`, is erased or tombstoned, and the backup is erased or listed
+    And each other event that holds its line again, under its harness `uuid` in its transcript directory with the same content but for the harness session's own fields, is erased or tombstoned, whichever of them the person purged, and one with other content stays
     And ingesting its transcript positions again from the harness transcript, or a line recording what ParleyInn's own MCP server returned in an envelope naming it or such a copy of it, is refused with an audit entry
     And any other line that names it in an envelope, forged, quoted or a copy, stays, counted, its own address in its audit entry, whether the purge or an ingest met it
     And the transcript source's consumed-prefix hash is recomputed over the prefix with the bytes of each purged or refused line zeroed, so it confirms no guess at the purged bytes, only each purged or refused line's position, length and the harness's own `uuid` remain, only ParleyInn's own record of the source changes, never the harness's transcript file, and "parinn ingest" resumes the source and "parinn verify" exits 0

@@ -265,8 +265,9 @@ pub struct Plan {
     pub tombstone: Tombstone,
     /// How many of its events still hold content.
     pub held: u64,
-    /// Whether nothing selected it: its events are copies, recall results
-    /// naming one that another plan erases (SEC-31).
+    /// Whether nothing selected it: its events are copies of one that
+    /// another plan erases, of two kinds SEC-31 names: a recall result
+    /// naming it, or its line recorded again under its harness `uuid`.
     pub copy: bool,
 }
 
@@ -757,7 +758,8 @@ pub struct Done {
     pub tombstones: Vec<Address>,
     /// How many events lost their content.
     pub erased: u64,
-    /// How many of them were copies: recall results naming another.
+    /// How many of them were copies: recall results naming another, or
+    /// its line recorded again.
     pub copies: u64,
     /// The lines that name an event it purged without being a recall
     /// result of it, so that each may hold a copy: they stay, for a
@@ -768,8 +770,8 @@ pub struct Done {
     /// How many payload files no event references went with it: what a
     /// command cut short left (SEC-31).
     pub unreferenced: u64,
-    /// How many events could not be read to look for a recall result or
-    /// a `prompt_id`.
+    /// How many events could not be read to look for a copy or a
+    /// `prompt_id`.
     pub unread: u64,
     /// What finishing the purge did: whether the logs were checkpointed
     /// and both files vacuumed (SEC-14).
@@ -796,14 +798,15 @@ pub enum Behind<'a> {
     Policies(&'a OwedFor<'a>),
 }
 
-/// Purges the planned ranges and every recall result that holds a copy of
-/// them (SEC-31): records the act `behind` it if there is one, with what
-/// the purge owes the audit log, then a tombstone for each range, in the node's device seat,
-/// in the one transaction that erases their content and the prompt
-/// commitments whose `prompt_id` they carry or that `prompts` names
-/// (ADM-07). When another command overtakes it, by recording a line that
-/// may be a copy or moving an ingest position, it looks for the copies of
-/// `plans` again, up to [`TRIES`] times; `plans` themselves stay as the
+/// Purges the planned ranges and every copy of their events, a recall
+/// result or the same line recorded again (SEC-31): records the act
+/// `behind` it if there is one, with what the purge owes the audit log,
+/// then a tombstone for each range, in the node's device seat, in the one
+/// transaction that erases their content and the prompt commitments whose
+/// `prompt_id` they carry or that `prompts` names (ADM-07). When another
+/// command overtakes it, by recording a line that may be a copy or moving
+/// an ingest position, it looks for the copies of `plans` again, up to
+/// [`TRIES`] times; `plans` themselves stay as the
 /// caller planned them.
 ///
 /// # Errors

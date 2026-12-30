@@ -331,8 +331,8 @@ pub enum Counter {
     /// A purge a principal asked for failed before its transaction
     /// committed: it erased nothing (ADM-07, I6).
     PurgeFailed,
-    /// A purge could not read an event to look for a recall result, which
-    /// may hold a copy of what it purged, or for a prompt id (SEC-31, I6).
+    /// A purge could not read an event to look for a copy of what it
+    /// purged, or for a prompt id (SEC-31, I6).
     PurgeEventUnread,
     /// A purge could not read a transcript to recompute its source's
     /// consumed-prefix hash, which then confirms nothing (SEC-31, I6).

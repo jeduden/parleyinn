@@ -10,6 +10,8 @@ use std::mem::MaybeUninit;
 use store::NewEvent;
 use testkit::transcript;
 
+mod recorded_again;
+
 /// An envelope whose items name `addresses`.
 fn envelope(addresses: &[Address]) -> String {
     let room = RoomId::derive(&[1; 32], &[1; 16]);

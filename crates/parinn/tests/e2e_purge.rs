@@ -2,8 +2,9 @@
 //! an isolated home, every start confined (ENG-12): a purge of the node's
 //! room, or of one its principal created, leaves what the record says of
 //! its room state and key set as it was but for the purged content, a
-//! purge leaves no copy of the purged content in any file of the home,
-//! and a purge cut short or killed is finished by the next command.
+//! purge leaves no copy of the purged content, a line recorded again
+//! included, in any file of the home, and a purge cut short or killed is
+//! finished by the next command.
 
 #![allow(
     clippy::unwrap_used,
@@ -23,6 +24,7 @@ use serde_json::{Value, json};
 use store::Store;
 use testkit::TempDir;
 use testkit::boundary::{Component, Confinement};
+use testkit::harness::{Harness, wait_until};
 use testkit::transcript::{envelope, mcp_pair};
 
 const CORE: &str = env!("CARGO_BIN_EXE_parinn");
@@ -184,7 +186,12 @@ const CANARY: &str = "zebracanary93";
 
 /// A transcript line of `text` under `uuid`.
 fn said(uuid: &str, text: &str) -> String {
-    let line = json!({"type": "user", "uuid": uuid, "sessionId": "s1",
+    said_in("s1", uuid, text)
+}
+
+/// The same line as the harness session `session` writes it.
+fn said_in(session: &str, uuid: &str, text: &str) -> String {
+    let line = json!({"type": "user", "uuid": uuid, "sessionId": session,
         "promptId": uuid, "message": {"role": "user", "content": text}});
 
     format!("{line}\n")
@@ -278,7 +285,7 @@ fn a_purge_of_one_event_leaves_no_canary_token_in_any_file_of_the_home() {
 
     let said_by_purge = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(
-        said_by_purge.contains("recall results that held a copy"),
+        said_by_purge.contains("copies of a purged event"),
         "{said_by_purge}"
     );
     assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
@@ -328,6 +335,134 @@ fn an_envelope_another_tool_forges_costs_its_line_neither_in_a_purge_nor_in_an_i
     let kept = log.iter().filter_map(|e| e.content.as_ref());
     let kept = kept.filter(|c| c.to_string().contains("the page's own"));
     assert_eq!(kept.count(), 2);
+}
+
+/// The transcript of the harness session `session` in `home`, holding
+/// `lines`.
+fn transcript(home: &Path, session: &str, lines: &str) -> std::path::PathBuf {
+    let project = home.join(".claude").join("projects").join("p");
+    std::fs::create_dir_all(&project).unwrap();
+    let transcript = project.join(format!("{session}.jsonl"));
+    std::fs::write(&transcript, lines).unwrap();
+
+    transcript
+}
+
+fn ingest(home: &Path, transcript: &Path) {
+    let path = transcript.display().to_string();
+    act(home, &["ingest", "--path", &path]);
+}
+
+/// The range of each event of `home` that holds `text`, in the order
+/// they were recorded in each run.
+fn ranges_holding(home: &Path, text: &str) -> Vec<String> {
+    let store = open(home);
+    let runs = store.ingested_runs().unwrap();
+    let writers: std::collections::BTreeSet<WriterId> = runs.iter().map(|r| r.writer).collect();
+    let logs = writers.iter().flat_map(|w| store.log(*w).unwrap());
+    let holds = |content: &Option<Value>| {
+        content
+            .as_ref()
+            .is_some_and(|c| c.to_string().contains(text))
+    };
+
+    logs.filter(|e| holds(&e.content))
+        .map(|e| {
+            let at = e.link.header.address;
+            format!("{}:{}-{}", at.writer, at.seq, at.seq)
+        })
+        .collect()
+}
+
+/// The input of the hook `SessionStart` that says the harness session
+/// `session`, with this `transcript`, is a harness fork.
+fn fork_start(home: &Path, session: &str, transcript: &Path) -> Value {
+    json!({"session_id": session, "transcript_path": transcript, "cwd": home,
+        "hook_event_name": "SessionStart", "source": "fork"})
+}
+
+/// A hook budget no loaded machine reaches.
+const HOOK_BUDGET: [(&str, &str); 1] = [("PARINN_TEST_HOOK_BUDGET_MS", "20000")];
+
+/// Has `record` record one line holding [`CANARY`] twice in a home, then
+/// purges one of its two events, each in a home of its own: no file holds
+/// it after, and no later ingest of it records it again.
+fn purged_by_either_event(record: fn(&Path)) {
+    for event in 0..2 {
+        let dir = TempDir::new().unwrap();
+        let home = dir.path();
+        record(home);
+        act(home, &["risk-acceptance", "record"]);
+        let twice = ranges_holding(home, CANARY);
+        assert_eq!(twice.len(), 2, "{twice:?}");
+        let refused = audited(home, "repeat_of_purged_refused");
+
+        let out = act(home, &["purge", "--range", &twice[event]]);
+
+        let shown = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(
+            shown.contains("1 of them copies of a purged event"),
+            "{shown}"
+        );
+        assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
+        let later = transcript(home, "s3", &said_in("s3", "u1", CANARY));
+        ingest(home, &later);
+        act(home, &["rebuild"]);
+        assert_eq!(audited(home, "repeat_of_purged_refused"), refused + 1);
+        assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
+        act(home, &["verify"]);
+    }
+}
+
+/// SEC-31, REC-07: the line before it changed, so the new transcript
+/// generation records it again.
+#[test]
+fn a_purge_of_a_line_a_rewritten_transcript_recorded_again_leaves_neither_event() {
+    purged_by_either_event(|home| {
+        let lines = |first| said("u0", first) + &said("u1", CANARY);
+        ingest(home, &transcript(home, "s1", &lines("before")));
+        ingest(home, &transcript(home, "s1", &lines("after")));
+    });
+}
+
+/// SEC-31, REC-04: a fork's line is held for its owner's, released as that
+/// transcript is gone, and recorded again when it is back.
+#[test]
+fn a_purge_of_a_line_a_fork_s_hold_released_leaves_neither_its_event_nor_the_owner_s() {
+    purged_by_either_event(|home| {
+        let owner = transcript(home, "s1", &said("u1", CANARY));
+        let fork = transcript(home, "s2", &said_in("s2", "u1", CANARY));
+        let input = fork_start(home, "s2", &fork).to_string();
+        let hook = &["hook", "SessionStart"];
+        let input = Some(input.as_bytes());
+        let out = core().run_in(Path::new(CORE), hook, home, &HOOK_BUDGET, input);
+        assert!(out.unwrap().status.success());
+        ingest(home, &fork);
+        assert_eq!(ranges_holding(home, CANARY), Vec::<String>::new(), "held");
+        std::fs::remove_file(&owner).unwrap();
+        ingest(home, &fork);
+        assert_eq!(ranges_holding(home, CANARY).len(), 1, "released");
+        ingest(home, &transcript(home, "s1", &said("u1", CANARY)));
+    });
+}
+
+/// SEC-31, REC-04: a live harness fork's MCP server records a line it
+/// repeats as an event of its own, never as a repeat reference.
+#[test]
+fn a_purge_of_a_line_a_live_fork_repeats_leaves_neither_event() {
+    purged_by_either_event(|home| {
+        ingest(home, &transcript(home, "s1", &said("u1", CANARY)));
+        let fork = transcript(home, "s2", &said_in("s2", "u1", CANARY));
+        let mut harness = Harness::start(home, Path::new(CORE), true, &HOOK_BUDGET).unwrap();
+        harness
+            .hook("SessionStart", &fork_start(home, "s2", &fork))
+            .unwrap();
+        wait_until("the fork's line to be recorded", || {
+            Ok(ranges_holding(home, CANARY).len() == 2)
+        })
+        .unwrap();
+        harness.stop().unwrap();
+    });
 }
 
 /// A connection that holds the store's log open until it commits or is
