@@ -136,7 +136,7 @@ fn audit_unread(ctx: &Context, unread: u64) {
         counter: Counter::PurgeEventUnread,
         operation: OP,
         count,
-        detail: "events a purge could not read to look for a recall result or a prompt id",
+        detail: "events a purge could not read to look for a copy or a prompt id",
     };
     crate::logged("audit a purge's unread events", ctx.audit(&occurrence));
 }
@@ -155,7 +155,7 @@ pub(super) fn said(done: &Done, ranges: &str, tombstones: &str) -> String {
     let counts = [
         (
             done.copies,
-            "of them recall results that held a copy of a purged event",
+            "of them copies of a purged event: a recall result that held it, or its line recorded again",
         ),
         (done.prompt_commitments, "prompt commitments erased"),
         (

@@ -159,12 +159,15 @@ its sources, its control and how far that holds.
   range and the act, never the content. The store's tests pin what is left
   (`crates/store/src/source/purged/tests.rs`).
 - **A copy a purge does not find** (S3). A purge takes the recall results
-  that name what it erases, by address. Any other line that names it in an
+  that name what it erases, by address, and each other event in the
+  transcript directory that holds the same line under its harness `uuid`. One
+  under that `uuid` with other content is an event of its own and stays,
+  unnamed. Any other line that names it in an
   envelope may hold a copy: `parinn event` run in a shell, a tool result whose
   call ingest did not read, a line cut short. Such a line stays, is audited and
   counted, and is named to purge by its own range (I6). No address reaches a
-  copy without its envelope, the same line recorded twice under one harness
-  `uuid`, nor the harness's own lines that copy a prompt's text
+  copy without its envelope, the same line in another transcript directory or
+  without a `uuid`, nor the harness's own lines that copy a prompt's text
   (`last-prompt`, `queue-operation`, `api-request-blob`): purge those by
   their own ranges. Open, M3 phase 3.
 - **A purge or a refusal used against the record** (S1, S2, S4). Hostile content

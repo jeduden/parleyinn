@@ -67,7 +67,7 @@ pub(super) fn fixture() -> Fixture {
 }
 
 impl Fixture {
-    fn home(&self) -> Home {
+    pub(super) fn home(&self) -> Home {
         let root = self.dir.path().join(".parinn");
 
         Home::locate(Some(root.as_os_str()), None).unwrap()

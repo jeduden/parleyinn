@@ -278,7 +278,7 @@ fn a_purge_of_one_event_leaves_no_canary_token_in_any_file_of_the_home() {
 
     let said_by_purge = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(
-        said_by_purge.contains("recall results that held a copy"),
+        said_by_purge.contains("copies of a purged event"),
         "{said_by_purge}"
     );
     assert_eq!(holding(home, CANARY), Vec::<std::path::PathBuf>::new());
