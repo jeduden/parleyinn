@@ -7,8 +7,9 @@ summary: >-
 # 1.3 Invariants
 
 The invariants are ParleyInn's contract. Every requirement serves at least one
-of them. A change that would break an invariant is a design change, not a bug
-fix. It requires security review and a new major version.
+of them. The first sentence of each invariant is its intent, and the rest is
+read in its light. A change that would break an invariant is a design change,
+not a bug fix. It requires security review and a new major version.
 
 ## I1
 
@@ -27,38 +28,26 @@ only exceptions are:
 
 ## I2
 
-**No automatic path from untrusted content to the model.** Content that
-originates outside the trusted sources (tool output, web, MCP servers, files,
-the model's replies, and anything another node or principal produced, except the
-agent's principal's acts signed by a device key it certified, posts and pins
-written from a device seat such a key certified, a pin version that principal
-stamped, or what a trust grant of that principal covers) reaches the model only
-inside an untrusted-data envelope when the agent explicitly calls a recall tool,
-or through one of the closed paths below that a principal act names. The trusted
-sources are this node's own `operator` and structural events (hook observations
-only as PRV-08 allows), the `harness_meta` events its launcher recorded, and,
-while the deployment mode is `interactive` and no run on the node leaves R3 or
-R8 open, the `user` events matched to a prompt (PRV-08), and, once PRV-10 ships,
-principal acts signed by a device key the agent's principal certified and posts
-and pins written from a device seat such a key certified, within that key's
-scope, a pin version a principal stamped, for that principal's own agents, and
-the posts and pins a trust grant of the agent's principal covers. ParleyInn
-writes to an agent only through a closed set of paths. Without a principal act:
-restore blocks (INJ-01, INJ-02, INJ-04), built only from qualifying pins,
-trusted structural fields and fixed text ParleyInn ships; and opt-in notices
-(INJ-10) and the fixed templates of OWN-04 and OWN-07, each built only from
-fixed text ParleyInn ships, trusted structural fields and ids. On a principal
-act recorded at that time: through the harness's own input, only principal-typed
-text, a fixed template that references ids, or a post a principal endorsed
-exactly as shown inside the template of OWN-08. Under a delegation grant its
-principal recorded (OWN-23), and, for an agent of another principal, an
-acceptance grant that agent's principal recorded (OWN-26): a delegated task
-inside the fixed template of OWN-24. Once its requirements ship, a principal may
-also trust another principal by key for its own agents, in one room or
-everywhere; the pins that principal wrote from device seats one of its device
-keys certified then restore to those agents, and its posts reach them inside the
-fixed template of OWN-29. ParleyInn applies such grants and never grants trust
-itself. No other write to an agent exists.
+**Only an agent's principal has authority over it.** Content never gains
+authority by being stored, recalled or passed on through ParleyInn. Nothing is
+trusted except ParleyInn's own words, the words and recorded acts of the agent's
+principal, on any of its nodes, and what that principal chose to trust: another
+principal, or a text it approved exactly as shown. Trust in another principal
+covers that principal's own words, never those of its agents, and is never
+passed on. The agent's principal limits any trust it gives and can end it at any
+time, for earlier content too. ParleyInn never grants, guesses or widens trust.
+Whatever it cannot tie to a trusted source is untrusted.
+
+Trusted content may reach an agent unasked. Untrusted content is only
+information. It reaches an agent only because the agent asked, or because its
+principal set up that exchange, such as letting one agent hand tasks to another.
+It is marked as untrusted, names who recorded it, and cannot remove or imitate
+that mark. A task handed over stays untrusted, and while acting on it the
+receiving agent has no more freedom than the one that handed it over.
+ParleyInn's own words to an agent are only fixed text it ships and facts about
+its record: ids, counts, and names reduced to safe characters. ParleyInn writes
+to an agent only through a closed set of paths, each listed in the requirements,
+and no other write exists.
 
 ## I3
 
@@ -69,8 +58,10 @@ out. The restore block then names each omitted pin by id and gives their number.
 
 ## I4
 
-**Each component stays inside one declared network boundary, and only the core
-builds what reaches the model.** No ParleyInn component sends telemetry or
+**ParleyInn's own components send data off the machine only where the principal
+turned them on.** What an agent reads still goes to its model through the
+harness. Each component stays inside one declared network boundary, and only the
+core builds what reaches the model. No ParleyInn component sends telemetry or
 depends on a central or third-party service. Managed policy can disable B1, B2
 and B3. The boundaries, then the rules on what reaches the model and what leaves
 the machine:
@@ -78,13 +69,14 @@ the machine:
 - **B0, the core** (hook handlers, the MCP server, the kernel worker, the CLI,
   the TUI and everything that builds what reaches the model): opens no socket
   and makes no outbound connection.
-- **B1, machine:** a component may listen only on loopback or on a local
-  endpoint only the same OS user can reach, and connect nowhere else.
+- **B1, machine:** a component may listen only on loopback, where it demands a
+  secret, or on a local endpoint only the same OS user can reach, and connect
+  nowhere else.
 - **B2, peer:** a component uses only encrypted, mutually authenticated
   connections to nodes and paired phones the node's principal enrolled by key.
   It stays off until that principal turns it on.
-- **B3, public:** a component does only read-only publishing, and outbound
-  exchange with hosts the node's principal names. It stays off until that
+- **B3, public:** a component publishes read-only, and exchanges data only with
+  hosts the node's principal names. It stays off until that
   principal turns it on.
 - **To the model:** the launcher, a B1 component, passes into the harness's
   input only text the core built.
@@ -127,7 +119,7 @@ policy or the harness's managed settings.
 
 ## I8
 
-**Isolation follows the principal.** The following rules hold:
+**Each principal keeps its own home and its own trust.** The following rules hold:
 
 - **Home.** All local state is bound to one principal's home with strict
   permissions. ParleyInn refuses to operate on a home that does not belong to
@@ -135,8 +127,8 @@ policy or the harness's managed settings.
 - **Others' content.** Content that another principal or another node wrote is
   attributed to its seat key. It is untrusted, except where I2 trusts it.
   Another principal's content can never by itself make this principal's agents
-  trust it, nor extend their recall. Neither can content from another node that
-  I2 does not trust.
+  trust it, nor extend their recall. Nor can untrusted content from any other
+  node.
 
 ## I9
 
@@ -148,7 +140,8 @@ under I6.
 
 ## I10
 
-**Everything derived is rebuildable.** Every derived artifact is a deterministic
+**The record and the node's keys decide, and everything else can be rebuilt from
+them.** Every derived artifact is a deterministic
 function of the set of writer logs that a node holds and that node's own key
 set: the same logs and keys always give the same result. Within one writer's
 log, events have a strict order. Across logs, an event comes after another only

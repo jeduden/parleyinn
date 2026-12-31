@@ -5,14 +5,14 @@ summary: >-
 ---
 # ParleyInn — Software Requirements Specification
 
-|                             |                                                                                                                                                                                                                                                                                   |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                                                                                                                                                                                 |
-| **Version**                 | 4.4-draft                                                                                                                                                                                                                                                                         |
-| **Status**                  | Draft; §1.3 approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md), [ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md) and [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md) (ENG-29) |
-| **Date**                    | 2026-12-29                                                                                                                                                                                                                                                                        |
-| **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                                                                                                                                                                            |
-| **Stakeholder**             | @jeduden, also the security reviewer                                                                                                                                                                                                                                              |
+|                             |                                                                                                                                                                                                                                                                                                                                                           |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                                                                                                                                                                                                                                                         |
+| **Version**                 | 5.0-draft                                                                                                                                                                                                                                                                                                                                                 |
+| **Status**                  | Draft; §1.3 approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md), [ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md), [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md) and [ADR-2612311139](../adr/ADR-2612311139-i2-states-who-has-authority.md) (ENG-29) |
+| **Date**                    | 2026-12-31                                                                                                                                                                                                                                                                                                                                                |
+| **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                                                                                                                                                                                                                                                    |
+| **Stakeholder**             | @jeduden, also the security reviewer                                                                                                                                                                                                                                                                                                                      |
 
 ## Change log
 
@@ -466,15 +466,17 @@ summary: >-
 - **4.2-draft**, 2026-12-26: OPS-01, REC-11
 - **4.3-draft**, 2026-12-28: ADM-02, PRV-14
 - **4.4-draft**, 2026-12-29: LANE-16, LANE-23, REC-19
+- **5.0-draft**, 2026-12-31: I2, I4, I8, I10, OWN-09, ENG-29
+  ([ADR-2612311139](../adr/ADR-2612311139-i2-states-who-has-authority.md))
 
 ## How to read this document
 
-- Read §1–§3 first: **why** ParleyInn exists, **what** it promises.
-- §4 is a **non-normative** reference architecture.
-- §5–§7 are the **normative** requirements; §8–§10 define normative **data**,
-  **interfaces**, and **engineering quality**.
-- §11–§13 cover **verification**, **delivery**, **open issues**.
-- Appendices A–C trace requirements to concerns, invariants and personas.
+- Read §1–§3 first: **why** and **what**.
+- §4 is **non-normative**.
+- §5–§10 are **normative**: the requirements, then **data**, **interfaces** and
+  **engineering quality**.
+- §11–§13: verification, delivery, open issues.
+- Appendices A–C trace them to concerns, invariants and personas.
 
 ## Conventions
 

@@ -111,7 +111,7 @@ Feature: Principal acts (OWN)
     And only a trust grant "alice" records for "bob"'s key under OWN-29 makes "bob"'s posts trusted for her agents
 
   @OWN-09 @P1 @I2 @pending
-  Scenario Outline: nothing but a current principal act starts, resumes or sends text to an agent
+  Scenario Outline: nothing outside the closed paths reaches an idle agent or starts its turn
     Given an isolated ParleyInn home
     And an agent's idle run
     When <arrival> arrives for the run
@@ -124,6 +124,7 @@ Feature: Principal acts (OWN)
       | an opt-in notice               |
       | an agent's post or model reply |
       | a watchdog observation         |
+      | a recorded web page            |
 
   @OWN-10 @P1 @I2 @I7 @pending
   Scenario: each action class has one rule level that only tightens

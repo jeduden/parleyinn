@@ -31,22 +31,22 @@ fn with_requirement_edited(base: &Snapshot, id: &str) -> (Snapshot, String) {
     (head, path)
 }
 
-/// The requirements ENG-29 names by the rule ADR-2611152235 records:
-/// every requirement I2's own text names, read from the invariants, and
-/// SEC-01, which I4's boundaries rest on, since I4 names no requirement,
-/// and the requirements those defer to: who may build trusted text
-/// (INJ-03), what a room may write to an agent (LANE-30), how a
+/// The requirements that carry out I2 or that I4's boundaries rest on,
+/// which ENG-29 must name: OWN-09, which lists I2's closed paths, and
+/// every requirement its own text names; the default trust policy with
+/// what it rests on and its limit (PRV-02, PRV-05, PRV-08, PRV-10),
+/// which spell out I2's trusted sources; SEC-01, which I4's boundaries
+/// rest on; and the requirements those defer to: who may build trusted
+/// text (INJ-03), what a room may write to an agent (LANE-30), how a
 /// principal's text reaches one (OWN-03) and the limits of B1 to B3
-/// (SEC-19, SEC-26, SEC-28), and the default trust policy with its limit
-/// (PRV-02, PRV-05), which restate I2's trusted sources.
+/// (SEC-19, SEC-26, SEC-28).
 fn requirements_i2_and_i4_rest_on(tree: &Snapshot) -> BTreeSet<String> {
-    let (_, from_i2) = tree.invariants.split_once("\n## I2\n").unwrap();
-    let (i2, _) = from_i2.split_once("\n## I3\n").unwrap();
+    let paths = tree.requirements.iter().find(|r| r.id == "OWN-09").unwrap();
 
-    diff::ids_in(i2)
+    diff::ids_in(&paths.text)
         .chain([
-            "SEC-01", "INJ-03", "LANE-30", "OWN-03", "SEC-19", "SEC-26", "SEC-28", "PRV-02",
-            "PRV-05",
+            "OWN-09", "PRV-02", "PRV-05", "PRV-08", "PRV-10", "SEC-01", "INJ-03", "LANE-30",
+            "OWN-03", "SEC-19", "SEC-26", "SEC-28",
         ])
         .map(str::to_owned)
         .collect()
@@ -128,14 +128,17 @@ fn the_requirements_eng_29_marks_follow_its_text() {
 
 /// ENG-29 also guards the requirements that spell out I2's closed
 /// paths and I4's boundaries: a change to any of them is a finding until
-/// its record and the stakeholder's comment are there. They are read
-/// from I2's own text, so a requirement I2 comes to name fails here
-/// until ENG-29 names it too.
+/// its record and the stakeholder's comment are there. The paths are
+/// read from OWN-09's own text, so a requirement OWN-09 comes to name
+/// fails here until ENG-29 names it too.
 #[test]
 fn the_requirements_i2_and_i4_rest_on_are_guarded_by_eng_29() {
     let base = tree();
     let ids = requirements_i2_and_i4_rest_on(&base);
-    assert!(ids.len() > 1, "I2 names no requirement: {ids:?}");
+    assert!(
+        ids.contains("INJ-10") && ids.contains("OWN-29"),
+        "OWN-09 lists the closed paths: {ids:?}"
+    );
 
     for id in &ids {
         let (head, path) = with_requirement_edited(&base, id);
@@ -146,8 +149,8 @@ fn the_requirements_i2_and_i4_rest_on_are_guarded_by_eng_29() {
             got.findings
                 .iter()
                 .any(|f| f.body.contains(&format!("touches {id} (ENG-29)"))),
-            "{id}: ENG-29 must name it, since I2 names it or I4's boundaries rest on \
-             it; an edit of it raised {:?}",
+            "{id}: ENG-29 must name it, since it carries out I2 or I4's boundaries rest \
+             on it; an edit of it raised {:?}",
             got.findings
         );
     }
