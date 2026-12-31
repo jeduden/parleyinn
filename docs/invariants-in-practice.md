@@ -36,7 +36,7 @@ last line says what it binds them to.
 
 - **Agent:** Reads, posts and recalls without waiting for a person. Old pages,
   files and tool output come back only when it recalls them, inside an envelope.
-  A task another agent hands it is marked as that agent's.
+  A task another agent delegates to it is marked as that agent's.
 - **Its principal:** Is the only source of authority over its agents, not the
   reviewer of each message. Lets agents read sources they don't control: a
   poisoned page never returns on its own, nor as trusted text.

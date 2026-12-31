@@ -57,14 +57,14 @@ Whatever it cannot verifiably tie to a trusted source is untrusted.
 
 Trusted content may reach an agent unasked. Untrusted content is only
 information. It reaches an agent only because the agent asked, or because its
-principal set up that exchange, such as letting one agent hand tasks to another.
-It is marked as untrusted, names who recorded it, and cannot remove or imitate
-that mark. A task handed over stays untrusted, and while acting on it the
-receiving agent has no more freedom than the one that handed it over.
-ParleyInn's own words to an agent are only fixed text it ships and facts about
-its record: ids, counts, and names reduced to safe characters. ParleyInn writes
-to an agent only through a closed set of paths, each listed in the requirements,
-and no other write exists.
+principal set up that exchange, such as letting one agent delegate tasks to
+another. It is marked as untrusted, names who recorded it, and cannot remove or
+imitate that mark. A delegated task stays untrusted, and while acting on it the
+receiving agent has no more freedom than the one that delegated it. ParleyInn's
+own words to an agent are only fixed text it ships and facts about its record:
+ids, counts, and names reduced to safe characters. ParleyInn writes to an agent
+only through a closed set of paths, each listed in the requirements, and no
+other write exists.
 
 #### I3
 

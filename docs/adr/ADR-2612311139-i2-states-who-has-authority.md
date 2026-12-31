@@ -20,6 +20,10 @@ their consent on the pull request covers:
 
 - I2 trusts "ParleyInn's own words", as PRV-02 already does.
 - I2 leaves untrusted whatever ParleyInn cannot "verifiably" tie to a source.
+- I2 says "delegate" where the text shown said "hand" a task, the domain
+  model's word.
+- ENG-29 also guards PRV-04, which holds the attended mark and the deployment
+  mode.
 - The introduction adds "yet every rule binds as written".
 - B3 keeps "outbound only", which the text shown had left out.
 
@@ -74,8 +78,8 @@ each invariant is its intent, and the rest is read in its light.
 
 - I2 no longer names the certified device key, the attended mark or the
   `interactive` mode that tie words to a principal. PRV-02, PRV-04 and PRV-08
-  hold them, and ENG-29 guards PRV-02 and PRV-08. Loosening one is no longer a
-  change to I2's words, but still needs an accepted ADR and consent.
+  hold them, and ENG-29 guards all three, PRV-04 newly. Loosening one is no
+  longer a change to I2's words, but still needs an accepted ADR and consent.
 - The `invariants` kind in `.mdsmith.yml` declares two paragraphs for I2. An
   include of `i2` alone would take only the first, with no error. No agent
   includes I2 that way today; one that does must take in both.

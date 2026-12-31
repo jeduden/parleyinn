@@ -34,7 +34,7 @@ fn with_requirement_edited(base: &Snapshot, id: &str) -> (Snapshot, String) {
 /// The requirements that carry out I2 or that I4's boundaries rest on,
 /// which ENG-29 must name: OWN-09, which lists I2's closed paths, and
 /// every requirement its own text names; the default trust policy with
-/// what it rests on and its limit (PRV-02, PRV-05, PRV-08, PRV-10),
+/// what it rests on and its limit (PRV-02, PRV-04, PRV-05, PRV-08, PRV-10),
 /// which spell out I2's trusted sources; SEC-01, which I4's boundaries
 /// rest on; and the requirements those defer to: who may build trusted
 /// text (INJ-03), what a room may write to an agent (LANE-30), how a
@@ -50,8 +50,8 @@ fn requirements_i2_and_i4_rest_on(tree: &Snapshot) -> BTreeSet<String> {
 
     diff::ids_in(&paths.text)
         .chain([
-            "OWN-09", "PRV-02", "PRV-05", "PRV-08", "PRV-10", "SEC-01", "INJ-03", "LANE-30",
-            "OWN-03", "SEC-19", "SEC-26", "SEC-28",
+            "OWN-09", "PRV-02", "PRV-04", "PRV-05", "PRV-08", "PRV-10", "SEC-01", "INJ-03",
+            "LANE-30", "OWN-03", "SEC-19", "SEC-26", "SEC-28",
         ])
         .map(str::to_owned)
         .collect()
