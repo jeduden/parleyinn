@@ -102,8 +102,9 @@ heading-level: "2"
 
 The invariants are ParleyInn's contract. Every requirement serves at least one
 of them. The first sentence of each invariant is its intent, and the rest is
-read in its light. A change that would break an invariant is a design change,
-not a bug fix. It requires security review and a new major version.
+read in its light, yet every rule binds as written. A change that would break an
+invariant is a design change, not a bug fix. It requires security review and a
+new major version.
 
 ### I1
 
@@ -130,7 +131,7 @@ principal, or a text it approved exactly as shown. Trust in another principal
 covers that principal's own words, never those of its agents, and is never
 passed on. The agent's principal limits any trust it gives and can end it at any
 time, for earlier content too. ParleyInn never grants, guesses or widens trust.
-Whatever it cannot tie to a trusted source is untrusted.
+Whatever it cannot verifiably tie to a trusted source is untrusted.
 
 Trusted content may reach an agent unasked. Untrusted content is only
 information. It reaches an agent only because the agent asked, or because its
@@ -169,14 +170,14 @@ the machine:
 - **B2, peer:** a component uses only encrypted, mutually authenticated
   connections to nodes and paired phones the node's principal enrolled by key.
   It stays off until that principal turns it on.
-- **B3, public:** a component publishes read-only, and exchanges data only with
-  hosts the node's principal names. It stays off until that
-  principal turns it on.
+- **B3, public:** a component publishes read-only, and exchanges data, outbound
+  only, with hosts the node's principal names. It stays off until that principal
+  turns it on.
 - **To the model:** the launcher, a B1 component, passes into the harness's
   input only text the core built.
 - **Off the machine:** ParleyInn's components send data off the machine in two
   ways only. First, an agent receives recalled content through a tool call, or
-  ParleyInn writes to an agent through I2's closed paths, and the harness sends
+  ParleyInn writes to an agent through the closed paths, and the harness sends
   both to its model. Second, a B2 or B3 component that the node's principal
   turned on sends data out. Any content that a B2 or B3 component brings in is
   trusted only as I2 allows.
@@ -213,7 +214,8 @@ policy or the harness's managed settings.
 
 ### I8
 
-**Each principal keeps its own home and its own trust.** The following rules hold:
+**Each principal keeps its own home and its own trust.** The following rules
+hold:
 
 - **Home.** All local state is bound to one principal's home with strict
   permissions. ParleyInn refuses to operate on a home that does not belong to

@@ -41,7 +41,12 @@ fn with_requirement_edited(base: &Snapshot, id: &str) -> (Snapshot, String) {
 /// principal's text reaches one (OWN-03) and the limits of B1 to B3
 /// (SEC-19, SEC-26, SEC-28).
 fn requirements_i2_and_i4_rest_on(tree: &Snapshot) -> BTreeSet<String> {
-    let paths = tree.requirements.iter().find(|r| r.id == "OWN-09").unwrap();
+    let paths = tree
+        .requirements
+        .iter()
+        .find(|r| r.id == "OWN-09")
+        .ok_or("OWN-09 is missing")
+        .unwrap();
 
     diff::ids_in(&paths.text)
         .chain([

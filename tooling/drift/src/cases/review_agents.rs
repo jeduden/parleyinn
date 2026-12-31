@@ -299,7 +299,7 @@ pub(super) fn review_evaluation_cases() -> Vec<Case> {
 /// The drifts between ENG-29 and the requirements I2 and I4 rest on:
 /// the guard reads the guarded requirements from ENG-29's text, so one
 /// it does not name is changed with no record. One drops the
-/// requirement I4's boundaries rest on from ENG-29; the other has I2
+/// requirement I4's boundaries rest on from ENG-29; the other has OWN-09
 /// name a requirement ENG-29 lacks. Each failure names the requirement.
 pub(super) fn eng_29_requirement_cases() -> Vec<Case> {
     let check = || {

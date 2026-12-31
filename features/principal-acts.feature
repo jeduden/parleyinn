@@ -117,6 +117,7 @@ Feature: Principal acts (OWN)
     When <arrival> arrives for the run
     Then no turn is started or resumed
     And no text is sent to the agent
+    And every write to an agent the record holds came through a path OWN-09 lists, and ParleyInn refuses any other
 
     Examples:
       | arrival                        |

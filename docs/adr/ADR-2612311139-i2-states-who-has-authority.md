@@ -6,7 +6,8 @@ summary: >-
   ENG-29's record of a change to I2, I4, I8, I10, OWN-09 and ENG-29. I2 states
   its intent first: only an agent's principal has authority over it. The closed
   list of paths to an agent moves to OWN-09, which ENG-29 now guards. I4, I8 and
-  I10 open with their intent. No path opens and no source gains trust.
+  I10 open with their intent. I2 states the trust limits in general words and
+  PRV-02 keeps them exactly, so the contract is broader and behaviour is not.
 ---
 # ADR-2612311139: I2 states who has authority, and OWN-09 lists the paths
 
@@ -14,9 +15,13 @@ Accepted on 31 December 2026 by Jan-Eric (GitHub `jeduden`), the named
 security reviewer. Shown the full text, they were asked "May I open the pull
 request with this text? It would also move the list of paths to OWN-09 under
 your approval, and change `.mdsmith.yml` so that I2 can have two paragraphs."
-They answered "yes. lets go". One phrase was added afterwards and is part of
-what their consent on the pull request covers: "ParleyInn's own words" among
-what I2 trusts.
+They answered "yes. lets go". These words came afterwards and are part of what
+their consent on the pull request covers:
+
+- I2 trusts "ParleyInn's own words", as PRV-02 already does.
+- I2 leaves untrusted whatever ParleyInn cannot "verifiably" tie to a source.
+- The introduction adds "yet every rule binds as written".
+- B3 keeps "outbound only", which the text shown had left out.
 
 ## Context
 
@@ -49,8 +54,8 @@ each invariant is its intent, and the rest is read in its light.
   no longer names any itself.
 - **I4** opens with what a reader relies on: ParleyInn's own components send
   data off the machine only where the principal turned them on. B1 says that a
-  loopback listener demands a secret, as SEC-20 and SEC-29 require. B3 no longer
-  says that the exchange is outbound; SEC-28 still requires that of a bridge.
+  loopback listener demands a secret, as SEC-20 and SEC-29 require. B3 is
+  shorter and still allows outbound exchange only.
 - **I8** opens with the home and the trust each principal keeps.
 - **I10** opens with what decides: the record and the node's keys.
 
@@ -67,6 +72,10 @@ each invariant is its intent, and the rest is read in its light.
 
 ## Consequences
 
+- I2 no longer names the certified device key, the attended mark or the
+  `interactive` mode that tie words to a principal. PRV-02, PRV-04 and PRV-08
+  hold them, and ENG-29 guards PRV-02 and PRV-08. Loosening one is no longer a
+  change to I2's words, but still needs an accepted ADR and consent.
 - The `invariants` kind in `.mdsmith.yml` declares two paragraphs for I2. An
   include of `i2` alone would take only the first, with no error. No agent
   includes I2 that way today; one that does must take in both.

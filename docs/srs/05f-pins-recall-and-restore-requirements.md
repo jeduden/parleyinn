@@ -208,10 +208,10 @@ result as one (SEC-31).
 - Traces: I2
 
 All recalled content MUST be returned inside the envelope (§9.3).
-Outside it and I2's closed paths, whatever ParleyInn returns to a tool call, its
-errors and a CLI verb's output that is not a terminal included, MUST carry only
-fixed text ParleyInn ships, ids, counts and structural fields sanitized under
-LMK-03.
+Outside it and OWN-09's closed paths, whatever ParleyInn returns to a tool call,
+its errors and a CLI verb's output that is not a terminal included, MUST carry
+only fixed text ParleyInn ships, ids, counts and structural fields sanitized
+under LMK-03.
 
 ### RCL-05
 
