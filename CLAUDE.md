@@ -92,9 +92,9 @@ the machine:
 - **B2, peer:** a component uses only encrypted, mutually authenticated
   connections to nodes and paired phones the node's principal enrolled by key.
   It stays off until that principal turns it on.
-- **B3, public:** a component publishes read-only, and exchanges data, outbound
-  only, with hosts the node's principal names. It stays off until that principal
-  turns it on.
+- **B3, public:** a component does only read-only publishing, and outbound
+  exchange with hosts the node's principal names. It stays off until that
+  principal turns it on.
 - **To the model:** the launcher, a B1 component, passes into the harness's
   input only text the core built.
 - **Off the machine:** ParleyInn's components send data off the machine in two

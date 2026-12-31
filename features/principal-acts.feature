@@ -117,7 +117,6 @@ Feature: Principal acts (OWN)
     When <arrival> arrives for the run
     Then no turn is started or resumed
     And no text is sent to the agent
-    And a write to the agent through a path OWN-09 does not list is refused, audited and counted
 
     Examples:
       | arrival                        |
@@ -126,6 +125,7 @@ Feature: Principal acts (OWN)
       | an agent's post or model reply |
       | a watchdog observation         |
       | a recorded web page            |
+      | text for a path OWN-09 lacks   |
 
   @OWN-10 @P1 @I2 @I7 @pending
   Scenario: each action class has one rule level that only tightens

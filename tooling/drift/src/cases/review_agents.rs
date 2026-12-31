@@ -315,8 +315,8 @@ pub(super) fn eng_29_requirement_cases() -> Vec<Case> {
             "ENG-29",
             Injection::replace(
                 "docs/srs/10-engineering-quality.md",
-                "OWN-29, SEC-01), to one",
-                "OWN-29), to one",
+                "RCL-04, SEC-01, SEC-06), to one",
+                "RCL-04, SEC-06), to one",
             ),
             check(),
             "SEC-01: ENG-29 must name it",

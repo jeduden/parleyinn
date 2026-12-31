@@ -64,7 +64,7 @@ extract: i4.items
 - B0, the core (hook handlers, the MCP server, the kernel worker, the CLI, the TUI and everything that builds what reaches the model): opens no socket and makes no outbound connection.
 - B1, machine: a component may listen only on loopback, where it demands a secret, or on a local endpoint only the same OS user can reach, and connect nowhere else.
 - B2, peer: a component uses only encrypted, mutually authenticated connections to nodes and paired phones the node's principal enrolled by key. It stays off until that principal turns it on.
-- B3, public: a component publishes read-only, and exchanges data, outbound only, with hosts the node's principal names. It stays off until that principal turns it on.
+- B3, public: a component does only read-only publishing, and outbound exchange with hosts the node's principal names. It stays off until that principal turns it on.
 - To the model: the launcher, a B1 component, passes into the harness's input only text the core built.
 - Off the machine: ParleyInn's components send data off the machine in two ways only. First, an agent receives recalled content through a tool call, or ParleyInn writes to an agent through the closed paths, and the harness sends both to its model. Second, a B2 or B3 component that the node's principal turned on sends data out. Any content that a B2 or B3 component brings in is trusted only as I2 allows.
 <?/include?>

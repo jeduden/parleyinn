@@ -15,17 +15,18 @@ Accepted on 31 December 2026 by Jan-Eric (GitHub `jeduden`), the named
 security reviewer. Shown the full text, they were asked "May I open the pull
 request with this text? It would also move the list of paths to OWN-09 under
 your approval, and change `.mdsmith.yml` so that I2 can have two paragraphs."
-They answered "yes. lets go". These words came afterwards and are part of what
-their consent on the pull request covers:
+They answered "yes. lets go". Six changes came afterwards. Shown each one and
+asked "Approve these final wording changes as security reviewer?", they chose
+"Approve all six" on the same day:
 
 - I2 trusts "ParleyInn's own words", as PRV-02 already does.
 - I2 leaves untrusted whatever ParleyInn cannot "verifiably" tie to a source.
 - I2 says "delegate" where the text shown said "hand" a task, the domain
   model's word.
-- ENG-29 also guards PRV-04, which holds the attended mark and the deployment
-  mode.
+- ENG-29 also guards PRV-04 (the attended mark and the deployment mode), RCL-04
+  and SEC-06 (the envelope) and LMK-03 (safe names).
 - The introduction adds "yet every rule binds as written".
-- B3 keeps "outbound only", which the text shown had left out.
+- B3 keeps its old sentence, which the text shown had shortened.
 
 ## Context
 
@@ -58,8 +59,8 @@ each invariant is its intent, and the rest is read in its light.
   no longer names any itself.
 - **I4** opens with what a reader relies on: ParleyInn's own components send
   data off the machine only where the principal turned them on. B1 says that a
-  loopback listener demands a secret, as SEC-20 and SEC-29 require. B3 is
-  shorter and still allows outbound exchange only.
+  loopback listener demands a secret, as SEC-20 and SEC-29 require. B3 keeps
+  its words.
 - **I8** opens with the home and the trust each principal keeps.
 - **I10** opens with what decides: the record and the node's keys.
 
