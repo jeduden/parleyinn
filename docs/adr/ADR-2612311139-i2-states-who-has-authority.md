@@ -49,7 +49,8 @@ each invariant is its intent, and the rest is read in its light.
   no longer names any itself.
 - **I4** opens with what a reader relies on: ParleyInn's own components send
   data off the machine only where the principal turned them on. B1 says that a
-  loopback listener demands a secret, as SEC-01 requires.
+  loopback listener demands a secret, as SEC-20 and SEC-29 require. B3 no longer
+  says that the exchange is outbound; SEC-28 still requires that of a bridge.
 - **I8** opens with the home and the trust each principal keeps.
 - **I10** opens with what decides: the record and the node's keys.
 

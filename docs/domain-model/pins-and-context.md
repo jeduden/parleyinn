@@ -98,7 +98,7 @@ ParleyInn
   room summary by its id (LANE-33).
 - **Compaction summary**: The harness's summary at compaction, recorded as
   untrusted `harness_text`, never restored (INJ-09).
-- **Envelope**: The **untrusted-data envelope** of I2, the one name beside
+- **Envelope**: The **untrusted-data envelope** of RCL-04, the one name beside
   "envelope": the wrapper that marks recalled content as untrusted historical
   data; the only way recalled content reaches a model. An envelope **marked
   structural** carries only structural fields, §9.7's closed status words and

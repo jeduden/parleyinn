@@ -194,8 +194,8 @@ summary: >-
   - Resolution path: Stakeholder; closes when the packaging is ruled
 - **OQ-33**: Rules a principal records in advance, fired by timers, forge
   webhooks and merges (plan 2610012322, A1–A4), need OWN-09's list of closed
-  paths to gain them as a path and I4 to gain an inbound webhook endpoint beyond
-  loopback.
+  paths to gain them, and I4 and SEC-28 to allow an inbound webhook endpoint
+  beyond loopback.
   Which design, if any, should carry them?
   The use cases are logged as [UC-004](../use-cases/UC-004.md) and
   [UC-005](../use-cases/UC-005.md); an earlier draft, ADR-2610050717 in the

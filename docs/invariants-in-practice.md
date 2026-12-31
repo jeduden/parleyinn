@@ -61,7 +61,7 @@ last line says what it binds them to.
 - **Binds ParleyInn's code and the facilitator:** Nothing rewrites a qualifying
   pin. The restore block copies it as stored.
 
-## I4: Data leaves the machine only where the principal allows it
+## I4: Components send data out only where turned on
 
 - **Agent:** Recalls, and gets its pins back, without waiting on a network.
 - **Its principal:** Knows ParleyInn sends nothing out except what the harness

@@ -111,7 +111,7 @@ Feature: Principal acts (OWN)
     And only a trust grant "alice" records for "bob"'s key under OWN-29 makes "bob"'s posts trusted for her agents
 
   @OWN-09 @P1 @I2 @pending
-  Scenario Outline: nothing outside the closed paths reaches an idle agent or starts its turn
+  Scenario Outline: an arrival with no principal act or grant behind it neither reaches an idle agent nor starts its turn
     Given an isolated ParleyInn home
     And an agent's idle run
     When <arrival> arrives for the run

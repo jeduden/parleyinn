@@ -322,12 +322,12 @@ pub(super) fn eng_29_requirement_cases() -> Vec<Case> {
             "SEC-01: ENG-29 must name it",
         ),
         case(
-            "I2 naming a requirement ENG-29 lacks",
+            "OWN-09 naming a requirement ENG-29 lacks",
             "ENG-29",
             Injection::replace(
-                "docs/srs/invariants.md",
-                "(INJ-01, INJ-02, INJ-04)",
-                "(INJ-01, INJ-02, INJ-04, INJ-05)",
+                "docs/srs/05c-principal-and-peer-requirements.md",
+                "opt-in notices (INJ-10) and",
+                "opt-in notices (INJ-10, INJ-05) and",
             ),
             check(),
             "INJ-05: ENG-29 must name it",
