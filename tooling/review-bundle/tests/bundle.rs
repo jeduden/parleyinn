@@ -33,7 +33,7 @@ fn with_requirement_edited(base: &Snapshot, id: &str) -> (Snapshot, String) {
 
 /// The requirements that carry out I2 or that I4's boundaries rest on,
 /// which ENG-29 must name: OWN-09, which lists I2's closed paths, and
-/// every requirement its own text names; the default trust policy with
+/// every requirement its own text or I2's names; the default trust policy with
 /// what it rests on and its limit (PRV-02, PRV-04, PRV-05, PRV-08, PRV-10),
 /// which spell out I2's trusted sources; how untrusted content is marked
 /// and names made safe (RCL-04, SEC-06, LMK-03); SEC-01, which I4's boundaries
@@ -49,7 +49,11 @@ fn requirements_i2_and_i4_rest_on(tree: &Snapshot) -> BTreeSet<String> {
         .ok_or("OWN-09 is missing")
         .unwrap();
 
+    let (_, from_i2) = tree.invariants.split_once("\n## I2\n").unwrap();
+    let (i2, _) = from_i2.split_once("\n## I3\n").unwrap();
+
     diff::ids_in(&paths.text)
+        .chain(diff::ids_in(i2))
         .chain([
             "OWN-09", "PRV-02", "PRV-04", "PRV-05", "PRV-08", "PRV-10", "SEC-01", "INJ-03",
             "LANE-30", "OWN-03", "SEC-19", "SEC-26", "SEC-28", "LMK-03", "RCL-04", "SEC-06",
@@ -142,9 +146,12 @@ fn the_requirements_i2_and_i4_rest_on_are_guarded_by_eng_29() {
     let base = tree();
     let ids = requirements_i2_and_i4_rest_on(&base);
     assert!(
-        ["INJ-01", "INJ-10", "OWN-04", "OWN-08", "OWN-24", "OWN-29"]
-            .iter()
-            .all(|id| ids.contains(*id)),
+        [
+            "INJ-01", "INJ-02", "INJ-04", "INJ-10", "OWN-04", "OWN-07", "OWN-08", "OWN-23",
+            "OWN-24", "OWN-26", "OWN-29"
+        ]
+        .iter()
+        .all(|id| ids.contains(*id)),
         "OWN-09 lists the closed paths: {ids:?}"
     );
 
