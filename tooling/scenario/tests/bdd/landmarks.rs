@@ -716,6 +716,9 @@ fn identical_after_rebuild(w: &mut World) -> Result<(), String> {
     let before = listed(w)?;
     run_core(w, &["rebuild"], None)?;
     expect_success(w, "parinn rebuild")?;
+    // The record the run ends joined is whole too.
+    run_core(w, &["verify"], None)?;
+    expect_success(w, "parinn verify")?;
     list(w)?;
     same(&before, &listed(w)?)
 }
