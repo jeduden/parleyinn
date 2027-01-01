@@ -1,11 +1,33 @@
 //! Finding a tool call's run while lines of a transcript are still to be
 //! read (PRV-14, I2).
 
+use std::path::PathBuf;
 use std::sync::mpsc::TryRecvError;
 
+use mcp::tool_call::Runs;
+use serde_json::json;
+
+use super::super::tests::{Fixture, HARNESS, SESSION};
+use super::super::{Running, is_complete};
 use super::*;
 
 const CALL: &str = "toolu_both";
+
+#[test]
+fn a_finder_returns_the_runs_read_or_none_once_its_wait_passes() {
+    let shared = Arc::new(Shared::default());
+    shared.read("toolu_1".to_owned(), "s".to_owned());
+    shared.read("toolu_1".to_owned(), "s".to_owned());
+    let finder = Finder(shared.clone());
+
+    assert!(!finder.serving());
+    assert_eq!(finder.find("toolu_1", Duration::from_secs(5)).0, ["s"]);
+    let (none, waited) = finder.find("toolu_2", Duration::from_millis(30));
+    assert!(none.is_empty());
+    assert!(waited >= Duration::from_millis(30));
+    shared.stop();
+    assert!(shared.stopping());
+}
 
 fn calling(id: &str) -> String {
     format!(

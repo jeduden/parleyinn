@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 
 use audit::log::Log;
 use mcp::tool_call::Runs;
@@ -10,7 +11,6 @@ use super::marker::tests::naming;
 use super::*;
 
 mod capture_off;
-mod found_runs;
 mod repeated;
 mod roots;
 mod rounds;
@@ -201,22 +201,6 @@ fn only_an_assistant_line_s_tool_use_blocks_carry_tool_use_ids() {
     assert_eq!(tool_use_ids(&call), ["toolu_1"]);
     assert!(tool_use_ids(&result).is_empty());
     assert!(tool_use_ids(&json!({"type": "assistant"})).is_empty());
-}
-
-#[test]
-fn a_finder_returns_the_runs_read_or_none_once_its_wait_passes() {
-    let shared = Arc::new(Shared::default());
-    shared.read("toolu_1".to_owned(), "s".to_owned());
-    shared.read("toolu_1".to_owned(), "s".to_owned());
-    let finder = Finder(shared.clone());
-
-    assert!(!finder.serving());
-    assert_eq!(finder.find("toolu_1", Duration::from_secs(5)).0, ["s"]);
-    let (none, waited) = finder.find("toolu_2", Duration::from_millis(30));
-    assert!(none.is_empty());
-    assert!(waited >= Duration::from_millis(30));
-    shared.stop();
-    assert!(shared.stopping());
 }
 
 #[test]
