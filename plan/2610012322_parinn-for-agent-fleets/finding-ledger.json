@@ -791,7 +791,7 @@
       "texts": [
         {
           "file": "docs/domain-model/components-and-surfaces.md",
-          "quote": "Turning it off, like any component, is cut: unlike a revocation, which makes a node refuse the revoked key's events past the last one it accepts"
+          "quote": "Turning it off, like any component, is cut: unlike a revocation, which makes every node refuse the revoked key's events past the last `seq` it names for each writer"
         },
         {
           "file": "docs/srs/05d-peer-requirements.md",

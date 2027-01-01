@@ -1,7 +1,7 @@
 ---
 title: "13. Open questions and risks"
 summary: >-
-  Open questions OQ-01..62 with their resolution path, and the risk
+  Open questions OQ-01..63 with their resolution path, and the risk
   register with mitigations.
 ---
 # 13. Open questions and risks
@@ -278,9 +278,9 @@ summary: >-
   Also open: how such a principal sees the room's current state, and sends an
   erasure or quarantine request (PEER-11); and how a revocation of a device key
   or an access token, which acts on no room, reaches another principal's node
-  that holds a room the revoking principal shares, so that node refuses the
-  revoked key (PRV-10), and how a managed-policy listing or its removal, a
-  structural event in the personal room of the node that records it, reaches
+  that holds a room the revoking principal shares, so that node applies it
+  (PRV-10), and how a managed-policy listing or its removal, a structural event
+  in the personal room of the node that records it, reaches
   another principal's node, so that node counts the listed principal key as a
   service account's, relaying or not (PRV-10, OWN-29), both before M7.
   Also open, before M8: whether a cross-room post written in a personal room
@@ -551,6 +551,8 @@ summary: >-
 - **OQ-62**: Does an ambiguous compaction's restore block (INJ-05) name seat
   ids (LANE-30)?
   - Resolution path: Before M7.
+- **OQ-63**: Which revocations count when one refuses another (PRV-10)?
+  - Resolution path: Before M7 (ADR-2612261501).
 
 ## 13.2 Risks
 

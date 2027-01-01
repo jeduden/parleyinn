@@ -59,7 +59,7 @@ This replaces PRV-10's sentence that starts "Once a node holds a revocation":
 > writer, none being lowest.
 > An event so refused that the node already held MUST stay in its record,
 > untrusted, shown as past the revocation, and count in no derived artifact but
-> recall.
+> the search index, which recall reads.
 > A key or certificate the revoked key issued MUST count only when an accepted
 > event records it.
 > A revocation MUST keep the class OWN-11 gives it, and MUST be widening when
@@ -75,6 +75,10 @@ the cut". Those words become:
 
 > and no revocation refuses it.
 
+A revocation here is the principal act that replicates. A `revoked` key event
+marks the key only in its own node's key event log, and keeps the fields PRV-12
+gives it.
+
 PIN-10 and PIN-11 follow: a pin stops restoring once a revocation refuses its
 event, and no longer because a certificate it chains through is revoked. SEC-27
 and PEER-07 point at PRV-10's rule.
@@ -87,7 +91,7 @@ and PEER-07 point at PRV-10's rule.
   loosen a constraint. The wording makes such a revocation a widening act.
 - Whoever may sign a revocation can set the line too low and cut honest
   history. The act therefore shows what it stops counting before it is
-  confirmed. Who may sign one does not change.
+  confirmed. Who may sign one does not change, and no later act raises the line.
 - A line set too high leaves a thief's events trusted up to it. A later
   revocation that names a lower `seq` cuts them.
 
@@ -106,6 +110,9 @@ and PEER-07 point at PRV-10's rule.
 
 ## Consequences
 
+- OQ-63 opens: which revocations count when one refuses another, as when a thief
+  and the principal each revoke the other's device, or a device revokes its own
+  key. It closes before M7 builds PRV-10.
 - OQ-61 closes, and PEER-14's generated histories can require equal room state
   after a revocation too.
 - PRV-10 is still built in M7, and must pass its recorded I2 security review

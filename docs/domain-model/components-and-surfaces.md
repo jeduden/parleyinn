@@ -37,9 +37,9 @@ summary: >-
   - **Peer component (B2):** exchanges segments with peers (sync) and serves
     paired phones; on a paired phone it is ParleyInn's only code, with the room
     view's reduced client inside it. Turning it off, like any component, is cut:
-    unlike a revocation, which makes a node refuse the revoked key's events past
-    the last one it accepts (PRV-10), it refuses none and drops no pin
-    (PEER-01).
+    unlike a revocation, which makes every node refuse the revoked key's events
+    past the last `seq` it names for each writer (PRV-10), it refuses none and
+    drops no pin (PEER-01).
   - **Publish component (B3):** read-only publishing (SEC-26).
   - **Bridge component (B3):** outbound exchange with hosts the node's principal
     names, through three **bridges**: the **forge bridge** (reads linked issues
