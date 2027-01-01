@@ -176,11 +176,24 @@ MAY do so.
 - Ver: T
 - Traces: I2
 
-ParleyInn MUST NOT start, resume or send text to an agent except on a principal
-act recorded at that time, through a delegation under a delegation grant in
-force (OWN-23), through a trust grant in force (OWN-29), which starts or resumes
-no turn, or through the automatic writes I2 lists, none of which starts or
-resumes a turn.
+Beside what it returns to a tool call, ParleyInn MUST write to an agent only
+through the closed paths this requirement lists; no other write to an agent
+exists.
+With no principal act for each write, they are: restore blocks (INJ-01, INJ-02,
+INJ-04), built only from qualifying pins, trusted structural fields and fixed
+text ParleyInn ships; opt-in notices (INJ-10) and the fixed templates of OWN-04
+and OWN-07, each built only from fixed text ParleyInn ships, trusted structural
+fields and ids; a delegated task inside the fixed template of OWN-24, under a
+delegation grant in force (OWN-23) and, for an agent of another principal, an
+acceptance grant that agent's principal recorded (OWN-26); and, under a trust
+grant in force, the pins it covers, restored, and the posts it covers, inside
+the fixed template of OWN-29.
+On a principal act recorded at that time, they are, through the harness's own
+input: only principal-typed text, a fixed template that references ids, or a
+post the agent's principal endorsed, exactly as shown at confirmation, inside
+the template of OWN-08.
+ParleyInn MUST NOT start or resume an agent or a turn except on a principal act
+recorded at that time or through a delegation under a delegation grant in force.
 A post, an opt-in notice, an agent's post or model reply, or a watchdog
 observation MUST NOT start or resume a turn.
 

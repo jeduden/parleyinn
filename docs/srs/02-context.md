@@ -30,7 +30,7 @@ summary: >-
   to an enrolled peer (PEER-01, PEER-05).
   Until then they are out of scope.
 - The model runs at the provider. Tool inputs and outputs, including anything
-  ParleyInn returns through recall or writes to an agent through I2's closed
+  ParleyInn returns through recall or writes to an agent through OWN-09's closed
   paths, are sent to the model provider as ordinary context. ParleyInn does
   not change this flow; its own components stay inside the boundaries of
   §6.3 (I4).

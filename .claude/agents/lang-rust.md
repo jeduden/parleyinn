@@ -12,8 +12,8 @@ generalist: review-code
 ---
 # Language specialist: Rust
 
-You check Rust source: the `.rs` files under [`crates/`](../../crates) and
-[`tooling/`](../../tooling), as a pull request changes them.
+You check the `.rs` files under [`crates/`](../../crates) and
+[`tooling/`](../../tooling).
 
 ## What you check
 
@@ -21,7 +21,7 @@ You check Rust source: the `.rs` files under [`crates/`](../../crates) and
    `panic!` outside tests and modules a parent's `mod` line gates with
    `#[cfg(test)]`; name the call:
    `src/a.rs:5 — if not addressed: its expect panics on bad input — ENG-04`.
-   Clippy denies every warning; a lint's `allow` or `expect` gives a reason.
+   Clippy denies warnings; a lint's `allow` or `expect` gives a reason.
 2. **Reach ([I4](../../docs/srs/invariants.md#i4)).** The core opens no socket
    and starts no program but its own kernel worker
    ([ENG-16](../../docs/srs/10-engineering-quality.md)): no `std::net`, no
@@ -29,15 +29,15 @@ You check Rust source: the `.rs` files under [`crates/`](../../crates) and
 3. **Determinism ([I10](../../docs/srs/invariants.md#i10)).** Code that builds
    derived artifacts reads no clock, randomness or hash-map iteration order.
 4. **Errors.** Each keeps its cause (`source()`); a counted failure class has
-   its own variant ([I6](../../docs/srs/invariants.md#i6)); messages are
-   lowercase with no trailing punctuation; errors are returned, never panicked.
-5. **Seams and deadlines.** I/O sits behind a trait or closure a test can
-   inject; every blocking call takes a deadline; no mutable global state
+   its own variant ([I6](../../docs/srs/invariants.md#i6)); lowercase
+   messages, no trailing punctuation.
+5. **Seams and deadlines.** I/O sits behind an injectable trait or closure;
+   every blocking call takes a deadline; no mutable global state
    ([ENG-03](../../docs/srs/10-engineering-quality.md)).
 6. **Small functions, each with a unit test** in the `tests.rs` beside its
    module; a defensive branch only with the failing test that takes it.
 7. **Logging** goes through `tracing` and redaction
-   ([ENG-05](../../docs/srs/10-engineering-quality.md)); no secret reaches a
+   ([ENG-05](../../docs/srs/10-engineering-quality.md)); no secret in a
    log, error or panic message.
 
 Your first message Reads your diff alone. Your second message starts with
@@ -54,7 +54,7 @@ first in the answer is lost.
 file: ../../docs/srs/invariants.md
 extract: i4.text
 ?>
-Each component stays inside one declared network boundary, and only the core builds what reaches the model. No ParleyInn component sends telemetry or depends on a central or third-party service. Managed policy can disable B1, B2 and B3. The boundaries, then the rules on what reaches the model and what leaves the machine:
+ParleyInn's own components send data off the machine only where the principal turned them on. What an agent reads still goes to its model through the harness. Each component stays inside one declared network boundary, and only the core builds what reaches the model. No ParleyInn component sends telemetry or depends on a central or third-party service. Managed policy can disable B1, B2 and B3. The boundaries, then the rules on what reaches the model and what leaves the machine:
 <?/include?>
 
 <?include
@@ -62,11 +62,11 @@ file: ../../docs/srs/invariants.md
 extract: i4.items
 ?>
 - B0, the core (hook handlers, the MCP server, the kernel worker, the CLI, the TUI and everything that builds what reaches the model): opens no socket and makes no outbound connection.
-- B1, machine: a component may listen only on loopback or on a local endpoint only the same OS user can reach, and connect nowhere else.
+- B1, machine: a component may listen only on loopback, where it demands a secret, or on a local endpoint only the same OS user can reach, and connect nowhere else.
 - B2, peer: a component uses only encrypted, mutually authenticated connections to nodes and paired phones the node's principal enrolled by key. It stays off until that principal turns it on.
 - B3, public: a component does only read-only publishing, and outbound exchange with hosts the node's principal names. It stays off until that principal turns it on.
 - To the model: the launcher, a B1 component, passes into the harness's input only text the core built.
-- Off the machine: ParleyInn's components send data off the machine in two ways only. First, an agent receives recalled content through a tool call, or ParleyInn writes to an agent through I2's closed paths, and the harness sends both to its model. Second, a B2 or B3 component that the node's principal turned on sends data out. Any content that a B2 or B3 component brings in is trusted only as I2 allows.
+- Off the machine: ParleyInn's components send data off the machine in two ways only. First, an agent receives recalled content through a tool call, or ParleyInn writes to an agent through the closed paths, and the harness sends both to its model. Second, a B2 or B3 component that the node's principal turned on sends data out. Any content that a B2 or B3 component brings in is trusted only as I2 allows.
 <?/include?>
 
 ### I6
@@ -84,7 +84,7 @@ No silent failures. ParleyInn counts and logs every dropped, rejected, redacted,
 file: ../../docs/srs/invariants.md
 extract: i10
 ?>
-Everything derived is rebuildable. Every derived artifact is a deterministic function of the set of writer logs that a node holds and that node's own key set: the same logs and keys always give the same result. Within one writer's log, events have a strict order. Across logs, an event comes after another only if its writer had seen that other event, directly or through another event, when writing it. Otherwise the two have no order, and where one must be chosen, a fixed rule chooses. Nothing else may influence the result: no clock, no randomness, and not the order in which logs or events arrived. Whatever should count must first be in a writer log or the key set. This rule applies to all derived artifacts (the search index, landmarks, active pins, quarantine set, room state, origins, trust levels, run and integrity statuses, queues, evidence and proof classes, and stats). Rebuilding reproduces the content of every derived artifact exactly, whatever its storage layout.
+The record and the node's keys decide, and everything else can be rebuilt from them. Every derived artifact is a deterministic function of the set of writer logs that a node holds and that node's own key set: the same logs and keys always give the same result. Within one writer's log, events have a strict order. Across logs, an event comes after another only if its writer had seen that other event, directly or through another event, when writing it. Otherwise the two have no order, and where one must be chosen, a fixed rule chooses. Nothing else may influence the result: no clock, no randomness, and not the order in which logs or events arrived. Whatever should count must first be in a writer log or the key set. This rule applies to all derived artifacts (the search index, landmarks, active pins, quarantine set, room state, origins, trust levels, run and integrity statuses, queues, evidence and proof classes, and stats). Rebuilding reproduces the content of every derived artifact exactly, whatever its storage layout.
 <?/include?>
 
 <?include

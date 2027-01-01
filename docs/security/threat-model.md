@@ -52,8 +52,8 @@ enforce, such as a rejected one.
   The sources that act across it carry bytes in through the harness's
   stdin and stdout, the transcripts and the files the core reads: S1 and S2
   (content), S3 (the home), S4 (repository files), S5 (the build) and S6.
-  Controls: I2's envelope and closed paths, SEC-01 and the reach evidence,
-  SEC-05, SEC-08, SEC-16, SEC-18, I8's strict home.
+  Controls: RCL-04's envelope and OWN-09's closed paths, SEC-01 and the reach
+  evidence, SEC-05, SEC-08, SEC-16, SEC-18, I8's strict home.
 - **S5, the build.** A supply-chain attacker acts through what the build
   pulls in and runs. Controls: every direct dependency rests on an accepted
   decision record (ENG-18, ENG-26), the lockfile is used as committed
@@ -105,7 +105,7 @@ enforce, such as a rejected one.
 | 20  | CI bridge                                               | B3       | S1, S8     | T19: attestations for an exact commit only                                                  | pending, M9                                                                                                            |
 | 21  | Notification bridge                                     | B3       | S8         | T16: named hosts, petname, class and count, accepts nothing                                 | pending, M9                                                                                                            |
 | 22  | Merging several seats' edits (rejected)                 | none     | S7         | Rejected for v1                                                                             | designed: rejected, nothing ships                                                                                      |
-| 23  | The harness's own model traffic                         | outside  | S10        | I4: carries only what I2's closed paths and recall write                                    | enforced in M1 for recall; tests: `@SEC-06` and `the_core_opens_no_socket_and_starts_no_program_but_its_kernel_worker` |
+| 23  | The harness's own model traffic                         | outside  | S10        | I4: carries only what OWN-09's closed paths and recall write                                | enforced in M1 for recall; tests: `@SEC-06` and `the_core_opens_no_socket_and_starts_no_program_but_its_kernel_worker` |
 | 24  | Harness started by the launcher                         | outside  | S6, S10    | The launcher adds no reach                                                                  | pending, M7                                                                                                            |
 | 25  | Witness-check command                                   | B1       | S1, S4, S6 | T24, T19: fresh checkout, denied network and home                                           | pending, M7                                                                                                            |
 | 26  | Blind peer storage                                      | B2       | S7, S8     | T17: stores ranges encrypted to the room's device keys                                      | pending, M8                                                                                                            |
@@ -197,7 +197,8 @@ its sources, its control and how far that holds.
   and every transcript path they print has its control and format characters
   escaped (T16). Enforced in M1 for transcript paths (test:
   `a_path_with_control_characters_is_shown_escaped`). An agent that runs such
-  a command itself reads its output as tool output, outside I2's closed paths.
+  a command itself reads its output as tool output, outside OWN-09's closed
+  paths.
 
 ## Comparison with Zed Delta
 

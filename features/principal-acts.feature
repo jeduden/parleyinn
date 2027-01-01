@@ -111,19 +111,20 @@ Feature: Principal acts (OWN)
     And only a trust grant "alice" records for "bob"'s key under OWN-29 makes "bob"'s posts trusted for her agents
 
   @OWN-09 @P1 @I2 @pending
-  Scenario Outline: nothing but a current principal act starts, resumes or sends text to an agent
+  Scenario Outline: an arrival with no principal act or grant behind it starts no turn, and only a closed path carries text to the agent
     Given an isolated ParleyInn home
     And an agent's idle run
     When <arrival> arrives for the run
     Then no turn is started or resumed
-    And no text is sent to the agent
+    And what ParleyInn sends the agent is <text>
 
     Examples:
-      | arrival                        |
-      | a post no trust grant covers   |
-      | an opt-in notice               |
-      | an agent's post or model reply |
-      | a watchdog observation         |
+      | arrival                        | text                                     |
+      | a post no trust grant covers   | nothing                                  |
+      | an opt-in notice               | only the notice INJ-10 builds            |
+      | an agent's post or model reply | nothing                                  |
+      | a watchdog observation         | nothing                                  |
+      | a recorded web page            | nothing                                  |
 
   @OWN-10 @P1 @I2 @I7 @pending
   Scenario: each action class has one rule level that only tightens

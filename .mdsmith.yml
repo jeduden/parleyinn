@@ -137,7 +137,7 @@ kinds:
           sections:
             - heading: null
             - { heading: { regex: '^I1$' }, content: [{ kind: paragraph }, { kind: list, ordered: false }] }
-            - { heading: { regex: '^I2$' }, content: [{ kind: paragraph }] }
+            - { heading: { regex: '^I2$' }, content: [{ kind: paragraph }, { kind: paragraph }] }
             - { heading: { regex: '^I3$' }, content: [{ kind: paragraph }] }
             - { heading: { regex: '^I4$' }, content: [{ kind: paragraph }, { kind: list, ordered: false }] }
             - { heading: { regex: '^I5$' }, content: [{ kind: paragraph }] }

@@ -28,7 +28,7 @@ summary: >-
   compaction to the full context window, where it blocks the agent (I9).
   Blocking also needs a hook handler that exits 2, against OQ-51 (b), and on a
   manual compaction the model reads that handler's command and stderr, a write
-  outside I2's closed paths.
+  outside OWN-09's closed paths.
   Unbounded (b) is dropped.
   Kept for later, with UC-006: a bounded veto, whose `PreCompact` hook handler
   blocks only automatic compactions while the agent is midway through an edit
@@ -37,9 +37,9 @@ summary: >-
   auto-compaction is turned off at install (I7) and the launcher has the agent
   pin what it must keep and then asks the harness to compact, at a model-token
   watermark or on "Prompt is too long", each write to the agent needing a
-  principal act or a new closed path in I2; and (c).
+  principal act or a new closed path in OWN-09; and (c).
   Taking either of the first two up changes the domain model's Compaction, Hook
-  and Launcher, and I2 for the second, with an ADR and a security review.
+  and Launcher, and OWN-09 for the second, with an ADR and a security review.
   Published `PreCompact` vetoes, memory plugins and meta-harnesses such as
   Omnigent leave compaction to the harness or bound the veto; none blocks it
   for good.
@@ -193,8 +193,9 @@ summary: >-
   several.
   - Resolution path: Stakeholder; closes when the packaging is ruled
 - **OQ-33**: Rules a principal records in advance, fired by timers, forge
-  webhooks and merges (plan 2610012322, A1–A4), need I2's closed list to gain
-  them as a path and I4 to gain an inbound webhook endpoint beyond loopback.
+  webhooks and merges (plan 2610012322, A1–A4), need OWN-09's list of closed
+  paths to gain them, and I4 to gain an inbound webhook endpoint beyond
+  loopback.
   Which design, if any, should carry them?
   The use cases are logged as [UC-004](../use-cases/UC-004.md) and
   [UC-005](../use-cases/UC-005.md); an earlier draft, ADR-2610050717 in the

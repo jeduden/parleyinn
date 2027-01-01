@@ -16,10 +16,9 @@ summary: >-
   and recorded deployment mode, for `user` the attended mark its hook
   observation recorded, the node's key set, and that principal's stamps and
   trust grants as its writer logs carry them (PRV-02, PRV-04, I10).
-- **Trusted sources**: The sources I2 lists, whose events the trust policy
-  classifies as `trusted` (PRV-02), narrowed in a foreign room (RCL-10) and by a
-  missing attended mark (PRV-04);
-  everything else is untrusted.
+- **Trusted sources**: The sources whose events the trust policy trusts
+  (PRV-02), narrowed in a foreign room (RCL-10) and by a missing attended mark
+  (PRV-04); all else is untrusted.
 - **Provenance class family**: A provenance's text before its first colon, or
   the whole provenance when it has none. The versioned `kind` filter of
   `event_search` selects it (RCL-02), never an event kind (§9.2).
@@ -58,9 +57,8 @@ summary: >-
   **continuation cursor** (`next_cursor`); passed back as `cursor`, it
   continues without gap or overlap (RCL-03). What else a tool call may return,
   RCL-04 says.
-- **Closed path**: One of the ways I2 lists by which ParleyInn writes to an
-agent
-  without the agent's recall, such as a restore block, an opt-in notice or a
+- **Closed path**: One of the ways OWN-09 lists by which ParleyInn writes to an
+  agent without its recall, such as a restore block, an opt-in notice or a
   delegated task in its template. No other write to an agent exists (I2).
 - **Recall scope**: `run`, `room` or `rooms`, or a foreign room named in the
   call (RCL-05). A wider scope is said to extend recall; "widening" belongs to
