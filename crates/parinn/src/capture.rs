@@ -9,7 +9,9 @@
 //! - Every [`POLL`] it ingests what each transcript gained into its
 //!   runs' run seats, whose keys it holds in memory alone (SEC-10), and
 //!   reads the tool-use ids of the lines ingest read, by run, for the
-//!   server to find each tool call's run by (PRV-14). The server then
+//!   server to find each tool call's run by (PRV-14). A call found while
+//!   lines are left to read has them read at once ([`passes`]), as one of
+//!   them may carry its tool-use id too. The server then
 //!   joins each of its runs whose join its principal asked for, and the
 //!   subagents under it (LANE-23, [`join`]).
 //! - While capture is off it does none of this, and the server serves no
@@ -53,6 +55,7 @@ use store::Store;
 
 mod join;
 mod marker;
+mod passes;
 mod state;
 mod tried;
 use state::CaptureState;
@@ -82,11 +85,12 @@ fn left_by_test(path: &Path) -> Option<u64> {
 }
 
 /// What live ingest shares with the server: the runs of each tool-use
-/// id its ingest read, whether it holds a session binding, whether
-/// capture is off, and whether it should stop.
+/// id its ingest read, its passes over the transcripts, whether it holds
+/// a session binding, whether capture is off, and whether it should stop.
 #[derive(Debug, Default)]
 pub(crate) struct Shared {
     tool_uses: Mutex<BTreeMap<String, BTreeSet<String>>>,
+    passes: passes::Passes,
     serving: AtomicBool,
     off: AtomicBool,
     stop: AtomicBool,
@@ -120,6 +124,26 @@ impl Shared {
 #[derive(Debug, Clone)]
 pub(crate) struct Finder(pub(crate) Arc<Shared>);
 
+impl Finder {
+    /// Whether ingest read a line carrying `tool_use_id`, and every line
+    /// written by then, one of which may be another run's that carries it
+    /// too (PRV-14). Where lines are left it asks once for a pass that reads
+    /// them, and keeps in `asked` which one came before it: under runs that
+    /// write all the time, a line is always left.
+    fn told(&self, tool_use_id: &str, asked: &mut Option<u64>) -> bool {
+        if self.0.runs_of(tool_use_id).is_empty() {
+            return false;
+        }
+        let passes = &self.0.passes;
+        if asked.is_some_and(|number| passes.read_since(number)) || !passes.unread() {
+            return true;
+        }
+        asked.get_or_insert_with(|| passes.ask());
+
+        false
+    }
+}
+
 impl mcp::tool_call::Runs for Finder {
     /// Whether ingest reads the lines that name each call's run: not
     /// before it holds a session binding, nor while capture is off, when no
@@ -139,11 +163,13 @@ impl mcp::tool_call::Runs for Finder {
     )]
     fn find(&self, tool_use_id: &str, wait: Duration) -> (Vec<String>, Duration) {
         let started = Instant::now();
+        let mut asked = None;
         loop {
-            let runs = self.0.runs_of(tool_use_id);
+            let told = self.told(tool_use_id, &mut asked);
             let waited = started.elapsed();
-            if !runs.is_empty() || waited >= wait {
-                return (runs, waited);
+            if told || waited >= wait {
+                // Read after the passes were: what they read is in it.
+                return (self.0.runs_of(tool_use_id), waited);
             }
             std::thread::sleep(LOOK);
         }
@@ -255,7 +281,7 @@ impl Capture {
             // sessions' runs, which must not delay the first answer (I9). Nor
             // must a long transcript: the poll reads on where a cut read ends.
             let passed = (running.ends.deadline)(run_ends::START_WITHIN);
-            running.read_transcripts(&passed);
+            running.read_pass(&passed);
         }
 
         running
@@ -267,7 +293,7 @@ impl Running {
     /// closes its run seats' segments and clears its start marker.
     pub(crate) fn run(mut self) {
         while !self.capture.shared.stopping() {
-            std::thread::sleep(POLL);
+            self.capture.shared.passes.rest(POLL);
             self.look();
         }
         self.stop();
@@ -385,7 +411,7 @@ impl Running {
     /// ends early once the server stops, so the stop gets its time.
     fn poll(&mut self) {
         let shared = Arc::clone(&self.capture.shared);
-        let read = self.read_transcripts(&|| shared.stopping());
+        let read = self.read_pass(&|| shared.stopping());
         self.take_up_asks();
         if read && self.ends.ready() {
             let passed = (self.ends.deadline)(run_ends::LOOK_WITHIN);
@@ -395,6 +421,21 @@ impl Running {
             self.close_segments();
             self.closed = now_instant();
         }
+    }
+
+    /// [`read_transcripts`](Self::read_transcripts), as a pass the calls
+    /// wait for (PRV-14), once it is complete ([`is_complete`]).
+    fn read_pass(&mut self, passed: &dyn Fn() -> bool) -> bool {
+        let shared = Arc::clone(&self.capture.shared);
+        let unscanned = self.unscanned.clone();
+        let mains = self.sessions.iter().map(|b| b.main.clone()).collect();
+        let pass = shared.passes.begin(mains);
+        let read = self.read_transcripts(passed);
+        if is_complete(read, &unscanned, &self.unscanned) {
+            shared.passes.complete(pass);
+        }
+
+        read
     }
 
     /// Ingests what each transcript gained, and reads the tool-use ids
@@ -681,6 +722,14 @@ impl Running {
             marker.clear();
         }
     }
+}
+
+/// Whether a pass read every line there was, `read` saying whether it
+/// counts as read: no transcript's tool-use ids failed to scan, those
+/// `unscanned` now, that did not fail `before` too. One that keeps failing
+/// is audited and holds no call back (I9).
+fn is_complete(read: bool, before: &BTreeSet<PathBuf>, unscanned: &BTreeSet<PathBuf>) -> bool {
+    read && unscanned.is_subset(before)
 }
 
 /// An entry under `counter` naming `key`, of the MCP server.

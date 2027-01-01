@@ -10,6 +10,7 @@ use super::marker::tests::naming;
 use super::*;
 
 mod capture_off;
+mod found_runs;
 mod repeated;
 mod roots;
 mod rounds;
