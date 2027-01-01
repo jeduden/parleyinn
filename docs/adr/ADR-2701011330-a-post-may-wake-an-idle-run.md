@@ -16,6 +16,11 @@ reviewer. They were shown the rules below and a link to this record. Asked
 "Approve as drafted". They did not choose a cap across all of a principal's
 agents, or waking for anyone in the room.
 
+Two rules were clarified in OWN-30 after that: the lowest wake limit holds, and
+an untrusted post wakes a run only on a node that maintains recall taint. Asked
+"Approve these two clarified rules for waking agents?" on the same day, they
+chose "Approve both".
+
 ## Context
 
 An agent that has finished its turn never learns that someone has answered it.
