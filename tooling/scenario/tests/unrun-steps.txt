@@ -46,9 +46,6 @@ provenance_policy.rs verify_reports
 provenance_seats.rs genesis_minted
 provenance_seats.rs home_without_authenticator
 provenance_seats.rs starts_first
-provenance_tool_calls.rs arguments_name_other
-provenance_tool_calls.rs both_runs
-provenance_tool_calls.rs served_not_argued
 record_hooks.rs second_run_held
 record_hooks.rs third_session_counted
 record_ingest.rs agent_id

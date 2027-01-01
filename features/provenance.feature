@@ -314,7 +314,7 @@ Feature: Provenance and trust (PRV)
     And a quarantine and its release change no origin
     And a recorded I2 security review of this requirement exists before it ships
 
-  @PRV-14 @P0 @I2 @I6 @pending
+  @PRV-14 @P0 @I2 @I6
   Scenario Outline: the MCP server finds the run that made a tool call only by the transcript line carrying its tool-use id
     Given an isolated ParleyInn home
     And a harness session whose main run and one subagent's run each call "event_search", served by its harness session's MCP server
@@ -322,7 +322,6 @@ Feature: Provenance and trust (PRV)
     Then <outcome>
     And the redacted log (OPS-05) names the call's tool-use id and <logged>
 
-    @runs
     Examples:
       | case                                                                                 | outcome                                                                                                    | logged                                 |
       | ingest has read the line carrying the call's tool-use id before the call arrives     | the call is served under the run that line belongs to, without waiting                                     | that run and no wait                   |
@@ -334,9 +333,6 @@ Feature: Provenance and trust (PRV)
       | the MCP server restarts after the line was written and before the call               | ingest resumes from its ingest marker and the call is served under the run that line belongs to            | that run                               |
       | the MCP server restarts and holds no session binding yet                             | the call is served under no run: answered in scope "room", refused in "run", counted as "recall_refused"   | that it was served under no run        |
       | capture is off                                                                       | the call is served under no run: answered in scope "room", refused in "run", counted as "recall_refused"   | that it was served under no run        |
-
-    Examples:
-      | case                                                                                 | outcome                                                                                                    | logged                                 |
       | lines of both runs carry the call's tool-use id                                      | the call is refused with an explicit error, and the counter "tool_call_run_ambiguous" increases by 1       | the cause                              |
       | the call's arguments name the other run                                              | the call is served under the run its line belongs to, not the run its arguments name                       | the run its line belongs to            |
 
