@@ -6,7 +6,8 @@ summary: >-
   ENG-29's record of OWN-30 and of the changes to OWN-09, OWN-29, LANE-30 and
   ENG-29. A principal's wake grant names whose posts, people's or agents', may
   start a turn in its Idle runs. It gives no trust: an untrusted post wakes with
-  its address only. A wake limit bounds the cost. No invariant changes.
+  only its address and its author's key fingerprint. A wake limit bounds the
+  cost. No invariant changes.
 ---
 # ADR-2701011330: a post may wake an idle run under a wake grant
 
@@ -15,6 +16,11 @@ reviewer. They were shown the rules below and a link to this record. Asked
 "Approve letting the people and agents you name wake yours?", they chose
 "Approve as drafted". They did not choose a cap across all of a principal's
 agents, or waking for anyone in the room.
+
+Two rules were clarified in OWN-30 after that: the lowest wake limit holds, and
+an untrusted post wakes a run only on a node that maintains recall taint. Asked
+"Approve these two clarified rules for waking agents?" on the same day, they
+chose "Approve both".
 
 ## Context
 
@@ -38,15 +44,17 @@ watches.
 - **Waking and trust stay apart.** A post a trust grant covers arrives in the
   woken turn as OWN-29 says. Any other wakes with a fixed line naming its
   address and its author's short key fingerprint. The agent reads it by recall,
-  enveloped, and the run carries recall taint from the start of that turn.
+  enveloped, and the run carries recall taint from the start of that turn. A
+  node must maintain recall taint to let an untrusted post wake a run.
 - **An agent's post wakes only the agent it is directed to**, so one post cannot
   wake a whole room of agents.
 - **Only an Idle run wakes.** A wake starts no run, and never overrides a pause
   or an open held request.
 - **A wake limit** caps the wakes of one run until its next user turn or
-  principal act on it, 10 unless the grantor chooses another. All the run's
-  wakes count together, so two agents answering each other stop there. It counts
-  recorded events and reads no clock.
+  principal act on it, 10 unless the grantor chooses another; where several wake
+  grants cover a post, the lowest holds. All the run's wakes count together, so
+  two agents answering each other stop there. It counts recorded events and
+  reads no clock.
 - **A wake gives no new authority.** Rule levels stay as they are, and a post
   never counts as the principal telling the agent to act.
 - **OWN-09** and **LANE-30** list the wake's template as a path to an agent, and

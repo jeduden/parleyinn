@@ -233,7 +233,8 @@ summary: >-
 - `parinn wake-grant record <principal-key>|--own-agents [--agents] [--room
   <room>] [--wake-limit <n>]|end <grant>`: let a principal's posts, with
   `--agents` its agents' too, or one's own agents' posts, wake one's Idle runs
-  (widening), or end a wake grant, a cut (OWN-30)
+  in every room, or with `--room` in that one only (widening), or end a wake
+  grant, a cut (OWN-30)
 - `parinn delegation-grant|acceptance-grant record|end`,
   `parinn delegation cancel <delegation>`: record a delegation grant (OWN-23)
   or, on the receiving node, an acceptance grant (OWN-26), each widening, or end

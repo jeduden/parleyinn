@@ -24,7 +24,7 @@ summary: >-
   stakeholder approves requirement and gate changes
 - **1.2-draft**, 2026-09-29: ENG-26: design decisions as ADR files; ENG-18
   justifies dependencies through them
-- **1.3-draft**, 2026-09-30: ENG-27: every record-keeping check is proven by an
+- **1.3-draft**, 2026-09-30: ENG-27: every record-keeping check is proven by
   injected drift in CI
 - **1.4-draft**, 2026-09-30: ENG-28: agent approvals are posted by a reviewer
   app, through a gate the reviewing agent cannot reach
@@ -466,7 +466,9 @@ summary: >-
 - **4.3-draft**, 2026-12-28: ADM-02, PRV-14
 - **4.4-draft**, 2026-12-29: LANE-16, LANE-23, REC-19
 - **5.0-draft**, 2026-12-31: I2, I4, I8, I10, OWN-09, ENG-29
+  ([ADR-2612311139](../adr/ADR-2612311139-i2-states-who-has-authority.md))
 - **5.1-draft**, 2027-01-01: OWN-09, OWN-29, OWN-30, LANE-30, ENG-29
+  ([ADR-2701011330](../adr/ADR-2701011330-a-post-may-wake-an-idle-run.md))
 
 ## How to read this document
 

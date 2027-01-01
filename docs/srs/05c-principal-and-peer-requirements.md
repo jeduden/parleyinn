@@ -658,7 +658,7 @@ another principal trusted.
 
 - Pri: P1
 - Ver: T
-- Traces: I2, I6, I10
+- Traces: I2, I5, I6, I10
 
 A principal MAY let posts wake its agents' Idle runs (§9.7.1) by a wake grant
 (`parinn wake-grant record`), a widening principal act naming one room or every
@@ -678,15 +678,16 @@ room MUST wake none.
 One wake MUST carry every waiting post that may cause one: a post a trust grant
 covers in OWN-29's template, any other only by its address and its author's
 short key fingerprint, in a fixed template ParleyInn ships. The agent reads the
-text by recall, enveloped, and where recall taint is maintained, a run an
-untrusted post wakes MUST carry it from that turn's start (SEC-13). No post MAY
-wake one run twice.
+text by recall, enveloped. A node that lets an untrusted post wake a run MUST
+maintain recall taint (SEC-13), which the run MUST carry from that turn's start.
+No post MAY wake one run twice.
 A wake is no principal act and instructs nothing (OWN-01): it MUST NOT loosen a
 rule level, count as telling the agent to act (OWN-10) or answer a held request.
 A post MUST NOT wake a run already woken as often as its wake grant's limit, 10
-unless the grantor chose another, since the run's last user turn or principal
-act on it. All the run's wakes count together, and no wake or its turn resets
-the count. At the limit, a Needs you item MUST say that posts wait.
+unless the grantor chose another, the lowest where several cover the post, since
+the run's last user turn or principal act on it. All the run's wakes count
+together, and no wake or its turn resets the count. At the limit, a Needs you
+item MUST say that posts wait.
 Each wake MUST be recorded before its turn starts, as that turn's trigger
 (LANE-14), naming the run, each wake grant and each post's address; a post
 quarantined, dismissed or left without its wake grant by a cut act recorded
