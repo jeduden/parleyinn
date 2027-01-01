@@ -8,6 +8,7 @@ use super::*;
 struct Table {
     serving: bool,
     runs: Vec<(&'static str, &'static str)>,
+    unread: bool,
     asked: RefCell<Vec<(String, Duration)>>,
 }
 
@@ -16,6 +17,7 @@ impl Table {
         Self {
             serving: true,
             runs: runs.to_vec(),
+            unread: false,
             asked: RefCell::new(Vec::new()),
         }
     }
@@ -26,7 +28,7 @@ impl Runs for Table {
         self.serving
     }
 
-    fn find(&self, tool_use_id: &str, wait: Duration) -> (Vec<String>, Duration) {
+    fn find(&self, tool_use_id: &str, wait: Duration) -> Looked {
         self.asked.borrow_mut().push((tool_use_id.to_owned(), wait));
         let found: Vec<String> = self
             .runs
@@ -39,7 +41,11 @@ impl Runs for Table {
         } else {
             Duration::ZERO
         };
-        (found, waited)
+        Looked {
+            runs: found,
+            unread: self.unread,
+            waited,
+        }
     }
 }
 
@@ -90,6 +96,18 @@ fn no_line_in_time_or_lines_of_two_runs_are_refused_naming_the_cause() {
 
     assert_eq!((missing.run, missing.waited), (Err(Cause::NotFound), WAIT));
     assert_eq!(ambiguous.run, Err(Cause::Ambiguous));
+}
+
+#[test]
+fn a_call_is_refused_while_an_unread_line_may_be_another_run_s() {
+    let mut runs = Table::new(&[("toolu_1", "s/main")]);
+    runs.unread = true;
+
+    let one = find(Some(&runs), &params(Some("toolu_1")));
+    let none = find(Some(&runs), &params(Some("toolu_9")));
+
+    assert_eq!(one.run, Err(Cause::Ambiguous));
+    assert_eq!(none.run, Err(Cause::NotFound));
 }
 
 #[test]

@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use mcp::tool_call::Looked;
+
 use super::passes::Passes;
 
 /// How often a call waiting for its tool-use id looks again.
@@ -106,7 +108,7 @@ impl mcp::tool_call::Runs for Finder {
         reason = "a call waits for ingest at most its bound in wall-clock time (PRV-14); \
                   no derived artifact reads it (I10)"
     )]
-    fn find(&self, tool_use_id: &str, wait: Duration) -> (Vec<String>, Duration) {
+    fn find(&self, tool_use_id: &str, wait: Duration) -> Looked {
         let started = Instant::now();
         let mut waiting = None;
         loop {
@@ -114,7 +116,11 @@ impl mcp::tool_call::Runs for Finder {
             let waited = started.elapsed();
             if told || waited >= wait {
                 // Read after the passes were: what they read is in it.
-                return (self.0.runs_of(tool_use_id), waited);
+                return Looked {
+                    runs: self.0.runs_of(tool_use_id),
+                    unread: !told,
+                    waited,
+                };
             }
             std::thread::sleep(LOOK);
         }

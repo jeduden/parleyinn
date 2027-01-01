@@ -67,9 +67,10 @@ ENG-25, the §11 evaluation, the external review and the pilot.
 11. PRV-14's ambiguous-run race is closed in code: a call whose tool-use id
     was found while a transcript holds lines not read yet has them read at
     once and waits for that, at most its 2 s, so one that lines of two runs
-    carry is refused as ambiguous. Past the 2 s, or where a transcript keeps
-    failing to read, the lines read by then decide. `@PRV-14` is off
-    `@pending`, its binding with no settle
+    carry is refused as ambiguous, and so is one whose unread lines are still
+    unread after the 2 s. A transcript that fails to read twice in a row is
+    audited and holds no call back (I9). `@PRV-14` is off `@pending`, its
+    binding with no settle
 
 ## Acceptance Criteria
 

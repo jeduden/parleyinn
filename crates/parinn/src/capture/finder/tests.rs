@@ -21,10 +21,10 @@ fn a_finder_returns_the_runs_read_or_none_once_its_wait_passes() {
     let finder = Finder(shared.clone());
 
     assert!(!finder.serving());
-    assert_eq!(finder.find("toolu_1", Duration::from_secs(5)).0, ["s"]);
-    let (none, waited) = finder.find("toolu_2", Duration::from_millis(30));
-    assert!(none.is_empty());
-    assert!(waited >= Duration::from_millis(30));
+    assert_eq!(finder.find("toolu_1", Duration::from_secs(5)).runs, ["s"]);
+    let none = finder.find("toolu_2", Duration::from_millis(30));
+    assert!(none.runs.is_empty());
+    assert!(none.waited >= Duration::from_millis(30));
     shared.stop();
     assert!(shared.stopping());
 }
@@ -58,38 +58,49 @@ fn a_second_run_s_line_not_read_yet_is_read_before_the_call_s_run_is_told() {
     let finder = Finder(f.shared.clone());
 
     let (told, call) = std::sync::mpsc::channel();
-    std::thread::spawn(move || told.send(finder.find(CALL, Duration::from_secs(60)).0));
-    let runs = loop {
+    std::thread::spawn(move || told.send(finder.find(CALL, Duration::from_secs(60))));
+    let looked = loop {
         running.look();
         match call.try_recv() {
             Err(TryRecvError::Empty) => {}
-            runs => break runs.unwrap(),
+            looked => break looked.unwrap(),
         }
     };
 
-    assert_eq!(runs, [SESSION.to_owned(), format!("{SESSION}/explore")]);
+    assert_eq!(
+        looked.runs,
+        [SESSION.to_owned(), format!("{SESSION}/explore")]
+    );
+    assert!(!looked.unread);
 }
 
 #[test]
 fn a_call_waits_for_no_read_while_every_line_written_is_read() {
     let (f, _running, _) = read_in_main();
 
-    let (runs, waited) = Finder(f.shared.clone()).find(CALL, Duration::from_secs(60));
+    let looked = Finder(f.shared.clone()).find(CALL, Duration::from_secs(60));
 
-    assert_eq!(runs, [SESSION]);
-    assert!(waited < Duration::from_secs(30), "{waited:?}");
+    assert_eq!(
+        (looked.runs.as_slice(), looked.unread),
+        ([SESSION.to_owned()].as_slice(), false)
+    );
+    assert!(
+        looked.waited < Duration::from_secs(30),
+        "{:?}",
+        looked.waited
+    );
 }
 
 #[test]
-fn a_read_that_never_comes_holds_a_call_back_no_longer_than_its_bound() {
+fn a_read_that_never_comes_leaves_the_call_s_run_untold_once_its_bound_passes() {
     let (f, _running, subagent) = read_in_main();
     std::fs::write(&subagent, calling(CALL)).unwrap();
     let bound = Duration::from_millis(30);
 
-    let (runs, waited) = Finder(f.shared.clone()).find(CALL, bound);
+    let looked = Finder(f.shared.clone()).find(CALL, bound);
 
-    assert_eq!(runs, [SESSION]);
-    assert!(waited >= bound, "{waited:?}");
+    assert!(looked.unread, "{looked:?}");
+    assert!(looked.waited >= bound, "{looked:?}");
 }
 
 #[test]

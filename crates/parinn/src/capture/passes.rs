@@ -21,8 +21,8 @@ type Stamp = (u64, Option<SystemTime>);
 type Stamps = BTreeMap<PathBuf, Option<Stamp>>;
 
 /// The stamp of each of the main runs' transcripts `mains` and of each
-/// subagent's under them. A link is not followed: a stamp reads nothing of
-/// a transcript (SEC-18).
+/// subagent's under them. No transcript's link is followed, and a stamp
+/// reads nothing of one: ingest resolves each path before it reads (SEC-18).
 fn stamps(mains: &[PathBuf]) -> Stamps {
     let mut found = Stamps::new();
     for main in mains {
