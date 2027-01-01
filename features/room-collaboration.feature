@@ -270,7 +270,7 @@ Feature: Room collaboration (LANE)
     When a pin changes, the agent's run seat in another room is kicked, and a post is directed to the agent
     Then each opt-in notice carries only fixed text ParleyInn ships and room, seat, pin, post and act ids, versions and counts, short key fingerprints and addresses
     And no opt-in notice carries the room's title, a petname, pin text, a diff, a reason or the directed post's text
-    And every opt-in notice is audited and none starts or resumes a turn
+    And every opt-in notice is audited and none starts or resumes a turn, which only a wake under "bob"'s wake grant may do (OWN-30)
     When the agent compacts after one of its run's seats was kicked
     Then its restore block still names the kicked seat's room with that room's qualifying pins, naming each room its run has had a seat in during the run (PIN-10), with the run's seat id only where that seat is still a member
     And a room one of its run's seats left keeps its qualifying pins in the restore block the same way, named with no seat id

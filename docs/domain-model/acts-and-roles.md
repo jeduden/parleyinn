@@ -31,8 +31,7 @@ exactly one kind (LANE-31).
     rule level, revoke a role assignment, revoke a CI key, stop publishing a
     room, end a review feed, quarantine content without removing anything from
     a restore block, withdraw a risk acceptance, revoke a trust grant, end a
-    trust grant's wakes, end a
-    delegation grant or an acceptance grant, revoke a forge import grant, turn
+    wake grant, end a delegation grant or an acceptance grant, revoke a forge import grant, turn
     an away policy off, withdraw a named successor, revoke an appointment,
     unstamp a pin version, turn notices off, reject an inception no confirm or
     `recovered` rotation has counted, a node identity change event or a void
@@ -68,7 +67,8 @@ exactly one kind (LANE-31).
     accept open residual risks
     (OWN-22), certify a service account's principal key, assign a role, set a
     room's admission, appoint a moderator or the facilitator, stamp a pin
-    version, name a successor, offer a handover, record a trust grant, allow
+    version, name a successor, offer a handover, record a trust grant or a
+    wake grant, allow
     notices for a room or opt in to them, enable a bridge, set a room setting,
     publish, apply a purge request, change a retention policy, accept
     configuration (ADM-04), enroll a CI key, rotate a device key, write a

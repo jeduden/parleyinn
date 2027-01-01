@@ -410,7 +410,7 @@ class's rule level, disable away policies, hook permission decisions and keeping
 held requests waiting, require an authenticator for widening acts, name a
 confirmation key and a recipient key with the directory recovery keys are
 written to, each recorded as a structural listing that enters the key set
-(PRV-16, PRV-17), forbid risk acceptance, forbid wakes (OWN-30), and set a
+(PRV-16, PRV-17), forbid risk acceptance, forbid wake grants (OWN-30), and set a
 retention policy per room and provenance class, past whose window, counted in
 the node's time marks (REC-15), the node purges under ADM-07, leaving structural
 tombstones, each purge recorded naming the policy, audited and counted.

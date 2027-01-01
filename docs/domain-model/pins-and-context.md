@@ -125,10 +125,12 @@ LANE-30
   allows, saying posts or a delegate report wait, or a room changed, sent only
   under the owner's notice allowance and the agent's principal's notice opt-in
   (INJ-10). The only meaning of "notice".
-- **Wake**: ParleyInn's start of a turn in an Idle run because a person's posts,
-  covered by a trust grant that allows wakes, wait for it. The trust grant's
-  **wake limit** is how often a run may be woken before its next user turn or
-  principal act on it (OWN-30).
+- **Wake**: ParleyInn's start of a turn in an Idle run because posts a wake
+  grant names wait for it (OWN-30).
+- **Wake grant**: A principal's widening act naming whose posts may wake its
+  agents, in one room or everywhere, and the **wake limit**: how often a run may
+  be woken before its next user turn or principal act on it. It gives no trust
+  (OWN-30).
 - **Model**: The language model behind an agent; "the model" means it wherever
   the domain model's files, or the domain-model agent's instructions, are not
   speaking of the domain model. Its output in a turn is a **model reply**; a
