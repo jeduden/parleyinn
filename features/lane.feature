@@ -14,6 +14,7 @@ Feature: Room (LANE)
     And that personal room was created when "alice" installed ParleyInn on the node, by "parinn install", the plugin or the managed install path, as the first act of her device seat there, recorded at ParleyInn's first start there, and that seat's add
     And the events after the switch to "feature/x" went to the writer of the run's seat in "R", with no principal act
     And the events after the switch to "spike" went to its personal-room seat again
+    And a new span of the run starts where its events move to the writer of its seat in "R", and where they move back
     And each event belongs to exactly one seat's writer and names its run, and the run's history spans both writers, tied together by the run
     And no table maps a run to a seat: its seats derive only from its personal-room seat, the create room and join acts its seats' writers record, and the seats naming one of its seats, except that a subagent's seat, which names its main run's, is that subagent's own
     And a run's seat in a room the run created routes its events exactly as a seat it joined

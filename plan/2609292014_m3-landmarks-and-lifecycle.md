@@ -20,7 +20,7 @@ phases:
     status: "🔳"
   - n: 4
     title: "Spans"
-    status: "🔳"
+    status: "✅"
   - n: 5
     title: "Sanitized landmarks"
     status: "🔲"
@@ -106,28 +106,28 @@ it, with its evidence, and removes its † and its §12.3 row.
 
 "Needs" names phases of this plan that merge first. Phases 1, 4, 8 and 9
 need none, so they can run side by side. The plan's `depends-on` still
-names M2 and the sandboxing plan: M3 closes after them. Of their open
-work, only phase 4's join row was found to need any. A phase that changes
+names M2 and the sandboxing plan: M3 closes after them. No phase was
+found to need any of their open work. A phase that changes
 a stored format follows the rules of the
 [post-quantum](2612220753_post-quantum-format-break/plan.md) and
 [MessagePack](2612220757_messagepack-record-encoding/plan.md) plans.
 
-| Phase | Model  | Needs                                           | Gate                                                                                            |
-| ----- | ------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| 1     | opus   | none                                            | `@SEC-08` and `@SEC-14` pass under cucumber                                                     |
-| 2     | opus   | 1                                               | A named end-to-end test: room state and the key set are unchanged by a room purge               |
-| 3     | opus   | 1                                               | Named end-to-end tests: no canary token remains, and a killed purge finishes                    |
-| 4     | opus   | none; the join row needs M2's `parinn run join` | `@LMK-01` passes under cucumber                                                                 |
-| 5     | opus   | 4                                               | `@LMK-02` and `@LMK-03` pass; LMK-04's quarantine steps pass                                    |
-| 6     | opus   | 5                                               | `@LMK-05` and `@ADM-09` pass under cucumber                                                     |
-| 7     | opus   | 6                                               | `@INJ-02` passes under cucumber; the golden files match                                         |
-| 8     | sonnet | none                                            | `@REC-21` passes under cucumber; ADM-05's refusal rows and PEER-10's `parinn verify` steps pass |
-| 9     | sonnet | none                                            | `@REC-25` passes under cucumber                                                                 |
-| 10    | opus   | 8                                               | Named end-to-end tests: a round trip recalls every event identically, and no key is in the copy |
-| 11    | opus   | 2, 3, 10                                        | `@SEC-31`, `@ADM-06`, `@ADM-07` and `@ADM-14` pass, or each step that cannot is raised          |
-| 12    | sonnet | 2                                               | `@ADM-02` passes under cucumber                                                                 |
-| 13    | opus   | 6, 11                                           | `@ADM-08` passes under cucumber; the nightly crash job verifies after each kill                 |
-| 14    | opus   | 1 to 13                                         | The recall target of §11.1 is met and recorded                                                  |
+| Phase | Model  | Needs    | Gate                                                                                            |
+| ----- | ------ | -------- | ----------------------------------------------------------------------------------------------- |
+| 1     | opus   | none     | `@SEC-08` and `@SEC-14` pass under cucumber                                                     |
+| 2     | opus   | 1        | A named end-to-end test: room state and the key set are unchanged by a room purge               |
+| 3     | opus   | 1        | Named end-to-end tests: no canary token remains, and a killed purge finishes                    |
+| 4     | opus   | none     | `@LMK-01` passes under cucumber                                                                 |
+| 5     | opus   | 4        | `@LMK-02` and `@LMK-03` pass; LMK-04's quarantine steps pass                                    |
+| 6     | opus   | 5        | `@LMK-05` and `@ADM-09` pass under cucumber                                                     |
+| 7     | opus   | 6        | `@INJ-02` passes under cucumber; the golden files match                                         |
+| 8     | sonnet | none     | `@REC-21` passes under cucumber; ADM-05's refusal rows and PEER-10's `parinn verify` steps pass |
+| 9     | sonnet | none     | `@REC-25` passes under cucumber                                                                 |
+| 10    | opus   | 8        | Named end-to-end tests: a round trip recalls every event identically, and no key is in the copy |
+| 11    | opus   | 2, 3, 10 | `@SEC-31`, `@ADM-06`, `@ADM-07` and `@ADM-14` pass, or each step that cannot is raised          |
+| 12    | sonnet | 2        | `@ADM-02` passes under cucumber                                                                 |
+| 13    | opus   | 6, 11    | `@ADM-08` passes under cucumber; the nightly crash job verifies after each kill                 |
+| 14    | opus   | 1 to 13  | The recall target of §11.1 is met and recorded                                                  |
 
 ## Phase 1: Purge by run, writer, time window and provenance
 
@@ -182,11 +182,11 @@ prompt and OQ-57's hash stay. SEC-33 has no milestone.
 Split each run into spans and record the run's end. `parinn landmark
 list`. LMK-01.
 
-Landed: spans, run ends and the list. `@LMK-01` stays `@pending`: its
-join step needs M2's `parinn run join`. The gate refuses steps no running
-row uses, so none is bound yet; `e2e_landmark` and unit tests in the
-`ingest` and `parinn` crates check what the other steps say until then.
-The envelope and limits of `landmark_list` come with phase 5.
+Done: `@LMK-01` passes under cucumber. A run changes writer there when its
+harness session is resumed under another MCP server. The scenario first had
+it join a room that names its branch, but no branch link exists before M7;
+`@LANE-01`, which owns that routing, now asks for the span at that move. The
+envelope and limits of `landmark_list` come with phase 5.
 
 LMK-01 says how spans and run ends are decided. Beyond it:
 
