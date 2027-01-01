@@ -5,10 +5,6 @@
 //! ingest at most 2 s, and refuses, counts and logs every call whose run
 //! it cannot find. While it serves no run it looks for none: it serves
 //! each call under no run, and logs that.
-//!
-//! `@PRV-14`'s calls name `event_search`, which phase 12 serves; until
-//! it lands, a call found under its run is answered "no such tool", so
-//! the scenario stays pending and its rows pass narrowed to `event_get`.
 
 use std::fs;
 use std::io::Write;
@@ -19,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::World;
 use crate::erasure::{accept_risks, expect_success};
-use crate::live::{lines_read, wait_until};
+use crate::live::{lines_read, source_key, store, wait_until};
 use crate::record::{home, run_core_at_terminal};
 use crate::record_hooks::counted;
 use crate::record_live::{harness, live, make_run, named, reply_text, serve};
@@ -73,10 +69,24 @@ fn read_all(w: &mut World, name: &str) -> Result<(), String> {
     })
 }
 
+/// The writer of the run whose transcript is `name`.
+fn writer_of(w: &mut World, name: &str) -> Result<String, String> {
+    let key = source_key(&named(w, name)?);
+    let store = store(w)?;
+    let source = store.source(&key).map_err(|e| e.to_string())?;
+    let id = source.ok_or_else(|| format!("{name} is not ingested"))?.id;
+    let placed = store.placed(id).map_err(|e| e.to_string())?;
+    let first = placed
+        .first()
+        .ok_or_else(|| format!("{name} holds no event"))?;
+
+    Ok(first.address.writer.to_string())
+}
+
 /// The arguments a call of `tool` takes, `extra` among them.
 fn arguments(w: &mut World, tool: &str, extra: &Value) -> Result<Value, String> {
     let mut args = if tool == "event_get" {
-        let writer = crate::live::store(w)?
+        let writer = store(w)?
             .writers()
             .map_err(|e| e.to_string())?
             .into_iter()
@@ -176,17 +186,21 @@ fn no_id(w: &mut World) -> Result<(), String> {
 #[when(regex = r"^lines of both runs carry the call's tool-use id$")]
 fn both_runs(w: &mut World) -> Result<(), String> {
     append_call(w, MAIN, "toolu_both")?;
-    append_call(w, SUBAGENT, "toolu_both")?;
     read_all(w, MAIN)?;
-    read_all(w, SUBAGENT)?;
+    // The call comes before ingest read this one, which it waits for.
+    append_call(w, SUBAGENT, "toolu_both")?;
     call(w, Some("toolu_both"), &json!({}))
 }
 
 #[when(regex = r"^the call's arguments name the other run$")]
 fn arguments_name_other(w: &mut World) -> Result<(), String> {
     append_call(w, MAIN, "toolu_args")?;
+    append_call(w, SUBAGENT, "toolu_of_the_other")?;
     read_all(w, MAIN)?;
-    call(w, Some("toolu_args"), &json!({"run": subagent_run()}))
+    read_all(w, SUBAGENT)?;
+    // `event_search` takes a run by its writer.
+    let other = writer_of(w, SUBAGENT)?;
+    call(w, Some("toolu_args"), &json!({"run": other}))
 }
 
 #[when(regex = r"^the subagent runs in the background$")]

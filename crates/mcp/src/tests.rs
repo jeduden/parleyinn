@@ -770,13 +770,17 @@ impl tool_call::Runs for OneRun {
         self.serving
     }
 
-    fn find(&self, tool_use_id: &str, _wait: Duration) -> (Vec<String>, Duration) {
+    fn find(&self, tool_use_id: &str, _wait: Duration) -> tool_call::Looked {
         let runs = if tool_use_id == "toolu_main" {
             vec!["s/main".to_owned()]
         } else {
             Vec::new()
         };
-        (runs, Duration::from_millis(5))
+        tool_call::Looked {
+            runs,
+            unread: false,
+            waited: Duration::from_millis(5),
+        }
     }
 }
 

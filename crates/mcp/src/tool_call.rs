@@ -30,10 +30,22 @@ pub trait Runs {
         self.serving()
     }
 
-    /// The runs whose transcript lines ingest has read carrying
-    /// `tool_use_id`, waiting while none does, at most `wait`; with how
-    /// long it waited.
-    fn find(&self, tool_use_id: &str, wait: Duration) -> (Vec<String>, Duration);
+    /// The runs whose transcript lines carry `tool_use_id`, waiting at most
+    /// `wait` while ingest has read none, or has lines left to read that may
+    /// carry it too.
+    fn find(&self, tool_use_id: &str, wait: Duration) -> Looked;
+}
+
+/// What looking for the runs of a tool-use id came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Looked {
+    /// The runs whose lines ingest read carrying the id.
+    pub runs: Vec<String>,
+    /// Whether ingest still had lines to read as the wait ended, one of
+    /// which may be another run's that carries the id too.
+    pub unread: bool,
+    /// How long it waited.
+    pub waited: Duration,
 }
 
 /// Why a call's run cannot be found, each counted on its own (I6).
@@ -43,7 +55,8 @@ pub enum Cause {
     NoToolUseId,
     /// No line ingest read carried its tool-use id within [`WAIT`].
     NotFound,
-    /// Lines of two runs carry its tool-use id.
+    /// Lines of two runs carry its tool-use id, or may: one run's does, and
+    /// ingest had lines left to read once [`WAIT`] passed.
     Ambiguous,
 }
 
@@ -54,7 +67,7 @@ impl Cause {
         match self {
             Self::NoToolUseId => "no tool-use id",
             Self::NotFound => "no line carries the tool-use id",
-            Self::Ambiguous => "lines of two runs carry the tool-use id",
+            Self::Ambiguous => "lines of two runs carry, or may carry, the tool-use id",
         }
     }
 
@@ -69,7 +82,7 @@ impl Cause {
                 "no transcript line carried the call's tool-use id within 2 s, so the run that made it cannot be found"
             }
             Self::Ambiguous => {
-                "transcript lines of two runs carry the call's tool-use id, so the run that made it cannot be told"
+                "transcript lines of two runs carry the call's tool-use id, or may, as some were still unread after 2 s, so the run that made it cannot be told"
             }
         }
     }
@@ -99,12 +112,16 @@ pub fn find(runs: Option<&dyn Runs>, params: &Value) -> Found {
         (None, _) => (Ok(None), Duration::ZERO),
         (Some(_), None) => (Err(Cause::NoToolUseId), Duration::ZERO),
         (Some(runs), Some(id)) => {
-            let (mut found, waited) = runs.find(id, WAIT);
+            let Looked {
+                runs: mut found,
+                unread,
+                waited,
+            } = runs.find(id, WAIT);
             found.sort();
             found.dedup();
             let run = match found.len() {
                 0 => Err(Cause::NotFound),
-                1 => Ok(Some(found.remove(0))),
+                1 if !unread => Ok(Some(found.remove(0))),
                 _ => Err(Cause::Ambiguous),
             };
 
