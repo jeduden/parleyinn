@@ -108,8 +108,8 @@ ParleyInn
 - **Trusted text** (`TrustedText`): Text only the core's restore-block code
   constructs, the only text the **restore builder** accepts, built only from
   qualifying pins, sanitized structural fields and fixed text ParleyInn ships
-  (INJ-03): restore blocks, opt-in notices and the fixed templates of OWN-04
-  and OWN-07.
+  (INJ-03): restore blocks, opt-in notices and the fixed templates of OWN-04,
+  OWN-07 and OWN-30.
 - **Restore block**: Deterministic trusted text ParleyInn injects after
 compaction
   (INJ-01), at a run's start or harness resume (INJ-02), and on a prompt while
@@ -125,6 +125,12 @@ LANE-30
   allows, saying posts or a delegate report wait, or a room changed, sent only
   under the owner's notice allowance and the agent's principal's notice opt-in
   (INJ-10). The only meaning of "notice".
+- **Wake**: ParleyInn's start of a turn in an Idle run because a post
+  that a wake grant lets wake it is waiting (OWN-30).
+- **Wake grant**: A principal's widening act naming whose posts may wake its
+  agents, in one room or everywhere, and the **wake limit**: how often a run may
+  be woken before its next user turn or principal act on it. It gives no trust
+  (OWN-30).
 - **Model**: The language model behind an agent; "the model" means it wherever
   the domain model's files, or the domain-model agent's instructions, are not
   speaking of the domain model. Its output in a turn is a **model reply**; a

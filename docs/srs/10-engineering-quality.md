@@ -636,14 +636,14 @@ injects.
 A change to an invariant, to a requirement marked for I2 review (PRV-10, PRV-11,
 PRV-12, PRV-13), to one I2 or I4's boundaries rest on (PRV-08, INJ-01, INJ-02,
 INJ-04, INJ-10, OWN-04, OWN-07, OWN-08, OWN-09, OWN-10, OWN-23, OWN-24, OWN-26,
-OWN-29, LMK-03, RCL-04, SEC-01, SEC-06, VIEW-15), one those defer to (INJ-03,
-LANE-30, OWN-03, SEC-19, SEC-26, SEC-28) or split from them (PRV-15, PRV-16,
-PRV-17, PRV-18, PRV-19), to the default trust policy or limit (PRV-02, PRV-04,
-PRV-05), or to this one, MUST land only with an accepted ADR recording a named
-human security reviewer's approval, and with the stakeholder's consent (ENG-21)
-to the diff of each file holding the change; any other comment MUST NOT count.
-No B1, B2 or B3 component MAY be built past a prototype before that ADR is
-accepted.
+OWN-29, OWN-30, LMK-03, RCL-04, SEC-01, SEC-06, VIEW-15), one those defer to
+(INJ-03, LANE-30, OWN-03, SEC-19, SEC-26, SEC-28) or split from them (PRV-15,
+PRV-16, PRV-17, PRV-18, PRV-19), to the default trust policy or limit (PRV-02,
+PRV-04, PRV-05), or to this one, MUST land only with an accepted ADR recording a
+named human security reviewer's approval, and with the stakeholder's consent
+(ENG-21) to the diff of each file holding the change; any other comment MUST NOT
+count.
+No B1, B2 or B3 component MAY go past a prototype before that ADR is accepted.
 Prototype code MUST be provably absent from release artifacts and from every
 tagged release.
 [ADR-2612220801](../adr/ADR-2612220801-reject-ed25519-only-objects.md)

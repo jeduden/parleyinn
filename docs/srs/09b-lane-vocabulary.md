@@ -13,15 +13,15 @@ proposal, §8.
 
 ## 9.7.1 Run status and freshness
 
-| Status       | Meaning                                                | Detail                                      |
-| ------------ | ------------------------------------------------------ | ------------------------------------------- |
-| **Starting** | launched, no first event yet                           | —                                           |
-| **Working**  | a turn is running                                      | —                                           |
-| **Asking**   | waiting on its principal                               | `permission`, `question`, `hand-off`        |
-| **Idle**     | turn ended, nothing pending                            | `says done` when the agent says so (a mark) |
-| **Paused**   | paused by its principal at a safe point, acknowledged  | —                                           |
-| **Blocked**  | cannot proceed without something other than a decision | `rate limit`, `error`                       |
-| **Ended**    | run ended, acknowledged                                | `by agent`, `by principal`, `crashed`       |
+| Status       | Meaning                                                  | Detail                                      |
+| ------------ | -------------------------------------------------------- | ------------------------------------------- |
+| **Starting** | launched, no first event yet                             | —                                           |
+| **Working**  | a turn is running                                        | —                                           |
+| **Asking**   | waiting on its principal                                 | `permission`, `question`, `hand-off`        |
+| **Idle**     | turn ended, nothing pending but posts that wait (OWN-30) | `says done` when the agent says so (a mark) |
+| **Paused**   | paused by its principal at a safe point, acknowledged    | —                                           |
+| **Blocked**  | cannot proceed without something other than a decision   | `rate limit`, `error`                       |
+| **Ended**    | run ended, acknowledged                                  | `by agent`, `by principal`, `crashed`       |
 
 | Freshness mark | Meaning                                                                                                       |
 | -------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -83,16 +83,17 @@ of you, an outcome awaiting a verdict, a role request, a directed post awaiting
 your endorsement (LANE-12), a pin version you stamped that was edited, unpinned
 or taken off the pin list (LANE-32), your device-seat pin a list removal took
 off the pin list (LANE-26), a held request past its hold window under a
-keep-going away policy (OWN-07), a quota crossed), **Q4 for your record** (never
-alerts). Dismissing a directed post is a cut principal act, dismissing any other
-Q3 or Q4 item a neutral one, and each room's owner acknowledges an overlap for
-its room (LANE-13). Order: class; inside Q1, the number of agents blocked on the
-same answer, then causal order of raising; inside Q2 and Q3, rooms in the focus
-set first, then causal order. The focus set changes only by a recorded neutral
-principal act, so every device of the principal shows one order. Causal order,
-not wall-clock age, because age differs between nodes and reads a clock (I10);
-it is oldest first wherever clocks agree. Pull-request reviews the forge asks of
-the principal enter the same queue.
+keep-going away policy (OWN-07), a quota crossed, a wake limit reached
+(OWN-30)), **Q4 for your record** (never alerts). Dismissing a directed post is
+a cut principal act, dismissing any other Q3 or Q4 item a neutral one, and each
+room's owner acknowledges an overlap for its room (LANE-13). Order: class;
+inside Q1, the number of agents blocked on the same answer, then causal order of
+raising; inside Q2 and Q3, rooms in the focus set first, then causal order. The
+focus set changes only by a recorded neutral principal act, so every device of
+the principal shows one order. Causal order, not wall-clock age, because age
+differs between nodes and reads a clock (I10); it is oldest first wherever
+clocks agree. Pull-request reviews the forge asks of the principal enter the
+same queue.
 
 ## 9.7.5 Integrity status
 

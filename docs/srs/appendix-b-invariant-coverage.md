@@ -29,7 +29,7 @@ source, [§1.3](invariants.md).
   LANE-29, LANE-30, LANE-32, LANE-33, VIEW-06, VIEW-07, VIEW-15, VIEW-17,
   VIEW-21, VIEW-22, OWN-01, OWN-02, OWN-03, OWN-04, OWN-07, OWN-08, OWN-09,
   OWN-10, OWN-11, OWN-12, OWN-13, OWN-16, OWN-17, OWN-18, OWN-20, OWN-22,
-  OWN-23, OWN-24, OWN-25, OWN-26, OWN-27, OWN-28, OWN-29, PEER-07, PEER-09,
+  OWN-23, OWN-24, OWN-25, OWN-26, OWN-27, OWN-28, OWN-29, OWN-30, PEER-07, PEER-09,
   SEC-06, SEC-07, SEC-11, SEC-13, SEC-21, SEC-25, SEC-26, SEC-28, SEC-29,
   SEC-32, OPS-05
 - **I3**: INJ-01, INJ-02, INJ-05, LANE-20, LANE-27, LANE-32, LANE-33, PIN-01,
@@ -50,7 +50,7 @@ source, [§1.3](invariants.md).
   LANE-15, LANE-17, LANE-19, LANE-23, LANE-24, LANE-25, LANE-26, LANE-30,
   LANE-31, VIEW-01, VIEW-04, VIEW-05, VIEW-06, VIEW-08, VIEW-09, VIEW-10,
   VIEW-11, VIEW-14, VIEW-16, VIEW-17, VIEW-19, VIEW-20, OWN-02, OWN-05, OWN-06,
-  OWN-08, OWN-14, OWN-15, OWN-21, OWN-22, OWN-23, OWN-25, OWN-29, PEER-05,
+  OWN-08, OWN-14, OWN-15, OWN-21, OWN-22, OWN-23, OWN-25, OWN-29, OWN-30, PEER-05,
   PEER-06, PEER-10, PEER-11, PEER-13, SEC-16, SEC-20, SEC-22, SEC-25, SEC-27,
   SEC-28, SEC-30, SEC-31, SEC-32, SEC-33
 - **I7**: ADM-01, ADM-02, ADM-03, ADM-04, ADM-10, ADM-13, LANE-28, OWN-10,
@@ -71,7 +71,7 @@ source, [§1.3](invariants.md).
   LANE-23, LANE-25, LANE-26, LANE-28, LANE-31, LANE-32, LANE-33, LANE-34,
   LANE-35, LANE-36, LANE-38, SEC-12, VIEW-03, VIEW-04, VIEW-05, VIEW-08, VIEW-10,
   VIEW-12,
-  VIEW-13, VIEW-19, VIEW-21, VIEW-22, OWN-05, OWN-21, OWN-27, PEER-03, PEER-10,
+  VIEW-13, VIEW-19, VIEW-21, VIEW-22, OWN-05, OWN-21, OWN-27, OWN-30, PEER-03, PEER-10,
   PEER-14, SEC-27
 
 ## Requirement count
@@ -79,6 +79,6 @@ source, [§1.3](invariants.md).
 | Priority | Functional and security (§5–§6) | Engineering (§10, §10.5) |
 | -------- | ------------------------------- | ------------------------ |
 | P0       | 101                             | 38                       |
-| P1       | 118                             | 9                        |
+| P1       | 119                             | 9                        |
 | P2       | 41                              | 0                        |
 | —        | Non-functional (§7): 15         |                          |

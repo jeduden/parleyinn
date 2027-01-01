@@ -34,10 +34,10 @@ summary: >-
   trusted-only export), inherits: untrusted when any event it derives from is
   untrusted or it holds a cut or neutral act's free text (OWN-11), except for
   its sanitized structural fields.
-- **Recall taint**: A run's mark after it recalls untrusted content, which
-  tightens the rule levels of the action classes SEC-13 configures as
-  sensitive (OWN-10). It passes from run to run, whatever agent each belongs
-  to, as SEC-13 says.
+- **Recall taint**: A run's mark once it recalls untrusted content or an
+  untrusted post wakes it, which tightens the rule levels of SEC-13's sensitive
+  action classes (OWN-10). It passes from run to run, whatever agent each
+  belongs to, as SEC-13 says.
 - **Principal surface**: An authenticated client where principal acts are taken:
   the browser room view under SEC-20, a phone's browser included before the
   peer component (§6.3 row 11), the CLI or TUI at a terminal, or a paired phone

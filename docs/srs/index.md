@@ -8,9 +8,9 @@ summary: >-
 |                             |                                                                                                                                                                                                                                                                                                                                                           |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                                                                                                                                                                                                                                                         |
-| **Version**                 | 5.0-draft                                                                                                                                                                                                                                                                                                                                                 |
+| **Version**                 | 5.1-draft                                                                                                                                                                                                                                                                                                                                                 |
 | **Status**                  | Draft; §1.3 approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md), [ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md), [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md) and [ADR-2612311139](../adr/ADR-2612311139-i2-states-who-has-authority.md) (ENG-29) |
-| **Date**                    | 2026-12-31                                                                                                                                                                                                                                                                                                                                                |
+| **Date**                    | 2027-01-01                                                                                                                                                                                                                                                                                                                                                |
 | **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                                                                                                                                                                                                                                                    |
 | **Stakeholder**             | @jeduden, also the security reviewer                                                                                                                                                                                                                                                                                                                      |
 
@@ -452,10 +452,9 @@ summary: >-
   ([ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md)); new
   PRV-13
 - **3.1-draft**, 2026-12-22: ENG-27: CI injects every drift on each push to
-  main and, on a pull request, at least every drift the change can affect
+  main and, on a pull request, every drift it can affect
 - **3.2-draft**, 2026-12-23: ENG-27: a pull request injects each drift whose
-  edited file, check source (test, step, scenario or script) or case file it
-  touches
+  edited file, check source or case file it touches
 - **3.3-draft**, 2026-12-23: ENG-48, ENG-49
   ([ADR-2612231100](../adr/ADR-2612231100-watch-program-in-the-repository.md))
 - **3.4-draft**, 2026-12-23: SEC-05: 8 MiB
@@ -467,7 +466,7 @@ summary: >-
 - **4.3-draft**, 2026-12-28: ADM-02, PRV-14
 - **4.4-draft**, 2026-12-29: LANE-16, LANE-23, REC-19
 - **5.0-draft**, 2026-12-31: I2, I4, I8, I10, OWN-09, ENG-29
-  ([ADR-2612311139](../adr/ADR-2612311139-i2-states-who-has-authority.md))
+- **5.1-draft**, 2027-01-01: OWN-09, OWN-29, OWN-30, LANE-30, ENG-29
 
 ## How to read this document
 

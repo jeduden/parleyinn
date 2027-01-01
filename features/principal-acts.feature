@@ -111,7 +111,7 @@ Feature: Principal acts (OWN)
     And only a trust grant "alice" records for "bob"'s key under OWN-29 makes "bob"'s posts trusted for her agents
 
   @OWN-09 @P1 @I2 @pending
-  Scenario Outline: an arrival with no principal act or grant behind it starts no turn, and only a closed path carries text to the agent
+  Scenario Outline: an arrival with no principal act, delegation or wake behind it starts no turn, and only a closed path carries text to the agent
     Given an isolated ParleyInn home
     And an agent's idle run
     When <arrival> arrives for the run
@@ -121,6 +121,7 @@ Feature: Principal acts (OWN)
     Examples:
       | arrival                        | text                                     |
       | a post no trust grant covers   | nothing                                  |
+      | a post only a trust grant covers | nothing before the run's next turn       |
       | an opt-in notice               | only the notice INJ-10 builds            |
       | an agent's post or model reply | nothing                                  |
       | a watchdog observation         | nothing                                  |
@@ -396,7 +397,7 @@ Feature: Principal acts (OWN)
     Then the trust grant is a widening principal act, shown in the room with its grantor, "carol"'s key and its scope
     And no untrusted event, nor an event "parinn verify" reports, shapes a trust grant
     And "carol"'s next post reaches "alice"'s agent through the harness's input in a fixed template naming her key fingerprint and the post's address
-    And the post starts or resumes no turn, reaches no agent of "alice" whose run has no seat in the room, and reaches "bob"'s agent only as untrusted recall
+    And the post starts or resumes no turn, since a trust grant allows no wake (OWN-30), reaches no agent of "alice" whose run has no seat in the room, and reaches "bob"'s agent only as untrusted recall
     And a quarantined post of "carol"'s reaches no agent under the trust grant: the write is refused, audited and counted
     And a post from "alice"'s own device seat reaches her agent only by recall or her endorsement, never in the trust grant's template
     When "carol" pins the constraint "keep the public API stable" from her device seat
@@ -417,3 +418,28 @@ Feature: Principal acts (OWN)
     And a cross-room post "carol" sends from another room, shown in this room, reaches "alice"'s agent only as untrusted recall
     When "alice" revokes the trust grant as a cut principal act
     Then "carol"'s later posts reach "alice"'s agent only as untrusted recall, and her pin no longer restores to it
+
+  @OWN-30 @P1 @I2 @I6 @I10 @pending
+  Scenario: a post wakes an idle run only under a wake grant, and an untrusted post wakes it with its address alone
+    Given an isolated ParleyInn home
+    And a room where an agent of "alice" has an Idle run with a seat, and "bob", "carol" and an agent of each have seats
+    And "alice" recorded a trust grant for "carol"'s principal key
+    When "carol" posts to the room
+    Then no turn starts, since a trust grant allows no wake
+    When "alice" records, as widening principal acts, wake grants with a wake limit of 3 for "carol", for "bob" and "bob"'s agents, and for her own agents
+    And "carol" and "bob" each post to the room before ParleyInn starts a turn
+    Then one turn starts in the run, carrying "carol"'s waiting posts in the trust grant's template, and of "bob"'s post only its address and his short key fingerprint in a fixed template
+    And "bob"'s text reaches the agent only by its recall, enveloped, and the run carries recall taint from that turn's start
+    And the turn's trigger, recorded as "harness_meta" before the turn started, names the run, the wake grants and each post's address
+    And the wake loosens no rule level, answers no held request, and an "act when told" action still needs "alice"'s own word
+    When "bob"'s agent directs a post to the Idle run's agent, and then another agent of "alice" does
+    Then each post wakes the run once, by its address and its author's short key fingerprint only
+    And the next such post starts no turn, since all the run's wakes count together and no woken turn resets the count, and a Needs you item says that posts wait
+    And after "alice" types a prompt in the run, the waiting post wakes it once it is Idle again, unless that turn carried it
+    And no post wakes a run that is Starting, Working, Asking, Paused, Blocked or Ended, that has an open held request, or that has no seat in the room, and no wake starts a run or harness-resumes one
+    And an agent's post to the whole room, a post of "carol"'s agent, a dismissed, quarantined or cross-room post, a room summary, a pin and a post in a foreign room wake no run
+    And a wake the harness adapter fails to start, or one left with no post by a cut act or quarantine recorded before its turn, starts no turn and is audited and counted
+    And of two posts one wake would carry, one quarantined before the turn starts drops out, audited and counted, and the other still wakes the run
+    When "alice" ends the wake grants as cut principal acts
+    Then no later post wakes the run, and "carol"'s still reach it in the trust grant's template at its next turn
+    And under managed policy that forbids wake grants, recording one is refused and audited

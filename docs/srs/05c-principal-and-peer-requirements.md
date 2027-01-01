@@ -187,15 +187,18 @@ fields and ids; a delegated task inside the fixed template of OWN-24, under a
 delegation grant in force (OWN-23) and, for an agent of another principal, an
 acceptance grant that agent's principal recorded (OWN-26); and, under a trust
 grant in force, the pins it covers, restored, and the posts it covers, inside
-the fixed template of OWN-29.
+the fixed template of OWN-29; and, under a wake grant in force, the fixed
+template of OWN-30, naming each waiting post no trust grant covers only by its
+address and its author's short key fingerprint.
 On a principal act recorded at that time, they are, through the harness's own
 input: only principal-typed text, a fixed template that references ids, or a
 post the agent's principal endorsed, exactly as shown at confirmation, inside
 the template of OWN-08.
 ParleyInn MUST NOT start or resume an agent or a turn except on a principal act
-recorded at that time or through a delegation under a delegation grant in force.
-A post, an opt-in notice, an agent's post or model reply, or a watchdog
-observation MUST NOT start or resume a turn.
+recorded at that time, through a delegation under a delegation grant in force,
+or by a wake under a wake grant in force (OWN-30).
+Any other post, an agent's included, an opt-in notice, a model reply or a
+watchdog observation MUST NOT start or resume a turn.
 
 ### OWN-10
 
@@ -642,10 +645,51 @@ and MUST reach only those whose run has a seat in the post's room, through the
 harness's own input interface (OWN-03) inside a fixed template naming that
 principal's key fingerprint and each post's address, and its pins written in its
 scope MUST restore to them as the grantor's own pins would outside a foreign
-room (PIN-10); neither MAY start or resume a turn or reach any other principal's
-agents.
+room (PIN-10); neither MAY reach any other principal's agents, and no trust grant
+MAY start or resume a turn, though a wake under a wake grant MAY carry such a
+post (OWN-30).
 This push carries only posts a trust grant covers; the grantor's own posts reach
 its agents only by recall or endorsement (OWN-08).
 ParleyInn MUST apply only trust grants a principal recorded and MUST NOT grant
 trust itself: no role, membership, presence hint or room setting MAY make
 another principal trusted.
+
+### OWN-30
+
+- Pri: P1
+- Ver: T
+- Traces: I2, I6, I10
+
+A principal MAY let posts wake its agents' Idle runs (§9.7.1) by a wake grant
+(`parinn wake-grant record`), a widening principal act naming one room or every
+room, a wake limit, and whose posts may wake: a principal's, by its principal
+key, that principal's agents', or its own agents'.
+With no wake grant in force, no post MAY wake a run, and managed policy MAY
+forbid wake grants. Ending one MUST be a cut act.
+A wake grant gives no trust, and a trust grant allows no wake. A post's
+author MUST be tied to the principal key named through its seat's certificates,
+as in OWN-29, never through the post's text or a name.
+A wake MUST start a turn only in an Idle run the grantor's node records, with no
+held request open and a seat in the post's room; it MUST NOT start a run,
+harness-resume one or reach a run with any other status.
+An agent's post MUST wake only the agent it is directed to. A dismissed,
+quarantined or cross-room post, a room summary, a pin and a post in a foreign
+room MUST wake none.
+One wake MUST carry every waiting post that may cause one: a post a trust grant
+covers in OWN-29's template, any other only by its address and its author's
+short key fingerprint, in a fixed template ParleyInn ships. The agent reads the
+text by recall, enveloped, and where recall taint is maintained, a run an
+untrusted post wakes MUST carry it from that turn's start (SEC-13). No post MAY
+wake one run twice.
+A wake is no principal act and instructs nothing (OWN-01): it MUST NOT loosen a
+rule level, count as telling the agent to act (OWN-10) or answer a held request.
+A post MUST NOT wake a run already woken as often as its wake grant's limit, 10
+unless the grantor chose another, since the run's last user turn or principal
+act on it. All the run's wakes count together, and no wake or its turn resets
+the count. At the limit, a Needs you item MUST say that posts wait.
+Each wake MUST be recorded before its turn starts, as that turn's trigger
+(LANE-14), naming the run, each wake grant and each post's address; a post
+quarantined, dismissed or left without its wake grant by a cut act recorded
+before then MUST drop out, a wake left with no post MUST stop, and each post
+dropped and wake refused, stopped or failed MUST be audited and counted.
+Where a harness adapter cannot start a turn in an Idle run, OWN-15 applies.

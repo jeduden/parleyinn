@@ -252,7 +252,7 @@ OWN-22 and PRV-08 carry it. A state loosens nothing before PRV-10.
   against, beside admission and the add), LANE-17, LANE-19, LANE-21, the room
   model's LANE-23..33 (the rest of LANE-23 and LANE-31) and the rest of LANE-02
   (its branch-link and room-state effects and its rebinding scenario), VIEW-22,
-  OWN-29 and SEC-32, PRV-10 (seats grouped by principal through the principal
+  OWN-29, OWN-30 and SEC-32, PRV-10 (seats grouped by principal through the principal
   key → device key [→ token key] → seat key chain), REC-18, the rest of REC-19,
   REC-20, the rest of REC-24 (a confirm counting under PRV-16 that names the
   inception, until which origin stays `peer`), the rest of PRV-12 and PRV-16..18
