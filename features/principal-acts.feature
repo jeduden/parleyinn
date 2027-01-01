@@ -433,7 +433,7 @@ Feature: Principal acts (OWN)
     And the turn's trigger, recorded as "harness_meta" before the turn started, names the run, the wake grants and each post's address
     And the wake loosens no rule level, answers no held request, and an "act when told" action still needs "alice"'s own word
     When "bob"'s agent directs a post to the Idle run's agent, and then another agent of "alice" does
-    Then each post wakes the run once, by address only
+    Then each post wakes the run once, by its address and its author's short key fingerprint only
     And the next such post starts no turn, since all the run's wakes count together and no woken turn resets the count, and a Needs you item says that posts wait
     And after "alice" types a prompt in the run, the waiting post wakes it once it is Idle again, unless that turn carried it
     And no post wakes a run that is Starting, Working, Asking, Paused, Blocked or Ended, that has an open held request, or that has no seat in the room, and no wake starts a run or harness-resumes one

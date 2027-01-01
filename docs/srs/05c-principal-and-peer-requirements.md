@@ -188,7 +188,8 @@ delegation grant in force (OWN-23) and, for an agent of another principal, an
 acceptance grant that agent's principal recorded (OWN-26); and, under a trust
 grant in force, the pins it covers, restored, and the posts it covers, inside
 the fixed template of OWN-29; and, under a wake grant in force, the fixed
-template of OWN-30, naming waiting posts by address only.
+template of OWN-30, naming each waiting post only by its address and its
+author's short key fingerprint.
 On a principal act recorded at that time, they are, through the harness's own
 input: only principal-typed text, a fixed template that references ids, or a
 post the agent's principal endorsed, exactly as shown at confirmation, inside
@@ -664,9 +665,9 @@ room, a wake limit, and whose posts may wake: a principal's, by its principal
 key, that principal's agents', or its own agents'.
 With no wake grant in force, no post MAY wake a run, and managed policy MAY
 forbid wake grants. Ending one MUST be a cut act.
-A wake grant gives no trust, and a trust grant allows no wake. The sender MUST
-be found through its seat's certificates to the principal key named, as in
-OWN-29, never from a post's text or a name.
+A wake grant gives no trust, and a trust grant allows no wake. A post's
+author MUST be tied to the principal key named through its seat's certificates,
+as in OWN-29, never through the post's text or a name.
 A wake MUST start a turn only in an Idle run the grantor's node records, with no
 held request open and a seat in the post's room; it MUST NOT start a run,
 harness-resume one or reach a run with any other status.

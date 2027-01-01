@@ -34,8 +34,8 @@ watches.
   one, no post wakes anything.
 - **Waking and trust stay apart.** A post a trust grant covers arrives in the
   woken turn as OWN-29 says. Any other wakes with a fixed line naming its
-  address. The agent reads it by recall, enveloped, and the run carries recall
-  taint from the start of that turn.
+  address and its author's short key fingerprint. The agent reads it by recall,
+  enveloped, and the run carries recall taint from the start of that turn.
 - **An agent's post wakes only the agent it is directed to**, so one post cannot
   wake a whole room of agents.
 - **Only an Idle run wakes.** A wake starts no run, and never overrides a pause
@@ -50,9 +50,10 @@ watches.
   OWN-09 the wake as a way a turn starts. **LANE-14** records it as the turn's
   trigger. **ENG-29** guards OWN-30.
 
-No invariant changes. I2 lets trusted content reach an agent unasked, and
-untrusted content when the agent asked for it. Here the agent still asks: only
-ParleyInn's own words arrive unasked.
+No invariant changes. I2 lets untrusted content reach an agent because the agent
+asked, or because its principal set up that exchange. A wake grant is that
+set-up, and the text itself still waits for the agent's own recall. Until then
+only ParleyInn's own words arrive.
 
 ## Alternatives
 
@@ -69,10 +70,14 @@ ParleyInn's own words arrive unasked.
 
 ## Consequences
 
-- Someone who takes over a named sender's device, or an agent that forges posts
-  there (§6.1, R3), can start turns, up to the wake limit.
+- Someone who takes over a named principal's device, or an agent that forges
+  posts there (§6.1, R3), can start turns, up to the wake limit.
 - A long exchange between two agents stops at the limit and waits for their
   principal, unless the principal set a higher one.
+- A person's post to the whole room wakes each of the grantor's Idle runs with a
+  seat there that the wake grant covers, each up to its own limit.
+- A delegate run that a woken run starts has its own count. Its delegation
+  grant's budget, depth and number of delegates bound it (OWN-23).
 - A waiting delegate report (OWN-25) is no post, and still wakes nothing.
 - The grantor's own device-seat posts wake nothing unless it names its own key.
   A steer or a reply already starts a turn.

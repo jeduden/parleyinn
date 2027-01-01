@@ -108,8 +108,8 @@ ParleyInn
 - **Trusted text** (`TrustedText`): Text only the core's restore-block code
   constructs, the only text the **restore builder** accepts, built only from
   qualifying pins, sanitized structural fields and fixed text ParleyInn ships
-  (INJ-03): restore blocks, opt-in notices and the fixed templates of OWN-04
-  and OWN-07.
+  (INJ-03): restore blocks, opt-in notices and the fixed templates of OWN-04,
+  OWN-07 and OWN-30.
 - **Restore block**: Deterministic trusted text ParleyInn injects after
 compaction
   (INJ-01), at a run's start or harness resume (INJ-02), and on a prompt while
