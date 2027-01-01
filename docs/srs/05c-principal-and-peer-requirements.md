@@ -188,8 +188,8 @@ delegation grant in force (OWN-23) and, for an agent of another principal, an
 acceptance grant that agent's principal recorded (OWN-26); and, under a trust
 grant in force, the pins it covers, restored, and the posts it covers, inside
 the fixed template of OWN-29; and, under a wake grant in force, the fixed
-template of OWN-30, naming each waiting post only by its address and its
-author's short key fingerprint.
+template of OWN-30, naming each waiting post no trust grant covers only by its
+address and its author's short key fingerprint.
 On a principal act recorded at that time, they are, through the harness's own
 input: only principal-typed text, a fixed template that references ids, or a
 post the agent's principal endorsed, exactly as shown at confirmation, inside
@@ -645,8 +645,9 @@ and MUST reach only those whose run has a seat in the post's room, through the
 harness's own input interface (OWN-03) inside a fixed template naming that
 principal's key fingerprint and each post's address, and its pins written in its
 scope MUST restore to them as the grantor's own pins would outside a foreign
-room (PIN-10); neither MAY reach any other principal's agents, and neither MAY start
-or resume a turn, but for a post's wake under OWN-30.
+room (PIN-10); neither MAY reach any other principal's agents, and no trust grant
+MAY start or resume a turn, though a wake under a wake grant MAY carry such a
+post (OWN-30).
 This push carries only posts a trust grant covers; the grantor's own posts reach
 its agents only by recall or endorsement (OWN-08).
 ParleyInn MUST apply only trust grants a principal recorded and MUST NOT grant
@@ -657,7 +658,7 @@ another principal trusted.
 
 - Pri: P1
 - Ver: T
-- Traces: I2, I6
+- Traces: I2, I6, I10
 
 A principal MAY let posts wake its agents' Idle runs (§9.7.1) by a wake grant
 (`parinn wake-grant record`), a widening principal act naming one room or every
@@ -677,8 +678,9 @@ room MUST wake none.
 One wake MUST carry every waiting post that may cause one: a post a trust grant
 covers in OWN-29's template, any other only by its address and its author's
 short key fingerprint, in a fixed template ParleyInn ships. The agent reads the
-text by recall, enveloped, and a run so woken by an untrusted post MUST carry
-recall taint (SEC-13) from that turn's start. No post MAY wake one run twice.
+text by recall, enveloped, and where recall taint is maintained, a run an
+untrusted post wakes MUST carry it from that turn's start (SEC-13). No post MAY
+wake one run twice.
 A wake is no principal act and instructs nothing (OWN-01): it MUST NOT loosen a
 rule level, count as telling the agent to act (OWN-10) or answer a held request.
 A post MUST NOT wake a run already woken as often as its wake grant's limit, 10
@@ -686,7 +688,8 @@ unless the grantor chose another, since the run's last user turn or principal
 act on it. All the run's wakes count together, and no wake or its turn resets
 the count. At the limit, a Needs you item MUST say that posts wait.
 Each wake MUST be recorded before its turn starts, as that turn's trigger
-(LANE-14), naming the run, each wake grant and each post's address; a cut act or
-quarantine recorded before then that ends its ground MUST stop it, and each wake
-refused, stopped or failed MUST be audited and counted.
+(LANE-14), naming the run, each wake grant and each post's address; a post
+quarantined, dismissed or left without its wake grant by a cut act recorded
+before then MUST drop out, a wake left with no post MUST stop, and each post
+dropped and wake refused, stopped or failed MUST be audited and counted.
 Where a harness adapter cannot start a turn in an Idle run, OWN-15 applies.

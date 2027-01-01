@@ -374,7 +374,8 @@ any other text an author chose.
 That `TrustedText` MUST reach the agent only in its restore block, in a wake's
 template under its principal's wake grant (OWN-30), or as an opt-in notice under
 INJ-10, which needs both the owner's notice allowance and the agent's
-principal's notice opt-in; it MUST be audited, and only a wake MAY start a turn.
+principal's notice opt-in; it MUST be audited, only a wake MAY start a turn with
+it, and nothing MAY resume one with it.
 At a run's start or harness resume, and after every compaction, the restore
 block MUST name each room the run has had a seat in during the run, with the
 run's seat id there only while that seat is still a member.

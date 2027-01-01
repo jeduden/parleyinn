@@ -452,10 +452,9 @@ summary: >-
   ([ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md)); new
   PRV-13
 - **3.1-draft**, 2026-12-22: ENG-27: CI injects every drift on each push to
-  main and, on a pull request, at least every drift the change can affect
+  main and, on a pull request, every drift it can affect
 - **3.2-draft**, 2026-12-23: ENG-27: a pull request injects each drift whose
-  edited file, check source (test, step, scenario or script) or case file it
-  touches
+  edited file, check source or case file it touches
 - **3.3-draft**, 2026-12-23: ENG-48, ENG-49
   ([ADR-2612231100](../adr/ADR-2612231100-watch-program-in-the-repository.md))
 - **3.4-draft**, 2026-12-23: SEC-05: 8 MiB
@@ -466,8 +465,8 @@ summary: >-
 - **4.2-draft**, 2026-12-26: OPS-01, REC-11
 - **4.3-draft**, 2026-12-28: ADM-02, PRV-14
 - **4.4-draft**, 2026-12-29: LANE-16, LANE-23, REC-19
-- **5.0-draft**, 2026-12-31: ADR-2612311139
-- **5.1-draft**, 2027-01-01: ADR-2701011330
+- **5.0-draft**, 2026-12-31: I2, I4, I8, I10, OWN-09, ENG-29
+- **5.1-draft**, 2027-01-01: OWN-09, OWN-29, OWN-30, LANE-30, ENG-29
 
 ## How to read this document
 

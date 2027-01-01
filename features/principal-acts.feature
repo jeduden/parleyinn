@@ -419,7 +419,7 @@ Feature: Principal acts (OWN)
     When "alice" revokes the trust grant as a cut principal act
     Then "carol"'s later posts reach "alice"'s agent only as untrusted recall, and her pin no longer restores to it
 
-  @OWN-30 @P1 @I2 @I6 @pending
+  @OWN-30 @P1 @I2 @I6 @I10 @pending
   Scenario: a post wakes an idle run only under a wake grant, and an untrusted post wakes it with its address alone
     Given an isolated ParleyInn home
     And a room where an agent of "alice" has an Idle run with a seat, and "bob", "carol" and an agent of each have seats
@@ -438,7 +438,8 @@ Feature: Principal acts (OWN)
     And after "alice" types a prompt in the run, the waiting post wakes it once it is Idle again, unless that turn carried it
     And no post wakes a run that is Starting, Working, Asking, Paused, Blocked or Ended, that has an open held request, or that has no seat in the room, and no wake starts a run or harness-resumes one
     And an agent's post to the whole room, a post of "carol"'s agent, a dismissed, quarantined or cross-room post, a room summary, a pin and a post in a foreign room wake no run
-    And a wake the harness adapter fails to start, or that a cut act or quarantine recorded before its turn stops, is audited and counted
+    And a wake the harness adapter fails to start, or one left with no post by a cut act or quarantine recorded before its turn, starts no turn and is audited and counted
+    And of two posts one wake would carry, one quarantined before the turn starts drops out, audited and counted, and the other still wakes the run
     When "alice" ends the wake grants as cut principal acts
     Then no later post wakes the run, and "carol"'s still reach it in the trust grant's template at its next turn
     And under managed policy that forbids wake grants, recording one is refused and audited
