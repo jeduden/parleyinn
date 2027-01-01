@@ -24,10 +24,10 @@ summary: >-
   stakeholder approves requirement and gate changes
 - **1.2-draft**, 2026-09-29: ENG-26: design decisions as ADR files; ENG-18
   justifies dependencies through them
-- **1.3-draft**, 2026-09-30: ENG-27: every record-keeping check is proven by
-  injected drift in CI
-- **1.4-draft**, 2026-09-30: ENG-28: agent approvals are posted by a reviewer
-  app, through a gate the reviewing agent cannot reach
+- **1.3-draft**, 2026-09-30: ENG-27: injected drift proves every
+  record-keeping check in CI
+- **1.4-draft**, 2026-09-30: ENG-28: a reviewer app posts agent approvals,
+  through a gate the reviewing agent cannot reach
 - **1.5-draft**, 2026-10-01: ASM-11..16 and PRV-08 from a review of sottochat's
   transcript parser: harness context in attachments, structure-only provenance,
   missing timestamps, a closed kernel allow-list (CMP-03), OQ-12
