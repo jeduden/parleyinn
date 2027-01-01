@@ -657,28 +657,29 @@ another principal trusted.
 - Ver: T
 - Traces: I2, I6
 
-A trust grant MAY allow wakes: a wake is a turn ParleyInn starts in an Idle run
-(§9.7.1) of the grantor because posts the trust grant covers wait for it.
-A trust grant MUST allow no wake unless its grantor chose so in the widening act
-that records it (`parinn trust-grant record --wake`), and every surface that
-shows the trust grant MUST show whether it allows wakes and its wake limit.
+A trust grant MAY allow wakes of the Idle runs (§9.7.1) of its grantor's agents.
+It MUST allow none unless its grantor chose so in the widening act that records
+it (`parinn trust-grant record --wake`), and wherever the trust grant is shown,
+whether it allows wakes and its wake limit MUST be shown with it.
 The grantor MUST be able to end a trust grant's wakes alone, as a cut act that
 leaves its trust in force, and managed policy MAY forbid wakes.
-A wake MUST start a turn only in a run the grantor's node records that is Idle,
-with no held request open, and has a seat in the post's room; it MUST NOT start
-a run, harness-resume one or reach a run with any other status, where the post
-waits as OWN-29 says.
-Only a post a person wrote MAY cause a wake, never a service account's nor one
-from the device seat of the room's facilitator, whatever trust grant covers it.
+A wake MUST start a turn only in an Idle run the grantor's node records, with no
+held request open and a seat in the post's room; it MUST NOT start a run,
+harness-resume one or reach a run with any other status, where the post waits
+for the run's next turn.
+Only a post written from a person's device seat MAY cause a wake, never a
+service account's, the facilitator's included, whatever trust grant covers it.
 One wake MUST carry every post then waiting that may cause one, each in OWN-29's
 template, and no post MAY cause two wakes of one run.
 A wake is no principal act and instructs nothing (OWN-01): it MUST NOT loosen a
 rule level, count as telling the agent to act (OWN-10) or answer a held request.
-Under one trust grant, a run MUST NOT be woken more often than the wake limit
-the grant names, 10 unless the grantor chose another, since the last user turn
-in that run or principal act on it; at the limit, posts MUST wait for the run's
+A post MUST NOT wake a run already woken as often as its trust grant's wake
+limit, 10 unless the grantor chose another, since the run's last user turn or
+principal act on it. Wakes under every trust grant count together, and neither a
+wake nor its turn resets the count. At the limit, posts MUST wait for the run's
 next turn and a Needs you item MUST say so.
-Each wake MUST be recorded before its turn starts, as a `structural` event
-naming the run, the trust grant and each post's address, and each wake refused
-or failed MUST be audited and counted.
+Each wake MUST be recorded before its turn starts, as that turn's trigger
+(LANE-14), naming the run, each trust grant and each post's address; a
+revocation, an end of wakes or a quarantine recorded before the turn starts MUST
+stop it, and each wake refused, stopped or failed MUST be audited and counted.
 Where a harness adapter cannot start a turn in an Idle run, OWN-15 applies.

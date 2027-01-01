@@ -215,10 +215,10 @@ Feature: Room (LANE)
   Scenario: every turn of an agent records its trigger and the model tokens it used
     Given an isolated ParleyInn home
     And an agent's run in a room
-    And its principal's message arriving as the harness's user input, an endorsed directed post and a post nobody endorsed
+    And its principal's message arriving as the harness's user input, an endorsed directed post, a post that wakes the run under a trust grant (OWN-30) and a post nobody endorsed
     And a message a tool call of its parent's run sends it, as to a subagent
     When the agent takes its turns
-    Then each turn records its trigger as harness_meta: the harness's user input, the principal act of the endorsement with the endorsed post's address, or the tool call that supplied its input
+    Then each turn records its trigger as harness_meta: the harness's user input, the principal act of the endorsement with the endorsed post's address, the wake with its trust grant and its post's address, or the tool call that supplied its input
     And each turn records the model tokens it used, so spend is attributable per agent and per trigger
     And the post nobody endorsed triggers no turn
     When the launcher carries the text of its principal's steer into the harness's input

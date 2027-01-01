@@ -13,15 +13,15 @@ proposal, §8.
 
 ## 9.7.1 Run status and freshness
 
-| Status       | Meaning                                                | Detail                                      |
-| ------------ | ------------------------------------------------------ | ------------------------------------------- |
-| **Starting** | launched, no first event yet                           | —                                           |
-| **Working**  | a turn is running                                      | —                                           |
-| **Asking**   | waiting on its principal                               | `permission`, `question`, `hand-off`        |
-| **Idle**     | turn ended, nothing pending                            | `says done` when the agent says so (a mark) |
-| **Paused**   | paused by its principal at a safe point, acknowledged  | —                                           |
-| **Blocked**  | cannot proceed without something other than a decision | `rate limit`, `error`                       |
-| **Ended**    | run ended, acknowledged                                | `by agent`, `by principal`, `crashed`       |
+| Status       | Meaning                                                  | Detail                                      |
+| ------------ | -------------------------------------------------------- | ------------------------------------------- |
+| **Starting** | launched, no first event yet                             | —                                           |
+| **Working**  | a turn is running                                        | —                                           |
+| **Asking**   | waiting on its principal                                 | `permission`, `question`, `hand-off`        |
+| **Idle**     | turn ended, nothing pending but posts that wait (OWN-30) | `says done` when the agent says so (a mark) |
+| **Paused**   | paused by its principal at a safe point, acknowledged    | —                                           |
+| **Blocked**  | cannot proceed without something other than a decision   | `rate limit`, `error`                       |
+| **Ended**    | run ended, acknowledged                                  | `by agent`, `by principal`, `crashed`       |
 
 | Freshness mark | Meaning                                                                                                       |
 | -------------- | ------------------------------------------------------------------------------------------------------------- |

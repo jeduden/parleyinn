@@ -222,16 +222,17 @@ summary: >-
 - `parinn room reject <room>`: reject a foreign room with a reason, recorded on
   the device seat in the personal room, naming the room (LANE-15); a cut
 - `parinn trust-grant record <principal-key> [--room <room>] [--wake
-  [<limit>]]`, `parinn trust-grant end-wakes|revoke <grant>`: record a trust
-  grant for another principal's key (widening), with `--wake` letting its posts
-  wake an Idle run up to the wake limit (OWN-30), refused for a service account
-  its certificate, or managed policy's listing, marks as relaying text others
-  wrote, a listing without the mark counting as relaying, covering nothing once
-  such a certificate or listing arrives after it, which no revocation or removal
-  lifts, or once a revocation of any certificate of that key, or a removal of
-  any listing of it, that it does not causally follow arrives, and showing a
-  warning first for any other service account's key; end its wakes alone, a cut;
-  or revoke one, a cut, since it withdraws only one's own trust (OWN-29)
+  [--wake-limit <n>]]|revoke <grant>`, `parinn wake end <grant>`: record a trust
+  grant for another principal's key (widening), with `--wake` letting a person's
+  posts wake an Idle run up to the wake limit (OWN-30), refused for a service
+  account its certificate, or managed policy's listing, marks as relaying text
+  others wrote, a listing without the mark counting as relaying, covering
+  nothing once such a certificate or listing arrives after it, which no
+  revocation or removal lifts, or once a revocation of any certificate of that
+  key, or a removal of any listing of it, that it does not causally follow
+  arrives, and showing a warning first for any other service account's key; end
+  its wakes alone, a cut; or revoke one, a cut, since it withdraws only one's
+  own trust (OWN-29)
 - `parinn delegation-grant|acceptance-grant record|end`,
   `parinn delegation cancel <delegation>`: record a delegation grant (OWN-23)
   or, on the receiving node, an acceptance grant (OWN-26), each widening, or end

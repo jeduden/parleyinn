@@ -111,7 +111,7 @@ Feature: Principal acts (OWN)
     And only a trust grant "alice" records for "bob"'s key under OWN-29 makes "bob"'s posts trusted for her agents
 
   @OWN-09 @P1 @I2 @pending
-  Scenario Outline: an arrival with no principal act or grant behind it starts no turn, and only a closed path carries text to the agent
+  Scenario Outline: an arrival with no principal act, delegation or wake behind it starts no turn, and only a closed path carries text to the agent
     Given an isolated ParleyInn home
     And an agent's idle run
     When <arrival> arrives for the run
@@ -121,7 +121,7 @@ Feature: Principal acts (OWN)
     Examples:
       | arrival                        | text                                     |
       | a post no trust grant covers   | nothing                                  |
-      | a post of a grant with no wake | nothing before the run's next turn       |
+      | a post whose grant has no wake | nothing before the run's next turn       |
       | an opt-in notice               | only the notice INJ-10 builds            |
       | an agent's post or model reply | nothing                                  |
       | a watchdog observation         | nothing                                  |
@@ -423,18 +423,19 @@ Feature: Principal acts (OWN)
   Scenario: a trusted person's post wakes an idle run only where the grantor allowed it
     Given an isolated ParleyInn home
     And a room where an agent of "alice" has an Idle run with a seat, and "carol", a person, posts from her device seat
-    And "alice" recorded a trust grant naming "carol"'s principal key for this room, allowing wakes with a wake limit of 2
+    And "alice" recorded a trust grant naming "carol"'s principal key for this room, allowing wakes, shown with the trust grant, with a wake limit of 2
     When "carol" writes two posts before ParleyInn starts a turn
     Then one turn starts in the run, carrying both posts, each in the trust grant's fixed template
-    And a "structural" event recorded before the turn started names the run, the trust grant and both posts' addresses
+    And the turn's trigger, recorded as "harness_meta" before the turn started, names the run, the trust grant and both posts' addresses
     And the wake loosens no rule level, answers no held request, and an "act when told" action still needs "alice"'s own word
-    When the run goes Idle and "carol" posts again, twice, each time once the run is Idle
-    Then the first post wakes the run and the second starts no turn, waits for the run's next turn, and raises a Needs you item naming the wake limit
+    When "carol" posts once the run is Idle again, and once more when it is Idle after that
+    Then the first of these posts wakes the run and the second starts no turn, waits for the run's next turn, and raises a Needs you item naming the wake limit
     And after "alice" types a prompt in the run, "carol"'s next post wakes it again once it is Idle
     And no post of "carol"'s starts a turn in a run that is Starting, Working, Asking, Paused, Blocked or Ended, that has an open held request, or that has no seat in the room
     And no wake starts a run or harness-resumes one
-    And no post from a service account or the room's facilitator, no agent's post, no cross-room post, no quarantined post and no pin wakes the run, whatever trust grant covers its author
-    And a wake that the harness adapter fails to start is audited and counted
+    And no post from a service account, the room's facilitator included, no agent's post, no cross-room post, no quarantined post and no pin wakes the run, whatever trust grant covers its author
+    And wakes of the run under another trust grant of "alice" count toward the same limit, and a woken turn never resets the count
+    And a wake that the harness adapter fails to start, or that a revocation or quarantine recorded before its turn stops, is audited and counted
     When "alice" ends the trust grant's wakes as a cut principal act
     Then "carol"'s later posts wake no run and still reach "alice"'s agent in the trust grant's template at its next turn
     And a trust grant recorded without "--wake", or under managed policy that forbids wakes, wakes no run

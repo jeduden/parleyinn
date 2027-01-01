@@ -120,7 +120,7 @@ summary: >-
   - Controls: PRV-10, OWN-16, OWN-17, SEC-27, REC-24
 - **T23**: Resource exhaustion by peers
   - Vector: A peer or ephemeral node fills the disk or floods posts, or a
-    trusted principal's posts wake an agent again and again at its principal's
+    trusted principal's posts wake a run again and again at its principal's
     cost
   - Controls: ADM-15, INJ-10, LANE-10, OWN-30
 - **T24**: Launcher command execution

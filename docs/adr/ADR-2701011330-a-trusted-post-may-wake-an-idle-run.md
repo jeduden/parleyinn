@@ -21,19 +21,20 @@ its turn therefore never learns that the person it works with has answered.
 [ADR-2612311139](ADR-2612311139-i2-states-who-has-authority.md) left waking as a
 decision of its own. On 1 January 2027 the stakeholder wrote "we need that".
 
-Waking has two dangers. Each wake spends the grantor's tokens, so a flood of
-posts is a cost attack. And nobody may be watching when the turn runs.
+Waking has two dangers. Each wake spends the grantor's model tokens, so a flood
+of posts is a cost attack. And nobody may be watching when the turn runs.
 
 ## Decision
 
 - **OWN-30** lets a trust grant allow wakes. The grantor chooses it when
   recording the grant, and can end it alone without ending the trust.
-- **Only an Idle run wakes.** A wake starts no run and resumes none, and it
-  never overrides a pause or an open held request.
-- **Only a person's post wakes.** A service account and the room's facilitator
-  may relay or react to text others wrote, and could form a loop with agents.
-- **A wake limit** caps the wakes of one run under one grant until its principal
-  next types or acts there. It is 10 unless the grantor chooses another. It
+- **Only an Idle run wakes.** A wake starts no run and harness-resumes none, and
+  it never overrides a pause or an open held request.
+- **Only a person's post wakes.** A service account, the facilitator included,
+  may react to text others wrote, and could form a loop with agents.
+- **A wake limit** caps the wakes of one run until its next user turn or
+  principal act on it. It is 10 unless the grantor chooses another. Wakes under
+  all trust grants count together, so more trusted people do not raise it. It
   counts recorded events, so it reads no clock.
 - **A wake gives no new authority.** Rule levels stay as they are, and a post
   never counts as the principal telling the agent to act.
@@ -48,7 +49,7 @@ post travels a path OWN-09 already lists.
 ## Alternatives
 
 - **Every trust grant wakes.** Simpler, but trusting what someone writes would
-  then also let them spend the grantor's tokens.
+  then also let them spend the grantor's model tokens.
 - **A settings key.** A lower settings layer could turn it on. A principal act
   is recorded and shown with the grant it belongs to.
 - **A limit per hour.** It needs a clock, and does not stop a slow flood while
