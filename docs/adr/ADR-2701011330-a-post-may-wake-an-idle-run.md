@@ -1,7 +1,7 @@
 ---
 id: ADR-2701011330
 title: "A post may wake an idle run under a wake grant"
-status: proposed
+status: accepted
 summary: >-
   ENG-29's record of OWN-30 and of the changes to OWN-09, OWN-29, LANE-30 and
   ENG-29. A principal's wake grant names whose posts, people's or agents', may
@@ -10,8 +10,11 @@ summary: >-
 ---
 # ADR-2701011330: a post may wake an idle run under a wake grant
 
-Proposed on 1 January 2027. It needs the named security reviewer's approval
-(ENG-29).
+Accepted on 1 January 2027 by Jan-Eric (GitHub `jeduden`), the named security
+reviewer. Shown the rules below and a link to this record, they were asked
+"Approve letting the people and agents you name wake yours?" and chose "Approve
+as drafted", over a cap across all of a principal's agents and over waking for
+anyone in the room.
 
 ## Context
 
