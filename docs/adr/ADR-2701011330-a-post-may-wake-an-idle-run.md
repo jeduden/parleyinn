@@ -38,15 +38,17 @@ watches.
 - **Waking and trust stay apart.** A post a trust grant covers arrives in the
   woken turn as OWN-29 says. Any other wakes with a fixed line naming its
   address and its author's short key fingerprint. The agent reads it by recall,
-  enveloped, and the run carries recall taint from the start of that turn.
+  enveloped, and the run carries recall taint from the start of that turn. A
+  node must maintain recall taint to let an untrusted post wake a run.
 - **An agent's post wakes only the agent it is directed to**, so one post cannot
   wake a whole room of agents.
 - **Only an Idle run wakes.** A wake starts no run, and never overrides a pause
   or an open held request.
 - **A wake limit** caps the wakes of one run until its next user turn or
-  principal act on it, 10 unless the grantor chooses another. All the run's
-  wakes count together, so two agents answering each other stop there. It counts
-  recorded events and reads no clock.
+  principal act on it, 10 unless the grantor chooses another; where several wake
+  grants cover a post, the lowest holds. All the run's wakes count together, so
+  two agents answering each other stop there. It counts recorded events and
+  reads no clock.
 - **A wake gives no new authority.** Rule levels stay as they are, and a post
   never counts as the principal telling the agent to act.
 - **OWN-09** and **LANE-30** list the wake's template as a path to an agent, and
