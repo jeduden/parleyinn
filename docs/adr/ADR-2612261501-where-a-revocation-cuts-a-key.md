@@ -69,7 +69,9 @@ This replaces PRV-10's sentence that starts "Once a node holds a revocation":
 
 PRV-10 also trusted a principal act, post or pin only when "the key is not
 revoked". That would end trust in everything the key ever signed, wherever the
-revocation cuts it, against point 2. Those words become:
+revocation cuts it, against point 2. Asked "Keep trusting a revoked device's
+earlier pins and acts?" on 1 January 2027, the stakeholder chose "Trust up to
+the cut". Those words become:
 
 > and no revocation refuses it.
 
