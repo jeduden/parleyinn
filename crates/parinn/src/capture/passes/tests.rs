@@ -89,9 +89,11 @@ fn an_ask_names_the_last_pass_begun_and_a_pass_counts_once_complete() {
 fn a_rest_ends_at_an_ask_and_the_next_one_runs_its_time() {
     let passes = Passes::default();
     passes.ask();
+    let started = crate::capture::now_instant();
 
-    // An ask that did not end it would hold the test for the hour.
-    passes.rest(Duration::from_secs(3600));
+    passes.rest(Duration::from_secs(20));
+
+    assert!(started.elapsed() < Duration::from_secs(10));
 
     assert!(!passes.state().asked);
     passes.rest(Duration::from_millis(1));

@@ -7,8 +7,8 @@ use std::sync::mpsc::TryRecvError;
 use mcp::tool_call::Runs;
 use serde_json::json;
 
+use super::super::Running;
 use super::super::tests::{Fixture, HARNESS, SESSION};
-use super::super::{Running, is_complete};
 use super::*;
 
 const CALL: &str = "toolu_both";
@@ -118,17 +118,41 @@ fn a_pass_cut_short_answers_no_call_and_the_next_whole_one_does() {
 }
 
 #[test]
-fn a_transcript_whose_scan_fails_for_the_first_time_leaves_a_pass_incomplete() {
-    let (none, one) = (
-        BTreeSet::new(),
-        BTreeSet::from([PathBuf::from("/t/a.jsonl")]),
-    );
+fn a_transcript_that_keeps_failing_to_read_leaves_every_call_s_run_untold() {
+    let (f, mut running, subagent) = read_in_main();
+    // No UTF-8, so each read of it fails.
+    std::fs::write(&subagent, [0xff, b'\n']).unwrap();
+    for _ in 0..3 {
+        running.look();
+    }
 
-    assert!(is_complete(true, &none, &none));
-    assert!(!is_complete(false, &none, &none), "a transcript not read");
-    assert!(!is_complete(true, &none, &one));
-    assert!(is_complete(true, &one, &one), "its second failure");
-    assert!(is_complete(true, &one, &none), "it scans again");
+    let looked = Finder(f.shared.clone()).find(CALL, Duration::from_millis(30));
+
+    assert_eq!(looked.runs, [SESSION]);
+    assert!(looked.unread, "{looked:?}");
+}
+
+#[test]
+fn a_transcript_not_scanned_or_waiting_holds_a_pass_back_until_it_is_gone() {
+    let (f, mut running, _) = read_in_main();
+    let (left, gone) = (
+        f.projects().join("left.jsonl"),
+        f.projects().join("gone.jsonl"),
+    );
+    std::fs::write(&left, "").unwrap();
+    let passes = &f.shared.passes;
+    let completes = |running: &mut Running| {
+        let before = passes.complete_to();
+        running.read_pass(&|| false);
+        passes.complete_to() > before
+    };
+
+    running.unscanned.extend([left.clone(), gone]);
+    assert!(!completes(&mut running));
+    running.unscanned.remove(&left);
+    assert!(completes(&mut running), "only one that is gone");
+    running.waiting.insert(left);
+    assert!(!completes(&mut running));
 }
 
 #[test]

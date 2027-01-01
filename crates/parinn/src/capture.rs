@@ -336,14 +336,17 @@ impl Running {
     }
 
     /// [`read_transcripts`](Self::read_transcripts), as a pass the calls
-    /// wait for (PRV-14), once it is complete ([`is_complete`]).
+    /// wait for (PRV-14). It is complete once it read every line there was: a
+    /// transcript that fails to read or scan, or waits for `parinn ingest`,
+    /// may hold another run's line that carries a call's tool-use id, so it
+    /// holds back each call, however often it failed (I2, I9).
     fn read_pass(&mut self, passed: &dyn Fn() -> bool) -> bool {
         let shared = Arc::clone(&self.capture.shared);
-        let unscanned = self.unscanned.clone();
         self.serve_sessions();
         let pass = shared.passes.begin();
         let read = self.read_transcripts(passed);
-        if is_complete(read, &unscanned, &self.unscanned) {
+        let left = [&self.unread, &self.unscanned, &self.waiting];
+        if read && !left.into_iter().any(any_left) {
             shared.passes.complete(pass);
         }
 
@@ -636,12 +639,9 @@ impl Running {
     }
 }
 
-/// Whether a pass read every line there was, `read` saying whether it
-/// counts as read: no transcript's tool-use ids failed to scan, those
-/// `unscanned` now, that did not fail `before` too. One that keeps failing
-/// is audited and holds no call back (I9).
-fn is_complete(read: bool, before: &BTreeSet<PathBuf>, unscanned: &BTreeSet<PathBuf>) -> bool {
-    read && unscanned.is_subset(before)
+/// Whether one of the transcripts at `paths` is still there.
+fn any_left(paths: &BTreeSet<PathBuf>) -> bool {
+    paths.iter().any(|path| fs::symlink_metadata(path).is_ok())
 }
 
 /// An entry under `counter` naming `key`, of the MCP server.

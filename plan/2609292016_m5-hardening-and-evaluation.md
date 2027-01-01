@@ -68,8 +68,8 @@ ENG-25, the §11 evaluation, the external review and the pilot.
     was found while a transcript holds lines not read yet has them read at
     once and waits for that, at most its 2 s, so one that lines of two runs
     carry is refused as ambiguous, and so is one whose unread lines are still
-    unread after the 2 s. A transcript that fails to read twice in a row is
-    audited and holds no call back (I9). `@PRV-14` is off `@pending`, its
+    unread after the 2 s, as those of a transcript that keeps failing to read
+    are. `@PRV-14` is off `@pending`, its
     binding with no settle
 
 ## Acceptance Criteria

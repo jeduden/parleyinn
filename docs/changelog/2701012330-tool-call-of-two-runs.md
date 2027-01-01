@@ -1,7 +1,7 @@
 ---
 summary: >-
-  A tool call that lines of two runs carry is refused even when one line is
-  not read yet.
+  A tool call that lines of two runs carry is refused, and so is one
+  that an unread line may carry too.
 ---
 # A tool call of two runs is refused
 
@@ -13,5 +13,6 @@ summary: >-
   waited for its own line. If lines are still unread then, it is refused and
   counted under `tool_call_run_ambiguous`. With nothing left to read it waits
   for nothing.
-- A transcript that fails to read twice in a row is audited and holds no call
-  back, so a line in it that carries the same id is not seen.
+- So while one transcript of a harness session keeps failing to read, each of
+  that session's calls is refused. The failed read is audited and counted
+  under `live_ingest_failed`.
