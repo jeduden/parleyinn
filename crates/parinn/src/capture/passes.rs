@@ -6,41 +6,59 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
-/// How long each transcript is, none for one that is missing.
-type Lengths = BTreeMap<PathBuf, Option<u64>>;
+/// A transcript's length and when it was last written, which a rewrite to
+/// the same length changes too. Only compared for equality, and by no
+/// derived artifact (I10).
+type Stamp = (u64, Option<SystemTime>);
 
-/// The length of each of the main runs' transcripts `mains` and of each
-/// subagent's under them. A link is not followed: no transcript is read by
-/// its length alone (SEC-18).
-fn lengths(mains: &[PathBuf]) -> Lengths {
-    let subagents = mains
-        .iter()
-        .filter_map(|main| fs::read_dir(ingest::run::subagents(main)).ok())
-        .flat_map(|listing| listing.flatten().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|e| e == "jsonl"));
+/// Each transcript's stamp, none for one that is missing and for a
+/// directory of subagents' transcripts that cannot be listed.
+type Stamps = BTreeMap<PathBuf, Option<Stamp>>;
 
-    mains
-        .iter()
-        .cloned()
-        .chain(subagents)
-        .map(|path| {
-            let length = fs::symlink_metadata(&path).ok().map(|m| m.len());
-            (path, length)
-        })
-        .collect()
+/// The stamp of each of the main runs' transcripts `mains` and of each
+/// subagent's under them. A link is not followed: a stamp reads nothing of
+/// a transcript (SEC-18).
+fn stamps(mains: &[PathBuf]) -> Stamps {
+    let mut found = Stamps::new();
+    for main in mains {
+        found.insert(main.clone(), stamp(main));
+        let directory = ingest::run::subagents(main);
+        match fs::read_dir(&directory) {
+            Ok(listing) => found.extend(
+                listing
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
+                    .map(|path| (path.clone(), stamp(&path))),
+            ),
+            // No subagent ran yet.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => {
+                found.insert(directory, None);
+            }
+        }
+    }
+
+    found
+}
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let found = fs::symlink_metadata(path).ok()?;
+
+    Some((found.len(), found.modified().ok()))
 }
 
 #[derive(Debug, Default)]
 struct State {
-    /// The main runs' transcripts of the last pass begun.
+    /// The main runs' transcripts live ingest serves.
     mains: Vec<PathBuf>,
-    /// How long each transcript was as the last pass that read them all
-    /// began.
-    read: Lengths,
+    /// Each transcript's stamp as the last pass that read them all began.
+    read: Stamps,
     /// The number of the last pass begun, and of the last that read every
     /// transcript.
     begun: u64,
@@ -56,10 +74,10 @@ pub(super) struct Passes {
     asked: Condvar,
 }
 
-/// A pass begun: its number, and the lengths it found.
+/// A pass begun: its number, and the stamps it found.
 pub(super) struct Pass {
     number: u64,
-    lengths: Lengths,
+    stamps: Stamps,
 }
 
 impl Passes {
@@ -69,38 +87,41 @@ impl Passes {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Begins a pass over the transcripts of the main runs at `mains` and
-    /// of their subagents, before it reads any.
-    pub(super) fn begin(&self, mains: Vec<PathBuf>) -> Pass {
-        let number = {
+    /// Serves the main runs whose transcripts are at `mains`, and their
+    /// subagents: until a pass read them, they are unread.
+    pub(super) fn serve(&self, mains: Vec<PathBuf>) {
+        self.state().mains = mains;
+    }
+
+    /// Begins a pass over the transcripts served, before it reads any.
+    pub(super) fn begin(&self) -> Pass {
+        let (number, mains) = {
             let mut state = self.state();
             state.begun += 1;
-            state.mains.clone_from(&mains);
-            state.begun
+            (state.begun, state.mains.clone())
         };
 
         Pass {
             number,
-            lengths: lengths(&mains),
+            stamps: stamps(&mains),
         }
     }
 
-    /// Ends `pass`, which read every transcript to the length it found.
+    /// Ends `pass`, which read every transcript as it found it, or further.
     pub(super) fn complete(&self, pass: Pass) {
         let mut state = self.state();
         state.complete = pass.number;
-        state.read = pass.lengths;
+        state.read = pass.stamps;
     }
 
-    /// Whether a transcript changed its length since the last complete pass
-    /// began.
+    /// Whether a transcript was written since the last complete pass began.
     pub(super) fn unread(&self) -> bool {
         let (mains, read) = {
             let state = self.state();
             (state.mains.clone(), state.read.clone())
         };
 
-        lengths(&mains) != read
+        stamps(&mains) != read
     }
 
     /// Asks for a pass at once; the number of the last one begun, which may
@@ -113,9 +134,9 @@ impl Passes {
         state.begun
     }
 
-    /// Whether a pass begun after the pass `number` is complete.
-    pub(super) fn read_since(&self, number: u64) -> bool {
-        self.state().complete > number
+    /// The number of the last complete pass.
+    pub(super) fn complete_to(&self) -> u64 {
+        self.state().complete
     }
 
     /// Rests for `at_most`, or until a call asks for a pass.

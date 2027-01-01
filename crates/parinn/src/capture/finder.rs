@@ -51,21 +51,39 @@ impl Shared {
 #[derive(Debug, Clone)]
 pub(crate) struct Finder(pub(crate) Arc<Shared>);
 
+/// A call waiting for a pass: the last one begun as it asked, and the last
+/// one complete as it last looked for unread lines.
+struct Waiting {
+    asked: u64,
+    looked: u64,
+}
+
 impl Finder {
     /// Whether ingest read a line carrying `tool_use_id`, and every line
     /// written by then, one of which may be another run's that carries it
     /// too (PRV-14). Where lines are left it asks once for a pass that reads
-    /// them, and keeps in `asked` which one came before it: under runs that
-    /// write all the time, a line is always left.
-    fn told(&self, tool_use_id: &str, asked: &mut Option<u64>) -> bool {
+    /// them, and waits for that one alone: under runs that write all the
+    /// time, a line is always left (I9). It looks at the transcripts again
+    /// only once another pass is complete.
+    fn told(&self, tool_use_id: &str, waiting: &mut Option<Waiting>) -> bool {
         if self.0.runs_of(tool_use_id).is_empty() {
             return false;
         }
         let passes = &self.0.passes;
-        if asked.is_some_and(|number| passes.read_since(number)) || !passes.unread() {
+        let complete = passes.complete_to();
+        match waiting {
+            Some(w) if complete > w.asked => return true,
+            Some(w) if complete == w.looked => return false,
+            _ => {}
+        }
+        if !passes.unread() {
             return true;
         }
-        asked.get_or_insert_with(|| passes.ask());
+        let asked = waiting.as_ref().map_or_else(|| passes.ask(), |w| w.asked);
+        *waiting = Some(Waiting {
+            asked,
+            looked: complete,
+        });
 
         false
     }
@@ -90,9 +108,9 @@ impl mcp::tool_call::Runs for Finder {
     )]
     fn find(&self, tool_use_id: &str, wait: Duration) -> (Vec<String>, Duration) {
         let started = Instant::now();
-        let mut asked = None;
+        let mut waiting = None;
         loop {
-            let told = self.told(tool_use_id, &mut asked);
+            let told = self.told(tool_use_id, &mut waiting);
             let waited = started.elapsed();
             if told || waited >= wait {
                 // Read after the passes were: what they read is in it.

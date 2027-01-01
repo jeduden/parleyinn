@@ -329,13 +329,19 @@ impl Running {
         }
     }
 
+    /// Names the bound harness sessions' transcripts to the calls.
+    fn serve_sessions(&self) {
+        let mains = self.sessions.iter().map(|b| b.main.clone()).collect();
+        self.capture.shared.passes.serve(mains);
+    }
+
     /// [`read_transcripts`](Self::read_transcripts), as a pass the calls
     /// wait for (PRV-14), once it is complete ([`is_complete`]).
     fn read_pass(&mut self, passed: &dyn Fn() -> bool) -> bool {
         let shared = Arc::clone(&self.capture.shared);
         let unscanned = self.unscanned.clone();
-        let mains = self.sessions.iter().map(|b| b.main.clone()).collect();
-        let pass = shared.passes.begin(mains);
+        self.serve_sessions();
+        let pass = shared.passes.begin();
         let read = self.read_transcripts(passed);
         if is_complete(read, &unscanned, &self.unscanned) {
             shared.passes.complete(pass);

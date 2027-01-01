@@ -100,10 +100,10 @@ fn a_pass_cut_short_answers_no_call_and_the_next_whole_one_does() {
     let asked = passes.ask();
 
     running.read_pass(&|| true);
-    assert!(!passes.read_since(asked) && passes.unread());
+    assert!(passes.complete_to() <= asked && passes.unread());
     running.read_pass(&|| false);
 
-    assert!(passes.read_since(asked) && !passes.unread());
+    assert!(passes.complete_to() > asked && !passes.unread());
 }
 
 #[test]
@@ -118,4 +118,37 @@ fn a_transcript_whose_scan_fails_for_the_first_time_leaves_a_pass_incomplete() {
     assert!(!is_complete(true, &none, &one));
     assert!(is_complete(true, &one, &one), "its second failure");
     assert!(is_complete(true, &one, &none), "it scans again");
+}
+
+#[test]
+fn a_harness_session_just_bound_is_unread_before_a_pass_reads_it() {
+    let (f, mut running, _) = read_in_main();
+    let next = f.projects().join("next.jsonl");
+    std::fs::write(&next, calling(CALL)).unwrap();
+    f.bind("next", &next, HARNESS);
+    assert!(!f.shared.passes.unread());
+
+    running.bind();
+
+    assert!(f.shared.passes.unread());
+}
+
+#[test]
+fn a_waiting_call_is_told_by_a_pass_begun_after_it_asked_and_no_earlier_one() {
+    let (f, _running, subagent) = read_in_main();
+    let (finder, passes) = (Finder(f.shared.clone()), &f.shared.passes);
+    let mut waiting = None;
+    let before = passes.begin();
+    std::fs::write(&subagent, calling(CALL)).unwrap();
+
+    assert!(!finder.told(CALL, &mut waiting));
+    assert!(
+        !finder.told(CALL, &mut waiting),
+        "no pass is complete since"
+    );
+    passes.complete(before);
+    assert!(!finder.told(CALL, &mut waiting), "it began before the line");
+    passes.complete(passes.begin());
+
+    assert!(finder.told(CALL, &mut waiting));
 }

@@ -13,23 +13,34 @@ fn transcripts() -> (TempDir, PathBuf, PathBuf) {
 }
 
 #[test]
-fn the_lengths_are_those_of_each_main_transcript_and_its_subagents_links_unfollowed() {
+fn a_stamp_is_kept_of_each_main_transcript_and_its_subagents_links_unfollowed() {
     let (dir, main, subagents) = transcripts();
     let (agent, link) = (subagents.join("a.jsonl"), subagents.join("l.jsonl"));
     fs::write(&agent, "123").unwrap();
     fs::write(subagents.join("a.meta.json"), "1").unwrap();
     std::os::unix::fs::symlink("x", &link).unwrap();
     let missing = dir.path().join("t.jsonl");
+    // A file where the directory of subagents' transcripts would be.
+    let other = dir.path().join("u.jsonl");
+    let unlisted = ingest::run::subagents(&other);
+    fs::create_dir_all(unlisted.parent().unwrap()).unwrap();
+    fs::write(&unlisted, "").unwrap();
 
-    let found = lengths(&[main.clone(), missing.clone()]);
+    let found = stamps(&[main.clone(), missing.clone(), other.clone()]);
 
+    let lengths: BTreeMap<_, _> = found
+        .into_iter()
+        .map(|(path, stamp)| (path, stamp.map(|(length, _)| length)))
+        .collect();
     let wanted = [
         (main, Some(2)),
         (missing, None),
         (agent, Some(3)),
         (link, Some(1)),
+        (other, None),
+        (unlisted, None),
     ];
-    assert_eq!(found, BTreeMap::from(wanted));
+    assert_eq!(lengths, BTreeMap::from(wanted));
 }
 
 #[test]
@@ -38,30 +49,40 @@ fn what_is_written_after_a_complete_pass_began_is_unread() {
     let passes = Passes::default();
     assert!(!passes.unread(), "no transcript is served yet");
 
-    let pass = passes.begin(vec![main.clone()]);
-    assert!(passes.unread(), "no pass read it yet");
-    passes.complete(pass);
+    passes.serve(vec![main]);
+    assert!(passes.unread(), "served, and no pass read it yet");
+    passes.complete(passes.begin());
     assert!(!passes.unread());
 
-    let pass = passes.begin(vec![main]);
+    let pass = passes.begin();
     fs::write(subagents.join("new.jsonl"), "1").unwrap();
     passes.complete(pass);
     assert!(passes.unread(), "a subagent appeared during the pass");
 }
 
 #[test]
-fn only_a_pass_begun_after_the_ask_and_complete_answers_it() {
+fn a_transcript_rewritten_to_the_same_length_is_unread() {
+    let (_dir, main, _) = transcripts();
     let passes = Passes::default();
-    let before = passes.begin(Vec::new());
-    let asked = passes.ask();
+    passes.serve(vec![main.clone()]);
+    passes.complete(passes.begin());
 
+    fs::write(&main, "21").unwrap();
+    let later = SystemTime::UNIX_EPOCH + Duration::from_secs(4_000_000_000);
+    let file = fs::File::options().write(true).open(&main).unwrap();
+    file.set_modified(later).unwrap();
+
+    assert!(passes.unread());
+}
+
+#[test]
+fn an_ask_names_the_last_pass_begun_and_a_pass_counts_once_complete() {
+    let passes = Passes::default();
+    let before = passes.begin();
+
+    assert_eq!((passes.ask(), passes.complete_to()), (1, 0));
     passes.complete(before);
-    assert!(!passes.read_since(asked));
-    let after = passes.begin(Vec::new());
-    assert!(!passes.read_since(asked));
-    passes.complete(after);
-
-    assert!(passes.read_since(asked));
+    assert_eq!((passes.ask(), passes.complete_to()), (1, 1));
 }
 
 #[test]
