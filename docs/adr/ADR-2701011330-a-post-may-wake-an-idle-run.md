@@ -11,10 +11,10 @@ summary: >-
 # ADR-2701011330: a post may wake an idle run under a wake grant
 
 Accepted on 1 January 2027 by Jan-Eric (GitHub `jeduden`), the named security
-reviewer. Shown the rules below and a link to this record, they were asked
-"Approve letting the people and agents you name wake yours?" and chose "Approve
-as drafted", over a cap across all of a principal's agents and over waking for
-anyone in the room.
+reviewer. They were shown the rules below and a link to this record. Asked
+"Approve letting the people and agents you name wake yours?", they chose
+"Approve as drafted". They did not choose a cap across all of a principal's
+agents, or waking for anyone in the room.
 
 ## Context
 
