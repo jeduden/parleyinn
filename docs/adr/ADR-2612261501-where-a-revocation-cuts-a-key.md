@@ -1,18 +1,24 @@
 ---
 id: ADR-2612261501
 title: "A revocation names the last event it accepts from each writer"
-status: proposed
+status: accepted
 summary: >-
   ENG-29's record of PRV-10's rule for a revoked key. Nodes could disagree for
   good about its events, because each kept what it already held. The revocation
   now names the last event it accepts from each writer, and events up to there
-  stay trusted. Waits for the named security reviewer's approval.
+  stay trusted. Approved by the security reviewer on 1 January 2027.
 ---
 # ADR-2612261501: where a revocation cuts a key
 
 Proposed on 26 December 2026. The stakeholder chose this direction the same
-day. The change that puts the wording below into PRV-10 lands only once a named
-security reviewer approves it and this record is accepted (ENG-29).
+day.
+
+Accepted on 1 January 2027 by Jan-Eric (GitHub `jeduden`), the named security
+reviewer ENG-29 asks for. Told that `/consent` on
+[pull request 416](https://github.com/jeduden/parleyinn/pull/416) is that
+approval, and that OQ-63 stays open, they
+[gave it](https://github.com/jeduden/parleyinn/pull/416#issuecomment-8293324117)
+to PRV-10's text as the pull request changes it.
 
 ## Context
 
@@ -32,7 +38,7 @@ settle it.
 
 ## Decision
 
-The stakeholder chose the direction. The wording waits for approval:
+The stakeholder chose the direction and approved the wording:
 
 1. A revocation names, for each writer whose seat key the revoked key is or
    certified, the last seq it accepts and the chain head there. A writer it does
