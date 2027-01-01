@@ -3,7 +3,7 @@
 //! `When` and `Then` steps of `features/landmarks.feature` (LMK-01). The steps know each line by its label and each run by its
 //! lines, so a run whose name is shown as a hash is still found.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::time::Duration;
 
@@ -71,6 +71,22 @@ fn lines(w: &mut World) -> Result<BTreeMap<String, Recorded>, String> {
                     provenance: header.provenance,
                 };
                 found.insert(header.address.to_string(), recorded);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The addresses of the record's hook observations, which a span holds
+/// beside its lines.
+fn observations(w: &World) -> Result<BTreeSet<String>, String> {
+    let store = store(w)?;
+    let mut found = BTreeSet::new();
+    for writer in store.writers().map_err(|e| e.to_string())? {
+        for event in store.log(writer).map_err(|e| e.to_string())? {
+            let header = event.link.header;
+            if header.kind == EventKind::HookObservation {
+                found.insert(header.address.to_string());
             }
         }
     }
@@ -159,9 +175,10 @@ fn place(address: &str) -> Result<(&str, u64), String> {
         .ok_or_else(|| format!("{address} is no address"))
 }
 
-/// The spans the last command listed, each of one writer.
+/// The spans the last command listed, each of one writer and of events
+/// the record holds: the story's lines and hook observations.
 fn shown(w: &mut World) -> Result<Vec<Shown>, String> {
-    let recorded = lines(w)?;
+    let (recorded, observed) = (lines(w)?, observations(w)?);
     let list = listed(w)?;
     let spans = list["spans"].as_array().ok_or("the list has no spans")?;
     let mut found = Vec::new();
@@ -172,9 +189,15 @@ fn shown(w: &mut World) -> Result<Vec<Shown>, String> {
         if writer != last_writer {
             return Err(format!("a span of two writers: {span}"));
         }
-        let held: Vec<&Recorded> = (first..=last)
-            .filter_map(|seq| recorded.get(&format!("{writer}:{seq}")))
-            .collect();
+        let mut held = Vec::new();
+        for seq in first..=last {
+            let address = format!("{writer}:{seq}");
+            match recorded.get(&address) {
+                Some(line) => held.push(line),
+                None if observed.contains(&address) => {}
+                None => return Err(format!("the record holds no line at {address}: {span}")),
+            }
+        }
         let line = held.first().ok_or(format!("a span of no line: {span}"))?;
         if held.iter().any(|l| l.agent != line.agent) {
             return Err(format!("a span of two runs: {span}"));
