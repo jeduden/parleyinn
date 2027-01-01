@@ -503,8 +503,8 @@ Device keys MUST support rotation, each recorded as a key event (PRV-12), and
 seat and device keys revocation, as signed events; revoking a seat key MUST be a
 cut principal act unless it removes a pin from a restore block or stops
 principal acts arriving, either of which makes it widening (OWN-11).
-What a revoked key sealed MUST stay verifiable, which makes none of it trusted;
-PRV-10 says which of its events a node refuses.
+What a revoked key sealed MUST stay verifiable; PRV-10 says which of its events a
+node refuses and which stay trusted.
 A head receipt of every writer's chain head MUST be checkable on another node
 with no network.
 
