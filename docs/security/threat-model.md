@@ -52,7 +52,7 @@ enforce, such as a rejected one.
   The sources that act across it carry bytes in through the harness's
   stdin and stdout, the transcripts and the files the core reads: S1 and S2
   (content), S3 (the home), S4 (repository files), S5 (the build) and S6.
-  Controls: I2's envelope and OWN-09's closed paths, SEC-01 and the reach
+  Controls: RCL-04's envelope and OWN-09's closed paths, SEC-01 and the reach
   evidence, SEC-05, SEC-08, SEC-16, SEC-18, I8's strict home.
 - **S5, the build.** A supply-chain attacker acts through what the build
   pulls in and runs. Controls: every direct dependency rests on an accepted

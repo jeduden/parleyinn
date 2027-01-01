@@ -276,7 +276,7 @@ summary: >-
   replace "outcome" (VIEW-06, VIEW-13, OWN-02, REC-23); several seats editing
   one worktree (NG9); `--principal <principal>` (ADM-14); I2.
   Then the fifteenth-round decisions: compaction guidance, fixed text ParleyInn
-  ships and never record content, is one of I2's closed paths (PIN-07, §9.1,
+  ships and never record content, is one of OWN-09's closed paths (PIN-07, §9.1,
   §4.4); revoking a seat key, an access token or a service account's certificate
   is a cut unless it removes a pin from a restore block, which is widening
   (SEC-27, OWN-11, §9.5); the owner's device seat has every room capability

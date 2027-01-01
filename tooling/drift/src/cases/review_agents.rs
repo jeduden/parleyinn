@@ -299,8 +299,8 @@ pub(super) fn review_evaluation_cases() -> Vec<Case> {
 /// The drifts between ENG-29 and the requirements I2 and I4 rest on:
 /// the guard reads the guarded requirements from ENG-29's text, so one
 /// it does not name is changed with no record. One drops the
-/// requirement I4's boundaries rest on from ENG-29; the other has OWN-09
-/// name a requirement ENG-29 lacks. Each failure names the requirement.
+/// requirement I4's boundaries rest on from ENG-29; one has OWN-09 name a
+/// requirement ENG-29 lacks; one has OWN-09 lose a closed path.
 pub(super) fn eng_29_requirement_cases() -> Vec<Case> {
     let check = || {
         cargo_test(
@@ -315,8 +315,8 @@ pub(super) fn eng_29_requirement_cases() -> Vec<Case> {
             "ENG-29",
             Injection::replace(
                 "docs/srs/10-engineering-quality.md",
-                "RCL-04, SEC-01, SEC-06), to one",
-                "RCL-04, SEC-06), to one",
+                "RCL-04, SEC-01, SEC-06, VIEW-15), one those",
+                "RCL-04, SEC-06, VIEW-15), one those",
             ),
             check(),
             "SEC-01: ENG-29 must name it",
@@ -331,6 +331,17 @@ pub(super) fn eng_29_requirement_cases() -> Vec<Case> {
             ),
             check(),
             "INJ-05: ENG-29 must name it",
+        ),
+        case(
+            "OWN-09 no longer listing a closed path",
+            "ENG-29",
+            Injection::replace(
+                "docs/srs/05c-principal-and-peer-requirements.md",
+                "opt-in notices (INJ-10) and",
+                "opt-in notices and",
+            ),
+            check(),
+            "OWN-09 lists the closed paths",
         ),
     ]
 }

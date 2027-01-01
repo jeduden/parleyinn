@@ -116,12 +116,12 @@ Feature: Principal acts (OWN)
     And an agent's idle run
     When <arrival> arrives for the run
     Then no turn is started or resumed
-    And ParleyInn sends the agent <text>
+    And what ParleyInn sends the agent is <text>
 
     Examples:
       | arrival                        | text                                     |
       | a post no trust grant covers   | nothing                                  |
-      | an opt-in notice               | only the notice's own fixed text and ids |
+      | an opt-in notice               | only the notice INJ-10 builds            |
       | an agent's post or model reply | nothing                                  |
       | a watchdog observation         | nothing                                  |
       | a recorded web page            | nothing                                  |

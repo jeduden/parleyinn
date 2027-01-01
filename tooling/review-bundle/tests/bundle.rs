@@ -36,7 +36,8 @@ fn with_requirement_edited(base: &Snapshot, id: &str) -> (Snapshot, String) {
 /// every requirement its own text or I2's names; the default trust policy with
 /// what it rests on and its limit (PRV-02, PRV-04, PRV-05, PRV-08, PRV-10),
 /// which spell out I2's trusted sources; how untrusted content is marked
-/// and names made safe (RCL-04, SEC-06, LMK-03); SEC-01, which I4's boundaries
+/// and names made safe (RCL-04, SEC-06, LMK-03, VIEW-15); how free a
+/// delegate is (OWN-10); SEC-01, which I4's boundaries
 /// rest on; and the requirements those defer to: who may build trusted
 /// text (INJ-03), what a room may write to an agent (LANE-30), how a
 /// principal's text reaches one (OWN-03) and the limits of B1 to B3
@@ -57,6 +58,7 @@ fn requirements_i2_and_i4_rest_on(tree: &Snapshot) -> BTreeSet<String> {
         .chain([
             "OWN-09", "PRV-02", "PRV-04", "PRV-05", "PRV-08", "PRV-10", "SEC-01", "INJ-03",
             "LANE-30", "OWN-03", "SEC-19", "SEC-26", "SEC-28", "LMK-03", "RCL-04", "SEC-06",
+            "OWN-10", "VIEW-15",
         ])
         .map(str::to_owned)
         .collect()

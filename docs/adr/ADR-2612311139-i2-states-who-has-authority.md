@@ -28,6 +28,11 @@ asked "Approve these final wording changes as security reviewer?", they chose
 - The introduction adds "yet every rule binds as written".
 - B3 keeps its old sentence, which the text shown had shortened.
 
+On 1 January 2027 they were asked "Approve adding OWN-10 and VIEW-15 to ENG-29's
+protected list?" and chose "Approve and fix now". OWN-10 keeps a delegate no
+freer than its delegating agent, and VIEW-15 keeps authored text out of a
+structural envelope.
+
 ## Context
 
 I2 opened with "No automatic path from untrusted content to the model" and then
