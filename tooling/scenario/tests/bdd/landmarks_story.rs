@@ -1,7 +1,7 @@
 //! What LMK-01's harness session writes, and when. Each `Given` of the
 //! scenario adds to a [`Story`] the lines its clause speaks of, each
 //! with a label the later steps know it by. [`play`] then plays the story
-//! under the run's MCP server: it appends a batch of lines, waits until
+//! under the harness session's MCP servers: it appends a batch of lines, waits until
 //! the server has read them, and goes on.
 //!
 //! A batch is one write, so the server never reads part of one: lines
@@ -50,16 +50,16 @@ enum Beat {
     /// Nothing is written while the MCP server looks for run ends.
     Looks,
     /// The harness session is resumed under another MCP server.
-    Move,
+    Resume,
 }
 
 /// The harness session's lines so far, in the order they are written.
 #[derive(Debug, Default)]
 pub struct Story {
     /// The harness session's id.
-    pub session: String,
+    pub harness_session: String,
     /// Whether the store refuses the first run end, and holds one that
-    /// does not read from the move on.
+    /// does not read once it is resumed.
     pub refuses_first: bool,
     beats: Vec<Beat>,
     /// Each line's agent and label, by its `uuid`.
@@ -143,7 +143,7 @@ impl Story {
         let (minute, second) = (59 - n / 60, 59 - n % 60);
         let mut line = fields;
         let uuid = format!("00000000-0000-4000-8000-{n:012}");
-        line["sessionId"] = json!(self.session);
+        line["sessionId"] = json!(self.harness_session);
         line["uuid"] = json!(uuid);
         line["timestamp"] = json!(format!("2026-10-02T10:{minute:02}:{second:02}.000Z"));
         line["version"] = json!("2.1.296");
@@ -194,8 +194,8 @@ impl Story {
     }
 
     /// The harness session goes on under another MCP server.
-    pub fn moves(&mut self) {
-        self.beats.push(Beat::Move);
+    pub fn resumed(&mut self) {
+        self.beats.push(Beat::Resume);
     }
 
     /// The agent and label of the line whose `uuid` is `uuid`.
@@ -217,8 +217,8 @@ impl Story {
 
 /// The transcript of `agent`'s run, its directory made.
 pub fn transcript(w: &mut World, agent: Agent) -> Result<PathBuf, String> {
-    let session = w.section::<Landmarks>().story.session.clone();
-    let main = session_path(w, &session)?;
+    let harness_session = w.section::<Landmarks>().story.harness_session.clone();
+    let main = session_path(w, &harness_session)?;
     let Some(agent) = agent else {
         return Ok(main);
     };
@@ -274,8 +274,8 @@ fn hold_unread_end(w: &mut World) -> Result<(), String> {
     let home = first_start(w)?;
     let mut store = store(w)?;
     let node = Node::find(&home, &store).map_err(|e| e.to_string())?;
-    let session = w.section::<Landmarks>().story.session.clone();
-    let runs = store.runs_of(&session).map_err(|e| e.to_string())?;
+    let harness_session = w.section::<Landmarks>().story.harness_session.clone();
+    let runs = store.runs_of(&harness_session).map_err(|e| e.to_string())?;
     let run = runs.first().ok_or("no run is recorded")?;
     let unread = NewEvent {
         kind: EventKind::RunEnd,
@@ -290,7 +290,7 @@ fn hold_unread_end(w: &mut World) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Plays the story under the run's MCP servers, then ends the harness
+/// Plays the story under the harness session's MCP servers, then ends the harness
 /// session. A store that refuses the first run end does so until the first
 /// of them stops.
 pub fn play(w: &mut World) -> Result<(), String> {
@@ -301,9 +301,9 @@ pub fn play(w: &mut World) -> Result<(), String> {
             .execute_batch(REFUSE)
             .map_err(|e| e.to_string())?;
     }
-    let session = w.section::<Landmarks>().story.session.clone();
+    let harness_session = w.section::<Landmarks>().story.harness_session.clone();
     append(w, MAIN, b"")?;
-    serve(w, &session, "startup", &[])?;
+    serve(w, &harness_session, "startup", &[])?;
     for beat in w.section::<Landmarks>().story.beats.clone() {
         match beat {
             Beat::Write(agent, lines) => {
@@ -324,7 +324,7 @@ pub fn play(w: &mut World) -> Result<(), String> {
             }
             Beat::Ends(label) => recorded(w, label)?,
             Beat::Looks => std::thread::sleep(LOOKS),
-            Beat::Move => {
+            Beat::Resume => {
                 let refused = std::mem::take(&mut refusing);
                 if refused {
                     connection(w)?
@@ -335,7 +335,7 @@ pub fn play(w: &mut World) -> Result<(), String> {
                 if refused {
                     hold_unread_end(w)?;
                 }
-                serve(w, &session, "resume", &[])?;
+                serve(w, &harness_session, "resume", &[])?;
             }
         }
     }
@@ -364,9 +364,9 @@ pub fn stop(w: &mut World) -> Result<(), String> {
 
 /// Runs the `SessionEnd` hook of the harness session.
 pub fn observe_end(w: &mut World) -> Result<(), String> {
-    let session = w.section::<Landmarks>().story.session.clone();
+    let harness_session = w.section::<Landmarks>().story.harness_session.clone();
     let main = transcript(w, MAIN)?;
-    let input = json!({"session_id": session, "transcript_path": main, "cwd": "/w/app",
+    let input = json!({"session_id": harness_session, "transcript_path": main, "cwd": "/w/app",
         "hook_event_name": "SessionEnd", "reason": "other"});
     harness(w)?.hook("SessionEnd", &input)
 }
@@ -382,8 +382,8 @@ pub fn end(w: &mut World) -> Result<(), String> {
 /// line of typed input `label` that the harness then writes, and looks for
 /// run ends after it.
 pub fn resume(w: &mut World, label: &'static str) -> Result<(), String> {
-    let session = w.section::<Landmarks>().story.session.clone();
-    serve(w, &session, "resume", &[])?;
+    let harness_session = w.section::<Landmarks>().story.harness_session.clone();
+    serve(w, &harness_session, "resume", &[])?;
     type_in(w, label)?;
     read_to_end(w, MAIN, 1)?;
     std::thread::sleep(LOOKS);

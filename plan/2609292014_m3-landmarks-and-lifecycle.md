@@ -182,11 +182,10 @@ prompt and OQ-57's hash stay. SEC-33 has no milestone.
 Split each run into spans and record the run's end. `parinn landmark
 list`. LMK-01.
 
-Done: `@LMK-01` passes under cucumber. A run changes writer there when its
-harness session is resumed under another MCP server. The scenario first had
-it join a room that names its branch, but no branch link exists before M7;
-`@LANE-01`, which owns that routing, now asks for the span at that move. The
-envelope and limits of `landmark_list` come with phase 5.
+Done: `@LMK-01` passes under cucumber. There the run's events move to a new
+run seat's writer when its harness session is resumed under another MCP
+server, not by a room as first written: no branch link exists before M7.
+`@LANE-01`, which owns that routing, now asks for the span at that move.
 
 LMK-01 says how spans and run ends are decided. Beyond it:
 

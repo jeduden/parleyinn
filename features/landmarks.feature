@@ -11,7 +11,7 @@ Feature: Landmarks (LMK)
     And an agent run with a Claude Code transcript "turns-compaction-subagent"
     And "turns-compaction-subagent" contains an isMeta "user" line and a "user" line of command output
     And midway the harness session is resumed under another MCP server, so the run's later events, the first of them a line that starts no turn or compaction and is no subagent start or end, go to the writer of a new run seat
-    And "turns-compaction-subagent" starts a background subagent whose first background-end line comes while a call of its own runs in the background, and its second after that call's completion event
+    And a tool call of "turns-compaction-subagent" starts a background subagent whose first background-end line comes while a call of its own runs in the background, and its second after that call's completion event
     And a later tool call of "turns-compaction-subagent" continues the foreground subagent, the first background-end line naming that call coming while a call of the continued run runs in the background, and the second after that call's completion event
     And the transcript timestamps of these lines run backwards
     And two "Agent" results of "turns-compaction-subagent" claim the agent id of a third subagent
@@ -21,7 +21,7 @@ Feature: Landmarks (LMK)
     And a seventh subagent whose transcript gains a line once its run end is recorded, and an eighth whose transcript is rewritten while it runs, neither that line nor the first that differs starting a turn or a compaction, or being a subagent start or end
     And another tool's result of "turns-compaction-subagent" names the agent id of the background subagent
     And the store refuses the first run end the MCP server records, and holds one that does not read
-    And the run is served by its harness session's MCP server, and its harness session then ends
+    And the run is served by its harness session's MCP servers, one after the other, and its harness session then ends
     When the person runs "parinn landmark list --json"
     Then a new span starts at each turn of typed input or of a run's tool call, each compaction, each subagent start and end, and where the run's events move to its new run seat's writer, the last four kinds named "compaction", "subagent_start", "subagent_end" and "writer_start"
     And a typed line the record does not classify "user", and each subagent's delegated task, starts a span named "turn", never "user_turn", and the message continuing the foreground subagent, although it follows its run's end, one named "tool_turn"

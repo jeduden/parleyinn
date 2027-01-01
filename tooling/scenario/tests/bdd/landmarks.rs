@@ -10,6 +10,7 @@ use std::time::Duration;
 use ::record::event::{EventKind, Provenance};
 use audit::log::Log;
 use cucumber::{then, when};
+use ingest::run::RunKey;
 use serde_json::Value;
 
 use crate::World;
@@ -310,27 +311,46 @@ const MAIN_SPANS: &[(&str, &str)] = &[
     ("eighth report", "subagent_end"),
 ];
 
+/// The first line of each span of the subagents' runs, by run, and the
+/// span's start.
+const SUBAGENT_SPANS: &[(&str, &str)] = &[
+    ("another task", "turn"),
+    ("rival continuing call", "subagent_start"),
+    ("rival continued end", "subagent_end"),
+    ("background task", "turn"),
+    ("child task", "turn"),
+    ("child message", "tool_turn"),
+    ("eighth task", "turn"),
+    ("first line that differs", "transcript_generation"),
+    ("fifth task", "turn"),
+    ("child start call", "subagent_start"),
+    ("child end", "subagent_end"),
+    ("foreground task", "turn"),
+    ("continuing message", "tool_turn"),
+    ("fourth task", "turn"),
+    ("fourth message", "tool_turn"),
+    ("rival message", "tool_turn"),
+    ("seventh task", "turn"),
+    ("late line", "after_run_end"),
+    ("sixth task", "turn"),
+    ("third task", "turn"),
+];
+
 #[then(
     regex = r#"^a new span starts at each turn of typed input or of a run's tool call, each compaction, each subagent start and end, and where the run's events move to its new run seat's writer, the last four kinds named "compaction", "subagent_start", "subagent_end" and "writer_start"$"#
 )]
 fn spans_start(w: &mut World) -> Result<(), String> {
     let spans = shown(w)?;
-    let main: Vec<(&str, &str)> = spans
-        .iter()
-        .filter(|s| s.agent == MAIN)
-        .map(|s| (s.first, s.start.as_str()))
-        .collect();
+    let starts = |of_main: bool| -> Vec<(&str, &str)> {
+        let of = spans.iter().filter(|s| (s.agent == MAIN) == of_main);
+        of.map(|s| (s.first, s.start.as_str())).collect()
+    };
+    let (main, subagents) = (starts(true), starts(false));
     if main != MAIN_SPANS {
         return Err(format!("the main run's spans start at {main:?}"));
     }
-    let messages = [
-        "continuing message",
-        "fourth message",
-        "rival message",
-        "child message",
-    ];
-    for message in messages {
-        starts_as(w, message, "tool_turn")?;
+    if subagents != SUBAGENT_SPANS {
+        return Err(format!("the subagents' spans start at {subagents:?}"));
     }
     Ok(())
 }
@@ -423,9 +443,9 @@ fn run_ends_name(w: &mut World) -> Result<(), String> {
     let spans = shown(w)?;
     let ends = run_ends(w)?;
     for end in &ends {
-        let of_session = end.cause == "harness_session_end";
+        let of_harness_session = end.cause == "harness_session_end";
         let closes = spans.iter().any(|s| s.closed && s.to == end.last);
-        if !closes || of_session == end.ended_by.is_some() {
+        if !closes || of_harness_session == end.ended_by.is_some() {
             return Err(format!("{end:?} names no closed span's end, or no line"));
         }
     }
@@ -492,7 +512,7 @@ fn third_not_ended(w: &mut World) -> Result<(), String> {
 #[then(
     regex = r"^the fourth subagent's last span is closed only by the end of its harness session, as nothing in the record orders the lines of two runs$"
 )]
-fn fourth_closes_with_the_session(w: &mut World) -> Result<(), String> {
+fn fourth_closes_with_its_harness_session(w: &mut World) -> Result<(), String> {
     let lines = [
         "fourth report",
         "fourth continued end",
@@ -542,18 +562,23 @@ fn refused_and_unread(w: &mut World) -> Result<(), String> {
 #[then(regex = r#"^the sixth subagent's run is shown as "<field:HASH8>"$"#)]
 fn sixth_shown_as_hash(w: &mut World) -> Result<(), String> {
     let run = last_span(w, SIXTH)?.run;
-    is_hash(&run)
+    is_hash(w, &run, SIXTH)
 }
 
-/// Fails unless `run` is shown as `<field:HASH8>`.
-fn is_hash(run: &str) -> Result<(), String> {
+/// Fails unless `run` is the hash that stands for the name of `agent`'s
+/// run, in the form `<field:HASH8>`.
+fn is_hash(w: &mut World, run: &str, agent: Agent) -> Result<(), String> {
+    let key = RunKey {
+        harness_session: story(w).harness_session.clone(),
+        agent_id: agent.map(str::to_owned),
+    };
     let hash = run
         .strip_prefix("<field:")
         .and_then(|r| r.strip_suffix('>'));
-    let hashed = hash.is_some_and(|h| h.len() == 8 && h.bytes().all(|b| b.is_ascii_hexdigit()));
-    hashed
-        .then_some(())
-        .ok_or_else(|| format!("the run is shown as {run:?}"))
+    if run == key.shown_as_hash() && hash.is_some_and(|h| h.len() == 8) {
+        return Ok(());
+    }
+    Err(format!("the run of {agent:?} is shown as {run:?}"))
 }
 
 // --------------------------------------------- the harness session goes on
@@ -592,7 +617,7 @@ fn ends_again(w: &mut World) -> Result<(), String> {
 
 /// How many run ends of a harness session's end name an event of the main
 /// run.
-fn session_ends(w: &mut World) -> Result<usize, String> {
+fn harness_session_ends(w: &mut World) -> Result<usize, String> {
     let spans = shown(w)?;
     let ends = run_ends(w)?;
     Ok(ends
@@ -605,7 +630,7 @@ fn session_ends(w: &mut World) -> Result<usize, String> {
 #[then(regex = r"^the run's last span is closed by that end, recorded as a second run end$")]
 fn closed_by_the_second(w: &mut World) -> Result<(), String> {
     closed_by(w, MAIN, ("harness_session_end", None), &[])?;
-    match session_ends(w)? {
+    match harness_session_ends(w)? {
         2 => Ok(()),
         n => Err(format!("the run's harness session ended it {n} times")),
     }
@@ -646,7 +671,7 @@ fn recorded_by_the_later_server(w: &mut World) -> Result<(), String> {
     list(w)?;
     open_at(w, "last request")?;
     let missed = audited(w, "live_ingest_failed", Some(AT_STOP))?;
-    if session_ends(w)? != 2 || missed != ["mcp"] {
+    if harness_session_ends(w)? != 2 || missed != ["mcp"] {
         return Err(format!("the stop was audited by {missed:?}"));
     }
     let path = transcript(w, EIGHTH)?;
@@ -780,7 +805,7 @@ fn quarantined_and_purged(w: &mut World) -> Result<(), String> {
     let mut after = shown(w)?;
     let span = after.iter_mut().find(|s| s.first == "first task");
     let span = span.ok_or("the quarantine hid a span")?;
-    is_hash(&span.run)?;
+    is_hash(w, &span.run, MAIN)?;
     let wanted = want.iter_mut().find(|s| s.first == "first task");
     let wanted = wanted.ok_or("no span of the first task")?;
     wanted.run.clone_from(&span.run);

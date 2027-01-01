@@ -43,7 +43,7 @@ fn meta_and_output(w: &mut World, name: String) {
     summary["isCompactSummary"] = json!(true);
     summary["isVisibleInTranscriptOnly"] = json!(true);
     let story = story(w);
-    story.session = name;
+    story.harness_session = name;
     story.write(
         MAIN,
         vec![
@@ -73,12 +73,12 @@ fn meta_and_output(w: &mut World, name: String) {
 )]
 fn moves_midway(w: &mut World) {
     let story = story(w);
-    story.moves();
+    story.resumed();
     story.write(MAIN, vec![("first line of the new seat", reply())]);
 }
 
 #[given(
-    regex = r#"^"[^"]+" starts a background subagent whose first background-end line comes while a call of its own runs in the background, and its second after that call's completion event$"#
+    regex = r#"^a tool call of "[^"]+" starts a background subagent whose first background-end line comes while a call of its own runs in the background, and its second after that call's completion event$"#
 )]
 fn background_subagent(w: &mut World) {
     let story = story(w);
@@ -339,7 +339,7 @@ fn refuses_the_first(w: &mut World) {
 }
 
 #[given(
-    regex = r"^the run is served by its harness session's MCP server, and its harness session then ends$"
+    regex = r"^the run is served by its harness session's MCP servers, one after the other, and its harness session then ends$"
 )]
 fn served_then_ended(w: &mut World) -> Result<(), String> {
     // A later step changes the node identity the core reads here.
