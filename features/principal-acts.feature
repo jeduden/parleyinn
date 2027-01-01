@@ -441,7 +441,9 @@ Feature: Principal acts (OWN)
     And an agent's post to the whole room, a post of "carol"'s agent, a dismissed, quarantined or cross-room post, a room summary, a pin and a post in a foreign room wake no run
     And a wake the harness adapter fails to start, or one left with no post by a cut act or quarantine recorded before its turn, starts no turn and is audited and counted
     And of two posts one wake would carry, one quarantined before the turn starts drops out, audited and counted, and the other still wakes the run
-    And where a second wake grant with a wake limit of 1 also covers a post, that lower limit holds for it
+    When "alice" records a second wake grant for "bob" with a wake limit of 1 and types a prompt in the run, one post of "carol"'s wakes it, and "bob" posts once it is Idle again
+    Then "bob"'s post starts no turn, since the run was woken once and the lowest limit of the wake grants covering the post is 1, and the refused wake is audited and counted
+    And "carol"'s next post, which only the wake grant with a limit of 3 covers, wakes the run
     When "alice" ends the wake grants as cut principal acts
     Then no later post wakes the run, and "carol"'s still reach it in the trust grant's template at its next turn
     And under managed policy that forbids wake grants, recording one is refused and audited

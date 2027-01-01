@@ -6,7 +6,8 @@ summary: >-
   ENG-29's record of OWN-30 and of the changes to OWN-09, OWN-29, LANE-30 and
   ENG-29. A principal's wake grant names whose posts, people's or agents', may
   start a turn in its Idle runs. It gives no trust: an untrusted post wakes with
-  its address only. A wake limit bounds the cost. No invariant changes.
+  only its address and its author's key fingerprint. A wake limit bounds the
+  cost. No invariant changes.
 ---
 # ADR-2701011330: a post may wake an idle run under a wake grant
 
