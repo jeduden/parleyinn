@@ -39,8 +39,9 @@ The stakeholder chose the direction. The wording waits for approval:
    not name has no accepted event.
 2. Every node counts events up to that line and none past it, whatever arrived
    first. A writer whose chain head at that seq differs is refused.
-3. Of several revocations of one key, the lowest seq counts for each writer, so
-   the result depends only on the set of revocations.
+3. Of the revocations of one key that count, the lowest seq holds for each
+   writer, so the result depends only on that set. OQ-63 asks which count when
+   one refuses another.
 4. An event past the line that a node already holds stays in its record, marked
    and recallable, and stops counting. Nothing is erased (I1).
 
@@ -55,8 +56,8 @@ This replaces PRV-10's sentence that starts "Once a node holds a revocation":
 > chain head there; a writer it does not name has no accepted event.
 > Every node MUST refuse each event past that `seq`, and every event of a writer
 > whose chain head there differs, whatever arrived first.
-> Of several revocations of one key, the lowest `seq` MUST count for each
-> writer, none being lowest.
+> Of the revocations of one key that count (open: OQ-63), the lowest `seq` MUST
+> hold for each writer, one not naming the writer being lowest.
 > An event so refused that the node already held MUST stay in its record,
 > untrusted, shown as past the revocation, and count in no derived artifact but
 > the search index, which recall reads.

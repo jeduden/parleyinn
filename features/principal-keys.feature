@@ -14,8 +14,8 @@ Feature: Trust through a principal key, and where a revocation cuts a key
     And a service account's principal key that a person, another service account or managed policy listing it certified counts as that service account's own principal, while only a principal key never certified counts as a person's, and a service account whose certificate is revoked stays a service account
     And a service-account certificate counts only once the certified principal key countersigns it, and each managed-policy listing and each removal of one is recorded as a structural event that enters the node's key set
     And every revocation of a device key, a seat key or an access token is a signed event that replicates like any other, and names, for each writer whose seat key the revoked key is or certified, itself or through a token key, the last seq it accepts and the chain head there
-    And two nodes that hold the same revocations accept the same events of the revoked key, whether an event or the revocation reached each node first
-    And of two revocations of one key, the lowest seq counts for each writer, and a writer one of them does not name has no accepted event
+    And two nodes that hold the same revocations, none refusing another, accept the same events of the revoked key, whether an event or the revocation reached each node first
+    And of two revocations of one key that both count, neither refusing the other, the lowest seq holds for each writer, and a writer one of them does not name has no accepted event
     And an event past that seq that the node already held stays in its record and in the search index, which recall reads, untrusted and shown as past the revocation, and counts in no other derived artifact
     And a key or certificate the revoked key issued counts only when an accepted event records it
     And revoking the laptop's device key shows, before it is confirmed, which pins and acts this node holds that it stops counting
