@@ -201,10 +201,9 @@ listing, a removal wherever the listing it ends entered (open for another
 principal's node: OQ-41); only a principal key never certified counts as a
 person's.
 A principal key, never kept by a ParleyInn component, MUST certify each device
-key with a device scope and a maximum rule level.
-On a token-key-only node, its token key MUST certify each seat key in place of a
-device key (PRV-11).
-A device, token or seat certificate MUST count only once the key it certifies
+key with a device scope and a maximum rule level. On a token-key-only node, its
+token key MUST certify each seat key in place of a device key (PRV-11). A
+device, token or seat certificate MUST count only once the key it certifies
 countersigns it, and a key whose countersigned certificates chain it to two
 principal keys MUST chain to neither, its seat a member of no room (LANE-25).
 Revoking an access token MUST revoke every seat key its token key certified.
