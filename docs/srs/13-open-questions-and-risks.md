@@ -546,10 +546,8 @@ summary: >-
 - **OQ-60**: How do REC-02 and REC-29 take continued subagents?
   - Resolution path: Closed: ADR-2612050835.
 - **OQ-61**: Which of a revoked key's events count, so all nodes agree?
-  Under PRV-10 it depends on what each node held when the revocation arrived.
-  Direction ruled (stakeholder, 26 December 2026): the revocation names it.
-  - Resolution path: Security review of the wording, before M7:
-    [ADR-2612261501](../adr/ADR-2612261501-where-a-revocation-cuts-a-key.md).
+  Those up to the last `seq` the revocation names for each writer (PRV-10).
+  - Resolution path: Closed: ADR-2612261501.
 - **OQ-62**: Does an ambiguous compaction's restore block (INJ-05) name seat
   ids (LANE-30)?
   - Resolution path: Before M7.

@@ -163,7 +163,7 @@ as `enrolled, never synced`.
 
 A peer MUST accept a relayed segment whose writer's seat key chains to a
 principal key in its key set (PRV-10), and MUST refuse events by a revoked key
-under PRV-10's rule (open: OQ-61).
+under PRV-10's rule.
 
 ### PEER-09
 

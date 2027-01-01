@@ -102,7 +102,7 @@ Feature: Peer network (PEER)
       | key                                                   | expected                          |
       | chains to the principal key of "alice"                | accepted                          |
       | chains to a principal key not in the peer's key set   | refused                           |
-      | was revoked, for events it sealed past its revocation | refused under the revocation rule |
+      | was revoked, for events past the last seq accepted    | refused under the revocation rule |
 
   @PEER-09 @P2 @I2 @I8 @pending
   Scenario: presence hints and typing hints are ephemeral and drafts stay private to their author

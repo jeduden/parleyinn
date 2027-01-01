@@ -3,22 +3,22 @@ id: ADR-2612261501
 title: "A revocation names the last event it accepts from each writer"
 status: proposed
 summary: >-
-  Under PRV-10, two nodes can disagree for good about a revoked key's
-  events, because each keeps what it already held. Proposes that the
-  revocation names where each writer ends. The stakeholder chose this
-  direction; PRV-10's text still needs its I2 security review (OQ-61).
+  ENG-29's record of PRV-10's rule for a revoked key. Nodes could disagree for
+  good about its events, because each kept what it already held. The revocation
+  now names the last event it accepts from each writer, and events up to there
+  stay trusted. Waits for the named security reviewer's approval.
 ---
 # ADR-2612261501: where a revocation cuts a key
 
 Proposed on 26 December 2026. The stakeholder chose this direction the same
-day. PRV-10 keeps its text until a named security reviewer approves the wording
-below (ENG-29).
+day. The change that puts the wording below into PRV-10 lands only once a named
+security reviewer approves it and this record is accepted (ENG-29).
 
 ## Context
 
-Once a node holds a revocation, PRV-10 has it refuse the revoked key's events
-that it did not already hold. An event that an earlier seal covers is exempt.
-What a node already held depends on what arrived first:
+Once a node held a revocation, PRV-10 had it refuse the revoked key's events
+that it did not already hold. An event that an earlier seal covered was exempt.
+What a node already held depended on what arrived first:
 
 - The laptop gets event 7, then the revocation. It keeps event 7.
 - The home server gets the revocation, then event 7. It refuses event 7, each
@@ -32,7 +32,7 @@ settle it.
 
 ## Decision
 
-The direction is chosen; the wording is proposed:
+The stakeholder chose the direction. The wording waits for approval:
 
 1. A revocation names, for each writer whose seat key the revoked key is or
    certified, the last seq it accepts and the chain head there. A writer it does
@@ -67,6 +67,16 @@ This replaces PRV-10's sentence that starts "Once a node holds a revocation":
 > Before it is confirmed, a revocation MUST show which pins and acts this node
 > holds that it stops counting.
 
+PRV-10 also trusted a principal act, post or pin only when "the key is not
+revoked". That would end trust in everything the key ever signed, wherever the
+revocation cuts it, against point 2. Those words become:
+
+> and no revocation refuses it.
+
+PIN-10 and PIN-11 follow: a pin stops restoring once a revocation refuses its
+event, and no longer because a certificate it chains through is revoked. SEC-27
+and PEER-07 point at PRV-10's rule.
+
 ### Costs
 
 - Honest events the revoking node had not received count nowhere. An agent on a
@@ -74,11 +84,16 @@ This replaces PRV-10's sentence that starts "Once a node holds a revocation":
 - A pin past the line stops restoring on nodes that had it, so a revocation can
   loosen a constraint. The wording makes such a revocation a widening act.
 - Whoever may sign a revocation can set the line too low and cut honest
-  history. The review must say who may, and whether the act shows what it cuts
-  before it is confirmed.
+  history. The act therefore shows what it stops counting before it is
+  confirmed. Who may sign one does not change.
+- A line set too high leaves a thief's events trusted up to it. A later
+  revocation that names a lower `seq` cuts them.
 
 ## Alternatives
 
+- **Trust nothing a revoked key signed.** PRV-10 keeps "the key is not revoked".
+  A line set too high then leaves no pin or act of a thief's trusted, but every
+  revocation drops all the pins that device wrote, until they are pinned again.
 - **The same, and a later act may accept more.** A widening principal act names
   a range past the line that counts after all. It saves honest events, at the
   risk of accepting a thief's.
@@ -89,7 +104,7 @@ This replaces PRV-10's sentence that starts "Once a node holds a revocation":
 
 ## Consequences
 
-- Once the wording is approved, PRV-10, PEER-07 and their scenarios change with
-  it, and PEER-14's generated histories can require equal room state after a
-  revocation too.
-- Until then PEER-07 marks the rule as open, and M7 does not build PRV-10.
+- OQ-61 closes, and PEER-14's generated histories can require equal room state
+  after a revocation too.
+- PRV-10 is still built in M7, and must pass its recorded I2 security review
+  before it ships.
