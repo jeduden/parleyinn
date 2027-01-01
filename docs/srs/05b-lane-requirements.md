@@ -293,8 +293,8 @@ Every turn of an agent MUST record what triggered it (the harness's user input;
 the commitment of text the core built and recorded that the launcher carried in,
 whose matching transcript line ingest MUST mark untrusted; the principal act
 and, for an endorsement, the post it endorses; a delegation and its delegation
-grant; or the run's tool call that supplied its input, PRV-15) and the model
-tokens it used as `harness_meta`.
+grant; a wake, its trust grant and its posts (OWN-30); or the run's tool call
+that supplied its input, PRV-15) and the model tokens it used as `harness_meta`.
 Nothing else MAY trigger a turn.
 
 ### LANE-15

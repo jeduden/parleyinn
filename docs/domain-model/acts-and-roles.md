@@ -31,6 +31,7 @@ exactly one kind (LANE-31).
     rule level, revoke a role assignment, revoke a CI key, stop publishing a
     room, end a review feed, quarantine content without removing anything from
     a restore block, withdraw a risk acceptance, revoke a trust grant, end a
+    trust grant's wakes, end a
     delegation grant or an acceptance grant, revoke a forge import grant, turn
     an away policy off, withdraw a named successor, revoke an appointment,
     unstamp a pin version, turn notices off, reject an inception no confirm or

@@ -410,10 +410,10 @@ class's rule level, disable away policies, hook permission decisions and keeping
 held requests waiting, require an authenticator for widening acts, name a
 confirmation key and a recipient key with the directory recovery keys are
 written to, each recorded as a structural listing that enters the key set
-(PRV-16, PRV-17), forbid risk acceptance, and set a retention policy per room
-and provenance class, past whose window, counted in the node's time marks
-(REC-15), the node purges under ADM-07, leaving structural tombstones, each
-purge recorded naming the policy, audited and counted.
+(PRV-16, PRV-17), forbid risk acceptance, forbid wakes (OWN-30), and set a
+retention policy per room and provenance class, past whose window, counted in
+the node's time marks (REC-15), the node purges under ADM-07, leaving structural
+tombstones, each purge recorded naming the policy, audited and counted.
 Managed policy turns no component on; ParleyInn MUST refuse to start a component
 managed policy disables and MUST audit the refusal.
 Until presence proofs ship (OWN-11, OWN-12), ParleyInn MUST refuse every

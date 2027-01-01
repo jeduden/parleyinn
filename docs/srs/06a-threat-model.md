@@ -84,7 +84,7 @@ summary: >-
     quarantine (SEC-12)
 - **T14**: Post or segment injection
   - Vector: A post or segment written to instruct another principal's agents
-  - Controls: PRV-02, PRV-09, INJ-10, OWN-08, OWN-09
+  - Controls: PRV-02, PRV-09, INJ-10, OWN-08, OWN-09, OWN-30
 - **T15**: Local web attack on the UI
   - Vector: DNS rebinding, CSRF, cross-origin reads, a room-view secret shared
     across ports
@@ -119,8 +119,10 @@ summary: >-
   - Vector: A stolen paired phone or node signs principal acts
   - Controls: PRV-10, OWN-16, OWN-17, SEC-27, REC-24
 - **T23**: Resource exhaustion by peers
-  - Vector: A peer or ephemeral node fills the disk or floods posts
-  - Controls: ADM-15, INJ-10, LANE-10
+  - Vector: A peer or ephemeral node fills the disk or floods posts, or a
+    trusted principal's posts wake an agent again and again at its principal's
+    cost
+  - Controls: ADM-15, INJ-10, LANE-10, OWN-30
 - **T24**: Launcher command execution
   - Vector: A recorded command started through the launcher
   - Controls: SEC-29, OWN-18

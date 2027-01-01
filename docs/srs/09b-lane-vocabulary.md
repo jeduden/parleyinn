@@ -83,16 +83,17 @@ of you, an outcome awaiting a verdict, a role request, a directed post awaiting
 your endorsement (LANE-12), a pin version you stamped that was edited, unpinned
 or taken off the pin list (LANE-32), your device-seat pin a list removal took
 off the pin list (LANE-26), a held request past its hold window under a
-keep-going away policy (OWN-07), a quota crossed), **Q4 for your record** (never
-alerts). Dismissing a directed post is a cut principal act, dismissing any other
-Q3 or Q4 item a neutral one, and each room's owner acknowledges an overlap for
-its room (LANE-13). Order: class; inside Q1, the number of agents blocked on the
-same answer, then causal order of raising; inside Q2 and Q3, rooms in the focus
-set first, then causal order. The focus set changes only by a recorded neutral
-principal act, so every device of the principal shows one order. Causal order,
-not wall-clock age, because age differs between nodes and reads a clock (I10);
-it is oldest first wherever clocks agree. Pull-request reviews the forge asks of
-the principal enter the same queue.
+keep-going away policy (OWN-07), a quota crossed, a wake limit reached
+(OWN-30)), **Q4 for your record** (never alerts). Dismissing a directed post is
+a cut principal act, dismissing any other Q3 or Q4 item a neutral one, and each
+room's owner acknowledges an overlap for its room (LANE-13). Order: class;
+inside Q1, the number of agents blocked on the same answer, then causal order of
+raising; inside Q2 and Q3, rooms in the focus set first, then causal order. The
+focus set changes only by a recorded neutral principal act, so every device of
+the principal shows one order. Causal order, not wall-clock age, because age
+differs between nodes and reads a clock (I10); it is oldest first wherever
+clocks agree. Pull-request reviews the forge asks of the principal enter the
+same queue.
 
 ## 9.7.5 Integrity status
 
