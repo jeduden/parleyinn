@@ -116,13 +116,13 @@ recorded apart from provenance (domain model:
   - Limits: 4,000 model tokens
 - `pin_list`
   - Pri: P0
-  - Parameters: `scope` (default `run`), `room` (optional, P1)
+  - Parameters: `scope` (default `run`), `room` (optional, P1), `cursor`
   - Returns: Without `room`: the qualifying pins (PIN-10) that restore to the
     calling agent and its pending pin candidates (candidates marked), in the
     envelope. With `room`: the room's pins, intent first, each with its pin type
     and pin versions, each version with its author's seat id and seat kind,
     stamps and key fingerprint, in the envelope (LANE-26, LANE-27)
-  - Limits: —
+  - Limits: 8,000 model tokens per call; continuation cursor
 - `stat_list`
   - Pri: P0
   - Parameters: `scope` (default `run`), `room`
