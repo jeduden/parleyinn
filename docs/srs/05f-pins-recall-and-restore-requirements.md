@@ -357,7 +357,14 @@ starts none, and no quarantine MAY move one.
 
 ParleyInn MUST produce one landmark per closed span containing only structural
 fields: address range, turn range, event counts by kind, tool names with call
-counts, touched file paths, and an error indicator.
+counts, touched file paths, and an error indicator. A run's turns are numbered
+from 1 in the order of its spans, and a span before its first turn has none. A
+touched file path is one a call of a harness file tool (`Edit`, `MultiEdit`,
+`NotebookEdit`, `Read` or `Write`) names in its input. The error indicator is
+the number of tool results the harness marks as errors. A landmark MUST name at
+most 16 tools and 16 file paths, each list at most 800 characters long and
+holding those with the most calls, and MUST give how many more of each there
+are.
 
 ### LMK-03
 

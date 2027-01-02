@@ -55,8 +55,15 @@ fn run_lines(name: &str, count: u64, early: u64, stamp: &str) -> Result<Vec<Valu
         } else {
             stamp
         };
-        lines.push(json!({"type": "queue-operation", "operation": "dequeue",
-                          "timestamp": at, "sessionId": name}));
+        // A turn near the end closes the span that holds the calls.
+        lines.push(if seq + 2 == count {
+            json!({"type": "user", "promptSource": "sdk", "timestamp": at, "sessionId": name,
+                "uuid": format!("{first}0000000-0000-4000-8000-00000000ffff"),
+                "message": {"role": "user", "content": "go on"}})
+        } else {
+            json!({"type": "queue-operation", "operation": "dequeue",
+                "timestamp": at, "sessionId": name})
+        });
     }
 
     Ok(lines)
@@ -128,6 +135,8 @@ struct Event {
     seq: u64,
     provenance: Provenance,
     stamp: Option<String>,
+    /// Whether it is a tool call.
+    calls: bool,
 }
 
 /// Every event of the two runs, with what a selector reads of it.
@@ -145,6 +154,11 @@ fn events(w: &World) -> Result<(Vec<Event>, WriterId), String> {
                 seq: stored.link.header.address.seq.get(),
                 provenance: stored.link.header.provenance.clone(),
                 stamp: stored.transcript_timestamp,
+                calls: stored
+                    .content
+                    .unwrap_or_default()
+                    .to_string()
+                    .contains("tool_use\\\""),
             });
         }
     }
@@ -255,10 +269,12 @@ fn matched_absent(w: &mut World) -> Result<(), String> {
     let selector = er(w).selector.clone().ok_or("no step chose a selector")?;
     let (events, first) = events(w)?;
     let writers: BTreeSet<WriterId> = events.iter().map(|e| e.writer).collect();
+    let mut calls = 0;
     for writer in writers {
         let seen = recall_all(w, writer)?;
         for event in events.iter().filter(|e| e.writer == writer) {
             let held = selected(&selector, event, first)?;
+            calls += usize::from(event.calls && !held);
             let shown = seen.items.contains(&event.seq);
             if held && (shown || !seen.quarantined(event.seq)) {
                 return Err(format!(
@@ -282,20 +298,28 @@ fn matched_absent(w: &mut World) -> Result<(), String> {
     }
     restore_block_holds(w, &[])?;
     // No trusted-only export is built yet, so none can carry an event.
-    no_landmark(w)
+    landmarks_name(w, calls)
 }
 
-/// Fails if a landmark is recorded: none is built yet, so none can carry
-/// a quarantined event, nor be removed from a restore block.
-fn no_landmark(w: &mut World) -> Result<(), String> {
+/// Fails unless the landmarks count the `calls` no quarantine holds, and
+/// no other: a quarantined one names no tool (LMK-04).
+fn landmarks_name(w: &mut World, calls: usize) -> Result<(), String> {
     let landmarks = call_tool(w, "landmark_list", json!({}))?;
-    if !landmarks.is_error && landmarks.items().is_empty() {
+    let envelope: Value = serde_json::from_str(&landmarks.text)
+        .map_err(|e| format!("landmark_list answered {:?}: {e}", landmarks.text))?;
+    let listed = envelope["structural"]["landmarks"].as_array();
+    let named: u64 = listed
+        .ok_or("landmark_list answered no landmarks")?
+        .iter()
+        .flat_map(|l| l["tools"].as_object().into_iter().flatten())
+        .filter_map(|(_, n)| n.as_u64())
+        .sum();
+    if named == calls as u64 {
         return Ok(());
     }
 
     Err(format!(
-        "landmark_list answered {:?}, though no landmark is built yet",
-        landmarks.text
+        "the landmarks name {named} tool calls, wanting {calls}: {envelope}"
     ))
 }
 
@@ -332,9 +356,9 @@ fn last_quarantine_is(w: &World, class: &str) -> Result<(), String> {
     regex = r"^a quarantine that would remove a pin, a pin version or a landmark from a restore block takes effect only as a confirmed widening principal act$"
 )]
 fn removes_a_pin_only_as_a_widening_act(w: &mut World) -> Result<(), String> {
-    // What the scenario quarantined was in no restore block.
+    // What the scenario quarantined was in no restore block. No landmark
+    // enters one before INJ-02: each block below is compared whole.
     last_quarantine_is(w, "cut")?;
-    no_landmark(w)?;
 
     let pin = pinned(w, PIN)?;
     let second = edit_pin(w, &pin, EDITED)?;
@@ -355,7 +379,6 @@ fn removes_a_pin_only_as_a_widening_act(w: &mut World) -> Result<(), String> {
 )]
 fn leaves_after_a_cut_only_through_a_widening_one(w: &mut World) -> Result<(), String> {
     // The step before proves it of the personal room's pins.
-    no_landmark(w)?;
     let (room, first) = pinned_in_a_room(w, "release")?;
     let (add, first) = (["quarantine", "add", "--room", &room], first.as_str());
     succeeds(w, &["quarantine", "add", "--range", first])?;

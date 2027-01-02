@@ -111,9 +111,12 @@ recorded apart from provenance (domain model:
   - Limits: 8,000 model tokens per call
 - `landmark_list`
   - Pri: P0
-  - Parameters: `scope` (default `run`), `room`, `tier`
-  - Returns: Landmark blocks with address ranges, in the envelope
-  - Limits: 4,000 model tokens
+  - Parameters: `scope` (default `run`), `room`, `tier`, `cursor`
+  - Returns: The landmarks of the closed spans in scope (LMK-02), each run's
+    newest first, in the envelope marked structural; with a `tier` that holds
+    none, no landmark
+  - Limits: 4,000 model tokens per call; continuation cursor; 2 s deadline, past
+    which it is refused, never answered in part
 - `pin_list`
   - Pri: P0
   - Parameters: `scope` (default `run`), `room` (optional, P1)
@@ -342,9 +345,9 @@ content
 (RCL-04). An address both purged and quarantined appears only as a tombstone
 (RCL-06). A call that reaches the per-call cap continues from its cursor, and
 each entry appears on the page that reaches it. An envelope marked
-structural (`stat_list`) carries a `structural` object of the counts `events`,
-`runs`, `compactions` and `recalls` within the caller's recall scope, and no
-item (RCL-04):
+structural carries a `structural` object and no item (RCL-04). For `stat_list`
+it holds the counts `events`, `runs`, `compactions` and `recalls` within the
+caller's recall scope:
 
 ```json
 {
@@ -356,6 +359,25 @@ item (RCL-04):
   "quarantine_markers": [],
   "truncated": false,
   "next_cursor": null
+}
+```
+
+For `landmark_list` it holds `landmarks`, each of the fields LMK-02 names and no
+other, sanitized under LMK-03. A quarantined event only counts (LMK-04), and a
+purged one counts by its kind alone, so neither leaves a marker or a tombstone
+here:
+
+```json
+{
+  "landmarks": [
+    {
+      "address_range": "A1·12–20", "run": "current", "turns": [2, 2],
+      "events": { "transcript_line": 9 },
+      "tools": { "Edit": 3, "Bash": 1 }, "other_tools": 0,
+      "files": ["crates/store/src/fts.rs"], "other_files": 0,
+      "errors": 1
+    }
+  ]
 }
 ```
 
