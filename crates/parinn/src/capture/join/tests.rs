@@ -404,7 +404,10 @@ fn a_run_seat_is_named_in_the_start_marker_before_what_was_read_is_audited() {
     let mut s = served();
     s.append_to_subagent("a1", 1);
     std::fs::write(s.f.subagent("a2"), "no JSON\n").unwrap();
-    let (home, named) = (s.f.home.clone(), Arc::new(Mutex::new(Vec::new())));
+    let (home, named) = (
+        s.f.home.clone(),
+        Arc::new(std::sync::Mutex::new(Vec::new())),
+    );
     let seen = named.clone();
     // An audit entry reads the clock: the one of the line of no JSON.
     s.running.capture.clock = Box::new(move || {

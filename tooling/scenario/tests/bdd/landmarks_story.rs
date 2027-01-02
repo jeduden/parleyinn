@@ -21,6 +21,7 @@ use store::NewEvent;
 
 use crate::World;
 use crate::landmarks::{Landmarks, run_ends};
+use crate::landmarks_session::ANOTHER;
 use crate::live::{lines_read, source_key, store, wait_until};
 use crate::record::first_start;
 use crate::record_hooks::{counted, session_path};
@@ -32,10 +33,12 @@ pub type Agent = Option<&'static str>;
 /// The main run.
 pub const MAIN: Agent = None;
 
-/// How long the MCP server takes to look for run ends twice, as recording
-/// one needs: it polls ten times a second. A slower machine makes the
-/// steps miss a wrong run end, never report one that is not there.
-const LOOKS: Duration = Duration::from_secs(1);
+/// The replies of a run that show two looks for another run's end, as
+/// recording one needs. A pass reads the transcripts, then looks, so the
+/// pass that reads the first reply looks a second time at what came before
+/// it, and that look is over once a pass reads the second. They are never
+/// of the run looked at, whose last event they would move.
+const LOOKED: [&str; 2] = ["goes on", "goes on again"];
 
 /// What happens next in the harness session.
 #[derive(Debug, Clone)]
@@ -47,8 +50,6 @@ enum Beat {
     /// The MCP server records the run end the line of this label calls
     /// for.
     Ends(&'static str),
-    /// Nothing is written while the MCP server looks for run ends.
-    Looks,
     /// The harness session is resumed under another MCP server.
     Resume,
 }
@@ -187,10 +188,13 @@ impl Story {
         self.beats.push(Beat::Ends(label));
     }
 
-    /// Nothing is written while the MCP server looks for run ends often
-    /// enough to record one that the lines so far wrongly call for.
+    /// The main run goes on, its lines read one by one, until the MCP
+    /// server has looked often enough to record a subagent's run end that
+    /// the lines so far wrongly call for.
     pub fn looked_at(&mut self) {
-        self.beats.push(Beat::Looks);
+        for label in LOOKED {
+            self.write(MAIN, vec![(label, reply())]);
+        }
     }
 
     /// The harness session goes on under another MCP server.
@@ -323,7 +327,6 @@ pub fn play(w: &mut World) -> Result<(), String> {
                 })?;
             }
             Beat::Ends(label) => recorded(w, label)?,
-            Beat::Looks => std::thread::sleep(LOOKS),
             Beat::Resume => {
                 let refused = std::mem::take(&mut refusing);
                 if refused {
@@ -380,21 +383,27 @@ pub fn end(w: &mut World) -> Result<(), String> {
 
 /// Resumes the harness session under another MCP server, which reads the
 /// line of typed input `label` that the harness then writes, and looks for
-/// run ends after it.
+/// the main run's end after it, while another run goes on.
 pub fn resume(w: &mut World, label: &'static str) -> Result<(), String> {
     let harness_session = w.section::<Landmarks>().story.harness_session.clone();
     serve(w, &harness_session, "resume", &[])?;
     type_in(w, label)?;
     read_to_end(w, MAIN, 1)?;
-    std::thread::sleep(LOOKS);
+    for label in LOOKED {
+        say(w, ANOTHER, label, reply())?;
+        read_to_end(w, ANOTHER, 1)?;
+    }
     Ok(())
 }
 
 /// The harness writes the line of typed input `label`.
 pub fn type_in(w: &mut World, label: &'static str) -> Result<(), String> {
-    let line = w
-        .section::<Landmarks>()
-        .story
-        .line(MAIN, label, typed(label));
-    append(w, MAIN, text(&[line]).as_bytes())
+    say(w, MAIN, label, typed(label))
+}
+
+/// The harness writes the line of `agent` that `fields` describe,
+/// labelled `label`.
+fn say(w: &mut World, agent: Agent, label: &'static str, fields: Fields) -> Result<(), String> {
+    let line = w.section::<Landmarks>().story.line(agent, label, fields);
+    append(w, agent, text(&[line]).as_bytes())
 }
