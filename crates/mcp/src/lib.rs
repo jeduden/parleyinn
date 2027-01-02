@@ -42,6 +42,7 @@ mod event_search;
 pub mod expand;
 mod item;
 mod join_request;
+mod pin_list;
 pub mod recording;
 mod refusal;
 pub mod scope;

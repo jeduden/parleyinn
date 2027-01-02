@@ -798,3 +798,22 @@ fn record_content(r: &mut InRoom, writer: WriterId, content: serde_json::Value) 
     event.content = content;
     r.f.store.append(writer, &[event]).unwrap();
 }
+
+#[test]
+fn the_pins_of_the_personal_room_and_of_the_rooms_asked_for_qualify_with_no_key_of_the_node() {
+    let mut r = in_room();
+    r.f.pin("everywhere");
+    let (room, writer) = (r.room, r.writer);
+    let pinned = json!({"act": ADD, "room": room.to_string(), "pin_type": "constraint",
+                        "priority": 1, "text": "in the room"});
+    record_content(&mut r, writer, pinned);
+    let (store, node) = (&r.f.store, &r.f.node);
+    let of = |rooms: &[RoomId]| -> Vec<String> {
+        let rooms = rooms.iter().copied().collect();
+        let found = qualifying_in(store, node.this(), node.device_writer(), &rooms).unwrap();
+        found.iter().map(|p| p.text.clone()).collect()
+    };
+
+    assert_eq!(of(&[]), ["everywhere"]);
+    assert_eq!(of(&[room]), ["everywhere", "in the room"]);
+}

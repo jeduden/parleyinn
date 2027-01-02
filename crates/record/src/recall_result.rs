@@ -70,10 +70,10 @@ const ESCAPES: usize = 511;
 
 /// The text of a line too long to hold (SEC-05) and known to hold an
 /// envelope's key ([`Keys`]), taken a piece at a time for the events the
-/// envelopes in it name. One call returns a bounded
-/// text (RCL-03), so no recall result is that long, as a test beside the
-/// cap shows: the line may hold a copy of each event it names, and no
-/// more is told.
+/// envelopes in it name. One call of a tool with a cap returns a bounded
+/// text (RCL-03), so no recall result of its is that long, as a test
+/// beside the cap shows; `pin_list` has no cap (§9.2). The line may hold a
+/// copy of each event it names, and no more is told.
 #[derive(Debug, Default)]
 pub struct Pieces {
     /// The last bytes taken.
