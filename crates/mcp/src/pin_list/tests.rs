@@ -310,3 +310,19 @@ fn a_cursor_that_names_no_pin_of_the_run_is_refused() {
         }
     }
 }
+
+#[test]
+fn the_first_pin_goes_in_whatever_it_costs_and_the_next_only_if_it_fits() {
+    let mut listing = Listing {
+        left: 0,
+        envelope: Envelope::default(),
+    };
+
+    assert!(listing.takes(5));
+    let range = "A1·1".to_owned();
+    listing
+        .envelope
+        .quarantine_markers
+        .push(QuarantineMarker { range });
+    assert!(!listing.takes(5));
+}
