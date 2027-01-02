@@ -228,8 +228,9 @@ pub enum Counter {
     /// No transcript line carried a tool call's tool-use id within 2 s,
     /// and the call was refused (PRV-14).
     ToolCallRunNotFound,
-    /// Transcript lines of two runs carried a tool call's tool-use id,
-    /// and the call was refused (PRV-14).
+    /// Transcript lines of two runs carried a tool call's tool-use id, or
+    /// may have, as some were still unread after 2 s, and the call was
+    /// refused (PRV-14).
     ToolCallRunAmbiguous,
     /// The MCP server failed to ingest a transcript of its harness
     /// session; the next read tries again (REC-13, I6).

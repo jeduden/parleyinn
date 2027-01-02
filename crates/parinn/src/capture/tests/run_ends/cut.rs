@@ -193,7 +193,7 @@ fn a_poll_whose_scan_is_cut_records_no_run_end_and_the_next_finds_the_call() {
         }
         1_760_000_000
     });
-    let found = |id| Finder(f.shared.clone()).find(id, Duration::ZERO).0;
+    let found = |id| Finder(f.shared.clone()).find(id, Duration::ZERO).runs;
 
     running.poll();
 

@@ -9,7 +9,9 @@
 //! - Every [`POLL`] it ingests what each transcript gained into its
 //!   runs' run seats, whose keys it holds in memory alone (SEC-10), and
 //!   reads the tool-use ids of the lines ingest read, by run, for the
-//!   server to find each tool call's run by (PRV-14). The server then
+//!   server to find each tool call's run by (PRV-14). A call found while
+//!   lines are left to read has them read at once ([`passes`]), as one of
+//!   them may carry its tool-use id too. The server then
 //!   joins each of its runs whose join its principal asked for, and the
 //!   subagents under it (LANE-23, [`join`]).
 //! - While capture is off it does none of this, and the server serves no
@@ -31,8 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::purge::erased::addresses;
@@ -51,10 +52,13 @@ use redaction::Redactor;
 use serde_json::Value;
 use store::Store;
 
+mod finder;
 mod join;
 mod marker;
+mod passes;
 mod state;
 mod tried;
+pub(crate) use finder::{Finder, Shared};
 use state::CaptureState;
 use tried::Tried;
 
@@ -64,9 +68,6 @@ pub(crate) const POLL: Duration = Duration::from_millis(100);
 /// How often a run seat's writer closes its open segment while live
 /// ingest appends to it (REC-19).
 pub(crate) const SEGMENT_EVERY: Duration = Duration::from_secs(30);
-
-/// How often a call waiting for its tool-use id looks again.
-const LOOK: Duration = Duration::from_millis(10);
 
 /// The directory of the MCP servers' start markers, in the home.
 const MARKERS: &str = "mcp";
@@ -79,75 +80,6 @@ pub(crate) const TEST_CLOCK: &str = "test-clock";
 /// The seconds the file `path` holds, if it holds them.
 fn left_by_test(path: &Path) -> Option<u64> {
     fs::read_to_string(path).ok()?.trim().parse().ok()
-}
-
-/// What live ingest shares with the server: the runs of each tool-use
-/// id its ingest read, whether it holds a session binding, whether
-/// capture is off, and whether it should stop.
-#[derive(Debug, Default)]
-pub(crate) struct Shared {
-    tool_uses: Mutex<BTreeMap<String, BTreeSet<String>>>,
-    serving: AtomicBool,
-    off: AtomicBool,
-    stop: AtomicBool,
-}
-
-impl Shared {
-    /// Tells live ingest to stop.
-    pub(crate) fn stop(&self) {
-        self.stop.store(true, Ordering::SeqCst);
-    }
-
-    fn stopping(&self) -> bool {
-        self.stop.load(Ordering::SeqCst)
-    }
-
-    fn runs_of(&self, tool_use_id: &str) -> Vec<String> {
-        self.tool_uses
-            .lock()
-            .map(|t| t.get(tool_use_id).into_iter().flatten().cloned().collect())
-            .unwrap_or_default()
-    }
-
-    fn read(&self, tool_use_id: String, run: String) {
-        if let Ok(mut t) = self.tool_uses.lock() {
-            t.entry(tool_use_id).or_default().insert(run);
-        }
-    }
-}
-
-/// Finds each tool call's run through what live ingest read (PRV-14).
-#[derive(Debug, Clone)]
-pub(crate) struct Finder(pub(crate) Arc<Shared>);
-
-impl mcp::tool_call::Runs for Finder {
-    /// Whether ingest reads the lines that name each call's run: not
-    /// before it holds a session binding, nor while capture is off, when no
-    /// call could find its run (ADM-02).
-    fn serving(&self) -> bool {
-        self.holds_session_binding() && !self.0.off.load(Ordering::SeqCst)
-    }
-
-    fn holds_session_binding(&self) -> bool {
-        self.0.serving.load(Ordering::SeqCst)
-    }
-
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a call waits for ingest at most its bound in wall-clock time (PRV-14); \
-                  no derived artifact reads it (I10)"
-    )]
-    fn find(&self, tool_use_id: &str, wait: Duration) -> (Vec<String>, Duration) {
-        let started = Instant::now();
-        loop {
-            let runs = self.0.runs_of(tool_use_id);
-            let waited = started.elapsed();
-            if !runs.is_empty() || waited >= wait {
-                return (runs, waited);
-            }
-            std::thread::sleep(LOOK);
-        }
-    }
 }
 
 /// The name of the run `key` names, as the log and a tool call's
@@ -196,12 +128,15 @@ pub(crate) struct Running {
     /// The paths whose tool-use ids failed to scan, each audited once
     /// until a scan succeeds.
     unscanned: BTreeSet<PathBuf>,
+    /// The directories of subagents' transcripts that could not be listed,
+    /// each audited once until it lists again.
+    unlisted_subagents: BTreeSet<PathBuf>,
     /// The rewritten transcripts left waiting for `parinn ingest`, each
     /// audited once until it is ingested again (REC-07).
     waiting: BTreeSet<PathBuf>,
     asks: join::Asks,
     /// The transcripts the last pass failed to read, in a way the next
-    /// read may mend.
+    /// read may mend, and the directories of them it could not list.
     unread: BTreeSet<PathBuf>,
     /// What it has read of the record to record run ends (LMK-01).
     ends: run_ends::RunEnds,
@@ -237,6 +172,7 @@ impl Capture {
             transcripts: BTreeMap::new(),
             refused: BTreeSet::new(),
             unscanned: BTreeSet::new(),
+            unlisted_subagents: BTreeSet::new(),
             waiting: BTreeSet::new(),
             asks: join::Asks::default(),
             unread: BTreeSet::new(),
@@ -255,7 +191,7 @@ impl Capture {
             // sessions' runs, which must not delay the first answer (I9). Nor
             // must a long transcript: the poll reads on where a cut read ends.
             let passed = (running.ends.deadline)(run_ends::START_WITHIN);
-            running.read_transcripts(&passed);
+            running.read_pass(&passed);
         }
 
         running
@@ -267,7 +203,7 @@ impl Running {
     /// closes its run seats' segments and clears its start marker.
     pub(crate) fn run(mut self) {
         while !self.capture.shared.stopping() {
-            std::thread::sleep(POLL);
+            self.capture.shared.passes.rest(POLL);
             self.look();
         }
         self.stop();
@@ -344,7 +280,8 @@ impl Running {
 
     /// The transcripts of the bound harness sessions: each main run's
     /// and each subagent's that has appeared, resolved again before each
-    /// read (SEC-18).
+    /// read (SEC-18). A directory of subagents' transcripts that cannot be
+    /// listed gives none, and is audited.
     fn transcripts(&mut self) -> Vec<PathBuf> {
         let mut found = Vec::new();
         for bound in self.sessions.clone() {
@@ -352,15 +289,16 @@ impl Running {
                 continue;
             }
             found.push(bound.main.clone());
-            let Ok(listing) = fs::read_dir(ingest::run::subagents(&bound.main)) else {
-                continue;
+            let directory = ingest::run::subagents(&bound.main);
+            let mut subagents = match passes::subagent_transcripts(&directory) {
+                Ok(subagents) => subagents,
+                Err(e) => {
+                    self.audit_unlisted_subagents(directory, &e);
+                    continue;
+                }
             };
-            let mut subagents: Vec<PathBuf> = listing
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
-                .filter(|p| !self.refused.contains(p))
-                .collect();
+            self.unlisted_subagents.remove(&directory);
+            subagents.retain(|p| !self.refused.contains(p));
             subagents.sort();
             for path in subagents {
                 let read = if self.transcripts.contains_key(&path) {
@@ -375,6 +313,19 @@ impl Running {
         found
     }
 
+    /// Audits, once until it lists again, a directory of subagents'
+    /// transcripts that could not be listed; the next poll tries again (I6).
+    fn audit_unlisted_subagents(&mut self, directory: PathBuf, e: &io::Error) {
+        if !self.unlisted_subagents.insert(directory) {
+            return;
+        }
+        self.audit(&ingest_failed(
+            "a directory of subagents' transcripts could not be listed; live ingest tries again",
+        ));
+        // After the audit entry, which must not wait on the log.
+        tracing::warn!(error = %e, "list the subagents' transcripts");
+    }
+
     /// Ingests what each transcript gained, takes up the asks for its runs
     /// to join a room (LANE-23), then looks for run ends. A
     /// run may write its last lines after this pass read its transcript,
@@ -385,7 +336,7 @@ impl Running {
     /// ends early once the server stops, so the stop gets its time.
     fn poll(&mut self) {
         let shared = Arc::clone(&self.capture.shared);
-        let read = self.read_transcripts(&|| shared.stopping());
+        let read = self.read_pass(&|| shared.stopping());
         self.take_up_asks();
         if read && self.ends.ready() {
             let passed = (self.ends.deadline)(run_ends::LOOK_WITHIN);
@@ -397,10 +348,36 @@ impl Running {
         }
     }
 
+    /// Names the bound harness sessions' transcripts to the calls.
+    fn serve_sessions(&self) {
+        let mains = self.sessions.iter().map(|b| b.main.clone()).collect();
+        self.capture.shared.passes.serve(mains);
+    }
+
+    /// [`read_transcripts`](Self::read_transcripts), as a pass the calls
+    /// wait for (PRV-14). It is complete once it read every line there was: a
+    /// transcript that fails to read or scan, or waits for `parinn ingest`,
+    /// or one in a directory that cannot be listed, may hold another run's
+    /// line that carries a call's tool-use id, so it holds back each call,
+    /// however often it failed (I2, I9).
+    fn read_pass(&mut self, passed: &dyn Fn() -> bool) -> bool {
+        let shared = Arc::clone(&self.capture.shared);
+        self.serve_sessions();
+        let pass = shared.passes.begin();
+        let read = self.read_transcripts(passed);
+        let left = [&self.unread, &self.unscanned, &self.waiting];
+        if read && !left.into_iter().any(any_left) {
+            shared.passes.complete(pass);
+        }
+
+        read
+    }
+
     /// Ingests what each transcript gained, and reads the tool-use ids
     /// of the lines it read. Whether the pass counts as read: each
-    /// transcript that failed in a way the next read may mend had failed
-    /// in the pass before too. One that fails twice in a row holds nothing
+    /// transcript that failed in a way the next read may mend, and each
+    /// directory of them that could not be listed, had failed in the pass
+    /// before too. One that fails twice in a row holds nothing
     /// back, or one that never reads would hold back every run end; its
     /// failures are audited. Once a deadline has `passed` it reads no
     /// further, which is no failure, but the pass does not count as read:
@@ -421,7 +398,8 @@ impl Running {
             ..self.capture.inputs.clone()
         };
         let failed = transcripts.iter().filter(|t| self.unread.contains(*t));
-        let (mut unread, mut cut) = (failed.cloned().collect::<BTreeSet<_>>(), false);
+        let failed = failed.chain(&self.unlisted_subagents).cloned();
+        let (mut unread, mut cut) = (failed.collect::<BTreeSet<_>>(), false);
         for path in &transcripts {
             if passed() {
                 cut = true;
@@ -681,6 +659,15 @@ impl Running {
             marker.clear();
         }
     }
+}
+
+/// Whether one of `paths` may still be there: one that cannot be looked up
+/// is not known to be gone.
+fn any_left(paths: &BTreeSet<PathBuf>) -> bool {
+    let gone = |e: io::Error| e.kind() == io::ErrorKind::NotFound;
+    paths
+        .iter()
+        .any(|path| !fs::symlink_metadata(path).is_err_and(gone))
 }
 
 /// An entry under `counter` naming `key`, of the MCP server.

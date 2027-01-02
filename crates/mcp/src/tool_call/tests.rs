@@ -8,6 +8,7 @@ use super::*;
 struct Table {
     serving: bool,
     runs: Vec<(&'static str, &'static str)>,
+    unread: bool,
     asked: RefCell<Vec<(String, Duration)>>,
 }
 
@@ -16,6 +17,7 @@ impl Table {
         Self {
             serving: true,
             runs: runs.to_vec(),
+            unread: false,
             asked: RefCell::new(Vec::new()),
         }
     }
@@ -26,7 +28,7 @@ impl Runs for Table {
         self.serving
     }
 
-    fn find(&self, tool_use_id: &str, wait: Duration) -> (Vec<String>, Duration) {
+    fn find(&self, tool_use_id: &str, wait: Duration) -> Looked {
         self.asked.borrow_mut().push((tool_use_id.to_owned(), wait));
         let found: Vec<String> = self
             .runs
@@ -39,7 +41,11 @@ impl Runs for Table {
         } else {
             Duration::ZERO
         };
-        (found, waited)
+        Looked {
+            runs: found,
+            unread: self.unread,
+            waited,
+        }
     }
 }
 
@@ -93,6 +99,18 @@ fn no_line_in_time_or_lines_of_two_runs_are_refused_naming_the_cause() {
 }
 
 #[test]
+fn a_call_is_refused_while_an_unread_line_may_be_another_run_s() {
+    let mut runs = Table::new(&[("toolu_1", "s/main")]);
+    runs.unread = true;
+
+    let one = find(Some(&runs), &params(Some("toolu_1")));
+    let none = find(Some(&runs), &params(Some("toolu_9")));
+
+    assert_eq!(one.run, Err(Cause::Ambiguous));
+    assert_eq!(none.run, Err(Cause::NotFound));
+}
+
+#[test]
 fn each_cause_has_its_own_name_and_fixed_refusal() {
     let causes = [Cause::NoToolUseId, Cause::NotFound, Cause::Ambiguous];
     let names: std::collections::BTreeSet<&str> = causes.iter().map(|c| c.as_str()).collect();
@@ -100,6 +118,11 @@ fn each_cause_has_its_own_name_and_fixed_refusal() {
 
     assert_eq!((names.len(), refusals.len()), (3, 3));
     assert!(refusals.iter().all(|r| r.contains("tool-use id")));
+    assert_eq!(
+        Cause::Ambiguous.refusal(),
+        "transcript lines of two runs carry the call's tool-use id, or may, as some were \
+         still unread after 2 s, so the run that made it cannot be told"
+    );
 }
 
 /// Before a session binding is held, and while capture is off (ADM-02),

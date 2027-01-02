@@ -75,8 +75,12 @@ impl tool_call::Runs for Fixed {
         true
     }
 
-    fn find(&self, _id: &str, _wait: Duration) -> (Vec<String>, Duration) {
-        (vec![self.0.clone()], Duration::ZERO)
+    fn find(&self, _id: &str, _wait: Duration) -> tool_call::Looked {
+        tool_call::Looked {
+            runs: vec![self.0.clone()],
+            unread: false,
+            waited: Duration::ZERO,
+        }
     }
 }
 
@@ -88,8 +92,12 @@ impl tool_call::Runs for NoRun {
         true
     }
 
-    fn find(&self, _id: &str, _wait: Duration) -> (Vec<String>, Duration) {
-        (Vec::new(), Duration::ZERO)
+    fn find(&self, _id: &str, _wait: Duration) -> tool_call::Looked {
+        tool_call::Looked {
+            runs: Vec::new(),
+            unread: false,
+            waited: Duration::ZERO,
+        }
     }
 }
 

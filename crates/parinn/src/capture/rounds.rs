@@ -94,7 +94,6 @@ impl Running {
         self.untaken = false;
         self.bind_repositories(store, &taken);
         for held in taken {
-            self.capture.shared.serving.store(true, Ordering::SeqCst);
             // The run's worktree, from the cwd of the session binding it
             // holds, is an allowed root for reading (SEC-18).
             let cwd = Path::new(&held.observation.cwd);
@@ -102,7 +101,10 @@ impl Running {
             let path = PathBuf::from(&held.observation.transcript_path);
             if let Some(main) = self.resolve(&path) {
                 self.sessions.push(Bound { main });
+                // Unread from now on, before a call can be served (PRV-14).
+                self.serve_sessions();
             }
+            self.capture.shared.serving.store(true, Ordering::SeqCst);
         }
     }
 
