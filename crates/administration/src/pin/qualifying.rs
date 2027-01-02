@@ -43,8 +43,8 @@ use crate::quarantine::{self, Selector, WriterFacts};
 
 /// Qualifying pins (PIN-06, PIN-10), what a restore block takes its pins
 /// from (INJ-03). They read as a slice of pins and cannot change. Only
-/// [`qualifying()`] and [`qualifying_in()`] make one that holds a pin, so
-/// no pin list stands in for them; the default holds none.
+/// [`qualifying()`] makes one that holds a pin, so no pin list stands in
+/// for them; the default holds none.
 ///
 /// ```compile_fail,E0423
 /// use administration::pin::QualifyingPins;
@@ -84,7 +84,9 @@ pub fn qualifying(
 
 /// The pins that qualify in the personal room of `node` and in `rooms`, as
 /// [`qualifying()`] gives them, for what reads its record with no key of
-/// it. `own` is the writer of its device seat in its personal room.
+/// it. `own` is the writer of its device seat in its personal room. They
+/// are no [`QualifyingPins`]: they answer a recall, and go in no restore
+/// block (I2).
 ///
 /// # Errors
 ///
@@ -94,16 +96,11 @@ pub fn qualifying_in(
     node: ThisNode,
     own: WriterId,
     rooms: &BTreeSet<RoomId>,
-) -> Result<QualifyingPins, AdminError> {
+) -> Result<Vec<Pin>, AdminError> {
     let wanted = |room| room == node.personal_room || rooms.contains(&room);
     let acts = acts_where(store, node, own, wanted)?;
 
-    Ok(QualifyingPins(qualified(
-        store,
-        own,
-        node.personal_room,
-        &acts,
-    )?))
+    qualified(store, own, node.personal_room, &acts)
 }
 
 /// The pins that qualify among those `acts` leave, where `own` is the
