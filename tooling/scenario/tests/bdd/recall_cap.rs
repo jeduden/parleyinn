@@ -2,15 +2,16 @@
 //! continuation cursor. Moved from `recall.rs` to keep each file in its limit.
 
 use ::record::id::Address;
-use cucumber::then;
+use cucumber::{then, when};
 use envelope::tokens;
 use serde_json::{Value, json};
 use store::Store;
 
 use crate::World;
 use crate::live::{self, Harness};
+use crate::pins::{pinned, succeeds};
 use crate::record::home;
-use crate::record_search::last_reply;
+use crate::record_search::{call_tool, last_reply};
 
 use crate::recall::*;
 
@@ -315,4 +316,66 @@ fn recalls_stat_increases(w: &mut World) -> Result<(), String> {
         "the search left {searched} recall events; stat_list gave {before} recalls before it \
          and {after} after, wanting {want}"
     ))
+}
+
+/// The texts RCL-03 pins, each as long as a pin may be and no two alike.
+fn long_pins() -> Vec<String> {
+    (10..30)
+        .map(|n| format!("{n}{}", "é".repeat(998)))
+        .collect()
+}
+
+#[when(
+    regex = r#"^the principal pins 20 texts of 1,000 characters at a terminal and the agent calls "pin_list", then again with each "next_cursor" it returns$"#
+)]
+fn lists_long_pins(w: &mut World) -> Result<(), String> {
+    // The run leaves residual risks open, which a widening act waits on.
+    succeeds(w, &["risk-acceptance", "record"])?;
+    for text in long_pins() {
+        pinned(w, &text)?;
+    }
+    recall(w).pages.clear();
+    recall(w).page_texts.clear();
+    let mut arguments = json!({});
+    // Each call returns a pin at least, so more calls than pins is a loop.
+    for _ in long_pins() {
+        let reply = call_tool(w, "pin_list", arguments)?;
+        if reply.is_error {
+            return Err(format!("pin_list was refused: {}", reply.text));
+        }
+        let page: Value = serde_json::from_str(&reply.text).map_err(|e| e.to_string())?;
+        let next = page["next_cursor"].clone();
+        recall(w).pages.push(page);
+        recall(w).page_texts.push(reply.text);
+        if next.is_null() {
+            return Ok(());
+        }
+        arguments = json!({"cursor": next});
+    }
+
+    Err("pin_list goes on past the last pin".to_owned())
+}
+
+#[then(
+    regex = r"^each of those calls is at most 8,000 estimated model tokens, and together they return each pin whole and once, in the order they were pinned$"
+)]
+fn long_pins_come_once(w: &mut World) -> Result<(), String> {
+    let spent: Vec<u64> = recall(w)
+        .page_texts
+        .iter()
+        .map(|t| tokens::estimate(t))
+        .collect();
+    if spent.len() < 2 || spent.iter().any(|s| *s > 8_000) {
+        return Err(format!("the calls return {spent:?} estimated model tokens"));
+    }
+    let items = recall(w).pages.iter().flat_map(|p| p["items"].as_array());
+    let texts: Vec<&str> = items
+        .flatten()
+        .filter_map(|i| i["content"].as_str())
+        .collect();
+    if texts != long_pins() {
+        return Err(format!("the calls return {} pins, or others", texts.len()));
+    }
+
+    Ok(())
 }

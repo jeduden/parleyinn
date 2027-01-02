@@ -231,3 +231,104 @@ fn an_address_the_record_has_no_event_at_is_a_failed_read() {
 
     assert_eq!(cause(refused), format!("no event or no seat at {address}"));
 }
+
+/// RCL-03: pins and markers past the cap come with the cursor's next calls,
+/// each once and in order, and no call's answer is over it.
+#[test]
+fn a_call_stops_at_its_cap_and_its_cursor_goes_on_to_the_rest() {
+    let mut j = Joining::new();
+    let texts: Vec<String> = (10..40)
+        .map(|n| format!("{n}{}", "é".repeat(998)))
+        .collect();
+    let pins: Vec<Address> = texts.iter().map(|t| pin(&mut j, "constraint", t)).collect();
+    let (held, shown) = pins.split_at(15);
+    for address in held {
+        quarantine(&mut j, *address, Class::Cut);
+    }
+    let personal = j.node().personal_room;
+    let mut server = j.server(RUN);
+    let (mut items, mut markers, mut calls) = (Vec::new(), Vec::new(), 0);
+    let mut arguments = json!({});
+    // Each call goes on by one at least, so more calls than pins is a loop.
+    for _ in &pins {
+        let found = listed(&mut server, &arguments, Some(RUN));
+        calls += 1;
+        assert!(tokens::estimate(&found.render()) <= CAP);
+        items.extend(found.items.into_iter().map(|i| i.address));
+        markers.extend(found.quarantine_markers.into_iter().map(|m| m.range));
+        assert_eq!(found.truncated, found.next_cursor.is_some());
+        let Some(next) = found.next_cursor else { break };
+        assert_eq!(server.take_notes(), [Note::Truncated("pin_list")]);
+        arguments = json!({"cursor": next});
+    }
+
+    let full = |of: &[Address]| -> Vec<String> { of.iter().map(|a| a.full(&personal)).collect() };
+    assert!(calls > 1);
+    assert_eq!(items, full(shown));
+    assert_eq!(markers, full(held));
+    assert!(server.take_notes().is_empty());
+}
+
+#[test]
+fn many_quarantined_pins_stop_a_call_at_its_cap_too() {
+    let mut j = Joining::new();
+    for n in 0..120 {
+        pin(&mut j, "constraint", &format!("pin {n}"));
+    }
+    let writer = j.device_writer();
+    let add = Act::QuarantineAdd {
+        selector: Selector::Writer(writer),
+        reason: "suspect".to_owned(),
+        class: Class::Cut,
+        seen: Vec::new(),
+    };
+    j.act(writer, &add);
+
+    let found = listed(&mut j.server(RUN), &json!({}), Some(RUN));
+
+    assert!(found.truncated && found.items.is_empty());
+    assert!(!found.quarantine_markers.is_empty());
+    assert!(tokens::estimate(&found.render()) <= CAP);
+}
+
+#[test]
+fn a_cursor_that_names_no_pin_of_the_run_is_refused() {
+    let mut j = Joining::new();
+    pin(&mut j, "constraint", "a pin");
+    let mut server = j.server(RUN);
+    let elsewhere = Cursor {
+        writer: j.run.writer,
+        seq: Seq::FIRST,
+        offset: 0,
+        to: Seq::FIRST,
+    };
+    for cursor in [json!(elsewhere.encode()), json!("zz"), json!(3)] {
+        let refused = server.pin_list(&json!({"cursor": cursor}), Some(RUN));
+
+        match refused.unwrap_err() {
+            Refusal::Text(text) => assert_eq!(text, BAD_CURSOR),
+            Refusal::Unread { cause, .. } => panic!("{cause}"),
+        }
+    }
+}
+
+#[test]
+fn the_first_pin_goes_in_whatever_it_costs_and_the_next_only_if_it_fits() {
+    let mut listing = Listing {
+        left: 0,
+        envelope: Envelope::default(),
+    };
+
+    assert!(listing.takes(5));
+    let range = "A1·1".to_owned();
+    listing
+        .envelope
+        .quarantine_markers
+        .push(QuarantineMarker { range });
+    assert!(!listing.takes(5));
+    // Each costs itself and a comma: two of 5 leave 5 of 17, which holds 4.
+    listing.left = 17;
+    assert!(listing.takes(5) && listing.takes(5));
+    assert!(!listing.takes(5));
+    assert!(listing.takes(4));
+}

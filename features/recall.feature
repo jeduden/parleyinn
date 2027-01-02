@@ -52,6 +52,8 @@ Feature: Recall (RCL)
     And the envelope is at most 8,000 estimated model tokens with "truncated" true and a "next_cursor"
     And a transcript line holding the envelope fits the window ingest reads whole
     And calling "event_expand" with that cursor returns the following events without gap or overlap
+    When the principal pins 20 texts of 1,000 characters at a terminal and the agent calls "pin_list", then again with each "next_cursor" it returns
+    Then each of those calls is at most 8,000 estimated model tokens, and together they return each pin whole and once, in the order they were pinned
 
   @RCL-04 @P0 @I2
   Scenario Outline: every recall tool wraps its content in the envelope

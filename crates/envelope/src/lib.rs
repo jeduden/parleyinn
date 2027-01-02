@@ -174,6 +174,13 @@ pub struct QuarantineMarker {
 }
 
 impl QuarantineMarker {
+    /// The conservative estimate of the model tokens the marker takes in
+    /// the envelope (§8.4).
+    #[must_use]
+    pub fn tokens(&self) -> u64 {
+        tokens::estimate(&self.render())
+    }
+
     fn render(&self) -> String {
         format!("{{\"range\":{}}}", Value::from(self.range.as_str()))
     }
