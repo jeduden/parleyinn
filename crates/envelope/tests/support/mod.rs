@@ -103,7 +103,11 @@ fn check_landmark(shown: &Value, landmark: &Landmark) {
     assert_eq!(shown["files"], serde_json::json!(files));
     assert_eq!(shown["run"], landmark.run.as_str());
     let said = &landmark.headline;
-    assert_eq!(shown["turns"].is_null(), said.turns.is_none());
+    let turns = said.turns.map(|(first, last)| [first, last]);
+    assert_eq!(shown["turns"], serde_json::json!(turns));
+    let length = |of: &str| shown[of].as_object().expect("counts").len();
+    assert_eq!(length("events"), said.events.len());
+    assert_eq!(length("tools"), said.tools.shown.len());
     for (kind, count) in &said.events {
         assert_eq!(shown["events"][kind], *count);
     }

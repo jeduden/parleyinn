@@ -231,7 +231,7 @@ impl Held {
     }
 
     fn logs(&self) -> Vec<Log> {
-        run_writers(&self.store, &self.keys())
+        run_writers(&self.store, &self.keys(), &|_| true)
             .unwrap()
             .into_iter()
             .map(|writer| Log {

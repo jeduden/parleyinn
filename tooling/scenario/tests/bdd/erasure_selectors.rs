@@ -358,7 +358,7 @@ fn last_quarantine_is(w: &World, class: &str) -> Result<(), String> {
 )]
 fn removes_a_pin_only_as_a_widening_act(w: &mut World) -> Result<(), String> {
     // What the scenario quarantined was in no restore block. No landmark
-    // enters one before INJ-02: each block below is compared whole.
+    // enters one before INJ-01: each block below is compared whole.
     last_quarantine_is(w, "cut")?;
 
     let pin = pinned(w, PIN)?;

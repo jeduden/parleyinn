@@ -495,7 +495,8 @@ fn a_subagent_s_spans_are_those_its_whole_harness_session_gives() {
     held.sql(&format!(
         "UPDATE events SET provenance = 'x' WHERE writer = '{other}' AND seq > {NAMING}"
     ));
-    // What ingest keeps beside the record decides nothing (I10).
+    // Nor is a landmark lost with what ingest keeps beside the record
+    // (I10).
     held.sql("DELETE FROM ingested_runs");
 
     let got = closed_spans(&store, &keys, &[subagent].into(), &|| false).unwrap();
@@ -505,7 +506,23 @@ fn a_subagent_s_spans_are_those_its_whole_harness_session_gives() {
         .map(|(s, _)| (s.writer, s.from.get(), s.to.get()))
         .collect();
     assert_eq!(got, [(subagent, 1, 1)]);
-    assert!(crate::run_end::spans(&store, &keys, &[], None, &|| false).is_err());
+    let all = crate::run_end::spans(&store, &keys, &[], None, &|| false);
+    assert!(matches!(all, Err(IngestError::Store(_))), "{all:?}");
+}
+
+/// So a look takes no longer with each run the node ever recorded.
+#[test]
+fn a_log_ingest_keeps_the_harness_session_of_is_not_opened_for_another_s() {
+    let held = Held::new();
+    let a = held.ingest("a.jsonl", &[turn("a"), turn("a")]);
+    let b = held.ingest("b.jsonl", &[turn("b"), turn("b")]);
+    held.sql(&format!(
+        "UPDATE events SET provenance = 'x' WHERE writer = '{b}'"
+    ));
+
+    let closed = held.closed(&[a], &|| false).unwrap();
+
+    assert_eq!(closed, [("a".to_owned(), 1, Some(1))]);
 }
 
 #[test]

@@ -218,6 +218,10 @@ fn a_tier_no_landmark_has_lists_none_and_the_finest_lists_all() {
 
         assert_eq!(landmarks(&result).len(), want, "{tier}");
     }
+    for refused in ["T", "0"].map(|c| c.repeat(17)) {
+        let result = tool(&mut server, "landmark_list", json!({"tier": refused}));
+        assert_eq!(refusal(&result), BAD_TIER);
+    }
 }
 
 /// LMK-04: what reads the landmarks is told the node's quarantine set.

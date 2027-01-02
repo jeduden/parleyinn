@@ -9,6 +9,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
+use administration::origin::DeviceKeys;
 use administration::quarantine::Quarantine;
 use provenance::structural_field::{DEFAULT_LIMIT, sanitize};
 use record::event::EventKind;
@@ -246,36 +247,58 @@ fn harness_session(
     Ok(named)
 }
 
+/// The writers of every log of the harness sessions the runs of `wanted`
+/// are of, those of `wanted` included.
+///
+/// Opening each log a node holds would take longer with each run it ever
+/// recorded, so [`Store::ingested_runs`] says which logs to open: ingest
+/// adds a log to it before the log's first event. It is no part of the
+/// record, so where it says nothing of a log, that log's own lines do
+/// (I10), and no landmark is lost with a row.
+fn of_same_harness_sessions(
+    store: &Store,
+    keys: &DeviceKeys,
+    wanted: &BTreeSet<WriterId>,
+    passed: &dyn Fn() -> bool,
+) -> Result<BTreeSet<WriterId>, IngestError> {
+    let mut logs: BTreeMap<WriterId, String> = store
+        .ingested_runs()?
+        .into_iter()
+        .map(|run| (run.writer, run.harness_session))
+        .collect();
+    let untold = |writer| !logs.contains_key(&writer);
+    for writer in crate::run_end::run_writers(store, keys, &untold)? {
+        let named = harness_session(store, writer, passed)?;
+        logs.extend(named.map(|named| (writer, named)));
+    }
+    let of_wanted: BTreeSet<&String> = logs
+        .iter()
+        .filter(|(writer, _)| wanted.contains(writer))
+        .map(|(_, named)| named)
+        .collect();
+
+    Ok(logs
+        .iter()
+        .filter(|(_, named)| of_wanted.contains(named))
+        .map(|(writer, _)| *writer)
+        .collect())
+}
+
 /// The closed spans of the runs `writers` record, with the turn each lies
 /// in: each run's newest first, in run order. What one run's line says
 /// bears on another's spans, so they are derived from every log of the
-/// harness sessions of those runs, and from no other. The first line of a
-/// log that names a harness session tells which it is of, never
-/// [`Store::ingested_runs`], which is no part of the record (I10).
+/// harness sessions of those runs, and from no other.
 ///
 /// # Errors
 ///
 /// Fails when the store cannot be read or the deadline has `passed`.
 pub fn closed_spans(
     store: &Store,
-    keys: &administration::origin::DeviceKeys,
+    keys: &DeviceKeys,
     writers: &BTreeSet<WriterId>,
     passed: &dyn Fn() -> bool,
 ) -> Result<Vec<(Span, Option<u64>)>, IngestError> {
-    let mut logs = Vec::new();
-    for writer in crate::run_end::run_writers(store, keys)? {
-        logs.push((writer, harness_session(store, writer, passed)?));
-    }
-    let wanted: BTreeSet<&String> = logs
-        .iter()
-        .filter(|(writer, _)| writers.contains(writer))
-        .filter_map(|(_, named)| named.as_ref())
-        .collect();
-    let beside = logs
-        .iter()
-        .filter(|(_, named)| named.as_ref().is_some_and(|n| wanted.contains(n)))
-        .map(|(writer, _)| *writer)
-        .collect();
+    let beside = of_same_harness_sessions(store, keys, writers, passed)?;
     let ends = crate::run_end::recorded(store, keys, passed)?.ends;
     let read = crate::run_end::spans(store, keys, &ends, Some(&beside), passed)?;
     let mut spans = with_turns(read.spans);

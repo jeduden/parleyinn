@@ -414,9 +414,8 @@ pub fn spans(
     let mut purged = 0;
     // What one writer's line says bears on another's spans, and a
     // writer's first lines are of the run its first naming line names.
-    let mut writers = run_writers(store, keys)?;
-    writers.retain(|w| only.is_none_or(|only| only.contains(w)));
-    for writer in writers {
+    let among = |writer| only.is_none_or(|only| only.contains(&writer));
+    for writer in run_writers(store, keys, &among)? {
         let mut first = None;
         visit(store, writer, &|_, _| true, passed, &mut |event| {
             purged += usize::from(purged_line(&event));
@@ -492,9 +491,18 @@ fn visit(
 /// are derived from them, so they come from the seats and the device
 /// keys, never from [`Store::ingested_runs`], which is no part of the
 /// record (I10).
-pub(crate) fn run_writers(store: &Store, keys: &DeviceKeys) -> Result<Vec<WriterId>, StoreError> {
+///
+/// Only the seats of the writers `among` takes are looked at, as a
+/// signature takes longer to check than the rest.
+pub(crate) fn run_writers(
+    store: &Store,
+    keys: &DeviceKeys,
+    among: &dyn Fn(WriterId) -> bool,
+) -> Result<Vec<WriterId>, StoreError> {
     let records_a_run = |seat: &StoredSeat| {
-        !is_device_seat(seat) && (keys.certified(seat) || keys.certified_by_replaced_key(seat))
+        among(seat.writer)
+            && !is_device_seat(seat)
+            && (keys.certified(seat) || keys.certified_by_replaced_key(seat))
     };
 
     Ok(store

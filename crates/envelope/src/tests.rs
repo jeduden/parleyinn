@@ -360,6 +360,7 @@ fn landmarks_render_under_the_structural_mark_and_cost_what_they_render_to() {
     assert_eq!(value["landmarks"][1]["tools"], json!({"Edit": 3}));
     let cost = |n| tokens::estimate(&listed(n).render());
     assert!(cost(3) - cost(2) <= landmark.tokens());
+    assert_eq!(landmark.tokens(), tokens::estimate(&landmark.render()) + 1);
     assert_eq!(
         object(&[("a", "1".into()), ("b", "{}".into())]),
         r#"{"a":1,"b":{}}"#

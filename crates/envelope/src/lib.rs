@@ -370,8 +370,8 @@ impl Landmark {
     }
 }
 
-/// What an envelope marked structural holds in place of items: nothing
-/// recalled can enter it.
+/// What an envelope marked structural holds in place of items: counts and
+/// sanitized structural fields (LMK-03), never an event's text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Structural {
     /// ParleyInn's own counts, each under a name it ships (`stat_list`,
