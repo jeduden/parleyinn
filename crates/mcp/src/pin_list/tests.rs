@@ -249,7 +249,8 @@ fn a_call_stops_at_its_cap_and_its_cursor_goes_on_to_the_rest() {
     let mut server = j.server(RUN);
     let (mut items, mut markers, mut calls) = (Vec::new(), Vec::new(), 0);
     let mut arguments = json!({});
-    loop {
+    // Each call goes on by one at least, so more calls than pins is a loop.
+    for _ in &pins {
         let found = listed(&mut server, &arguments, Some(RUN));
         calls += 1;
         assert!(tokens::estimate(&found.render()) <= CAP);
@@ -325,4 +326,9 @@ fn the_first_pin_goes_in_whatever_it_costs_and_the_next_only_if_it_fits() {
         .quarantine_markers
         .push(QuarantineMarker { range });
     assert!(!listing.takes(5));
+    // Each costs itself and a comma: two of 5 leave 5 of 17, which holds 4.
+    listing.left = 17;
+    assert!(listing.takes(5) && listing.takes(5));
+    assert!(!listing.takes(5));
+    assert!(listing.takes(4));
 }
