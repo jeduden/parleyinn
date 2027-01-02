@@ -305,49 +305,76 @@ pub struct StructuralHeadline {
 }
 
 impl StructuralHeadline {
-    /// Its fields in the order shown, each value as JSON.
-    fn fields(&self) -> [(&'static str, String); 8] {
-        let counts = |counts: &mut dyn Iterator<Item = (&str, u64)>| {
-            let counts: Vec<String> = counts
-                .map(|(name, n)| format!("{}:{n}", Value::from(name)))
-                .collect();
-            format!("{{{}}}", counts.join(","))
-        };
+    /// Its fields in the order shown.
+    fn fields(&self) -> Vec<(&str, Ordered<'_>)> {
         let files: Vec<&str> = self.files.shown.iter().map(|(f, _)| f.as_str()).collect();
-        let tools = &mut self.tools.shown.iter().map(|(t, n)| (t.as_str(), *n));
+        let tools = self.tools.shown.iter().map(|(t, n)| (t.as_str(), *n));
 
-        [
-            ("turns", json!(self.turns.map(|(a, b)| [a, b])).to_string()),
-            ("events", counts(&mut self.events.iter().copied())),
-            ("tools", counts(tools)),
-            ("other_tools", self.tools.left_out.to_string()),
-            ("files", json!(files).to_string()),
-            ("other_files", self.files.left_out.to_string()),
-            ("errors", self.errors.to_string()),
-            ("purged", self.purged.to_string()),
+        vec![
+            ("turns", json!(self.turns.map(|(a, b)| [a, b])).into()),
+            ("events", Ordered::counts(self.events.iter().copied())),
+            ("tools", Ordered::counts(tools)),
+            ("other_tools", json!(self.tools.left_out).into()),
+            ("files", json!(files).into()),
+            ("other_files", json!(self.files.left_out).into()),
+            ("errors", json!(self.errors).into()),
+            ("purged", json!(self.purged).into()),
         ]
     }
 
     /// The headline as a JSON value.
     #[must_use]
     pub fn to_value(&self) -> Value {
-        parsed(&object(&self.fields()))
+        Ordered::Object(self.fields()).to_value()
     }
 }
 
-/// The JSON object of `fields`, each value JSON already.
-fn object(fields: &[(&'static str, String)]) -> String {
-    let fields: Vec<String> = fields
-        .iter()
-        .map(|(name, value)| format!("\"{name}\":{value}"))
-        .collect();
-
-    format!("{{{}}}", fields.join(","))
+/// A JSON value whose objects keep the order of their fields as text,
+/// which [`Value`] does not.
+enum Ordered<'a> {
+    Plain(Value),
+    Object(Vec<(&'a str, Self)>),
+    List(Vec<Self>),
 }
 
-/// The value of `json`, which this crate wrote.
-fn parsed(json: &str) -> Value {
-    serde_json::from_str(json).unwrap_or_default()
+impl From<Value> for Ordered<'_> {
+    fn from(value: Value) -> Self {
+        Self::Plain(value)
+    }
+}
+
+impl<'a> Ordered<'a> {
+    fn counts(counts: impl Iterator<Item = (&'a str, u64)>) -> Self {
+        Self::Object(counts.map(|(name, n)| (name, json!(n).into())).collect())
+    }
+
+    fn render(&self) -> String {
+        match self {
+            Self::Plain(value) => value.to_string(),
+            Self::Object(fields) => {
+                let fields: Vec<String> = fields
+                    .iter()
+                    .map(|(name, value)| format!("{}:{}", Value::from(*name), value.render()))
+                    .collect();
+                format!("{{{}}}", fields.join(","))
+            }
+            Self::List(values) => {
+                let values: Vec<String> = values.iter().map(Self::render).collect();
+                format!("[{}]", values.join(","))
+            }
+        }
+    }
+
+    fn to_value(&self) -> Value {
+        match self {
+            Self::Plain(value) => value.clone(),
+            Self::Object(fields) => {
+                let fields = fields.iter().map(|(n, v)| ((*n).to_owned(), v.to_value()));
+                Value::Object(fields.collect())
+            }
+            Self::List(values) => values.iter().map(Self::to_value).collect(),
+        }
+    }
 }
 
 /// A landmark: the headline of one closed span.
@@ -366,20 +393,17 @@ impl Landmark {
     /// envelope (§8.4), with the comma that joins it.
     #[must_use]
     pub fn tokens(&self) -> u64 {
-        tokens::estimate(&self.render()) + 1
+        tokens::estimate(&self.ordered().render()) + 1
     }
 
-    fn render(&self) -> String {
+    fn ordered(&self) -> Ordered<'_> {
         let mut fields = vec![
-            (
-                "address_range",
-                Value::from(self.address_range.as_str()).to_string(),
-            ),
-            ("run", Value::from(self.run.as_str()).to_string()),
+            ("address_range", json!(self.address_range).into()),
+            ("run", json!(self.run.as_str()).into()),
         ];
         fields.extend(self.headline.fields());
 
-        object(&fields)
+        Ordered::Object(fields)
     }
 }
 
@@ -395,24 +419,14 @@ pub enum Structural {
 }
 
 impl Structural {
-    fn render(&self) -> String {
+    fn ordered(&self) -> Ordered<'_> {
         match self {
-            Self::Counts(counts) => {
-                let fields: Vec<_> = counts
-                    .iter()
-                    .map(|(name, n)| (*name, n.to_string()))
-                    .collect();
-                object(&fields)
-            }
+            Self::Counts(counts) => Ordered::counts(counts.iter().copied()),
             Self::Landmarks(landmarks) => {
-                let landmarks: Vec<String> = landmarks.iter().map(Landmark::render).collect();
-                object(&[("landmarks", format!("[{}]", landmarks.join(",")))])
+                let landmarks = landmarks.iter().map(Landmark::ordered).collect();
+                Ordered::Object(vec![("landmarks", Ordered::List(landmarks))])
             }
         }
-    }
-
-    fn to_value(&self) -> Value {
-        parsed(&self.render())
     }
 }
 
@@ -446,7 +460,7 @@ impl Envelope {
             "next_cursor": self.next_cursor,
         });
         if let Some(structural) = &self.structural {
-            value["structural"] = structural.to_value();
+            value["structural"] = structural.ordered().to_value();
         }
 
         value
@@ -460,10 +474,9 @@ impl Envelope {
     #[must_use]
     pub fn render(&self) -> String {
         let items: Vec<String> = self.items.iter().map(Item::render).collect();
-        let structural = self
-            .structural
-            .as_ref()
-            .map_or_else(String::new, |s| format!("\"structural\":{},", s.render()));
+        let structural = self.structural.as_ref().map_or_else(String::new, |s| {
+            format!("\"structural\":{},", s.ordered().render())
+        });
 
         let tombstones: Vec<String> = self.tombstones.iter().map(Tombstone::render).collect();
 

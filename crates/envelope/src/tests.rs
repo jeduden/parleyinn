@@ -353,7 +353,7 @@ fn landmarks_render_under_the_structural_mark_and_cost_what_they_render_to() {
     };
     let listed = |n: usize| Structural::Landmarks(vec![landmark.clone(); n]);
 
-    let value = listed(2).to_value();
+    let value = listed(2).ordered().to_value();
 
     assert_eq!(value.as_object().unwrap().len(), 1);
     assert_eq!(
@@ -362,14 +362,20 @@ fn landmarks_render_under_the_structural_mark_and_cost_what_they_render_to() {
     );
     assert_eq!(value["landmarks"][1]["run"], "current");
     assert_eq!(value["landmarks"][1]["tools"], json!({"Edit": 3}));
-    let cost = |n| tokens::estimate(&listed(n).render());
+    let cost = |n| tokens::estimate(&listed(n).ordered().render());
     assert!(cost(3) - cost(2) <= landmark.tokens());
-    assert_eq!(landmark.tokens(), tokens::estimate(&landmark.render()) + 1);
     assert_eq!(
-        object(&[("a", "1".into()), ("b", "{}".into())]),
-        r#"{"a":1,"b":{}}"#
+        landmark.tokens(),
+        tokens::estimate(&landmark.ordered().render()) + 1
     );
-    assert_eq!(parsed(r#"{"a":1}"#), json!({"a": 1}));
+    let fields = vec![
+        ("b", json!([1]).into()),
+        ("a", Ordered::List(vec![json!("x").into()])),
+    ];
+    let ordered = Ordered::Object(fields);
+
+    assert_eq!(ordered.render(), r#"{"b":[1],"a":["x"]}"#);
+    assert_eq!(ordered.to_value(), json!({"a": ["x"], "b": [1]}));
 }
 
 #[test]
