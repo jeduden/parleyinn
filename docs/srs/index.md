@@ -10,7 +10,7 @@ summary: >-
 | **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                                                                                                                                                                                                                                                         |
 | **Version**                 | 5.2-draft                                                                                                                                                                                                                                                                                                                                                 |
 | **Status**                  | Draft; §1.3 approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md), [ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md), [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md) and [ADR-2612311139](../adr/ADR-2612311139-i2-states-who-has-authority.md) (ENG-29) |
-| **Date**                    | 2027-01-01                                                                                                                                                                                                                                                                                                                                                |
+| **Date**                    | 2027-01-02                                                                                                                                                                                                                                                                                                                                                |
 | **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                                                                                                                                                                                                                                                    |
 | **Stakeholder**             | @jeduden, also the security reviewer                                                                                                                                                                                                                                                                                                                      |
 
@@ -453,8 +453,7 @@ summary: >-
   PRV-13
 - **3.1-draft**, 2026-12-22: ENG-27: CI injects every drift on each push to
   main and, on a pull request, every drift it can affect
-- **3.2-draft**, 2026-12-23: ENG-27: a pull request injects each drift whose
-  edited file, check source or case file it touches
+- **3.2-draft**, 2026-12-23: ENG-27: a pull request injects each drift it touches
 - **3.3-draft**, 2026-12-23: ENG-48, ENG-49
   ([ADR-2612231100](../adr/ADR-2612231100-watch-program-in-the-repository.md))
 - **3.4-draft**, 2026-12-23: SEC-05: 8 MiB

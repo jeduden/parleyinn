@@ -193,7 +193,7 @@ fn both_runs(w: &mut World) -> Result<(), String> {
 }
 
 #[when(
-    regex = r"^one run's line carries the call's tool-use id, and lines of the other stay unread$"
+    regex = r"^one run's line carries the call's tool-use id, and the other's lines cannot be read$"
 )]
 fn other_stays_unread(w: &mut World) -> Result<(), String> {
     append_call(w, MAIN, "toolu_unread")?;
