@@ -54,7 +54,7 @@ impl Held {
             };
             let from = from.map(|n| Address::new(self.writer, Seq::new(n).unwrap()));
             let mut taken = Vec::new();
-            reader.read_until(
+            reader.read(
                 (&store, &[self.writer].into()),
                 from,
                 &quarantine,
@@ -121,29 +121,13 @@ fn what_failed_to_read_is_told_by_its_cause() {
 }
 
 #[test]
-fn the_reader_hands_the_server_every_closed_span() {
-    let held = Held::new();
-    held.process.with_context(&DEV, |ctx| {
+fn a_call_s_deadline_has_not_passed_as_it_starts() {
+    Held::new().process.with_context(&DEV, |ctx| {
         let home = ctx.home().unwrap();
         let store = Store::open(&home.store()).unwrap();
         let node = Node::find(&home, &store).unwrap();
-        let quarantine = Quarantine::load(&store, node.personal_room()).unwrap();
-        let reader = Reader {
-            device_key: node.device().public(),
-        };
-        let mut taken = 0;
+        let device_key = node.device().public();
 
-        let read = reader.read(
-            &store,
-            &[held.writer].into(),
-            None,
-            &quarantine,
-            &mut |_| {
-                taken += 1;
-                true
-            },
-        );
-
-        assert_eq!((read, taken), (Ok(()), 2));
+        assert!(!Reader { device_key }.deadline()());
     });
 }

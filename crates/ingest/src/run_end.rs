@@ -492,7 +492,7 @@ fn visit(
 /// are derived from them, so they come from the seats and the device
 /// keys, never from [`Store::ingested_runs`], which is no part of the
 /// record (I10).
-fn run_writers(store: &Store, keys: &DeviceKeys) -> Result<Vec<WriterId>, StoreError> {
+pub(crate) fn run_writers(store: &Store, keys: &DeviceKeys) -> Result<Vec<WriterId>, StoreError> {
     let records_a_run = |seat: &StoredSeat| {
         !is_device_seat(seat) && (keys.certified(seat) || keys.certified_by_replaced_key(seat))
     };

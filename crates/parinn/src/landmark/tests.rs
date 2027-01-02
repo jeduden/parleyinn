@@ -361,6 +361,28 @@ fn a_quarantine_that_does_not_read_fails_the_list() {
 }
 
 #[test]
+fn a_span_s_event_the_quarantine_cannot_read_fails_its_count() {
+    let (process, device) = ingested(TYPED);
+    let (code, _, err) = process.invoke(&["quarantine", "add", "--run", "r"], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    let mut read = span(true);
+    read.writer = WriterId::parse(&run_writer(&process, &device)).unwrap();
+
+    process.with_context(&DEV, |ctx| {
+        let home = ctx.home().unwrap();
+        let store = Store::open(&home.store()).unwrap();
+        let node = Node::find(&home, &store).unwrap();
+        let quarantine = Quarantine::load(&store, node.personal_room()).unwrap();
+        assert_eq!(quarantined(&read, &quarantine, &|| false).unwrap(), 0);
+
+        database(&process)
+            .execute("UPDATE events SET provenance = 'x'", [])
+            .unwrap();
+        assert!(quarantined(&read, &quarantine, &|| false).is_err());
+    });
+}
+
+#[test]
 fn a_purged_line_s_lost_marks_are_said() {
     // One line that parses and one that does not: a purge erases both.
     let (process, device) = ingested(&format!("{TYPED}x\n"));
@@ -635,4 +657,35 @@ fn a_timed_out_listing_the_audit_log_takes_no_entry_of_says_so() {
     assert_eq!((code, out.as_str()), (crate::EXIT_FAILURE, ""));
     let passed = "parinn landmark list: the deadline passed before all of it was read\n";
     assert_unaudited(&process, &err, (passed, "the timed-out list", "\n"));
+}
+
+#[test]
+fn a_long_span_s_quarantined_events_are_counted_only_until_the_deadline() {
+    let (process, device) = ingested(TYPED);
+    let writer = run_writer(&process, &device);
+    let range = format!("{writer}:1-1");
+    let (code, _, err) = process.invoke(&["quarantine", "add", "--range", &range], &DEV);
+    assert_eq!(code, crate::EXIT_OK, "{err}");
+    let long = Span {
+        writer: WriterId::parse(&writer).unwrap(),
+        to: Seq::new(600).unwrap(),
+        ..span(true)
+    };
+
+    process.with_context(&DEV, |ctx| {
+        let home = ctx.home().unwrap();
+        let store = Store::open(&home.store()).unwrap();
+        let node = Node::find(&home, &store).unwrap();
+        let quarantine = Quarantine::load(&store, node.personal_room()).unwrap();
+
+        for checks in 0..3 {
+            let cut = quarantined(&long, &quarantine, &passing_after(checks));
+            assert!(
+                matches!(cut, Err(ReadError::Ingest(IngestError::DeadlinePassed))),
+                "{checks}"
+            );
+        }
+        let held = quarantined(&long, &quarantine, &passing_after(3));
+        assert_eq!(held.unwrap(), 1);
+    });
 }

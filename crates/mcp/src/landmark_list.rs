@@ -5,12 +5,12 @@
 //! them, as it reads no transcript line itself, and stops at [`CAP`] with
 //! a cursor.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use administration::quarantine::Quarantine;
 use envelope::{Envelope, Landmark, Structural, tokens};
 pub use envelope::{Names, StructuralHeadline};
-use record::id::{Address, Seq, WriterId};
+use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::Value;
 use store::Store;
 
@@ -52,22 +52,26 @@ pub enum LandmarksError {
 
 /// What reads the landmarks of the record.
 pub trait Landmarks {
-    /// Hands `take` the closed spans of the runs `writers` record, each
-    /// run's newest first, until it returns false. It begins with the span
+    /// Starts the deadline of one call, and tells from then on whether it
+    /// has passed (ENG-03).
+    fn deadline(&self) -> Box<dyn Fn() -> bool>;
+
+    /// Hands `take` the closed spans of the runs the writers of `record`
+    /// record in its store, each run's newest first, until it returns false. It begins with the span
     /// that holds `from`, where given. An event `quarantine` holds only
     /// counts (LMK-04).
     ///
     /// # Errors
     ///
-    /// Fails when the record cannot be read within its deadline, or no
-    /// span holds `from`.
+    /// Fails when the deadline has `passed` before the record is read, or
+    /// it cannot be read, or no span holds `from`.
     fn read(
         &self,
-        store: &Store,
-        writers: &BTreeSet<WriterId>,
+        record: (&Store, &BTreeSet<WriterId>),
         from: Option<Address>,
         quarantine: &Quarantine<'_>,
         take: &mut dyn FnMut(ClosedSpan) -> bool,
+        passed: &dyn Fn() -> bool,
     ) -> Result<(), LandmarksError>;
 }
 
@@ -76,13 +80,17 @@ pub trait Landmarks {
 pub(crate) struct NoReader;
 
 impl Landmarks for NoReader {
+    fn deadline(&self) -> Box<dyn Fn() -> bool> {
+        Box::new(|| false)
+    }
+
     fn read(
         &self,
-        _store: &Store,
-        _writers: &BTreeSet<WriterId>,
+        _record: (&Store, &BTreeSet<WriterId>),
         _from: Option<Address>,
         _quarantine: &Quarantine<'_>,
         _take: &mut dyn FnMut(ClosedSpan) -> bool,
+        _passed: &dyn Fn() -> bool,
     ) -> Result<(), LandmarksError> {
         let none = "this server was given no reader of landmarks";
 
@@ -158,6 +166,8 @@ impl Server {
         arguments: &Value,
         run: Option<&str>,
     ) -> Result<Served, Refusal> {
+        // What the call reads before the landmarks counts against it too.
+        let passed = self.landmarks.deadline();
         let finest = finest(arguments)?;
         let from = match &arguments["cursor"] {
             Value::Null => None,
@@ -168,7 +178,7 @@ impl Server {
         self.note_extended(TOOL, &scope);
         self.assign_labels(TOOL)?;
         let listing = if finest {
-            self.listing(&scope, from)?
+            self.listing(&scope, from, &passed)?
         } else {
             self.quarantine()?;
             Listing::new()
@@ -183,43 +193,49 @@ impl Server {
         })
     }
 
-    /// The landmarks `scope` reaches, from where `from` stopped.
-    fn listing(&self, scope: &Scope, from: Option<Cursor>) -> Result<Listing, Refusal> {
+    /// The landmarks `scope` reaches, from where `from` stopped, unless
+    /// the deadline has `passed`.
+    fn listing(
+        &self,
+        scope: &Scope,
+        from: Option<Cursor>,
+        passed: &dyn Fn() -> bool,
+    ) -> Result<Listing, Refusal> {
         let quarantine = self.quarantine()?;
         let labels = self.labels(TOOL)?;
-        let mut rooms = std::collections::BTreeMap::new();
-        for ingested in self.store.ingested_runs().map_err(unread(Unread::Record))? {
-            let seat = self.store.seat(ingested.writer);
-            let seat = seat.map_err(unread(Unread::Record))?;
-            if let Some(seat) = seat.filter(|s| scope.covers(s.writer, s.room)) {
-                rooms.insert(seat.writer, seat.room);
-            }
-        }
+        let seats = self.store.seats().map_err(unread(Unread::Record))?;
+        let rooms: BTreeMap<WriterId, RoomId> = seats
+            .iter()
+            .filter(|seat| scope.covers(seat.writer, seat.room))
+            .map(|seat| (seat.writer, seat.room))
+            .collect();
         let writers = rooms.keys().copied().collect();
         let mut listing = Listing::new();
         let from = from.map(|c| Address::new(c.writer, c.seq));
+        let mut take = |span: ClosedSpan| {
+            let Some(room) = rooms.get(&span.writer) else {
+                return true;
+            };
+            let label = labels.get(&span.writer).copied();
+            let fits = listing.take(Landmark {
+                address_range: shown_range((*room, span.writer, label), span.from, span.to),
+                run: run_of(scope, span.writer),
+                headline: span.headline,
+            });
+            if !fits {
+                listing.next = Some(Cursor {
+                    writer: span.writer,
+                    seq: span.from,
+                    offset: 0,
+                    to: span.to,
+                });
+            }
+            fits
+        };
+        let record = (&self.store, &writers);
         let read = self
             .landmarks
-            .read(&self.store, &writers, from, &quarantine, &mut |span| {
-                let Some(room) = rooms.get(&span.writer) else {
-                    return true;
-                };
-                let label = labels.get(&span.writer).copied();
-                let fits = listing.take(Landmark {
-                    address_range: shown_range((*room, span.writer, label), span.from, span.to),
-                    run: run_of(scope, span.writer),
-                    headline: span.headline,
-                });
-                if !fits {
-                    listing.next = Some(Cursor {
-                        writer: span.writer,
-                        seq: span.from,
-                        offset: 0,
-                        to: span.to,
-                    });
-                }
-                fits
-            });
+            .read(record, from, &quarantine, &mut take, passed);
         match read {
             Ok(()) => Ok(listing),
             Err(LandmarksError::NoSuchSpan) => Err(BAD_CURSOR.into()),

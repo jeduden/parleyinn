@@ -18,7 +18,7 @@ use store::Store;
 
 use crate::repository_identity::deadline;
 
-/// How long one call may read (ENG-03).
+/// How long one call may take (ENG-03).
 const WITHIN: Duration = Duration::from_secs(2);
 
 /// Reads the landmarks of the node whose device key is `device_key`.
@@ -26,8 +26,12 @@ pub(crate) struct Reader {
     pub(crate) device_key: PublicKey,
 }
 
-impl Reader {
-    fn read_until(
+impl Landmarks for Reader {
+    fn deadline(&self) -> Box<dyn Fn() -> bool> {
+        Box::new(deadline(WITHIN))
+    }
+
+    fn read(
         &self,
         (store, writers): (&Store, &BTreeSet<WriterId>),
         from: Option<Address>,
@@ -56,19 +60,6 @@ impl Reader {
         }
 
         Ok(())
-    }
-}
-
-impl Landmarks for Reader {
-    fn read(
-        &self,
-        store: &Store,
-        writers: &BTreeSet<WriterId>,
-        from: Option<Address>,
-        quarantine: &Quarantine<'_>,
-        take: &mut dyn FnMut(ClosedSpan) -> bool,
-    ) -> Result<(), LandmarksError> {
-        self.read_until((store, writers), from, quarantine, take, &deadline(WITHIN))
     }
 }
 

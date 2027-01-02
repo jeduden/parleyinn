@@ -226,11 +226,16 @@ fn listed(store: &Store, node: &Node, passed: &dyn Fn() -> bool) -> Result<Liste
     let quarantine = Quarantine::load(store, node.personal_room())?;
     let mut spans = Vec::new();
     for (span, turn) in of_span::with_turns(read.spans) {
-        let read = of_span::read(store, &span, &quarantine, passed)?;
-        let headline = span.closed.then(|| served::headline(&read, turn));
+        // An open span has no landmark, so none of its events is parsed.
+        let (quarantined, headline) = if span.closed {
+            let read = of_span::read(store, &span, &quarantine, passed)?;
+            (read.quarantined, Some(served::headline(&read, turn)))
+        } else {
+            (quarantined(&span, &quarantine, passed)?, None)
+        };
         spans.push(SpanListed {
             span,
-            quarantined: read.quarantined,
+            quarantined,
             headline,
         });
     }
@@ -241,6 +246,28 @@ fn listed(store: &Store, node: &Node, passed: &dyn Fn() -> bool) -> Result<Liste
         purged: read.purged,
     })
 }
+
+/// How many events of `span` `quarantine` holds, unless the deadline has
+/// `passed`, which is looked at first and again every [`CHECKED`] events.
+fn quarantined(
+    span: &Span,
+    quarantine: &Quarantine<'_>,
+    passed: &dyn Fn() -> bool,
+) -> Result<usize, ReadError> {
+    let mut held = 0;
+    let seqs = std::iter::successors(Some(span.from), |s| s.next());
+    for (counted, seq) in seqs.take_while(|s| *s <= span.to).enumerate() {
+        if counted % CHECKED == 0 && passed() {
+            return Err(IngestError::DeadlinePassed.into());
+        }
+        held += usize::from(quarantine.holds(Address::new(span.writer, seq))?);
+    }
+
+    Ok(held)
+}
+
+/// How many events are counted between two looks at the deadline.
+const CHECKED: usize = 256;
 
 /// The list as printed: one object, or a line for each span and one for
 /// the purged transcript lines.

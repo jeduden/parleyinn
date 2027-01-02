@@ -474,14 +474,16 @@ fn a_subagent_s_spans_are_those_its_whole_harness_session_gives() {
     held.ingest("s.jsonl", &[turn("s"), turn("s"), resumed]);
     let lines = [of_subagent(json!([])), of_subagent(json!([message]))];
     let subagent = held.ingest("s/subagents/agent-a.jsonl", &lines);
-    held.ingest("t.jsonl", &[turn("t"), turn("t")]);
+    let turns = vec![turn("t"); NAMING as usize + 1];
+    let other = held.ingest("t.jsonl", &turns);
     let (store, node) = held.open();
     let keys = DeviceKeys::load(&store, &node.device().public()).unwrap();
-    // A log of another harness session that does not read is not asked.
-    held.sql(
-        "UPDATE events SET provenance = 'x' WHERE writer = \
-         (SELECT writer FROM ingested_runs WHERE harness_session = 't')",
-    );
+    // A log of another harness session is read only until it names it.
+    held.sql(&format!(
+        "UPDATE events SET provenance = 'x' WHERE writer = '{other}' AND seq > {NAMING}"
+    ));
+    // What ingest keeps beside the record decides nothing (I10).
+    held.sql("DELETE FROM ingested_runs");
 
     let got = closed_spans(&store, &keys, &[subagent].into(), &|| false).unwrap();
 
@@ -491,4 +493,23 @@ fn a_subagent_s_spans_are_those_its_whole_harness_session_gives() {
         .collect();
     assert_eq!(got, [(subagent, 1, 1)]);
     assert!(crate::run_end::spans(&store, &keys, &[], None, &|| false).is_err());
+}
+
+#[test]
+fn a_log_s_harness_session_is_the_first_its_lines_name_however_late() {
+    let held = Held::new();
+    let unnamed = json!({"type": "summary"});
+    let mut lines = vec![unnamed.clone(); NAMING as usize];
+    lines.push(turn("a"));
+    lines.push(turn("b"));
+    let late = held.ingest("a.jsonl", &lines);
+    let never = held.ingest("n.jsonl", &[unnamed]);
+    let (store, _) = held.open();
+
+    let named = |writer| harness_session(&store, writer, &|| false).unwrap();
+
+    assert_eq!(named(late).as_deref(), Some("a"));
+    assert_eq!(named(never), None);
+    let out_of_time = harness_session(&store, late, &passing_after(1));
+    assert!(matches!(out_of_time, Err(IngestError::DeadlinePassed)));
 }

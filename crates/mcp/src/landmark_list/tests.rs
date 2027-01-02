@@ -1,3 +1,6 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
 use administration::quarantine::Selector;
 use ingest::landmark::{MOST_CHARACTERS, MOST_NAMES};
 use record::event::EventKind;
@@ -14,13 +17,17 @@ use crate::tests::{Fixture, envelope_of, refusal};
 struct Spans(Vec<ClosedSpan>);
 
 impl Landmarks for Spans {
+    fn deadline(&self) -> Box<dyn Fn() -> bool> {
+        Box::new(|| false)
+    }
+
     fn read(
         &self,
-        _store: &Store,
-        writers: &BTreeSet<WriterId>,
+        (_, writers): (&Store, &BTreeSet<WriterId>),
         from: Option<Address>,
         quarantine: &Quarantine<'_>,
         take: &mut dyn FnMut(ClosedSpan) -> bool,
+        _passed: &dyn Fn() -> bool,
     ) -> Result<(), LandmarksError> {
         let in_scope: Vec<_> = self
             .0
@@ -50,13 +57,17 @@ impl Landmarks for Spans {
 struct Unscoped(Vec<ClosedSpan>);
 
 impl Landmarks for Unscoped {
+    fn deadline(&self) -> Box<dyn Fn() -> bool> {
+        Box::new(|| false)
+    }
+
     fn read(
         &self,
-        _store: &Store,
-        _writers: &BTreeSet<WriterId>,
+        _record: (&Store, &BTreeSet<WriterId>),
         _from: Option<Address>,
         _quarantine: &Quarantine<'_>,
         take: &mut dyn FnMut(ClosedSpan) -> bool,
+        _passed: &dyn Fn() -> bool,
     ) -> Result<(), LandmarksError> {
         assert!(self.0.iter().cloned().all(take));
 
@@ -68,15 +79,43 @@ impl Landmarks for Unscoped {
 struct Failing(LandmarksError);
 
 impl Landmarks for Failing {
+    fn deadline(&self) -> Box<dyn Fn() -> bool> {
+        Box::new(|| false)
+    }
+
     fn read(
         &self,
-        _store: &Store,
-        _writers: &BTreeSet<WriterId>,
+        _record: (&Store, &BTreeSet<WriterId>),
         _from: Option<Address>,
         _quarantine: &Quarantine<'_>,
         _take: &mut dyn FnMut(ClosedSpan) -> bool,
+        _passed: &dyn Fn() -> bool,
     ) -> Result<(), LandmarksError> {
         Err(self.0.clone())
+    }
+}
+
+/// A record whose deadline passes as soon as it starts, and that counts
+/// the deadlines started.
+struct Late(Rc<Cell<u32>>);
+
+impl Landmarks for Late {
+    fn deadline(&self) -> Box<dyn Fn() -> bool> {
+        self.0.set(self.0.get() + 1);
+        Box::new(|| true)
+    }
+
+    fn read(
+        &self,
+        _record: (&Store, &BTreeSet<WriterId>),
+        _from: Option<Address>,
+        _quarantine: &Quarantine<'_>,
+        _take: &mut dyn FnMut(ClosedSpan) -> bool,
+        passed: &dyn Fn() -> bool,
+    ) -> Result<(), LandmarksError> {
+        assert!(passed(), "the call's own deadline reaches the reader");
+
+        Err(LandmarksError::TimedOut)
     }
 }
 
@@ -338,6 +377,24 @@ fn landmarks_that_could_not_be_read_are_refused_and_noted_with_their_cause() {
 
         assert_eq!(unread_by(&server, TOOL, &refusal(&result)), want);
     }
+}
+
+/// ENG-03: the deadline is the whole call's, so it starts even for a call
+/// refused before any landmark is read.
+#[test]
+fn the_deadline_starts_with_the_call() {
+    let f = fixture_of(&lines(3, 5));
+    let started = Rc::new(Cell::new(0));
+    let mut server = f
+        .server()
+        .with_landmarks(Box::new(Late(Rc::clone(&started))));
+
+    let refused = tool(&mut server, "landmark_list", json!({"tier": 7}));
+    assert_eq!((refusal(&refused).as_str(), started.get()), (BAD_TIER, 1));
+
+    let late = tool(&mut server, "landmark_list", json!({"scope": "room"}));
+    let noted = unread_by(&server, TOOL, &refusal(&late));
+    assert_eq!((noted, started.get()), (Unread::LandmarksInTime, 2));
 }
 
 #[test]

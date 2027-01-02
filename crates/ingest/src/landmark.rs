@@ -16,6 +16,7 @@ use record::id::{Address, WriterId};
 use serde_json::Value;
 use store::Store;
 
+use crate::event_marks::Marks;
 use crate::spans::{Span, Start};
 use crate::{IngestError, in_time};
 
@@ -215,10 +216,42 @@ pub fn with_turns(spans: Vec<Span>) -> Vec<(Span, Option<u64>)> {
         .collect()
 }
 
+/// How many events are read at a time of a log until one names its
+/// harness session: its first lines nearly always do.
+const NAMING: u32 = 8;
+
+/// The harness session the first line of `writer`'s log that names one
+/// names; none when no line does.
+fn harness_session(
+    store: &Store,
+    writer: WriterId,
+    passed: &dyn Fn() -> bool,
+) -> Result<Option<String>, IngestError> {
+    let mut named = None;
+    let mut after = 0;
+    while named.is_none() {
+        in_time(passed)?;
+        let last = store.visit_page(writer, after, NAMING, &|_, _| true, &mut |event| {
+            if named.is_none() {
+                let marks = Marks::of(event.link.header.kind, event.content.as_ref());
+                named = marks.run.map(|run| run.harness_session);
+            }
+        })?;
+        let Some(last) = last else {
+            break;
+        };
+        after = last.get();
+    }
+
+    Ok(named)
+}
+
 /// The closed spans of the runs `writers` record, with the turn each lies
-/// in: each run's newest first, in run order. They are derived from the
-/// logs of the harness sessions those runs are of, as what one run's line
-/// says bears on another's spans, and from no other.
+/// in: each run's newest first, in run order. What one run's line says
+/// bears on another's spans, so they are derived from every log of the
+/// harness sessions of those runs, and from no other. The first line of a
+/// log that names a harness session tells which it is of, never
+/// [`Store::ingested_runs`], which is no part of the record (I10).
 ///
 /// # Errors
 ///
@@ -229,16 +262,19 @@ pub fn closed_spans(
     writers: &BTreeSet<WriterId>,
     passed: &dyn Fn() -> bool,
 ) -> Result<Vec<(Span, Option<u64>)>, IngestError> {
-    let runs = store.ingested_runs()?;
-    let harness_sessions: BTreeSet<&str> = runs
+    let mut logs = Vec::new();
+    for writer in crate::run_end::run_writers(store, keys)? {
+        logs.push((writer, harness_session(store, writer, passed)?));
+    }
+    let wanted: BTreeSet<&String> = logs
         .iter()
-        .filter(|r| writers.contains(&r.writer))
-        .map(|r| r.harness_session.as_str())
+        .filter(|(writer, _)| writers.contains(writer))
+        .filter_map(|(_, named)| named.as_ref())
         .collect();
-    let beside = runs
+    let beside = logs
         .iter()
-        .filter(|r| harness_sessions.contains(r.harness_session.as_str()))
-        .map(|r| r.writer)
+        .filter(|(_, named)| named.as_ref().is_some_and(|n| wanted.contains(n)))
+        .map(|(writer, _)| *writer)
         .collect();
     let ends = crate::run_end::recorded(store, keys, passed)?.ends;
     let read = crate::run_end::spans(store, keys, &ends, Some(&beside), passed)?;

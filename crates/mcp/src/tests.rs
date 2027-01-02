@@ -29,13 +29,17 @@ pub(crate) struct Fixture {
 pub(crate) struct NoSpan;
 
 impl landmark_list::Landmarks for NoSpan {
+    fn deadline(&self) -> Box<dyn Fn() -> bool> {
+        Box::new(|| false)
+    }
+
     fn read(
         &self,
-        _store: &Store,
-        _writers: &BTreeSet<WriterId>,
+        _record: (&Store, &BTreeSet<WriterId>),
         _from: Option<Address>,
         _quarantine: &Quarantine<'_>,
         _take: &mut dyn FnMut(landmark_list::ClosedSpan) -> bool,
+        _passed: &dyn Fn() -> bool,
     ) -> Result<(), landmark_list::LandmarksError> {
         Ok(())
     }
