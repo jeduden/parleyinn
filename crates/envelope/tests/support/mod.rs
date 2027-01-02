@@ -85,28 +85,33 @@ fn check_landmarks(shown: &serde_json::Map<String, Value>, landmarks: &[Landmark
     let shown = shown["landmarks"].as_array().expect("landmarks");
     assert_eq!(shown.len(), landmarks.len());
     for (shown, landmark) in shown.iter().zip(landmarks) {
-        assert_eq!(shown.as_object().expect("a landmark").len(), 9);
-        assert_eq!(shown["address_range"], landmark.address_range.as_str());
-        let files: Vec<&str> = landmark
-            .headline
-            .files
-            .shown
-            .iter()
-            .map(|f| &*f.0)
-            .collect();
-        assert_eq!(shown["files"], serde_json::json!(files));
-        assert_eq!(shown["run"], landmark.run.as_str());
-        let said = &landmark.headline;
-        assert_eq!(shown["turns"].is_null(), said.turns.is_none());
-        for (kind, count) in &said.events {
-            assert_eq!(shown["events"][kind], *count);
-        }
-        assert_eq!(shown["other_tools"], said.tools.left_out);
-        assert_eq!(shown["other_files"], said.files.left_out);
-        assert_eq!(shown["errors"], said.errors);
-        for (tool, calls) in &landmark.headline.tools.shown {
-            assert_eq!(shown["tools"][tool], *calls);
-        }
+        check_landmark(shown, landmark);
+    }
+}
+
+/// Checks that `shown` holds what `landmark` does and no more.
+fn check_landmark(shown: &Value, landmark: &Landmark) {
+    assert_eq!(shown.as_object().expect("a landmark").len(), 9);
+    assert_eq!(shown["address_range"], landmark.address_range.as_str());
+    let files: Vec<&str> = landmark
+        .headline
+        .files
+        .shown
+        .iter()
+        .map(|f| &*f.0)
+        .collect();
+    assert_eq!(shown["files"], serde_json::json!(files));
+    assert_eq!(shown["run"], landmark.run.as_str());
+    let said = &landmark.headline;
+    assert_eq!(shown["turns"].is_null(), said.turns.is_none());
+    for (kind, count) in &said.events {
+        assert_eq!(shown["events"][kind], *count);
+    }
+    assert_eq!(shown["other_tools"], said.tools.left_out);
+    assert_eq!(shown["other_files"], said.files.left_out);
+    assert_eq!(shown["errors"], said.errors);
+    for (tool, calls) in &landmark.headline.tools.shown {
+        assert_eq!(shown["tools"][tool], *calls);
     }
 }
 

@@ -13,7 +13,7 @@ Feature: Recall (RCL)
     Then the tool list includes "event_search", "event_expand", "event_get", "landmark_list", "pin_list" and "stat_list", among the other tools SRS section 9.2 specifies
     And each tool declares the parameters specified in SRS section 9.2
     When the agent calls each of those six tools
-    Then each returns its content in the envelope, "stat_list" its counts in an envelope marked structural
+    Then each returns its content in the envelope, "stat_list" its counts and "landmark_list" its landmarks in an envelope marked structural
     And each call is recorded as a recall event
     When the agent calls "mcp_server_get", with a session binding held and with none
     Then it returns "session_binding" as "held" or "not_held", "search_index" as "readable" or "unreadable", "searches_timed_out" as a count and "version", and no recalled content or envelope, whether or not a run is found for the call
