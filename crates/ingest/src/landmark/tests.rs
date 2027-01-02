@@ -430,6 +430,19 @@ fn an_event_the_quarantine_cannot_read_fails_the_landmark() {
     assert!(matches!(failed, Err(IngestError::Admin(_))), "{failed:?}");
 }
 
+#[test]
+fn an_event_that_does_not_read_fails_the_landmark() {
+    let held = Held::new();
+    let w = held.ingest("s.jsonl", &[assistant(&json!([]))]);
+    held.sql(&format!(
+        "UPDATE events SET provenance = 'x' WHERE writer = '{w}'"
+    ));
+
+    let failed = landmark_of(&held, w, 1, &|| false);
+
+    assert!(matches!(failed, Err(IngestError::Store(_))), "{failed:?}");
+}
+
 /// A run's last span is closed by its recorded run end alone.
 #[test]
 fn a_span_a_run_end_closes_is_among_them() {
