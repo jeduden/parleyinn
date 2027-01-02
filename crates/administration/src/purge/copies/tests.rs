@@ -491,7 +491,7 @@ fn a_landmark_derived_after_a_purge_stays_until_more_of_its_range_goes() {
     f.append(&[
         landmark(&f, 5, (2, 4), 1),
         landmark(&f, 6, (2, 4), 0),
-        // Only what goes within its range counts: event 2 does not.
+        // It would go if event 2, which lies outside its range, counted.
         landmark(&f, 7, (1, 1), 1),
     ]);
 

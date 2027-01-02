@@ -115,6 +115,7 @@ fn a_read_whose_deadline_passes_says_so() {
             Err(e) => assert!(matches!(e, LandmarksError::TimedOut), "{e:?}"),
         }
         checks += 1;
+        assert!(checks < 1000, "the read never ends");
     }
 
     assert!(checks > 2, "each span's read looks at it too: {checks}");
@@ -146,7 +147,7 @@ fn a_call_s_deadline_has_not_passed_as_it_starts() {
 /// I6: a store that does not read fails the call, whichever read meets it.
 #[test]
 fn a_store_that_does_not_read_lists_no_landmarks_as_if_there_were_none() {
-    for table in ["seats", "ingested_runs", "events"] {
+    for table in ["seats", "events"] {
         let held = Held::new();
         let broken = held.process.parinn_home().join("store.db");
         let read = held.read_after(None, 9, &|| false, || {

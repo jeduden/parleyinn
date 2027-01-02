@@ -129,17 +129,17 @@ from
   audited (NFR-02), an MCP server's with each transcript it left short (REC-13).
   **Ingest** reads a transcript into the record: the MCP server's **live
   ingest** (REC-13), or `parinn ingest` (REC-22). A line a harness fork repeats
-  is recorded once, in its own run's writer; every repeating run records a
-  **repeat reference** to that event's address, never a copy (REC-04). Its own
-  run is the one no **fork observation**, a `SessionStart` hook observation with
-  `source` = `fork` (REC-04), names; with none, the first that recorded it, as a
-  structural **repeat owner** event in the device seat records. A fork's line
-  read before its owner's is **held** at an ingest marker until its owner's
-  transcript is ingested or gone, or 30 s pass. A line whose `uuid`, or own MCP
-  server's recall result, names, or covers by a landmark predating the purge, a
-  purged event is refused, audited and counted. An **ingest position** is the
-  byte offset and consumed-prefix hash, purged or refused lines zeroed (REC-03,
-  REC-07, SEC-31).
+  is recorded once, in its own run's writer; every other run repeating it
+  records a **repeat reference** to that event's address, never a copy (REC-04).
+  Its own run is the one no **fork observation**, a `SessionStart` hook
+  observation with `source` `fork` (REC-04), names; with none, the run that
+  first recorded it, as a structural **repeat owner** event in the device seat
+  records. A fork's line read before its owner's is **held** at an ingest marker
+  until the owner's is ingested or gone, or 30 s pass. A line whose `uuid`, or
+  own MCP server's recall result, names, or covers by a pre-purge landmark, a
+  purged event is audited, counted and never recorded. An **ingest position** is
+  the byte length read and consumed-prefix hash, purged or refused lines zeroed
+  (REC-03, REC-07, SEC-31).
 - **Worktree checkpoint**: An event recording a worktree's commit, branch and
   redacted diff since the previous one (REC-20).
 - **Derived artifact**: Anything computed from the record and the node's key

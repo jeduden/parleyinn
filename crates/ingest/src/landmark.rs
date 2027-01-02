@@ -13,7 +13,7 @@ use administration::origin::DeviceKeys;
 use administration::quarantine::Quarantine;
 use provenance::structural_field::{DEFAULT_LIMIT, sanitize};
 use record::event::EventKind;
-use record::id::{Address, WriterId};
+use record::id::{Address, Seq, WriterId};
 use serde_json::Value;
 use store::Store;
 
@@ -110,7 +110,9 @@ impl Landmark {
     }
 
     /// Takes in an event of `kind` holding `content`, none once a purge
-    /// erased it; one that is `quarantined` only counts (LMK-04).
+    /// erased it; one that is `quarantined` only counts (LMK-04). So must a
+    /// flagged one, but the record can flag none before PRV-07 is built (M5),
+    /// which adds it here and takes LMK-04's flagged row off `@pending`.
     fn take(&mut self, kind: EventKind, content: Option<&Value>, quarantined: bool) {
         *self.events.entry(kind).or_default() += 1;
         self.quarantined += usize::from(quarantined);
@@ -220,59 +222,44 @@ pub fn with_turns(spans: Vec<Span>) -> Vec<(Span, Option<u64>)> {
         .collect()
 }
 
-/// How many events are read at a time of a log until one names its
-/// harness session: its first lines nearly always do.
-const NAMING: u32 = 8;
-
 /// The harness session the first line of `writer`'s log that names one
-/// names; none when no line does.
+/// names, nearly always one of its first; none when no line does.
 fn harness_session(
     store: &Store,
     writer: WriterId,
     passed: &dyn Fn() -> bool,
 ) -> Result<Option<String>, IngestError> {
-    let mut named = None;
-    let mut after = 0;
-    while named.is_none() {
+    let mut seq = Some(Seq::FIRST);
+    while let Some(at) = seq {
         in_time(passed)?;
-        let last = store.visit_page(writer, after, NAMING, &|_, _| true, &mut |event| {
-            if named.is_none() {
-                let marks = Marks::of(event.link.header.kind, event.content.as_ref());
-                named = marks.run.map(|run| run.harness_session);
-            }
-        })?;
-        let Some(last) = last else {
+        let Some((kind, content)) = store.kind_and_content(Address::new(writer, at))? else {
             break;
         };
-        after = last.get();
+        if let Some(run) = Marks::of(kind, content.as_ref()).run {
+            return Ok(Some(run.harness_session));
+        }
+        seq = at.next();
     }
 
-    Ok(named)
+    Ok(None)
 }
 
 /// The writers of every log of the harness sessions the runs of `wanted`
 /// are of, those of `wanted` included.
 ///
-/// Opening each log a node holds would take longer with each run it ever
-/// recorded, so [`Store::ingested_runs`] says which logs to open: ingest
-/// adds a log to it before the log's first event. It is no part of the
-/// record, so where it says nothing of a log, that log's own lines do
-/// (I10), and no landmark is lost with a row. A log no line of which names
-/// a harness session is left out: it has no span, as [`crate::run_end::spans`]
-/// takes a log's run from its lines too.
+/// A log's own first lines say which harness session it is of, and never
+/// [`Store::ingested_runs`], which is no part of the record (I10). So each
+/// log is opened, and only until a line names one: a log none of whose
+/// lines does has no span, as [`crate::run_end::spans`] takes a log's run
+/// from its lines too.
 fn of_same_harness_sessions(
     store: &Store,
     keys: &DeviceKeys,
     wanted: &BTreeSet<WriterId>,
     passed: &dyn Fn() -> bool,
 ) -> Result<BTreeSet<WriterId>, IngestError> {
-    let mut logs: BTreeMap<WriterId, String> = store
-        .ingested_runs()?
-        .into_iter()
-        .map(|run| (run.writer, run.harness_session))
-        .collect();
-    let untold = |writer| !logs.contains_key(&writer);
-    for writer in crate::run_end::run_writers(store, keys, &untold)? {
+    let mut logs = Vec::new();
+    for writer in crate::run_end::run_writers(store, keys, &|_| true)? {
         let named = harness_session(store, writer, passed)?;
         logs.extend(named.map(|named| (writer, named)));
     }

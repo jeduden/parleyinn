@@ -85,3 +85,62 @@ fn a_visit_of_a_log_reads_a_row_whose_class_does_not_parse_and_names_it_corrupt(
     assert!(matches!(err, StoreError::Corrupt { .. }), "{err}");
     assert_eq!(seen, 0);
 }
+
+/// It tells what the whole event does, whether its content lies inline or
+/// in a payload, and reads none of the heads it cites.
+#[test]
+fn an_event_s_kind_and_content_are_read_without_the_heads_it_cites() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir).with_payload_threshold(100);
+    let long = NewEvent {
+        content: json!({"text": "x".repeat(200)}),
+        ..new_event(1)
+    };
+    store.append(writer(2), &[new_event(1)]).unwrap();
+    store
+        .append(writer(1), &[new_event(1), long, new_event(3)])
+        .unwrap();
+    store
+        .purge(
+            writer(2),
+            &[],
+            &[Erase {
+                writer: writer(1),
+                first: Seq::new(3).unwrap(),
+                last: Seq::new(3).unwrap(),
+            }],
+        )
+        .unwrap();
+    let whole = store.log(writer(1)).unwrap();
+    assert!(whole[1].payload.is_some() && whole[2].content.is_none());
+    store
+        .conn
+        .execute("UPDATE event_heads SET other_hash = 'x'", [])
+        .unwrap();
+
+    for event in whole {
+        let header = event.link.header;
+        let read = store.kind_and_content(header.address).unwrap();
+        assert_eq!(read, Some((header.kind, event.content)));
+    }
+    let past = Address::new(writer(1), Seq::new(9).unwrap());
+    assert_eq!(store.kind_and_content(past).unwrap(), None);
+}
+
+#[test]
+fn an_event_whose_kind_or_content_does_not_read_is_corrupt() {
+    for (column, value) in [("kind", "x"), ("content", "{")] {
+        let dir = TempDir::new().unwrap();
+        let mut store = open(&dir);
+        store.append(writer(1), &new_events(2)).unwrap();
+        set(&store, column, value);
+        let at = Address::new(writer(1), Seq::new(2).unwrap());
+
+        let err = store.kind_and_content(at).unwrap_err();
+
+        assert!(
+            matches!(&err, StoreError::Corrupt { address: Some(a), what } if *a == at && what.starts_with(column)),
+            "{err}"
+        );
+    }
+}

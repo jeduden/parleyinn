@@ -509,17 +509,14 @@ fn a_subagent_s_spans_are_those_its_whole_harness_session_gives() {
     held.ingest("s.jsonl", &[turn("s"), turn("s"), resumed]);
     let lines = [of_subagent(json!([])), of_subagent(json!([message]))];
     let subagent = held.ingest("s/subagents/agent-a.jsonl", &lines);
-    let turns = vec![turn("t"); NAMING as usize + 1];
+    let turns = vec![turn("t"); 2];
     let other = held.ingest("t.jsonl", &turns);
     let (store, node) = held.open();
     let keys = DeviceKeys::load(&store, &node.device().public()).unwrap();
     // A log of another harness session is read only until it names it.
     held.sql(&format!(
-        "UPDATE events SET provenance = 'x' WHERE writer = '{other}' AND seq > {NAMING}"
+        "UPDATE events SET provenance = 'x' WHERE writer = '{other}' AND seq > 1"
     ));
-    // Nor is a landmark lost with what ingest keeps beside the record
-    // (I10).
-    held.sql("DELETE FROM ingested_runs");
 
     let got = closed_spans(&store, &keys, &[subagent].into(), &|| false).unwrap();
 
@@ -532,26 +529,32 @@ fn a_subagent_s_spans_are_those_its_whole_harness_session_gives() {
     assert!(matches!(all, Err(IngestError::Store(_))), "{all:?}");
 }
 
-/// So a look takes no longer with each run the node ever recorded.
+/// I10: what ingest keeps beside the record of a log, wrong here, changes
+/// no span, as the log's own lines say which harness session it is of.
 #[test]
-fn a_log_ingest_keeps_the_harness_session_of_is_not_opened_for_another_s() {
+fn a_row_that_differs_from_a_log_s_own_lines_changes_no_landmark() {
     let held = Held::new();
     let a = held.ingest("a.jsonl", &[turn("a"), turn("a")]);
     let b = held.ingest("b.jsonl", &[turn("b"), turn("b")]);
-    held.sql(&format!(
-        "UPDATE events SET provenance = 'x' WHERE writer = '{b}'"
-    ));
+    let before = held.closed(&[a, b], &|| false).unwrap();
+    assert_eq!(before.len(), 2);
 
-    let closed = held.closed(&[a], &|| false).unwrap();
-
-    assert_eq!(closed, [("a".to_owned(), 1, Some(1))]);
+    for (a_is, b_is) in [("b", "b"), ("b", "a"), ("x", "y")] {
+        for (writer, is) in [(a, a_is), (b, b_is)] {
+            held.sql(&format!(
+                "UPDATE ingested_runs SET harness_session = '{is}' WHERE writer = '{writer}'"
+            ));
+        }
+        let after = held.closed(&[a, b], &|| false).unwrap();
+        assert_eq!(after, before, "{a_is} {b_is}");
+    }
 }
 
 #[test]
 fn a_log_s_harness_session_is_the_first_its_lines_name_however_late() {
     let held = Held::new();
     let unnamed = json!({"type": "summary"});
-    let mut lines = vec![unnamed.clone(); NAMING as usize];
+    let mut lines = vec![unnamed.clone(); 8];
     lines.push(turn("a"));
     lines.push(turn("b"));
     let late = held.ingest("a.jsonl", &lines);

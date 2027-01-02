@@ -586,6 +586,48 @@ impl Store {
         .transpose()
     }
 
+    /// The kind and content of the event at `address`, the content none once
+    /// a purge erased it. It leaves out the heads the event cites, which a
+    /// log's first event has of every other log: to look at the first of each
+    /// log with them takes the square of how many there are.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does, the row or its payload does not read, or
+    /// the log holds a segment of an unsupported format version.
+    pub fn kind_and_content(
+        &self,
+        address: Address,
+    ) -> Result<Option<(EventKind, Option<Value>)>, StoreError> {
+        refuse_unsupported(&self.conn, address.writer)?;
+        let row = self
+            .conn
+            .query_row(
+                "SELECT kind, content, payload FROM events WHERE writer = ?1 AND seq = ?2",
+                params![address.writer.to_string(), sql(address.seq)],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((kind, inline, payload)) = row else {
+            return Ok(None);
+        };
+        let kind = EventKind::parse(&kind).ok_or_else(|| StoreError::Corrupt {
+            address: Some(address),
+            what: "kind".to_owned(),
+        })?;
+
+        Ok(Some((
+            kind,
+            self.content(address, inline, payload.as_deref())?,
+        )))
+    }
+
     /// `writer`'s log, in seq order.
     ///
     /// # Errors
