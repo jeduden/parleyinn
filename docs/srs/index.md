@@ -8,7 +8,7 @@ summary: >-
 |                             |                                                                                                                                                                                                                                                                                                                                                           |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                                                                                                                                                                                                                                                         |
-| **Version**                 | 5.2-draft                                                                                                                                                                                                                                                                                                                                                 |
+| **Version**                 | 5.3-draft                                                                                                                                                                                                                                                                                                                                                 |
 | **Status**                  | Draft; §1.3 approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md), [ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md), [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md) and [ADR-2612311139](../adr/ADR-2612311139-i2-states-who-has-authority.md) (ENG-29) |
 | **Date**                    | 2027-01-02                                                                                                                                                                                                                                                                                                                                                |
 | **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                                                                                                                                                                                                                                                    |
@@ -24,10 +24,10 @@ summary: >-
   stakeholder approves requirement and gate changes
 - **1.2-draft**, 2026-09-29: ENG-26: design decisions as ADR files; ENG-18
   justifies dependencies through them
-- **1.3-draft**, 2026-09-30: ENG-27: every record-keeping check is proven by
-  injected drift in CI
-- **1.4-draft**, 2026-09-30: ENG-28: agent approvals are posted by a reviewer
-  app, through a gate the reviewing agent cannot reach
+- **1.3-draft**, 2026-09-30: ENG-27: injected drift proves every
+  record-keeping check in CI
+- **1.4-draft**, 2026-09-30: ENG-28: a reviewer app posts agent approvals,
+  through a gate the reviewing agent cannot reach
 - **1.5-draft**, 2026-10-01: ASM-11..16 and PRV-08 from a review of sottochat's
   transcript parser: harness context in attachments, structure-only provenance,
   missing timestamps, a closed kernel allow-list (CMP-03), OQ-12
@@ -469,6 +469,7 @@ summary: >-
 - **5.1-draft**, 2027-01-01: OWN-09, OWN-29, OWN-30, LANE-30, ENG-29
   ([ADR-2701011330](../adr/ADR-2701011330-a-post-may-wake-an-idle-run.md))
 - **5.2-draft**, 2027-01-02: PRV-14
+- **5.3-draft**, 2027-01-02: ADR-2612261501
 
 ## How to read this document
 
@@ -529,7 +530,7 @@ row: "- [{title}]({filename}) — {summary}"
 - [10.5 The review](10a-review-requirements.md) — The review (ENG-28), what each review keeps for the next (ENG-37), what it may spend and what it reuses (ENG-38), how its runs end and what it posts when one did not run (ENG-39), the specialist's report and how the review reads it (ENG-40), the generalist's weighing (ENG-41), its evaluation (ENG-32), the review again after every landing (ENG-45), its token-usage report (ENG-46) and a later round's review of what changed (ENG-47). Part of §10.
 - [11. Verification and acceptance](11-verification-and-acceptance.md) — The evaluation plan with baselines and acceptance targets, and the definition of done for v1.0.
 - [12. Delivery plan](12-delivery-plan.md) — Milestone M0 spikes S1–S13 and milestones M1–M9 with their scope and exit criteria; what freezes each initial target.
-- [13. Open questions and risks](13-open-questions-and-risks.md) — Open questions OQ-01..62 with their resolution path, and the risk register with mitigations.
+- [13. Open questions and risks](13-open-questions-and-risks.md) — Open questions OQ-01..63 with their resolution path, and the risk register with mitigations.
 - [14. References](14-references.md) — The papers, issues, and standards the specification cites.
 - [Appendix A — Concern traceability](appendix-a-concern-traceability.md) — Every concern raised during research and review, mapped to the requirements that answer it.
 - [Appendix B — Invariant coverage](appendix-b-invariant-coverage.md) — Which requirements serve each invariant, generated from the Traces of the requirements of §5–§6, plus the requirement count by priority. A gate test keeps both in step with the requirements.

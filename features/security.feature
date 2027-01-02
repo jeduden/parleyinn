@@ -367,12 +367,12 @@ Feature: Security (SEC)
   Scenario: rotated and revoked keys leave the record verifiable
     Given an isolated ParleyInn home
     And a seat key that was rotated by a signed event in its seat's writer, signed by the old key and the new key, and whose new key was then revoked by a signed event
-    When events sealed by the revoked key arrive, some before its revocation and some after
+    When events sealed by the revoked key arrive, some up to the last seq its revocation names and some past it
     Then the rotation and revocation appear as signed events, the revocation, which removes no pin from a restore block and stops no principal act arriving, a cut principal act
     And revoking the key of a device seat whose writer carries principal acts is a widening principal act, since it stops principal acts arriving
     And the seat keeps its seat id and its writer across the rotation, and what the old key sealed still verifies
-    And the events sealed before the revocation still verify
-    And the others are refused under the revocation rule
+    And every event the revoked key sealed still verifies
+    And the events past that seq are refused under the revocation rule
     And a head receipt of every writer's chain head verifies on another node with no network
     And a seat key minted on a backup restore, or because a node identity change put the home on another machine, starts a new seat and writer, which names the old seat, inherits no add, role or appointment and, outside the personal room, joins as any seat does
     And a node clone mints a new device key, or uses a token key, besides its new seat keys

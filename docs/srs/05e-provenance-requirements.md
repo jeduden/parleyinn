@@ -201,10 +201,9 @@ listing, a removal wherever the listing it ends entered (open for another
 principal's node: OQ-41); only a principal key never certified counts as a
 person's.
 A principal key, never kept by a ParleyInn component, MUST certify each device
-key with a device scope and a maximum rule level.
-On a token-key-only node, its token key MUST certify each seat key in place of a
-device key (PRV-11).
-A device, token or seat certificate MUST count only once the key it certifies
+key with a device scope and a maximum rule level. On a token-key-only node, its
+token key MUST certify each seat key in place of a device key (PRV-11). A
+device, token or seat certificate MUST count only once the key it certifies
 countersigns it, and a key whose countersigned certificates chain it to two
 principal keys MUST chain to neither, its seat a member of no room (LANE-25).
 Revoking an access token MUST revoke every seat key its token key certified.
@@ -212,19 +211,27 @@ A principal act another node's device key signed, or a post or pin from a device
 seat it certified, MUST be trusted only when that key chains, never through
 another principal key, to the principal key of this node's principal, or, for a
 post or pin, of a principal its trust grant covers, the act, post or pin lies
-within the scope and the rule level, and the key is not revoked.
-Once a node holds a revocation, it MUST refuse every event by the revoked key
-that it did not already hold, unless a seal it held before the revocation covers
-it, whatever heads the event cites; the revocation MUST extend to every key and
-certificate the revoked key issued that the node did not hold before it.
-Revocations MUST be signed events that replicate like any other (open for
-another principal's node: OQ-41).
-A paired phone's scope MUST be limited to reading and to allowing or denying
-held permission requests.
-A paired phone's device key MUST certify its device seat's key (open: OQ-39).
-A token-key-only node MUST sign no principal or expire acts, and every pin it
-writes MUST restore only once stamped.
-This requirement MUST pass a recorded I2 security review before it ships.
+within the scope and the rule level, and no revocation refuses it.
+A revocation MUST name, for each writer whose seat key the revoked key is or
+certified, itself or through a token key, the last `seq` it accepts and the
+chain head there; a writer it does not name has no accepted event. Every node
+MUST refuse each event past that `seq`, and every event of a writer whose chain
+head there differs, whatever arrived first. Of the revocations of one key that
+count (open: OQ-63), the lowest `seq` MUST hold for each writer, one not naming
+the writer being lowest. An event so refused that the node already held MUST
+stay in its record, untrusted, shown as past the revocation, and count in no
+derived artifact but the search index, which recall reads. A key or certificate
+the revoked key issued MUST count only when an accepted event records it. A
+revocation MUST keep the class OWN-11 gives it, and MUST be widening when naming
+a writer's last `seq` removes a pin from a restore block. Before it is
+confirmed, a revocation MUST show which pins and acts this node holds that it
+stops counting. Revocations MUST be signed events that replicate like any other
+(open for another principal's node: OQ-41). A paired phone's scope MUST be
+limited to reading and to allowing or denying held permission requests. A paired
+phone's device key MUST certify its device seat's key (open: OQ-39). A
+token-key-only node MUST sign no principal or expire acts, and every pin it
+writes MUST restore only once stamped. This requirement MUST pass a recorded I2
+security review before it ships.
 
 ### PRV-11
 
