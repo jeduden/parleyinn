@@ -4,7 +4,7 @@
 //! limit; and, by phase 17 of plan 2609292013, the class of a quarantine
 //! that removes a pin from a restore block (SEC-12).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -135,8 +135,8 @@ struct Event {
     seq: u64,
     provenance: Provenance,
     stamp: Option<String>,
-    /// Whether it is a tool call.
-    calls: bool,
+    /// The tools it calls.
+    calls: Vec<String>,
 }
 
 /// Every event of the two runs, with what a selector reads of it.
@@ -154,16 +154,26 @@ fn events(w: &World) -> Result<(Vec<Event>, WriterId), String> {
                 seq: stored.link.header.address.seq.get(),
                 provenance: stored.link.header.provenance.clone(),
                 stamp: stored.transcript_timestamp,
-                calls: stored
-                    .content
-                    .unwrap_or_default()
-                    .to_string()
-                    .contains("tool_use\\\""),
+                calls: called(&stored.content.unwrap_or_default()),
             });
         }
     }
 
     Ok((out, first.ok_or("run r-1 was not recorded")?))
+}
+
+/// The tools the transcript line an event holds as `content` calls.
+fn called(content: &Value) -> Vec<String> {
+    let text = content["text"].as_str().unwrap_or_default();
+    let line: Value = serde_json::from_str(text).unwrap_or_default();
+    let parts = line["message"]["content"].as_array();
+
+    parts
+        .into_iter()
+        .flatten()
+        .filter(|part| part["type"] == "tool_use")
+        .filter_map(|part| part["name"].as_str().map(str::to_owned))
+        .collect()
 }
 
 /// Whether the quarantine `selector` holds `event`, as the scenario
@@ -269,12 +279,14 @@ fn matched_absent(w: &mut World) -> Result<(), String> {
     let selector = er(w).selector.clone().ok_or("no step chose a selector")?;
     let (events, first) = events(w)?;
     let writers: BTreeSet<WriterId> = events.iter().map(|e| e.writer).collect();
-    let mut calls = 0;
+    let mut calls = BTreeMap::new();
     for writer in writers {
         let seen = recall_all(w, writer)?;
         for event in events.iter().filter(|e| e.writer == writer) {
             let held = selected(&selector, event, first)?;
-            calls += usize::from(event.calls && !held);
+            for tool in event.calls.iter().filter(|_| !held) {
+                *calls.entry(tool.clone()).or_default() += 1;
+            }
             let shown = seen.items.contains(&event.seq);
             if held && (shown || !seen.quarantined(event.seq)) {
                 return Err(format!(
@@ -298,29 +310,30 @@ fn matched_absent(w: &mut World) -> Result<(), String> {
     }
     restore_block_holds(w, &[])?;
     // No trusted-only export is built yet, so none can carry an event.
-    landmarks_name(w, calls)
+    landmarks_name(w, &calls)
 }
 
-/// Fails unless the landmarks count the `calls` no quarantine holds, and
-/// no other: a quarantined one names no tool (LMK-04).
-fn landmarks_name(w: &mut World, calls: usize) -> Result<(), String> {
+/// Fails unless the landmarks count the `calls` of each tool no quarantine
+/// holds, and no other: a quarantined one names no tool (LMK-04).
+fn landmarks_name(w: &mut World, calls: &BTreeMap<String, u64>) -> Result<(), String> {
     let landmarks = call_tool(w, "landmark_list", json!({}))?;
     let envelope: Value = serde_json::from_str(&landmarks.text)
         .map_err(|e| format!("landmark_list answered {:?}: {e}", landmarks.text))?;
     let listed = envelope["structural"]["landmarks"].as_array();
-    let listed = listed.filter(|l| !l.is_empty());
-    let named: u64 = listed
+    let mut named = BTreeMap::new();
+    for (tool, n) in listed
         .ok_or("landmark_list answered no landmarks")?
         .iter()
         .flat_map(|l| l["tools"].as_object().into_iter().flatten())
-        .filter_map(|(_, n)| n.as_u64())
-        .sum();
-    if named == calls as u64 {
+    {
+        *named.entry(tool.clone()).or_default() += n.as_u64().unwrap_or_default();
+    }
+    if named == *calls {
         return Ok(());
     }
 
     Err(format!(
-        "the landmarks name {named} tool calls, wanting {calls}: {envelope}"
+        "the landmarks name the tool calls {named:?}, wanting {calls:?}: {envelope}"
     ))
 }
 
