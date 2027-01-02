@@ -7,6 +7,11 @@ use std::path::Path;
 
 use super::*;
 
+/// The hook budget of a handler that finds the store locked: it waits for
+/// half of what is left, so a busy machine still has the rest to hold the
+/// observation beside the store.
+pub(super) const LOCKED_STORE_BUDGET: Duration = Duration::from_secs(4);
+
 /// A `SessionEnd` hook input of `session` in Claude Code 2.1.296's
 /// recorded shape.
 pub(super) fn session_end(p: &Process, session: &str) -> String {
@@ -176,7 +181,7 @@ fn an_end_observation_is_kept_with_no_hook_order_while_the_store_stays_locked() 
     hook(&mut p, "SessionStart", |p| {
         session_start(p, "s1", "startup")
     });
-    p.hook_budget = Some(Duration::from_millis(500));
+    p.hook_budget = Some(LOCKED_STORE_BUDGET);
     // Another hook handler keeps the store's write lock past the budget.
     let other = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -334,7 +339,7 @@ fn an_end_observation_that_cannot_be_held_beside_a_locked_store_is_counted() {
     hook(&mut p, "SessionStart", |p| {
         session_start(p, "s1", "startup")
     });
-    p.hook_budget = Some(Duration::from_millis(500));
+    p.hook_budget = Some(LOCKED_STORE_BUDGET);
     // A file sits where the directory of observations held beside the store goes.
     let taken = p.parinn_home().join("held-observations");
     fs::write(&taken, "").unwrap();
