@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use administration::quarantine::Quarantine;
 use envelope::{Envelope, Landmark, Structural, tokens};
-pub use envelope::{Headline, Names};
+pub use envelope::{Names, StructuralHeadline};
 use record::id::{Address, Seq, WriterId};
 use serde_json::Value;
 use store::Store;
@@ -36,7 +36,7 @@ pub struct ClosedSpan {
     pub writer: WriterId,
     pub from: Seq,
     pub to: Seq,
-    pub headline: Headline,
+    pub headline: StructuralHeadline,
 }
 
 /// Why no landmark could be read.
@@ -73,9 +73,9 @@ pub trait Landmarks {
 
 /// What a server given no reader of landmarks asks: its calls are refused
 /// and noted, never answered as if the record held none (I6).
-pub(crate) struct NoSource;
+pub(crate) struct NoReader;
 
-impl Landmarks for NoSource {
+impl Landmarks for NoReader {
     fn read(
         &self,
         _store: &Store,

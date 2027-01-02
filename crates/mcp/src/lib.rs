@@ -161,7 +161,7 @@ impl Server {
             any_held_room: false,
             notes: RefCell::new(Vec::new()),
             joins_left_out: RefCell::default(),
-            landmarks: Box::new(landmark_list::NoSource),
+            landmarks: Box::new(landmark_list::NoReader),
         }
     }
 

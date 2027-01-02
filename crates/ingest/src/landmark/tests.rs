@@ -256,6 +256,11 @@ impl Held {
         ingested.unwrap().writer
     }
 
+    fn sql(&self, statement: &str) {
+        let store = rusqlite::Connection::open(self.home.store()).unwrap();
+        store.execute(statement, []).unwrap();
+    }
+
     fn open(&self) -> (Store, Node) {
         let store = Store::open(&self.home.store()).unwrap();
         let node = Node::find(&self.home, &store).unwrap();
@@ -296,9 +301,9 @@ impl Held {
     }
 }
 
-/// A turn of the harness session `session`, as its user typed it.
-fn turn(session: &str) -> Value {
-    json!({"type": "user", "sessionId": session, "promptSource": "sdk",
+/// A turn of `harness_session`, as its user typed it.
+fn turn(harness_session: &str) -> Value {
+    json!({"type": "user", "sessionId": harness_session, "promptSource": "sdk",
         "message": {"content": "hi"}})
 }
 
@@ -317,7 +322,7 @@ fn the_closed_spans_of_the_runs_asked_for_come_newest_first() {
 
     let both = held.closed(&[b, a], &|| false).unwrap();
 
-    let of = |session: &str, from, turn| (session.to_owned(), from, Some(turn));
+    let of = |run: &str, from, turn| (run.to_owned(), from, Some(turn));
     assert_eq!(both, [of("a", 1, 1), of("b", 2, 2), of("b", 1, 1)]);
     assert_eq!(held.closed(&[], &|| false).unwrap(), []);
 }
@@ -398,6 +403,7 @@ fn a_span_past_the_log_s_end_reads_what_there_is() {
     assert_eq!(landmark.events().count(), 1);
 }
 
+/// The event is there and its content reads, but not whose it is.
 #[test]
 fn an_event_the_quarantine_cannot_read_fails_the_landmark() {
     let held = Held::new();
@@ -411,14 +417,78 @@ fn an_event_the_quarantine_cannot_read_fails_the_landmark() {
     };
     act::record(&mut store, &node, &add, &[], &mut OsEntropy).unwrap();
     let quarantine = Quarantine::load(&store, node.personal_room()).unwrap();
-    rusqlite::Connection::open(held.home.store())
-        .unwrap()
-        .execute("UPDATE events SET provenance = 'x'", [])
-        .unwrap();
+    held.sql(&format!(
+        "UPDATE seats SET certificate = '{{' WHERE writer = '{w}'"
+    ));
     let one = Span {
         writer: w,
         ..span(run(None), 1, Start::Turn)
     };
 
-    assert!(read(&store, &one, &quarantine, &|| false).is_err());
+    let failed = read(&store, &one, &quarantine, &|| false);
+
+    assert!(matches!(failed, Err(IngestError::Admin(_))), "{failed:?}");
+}
+
+/// A run's last span is closed by its recorded run end alone.
+#[test]
+fn a_span_a_run_end_closes_is_among_them() {
+    let held = Held::new();
+    let w = held.ingest("a.jsonl", &[turn("a")]);
+    assert_eq!(held.closed(&[w], &|| false).unwrap(), []);
+    let (mut store, node) = held.open();
+    let end = crate::run_end::RunEnd {
+        last: Address::new(w, Seq::FIRST),
+        cause: crate::run_end::Cause::HarnessSessionEnd,
+        ended_by: None,
+    };
+    let event = store::NewEvent {
+        kind: EventKind::RunEnd,
+        provenance: record::event::Provenance::Structural,
+        content: end.content(),
+        commitment_key: record::commitment::CommitmentKey::from_bytes([1; 32]),
+        transcript_timestamp: None,
+    };
+    store.append(node.device_writer(), &[event]).unwrap();
+
+    let closed = held.closed(&[w], &|| false).unwrap();
+
+    assert_eq!(closed, [("a".to_owned(), 1, Some(1))]);
+}
+
+/// The subagent's message starts a span only because a result in its
+/// parent's log says it continued one, so that log is read too, but none
+/// of its spans is handed on.
+#[test]
+fn a_subagent_s_spans_are_those_its_whole_harness_session_gives() {
+    let held = Held::new();
+    let of_subagent = |blocks: Value| {
+        let mut line = assistant(&blocks);
+        line["agentId"] = json!("a");
+        line
+    };
+    let message = json!({"type": "tool_use", "id": "m", "name": "SendMessage", "input": {}});
+    let resumed = json!({"type": "user", "sessionId": "s",
+        "toolUseResult": {"resumedAgentId": "b"},
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "m"}]}});
+    held.ingest("s.jsonl", &[turn("s"), turn("s"), resumed]);
+    let lines = [of_subagent(json!([])), of_subagent(json!([message]))];
+    let subagent = held.ingest("s/subagents/agent-a.jsonl", &lines);
+    held.ingest("t.jsonl", &[turn("t"), turn("t")]);
+    let (store, node) = held.open();
+    let keys = DeviceKeys::load(&store, &node.device().public()).unwrap();
+    // A log of another harness session that does not read is not asked.
+    held.sql(
+        "UPDATE events SET provenance = 'x' WHERE writer = \
+         (SELECT writer FROM ingested_runs WHERE harness_session = 't')",
+    );
+
+    let got = closed_spans(&store, &keys, &[subagent].into(), &|| false).unwrap();
+
+    let got: Vec<_> = got
+        .iter()
+        .map(|(s, _)| (s.writer, s.from.get(), s.to.get()))
+        .collect();
+    assert_eq!(got, [(subagent, 1, 1)]);
+    assert!(crate::run_end::spans(&store, &keys, &[], None, &|| false).is_err());
 }

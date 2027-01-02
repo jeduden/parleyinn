@@ -112,8 +112,8 @@ fn a_span_holding_quarantined_events_says_how_many_and_shows_its_run_as_a_hash()
 }
 
 /// A headline that says something of everything a landmark holds.
-fn full() -> Headline {
-    Headline {
+fn full() -> StructuralHeadline {
+    StructuralHeadline {
         turns: Some((2, 2)),
         events: vec![("unparsed_line", 1), ("transcript_line", 8)],
         tools: mcp::landmark_list::Names {
@@ -135,10 +135,10 @@ fn a_landmark_s_words_say_each_thing_it_holds_and_nothing_it_does_not() {
         ", turn 2, 1 unparsed_line, 8 transcript_line, 2 errors, \
          tools: Edit x2 Bash x1, files: src/a.rs b and 3 more"
     );
-    assert_eq!(in_words(&Headline::default()), "");
-    let one = Headline {
+    assert_eq!(in_words(&StructuralHeadline::default()), "");
+    let one = StructuralHeadline {
         errors: 1,
-        ..Headline::default()
+        ..StructuralHeadline::default()
     };
     assert_eq!(in_words(&one), ", 1 error");
 }

@@ -6,7 +6,7 @@
     reason = "each test binary that shares this file uses part of it"
 )]
 
-use envelope::{Envelope, Headline, Landmark, Names, Run, Structural};
+use envelope::{Envelope, Landmark, Names, Run, Structural, StructuralHeadline};
 use serde_json::Value;
 
 /// The fields every envelope has; a structural one adds `structural`.
@@ -95,6 +95,15 @@ fn check_landmarks(shown: &serde_json::Map<String, Value>, landmarks: &[Landmark
             .map(|f| &*f.0)
             .collect();
         assert_eq!(shown["files"], serde_json::json!(files));
+        assert_eq!(shown["run"], landmark.run.as_str());
+        let said = &landmark.headline;
+        assert_eq!(shown["turns"].is_null(), said.turns.is_none());
+        for (kind, count) in &said.events {
+            assert_eq!(shown["events"][kind], *count);
+        }
+        assert_eq!(shown["other_tools"], said.tools.left_out);
+        assert_eq!(shown["other_files"], said.files.left_out);
+        assert_eq!(shown["errors"], said.errors);
         for (tool, calls) in &landmark.headline.tools.shown {
             assert_eq!(shown["tools"][tool], *calls);
         }
@@ -125,7 +134,7 @@ pub fn landmark(name: &str) -> Landmark {
     Landmark {
         address_range: name.to_owned(),
         run: Run::Other,
-        headline: Headline {
+        headline: StructuralHeadline {
             turns: None,
             events: vec![("transcript_line", 3)],
             tools: names(),

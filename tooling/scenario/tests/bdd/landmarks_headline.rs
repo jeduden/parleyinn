@@ -36,9 +36,9 @@ fn long_path(characters: usize) -> String {
     format!("src/{}", "a".repeat(characters - 4))
 }
 
-/// A line of `session`, whose own number is `n`.
-fn line(session: &str, n: usize, mut fields: Value) -> Value {
-    fields["sessionId"] = json!(session);
+/// A line of `harness_session`, whose own number is `n`.
+fn line(harness_session: &str, n: usize, mut fields: Value) -> Value {
+    fields["sessionId"] = json!(harness_session);
     fields["uuid"] = json!(format!("00000000-0000-4000-8000-{n:012}"));
     fields["timestamp"] = json!("2026-10-02T10:00:00.000Z");
     fields["version"] = json!("2.1.296");
@@ -78,7 +78,8 @@ fn turns() -> [Vec<Value>; 3] {
 #[when(regex = r#"^the agent calls the MCP tool "landmark_list" with no scope$"#)]
 fn calls_landmark_list(w: &mut World) -> Result<(), String> {
     // Hook handlers and ingest run below no stand-in harness here, so the
-    // typed lines are `user` whatever started the test (PRV-15).
+    // typed lines are `user` whatever started the test (PRV-15). Both modes
+    // play the same attended run: the mode is all that differs.
     let attended = [attended_mark(true)];
     let start = session_start(w, RUN, "startup")?;
     run_hook(w, "SessionStart", &start, &attended)?;
@@ -273,6 +274,7 @@ fn hostile_value(w: &mut World, field: String, value: String) -> Result<(), Stri
     let value = spelled(&value);
     let (tool, input) = match field.as_str() {
         "file path" => ("Read".to_owned(), json!({"file_path": value})),
+        // A server's name reaches a landmark within its tools' names alone.
         "MCP server name" => (format!("{value}__run"), json!({})),
         _ => (value.clone(), json!({})),
     };

@@ -280,7 +280,7 @@ pub struct Names {
 
 /// What a landmark says of its span: structural fields alone (LMK-02).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Headline {
+pub struct StructuralHeadline {
     /// The first and last turn of its run it lies in, counted from 1;
     /// none before the first.
     pub turns: Option<(u64, u64)>,
@@ -294,7 +294,7 @@ pub struct Headline {
     pub errors: u64,
 }
 
-impl Headline {
+impl StructuralHeadline {
     /// Its fields in the order shown, each value as JSON.
     fn fields(&self) -> [(&'static str, String); 7] {
         let counts = |counts: &mut dyn Iterator<Item = (&str, u64)>| {
@@ -345,7 +345,7 @@ pub struct Landmark {
     /// The span's address range, as ParleyInn renders addresses.
     pub address_range: String,
     pub run: Run,
-    pub headline: Headline,
+    pub headline: StructuralHeadline,
 }
 
 impl Landmark {

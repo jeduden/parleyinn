@@ -12,7 +12,7 @@ use administration::quarantine::Quarantine;
 use ingest::IngestError;
 use ingest::landmark::{self, Landmark, Shown};
 use key::signing::PublicKey;
-use mcp::landmark_list::{ClosedSpan, Headline, Landmarks, LandmarksError, Names};
+use mcp::landmark_list::{ClosedSpan, Landmarks, LandmarksError, Names, StructuralHeadline};
 use record::id::{Address, WriterId};
 use store::Store;
 
@@ -79,15 +79,15 @@ fn not_read(e: IngestError) -> LandmarksError {
     }
 }
 
-/// What the landmark `read` of a span in the turn `turn` says, as both
-/// surfaces show it.
-pub(super) fn headline(read: &Landmark, turn: Option<u64>) -> Headline {
+/// What the landmark `read` of a span in the turn `turn` says, as
+/// `landmark_list` and `parinn landmark list` show it.
+pub(super) fn headline(read: &Landmark, turn: Option<u64>) -> StructuralHeadline {
     let names = |shown: Shown| Names {
         shown: shown.names,
         left_out: shown.left_out,
     };
 
-    Headline {
+    StructuralHeadline {
         turns: turn.map(|turn| (turn, turn)),
         events: read.events().collect(),
         tools: names(read.tools()),

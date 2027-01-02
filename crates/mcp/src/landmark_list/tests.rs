@@ -46,6 +46,24 @@ impl Landmarks for Spans {
     }
 }
 
+/// A record that hands over its spans whatever writers are in scope.
+struct Unscoped(Vec<ClosedSpan>);
+
+impl Landmarks for Unscoped {
+    fn read(
+        &self,
+        _store: &Store,
+        _writers: &BTreeSet<WriterId>,
+        _from: Option<Address>,
+        _quarantine: &Quarantine<'_>,
+        take: &mut dyn FnMut(ClosedSpan) -> bool,
+    ) -> Result<(), LandmarksError> {
+        assert!(self.0.iter().cloned().all(take));
+
+        Ok(())
+    }
+}
+
 /// A record whose read fails so.
 struct Failing(LandmarksError);
 
@@ -74,9 +92,9 @@ fn span(writer: WriterId, seq: u64, tools: Vec<(String, u64)>) -> ClosedSpan {
         writer,
         from: seq,
         to: seq,
-        headline: Headline {
+        headline: StructuralHeadline {
             tools,
-            ..Headline::default()
+            ..StructuralHeadline::default()
         },
     }
 }
@@ -229,7 +247,7 @@ fn longest_landmark(writer: WriterId, seq: u64) -> ClosedSpan {
         writer,
         from: at,
         to: at,
-        headline: Headline {
+        headline: StructuralHeadline {
             turns: Some((many, many)),
             events: KINDS.iter().map(|k| (k.as_str(), many)).collect(),
             tools: names(),
@@ -325,9 +343,26 @@ fn landmarks_that_could_not_be_read_are_refused_and_noted_with_their_cause() {
 #[test]
 fn a_server_given_no_reader_refuses_rather_than_listing_none() {
     let f = fixture_of(&lines(3, 5));
-    let mut server = f.server().with_landmarks(Box::new(NoSource));
+    let mut server = f.server().with_landmarks(Box::new(NoReader));
 
     let result = tool(&mut server, "landmark_list", json!({"scope": "room"}));
 
     assert_eq!(unread_by(&server, TOOL, &refusal(&result)), Unread::Record);
+}
+
+/// RCL-05: a span the scope does not reach is left out, whoever hands it
+/// over.
+#[test]
+fn a_span_of_a_writer_out_of_scope_is_not_listed() {
+    let f = fixture_of(&lines(3, 5));
+    let foreign = span(WriterId::derive(&[9; 32]), 1, Vec::new());
+    let own = span(f.ingested.writer, 2, Vec::new());
+    let record = Unscoped(vec![foreign, own]);
+    let mut server = f.server().with_landmarks(Box::new(record));
+
+    let result = tool(&mut server, "landmark_list", json!({"scope": "room"}));
+
+    let listed = ranges(&result);
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].ends_with('2'), "{listed:?}");
 }

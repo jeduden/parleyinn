@@ -211,10 +211,10 @@ One landmark per closed span, structural fields only, sanitized;
 quarantined events count but give no text; the `landmark_list` tool.
 LMK-02 to LMK-04. Freezes LMK-03's field length.
 
-Done so far: `@LMK-02`, `@LMK-03` and `@LMK-04`'s quarantined row pass under
-cucumber; its flagged row waits for M5. LMK-02's second row asked for a trusted
-`user` event, which none is before OQ-40. It now asks for one matched to an
-attended prompt: a landmark reads no trust level.
+Done so far: `@LMK-02`, `@LMK-03` and `@LMK-04`'s quarantined row pass; its
+flagged row waits for M5. LMK-02's second row asked for a trusted `user` event,
+which none is before OQ-40. It now asks for one matched to the prompt its hook
+handler got with the attended mark: a landmark reads no trust level.
 
 Open: LMK-03's length, which needs an ADR (ENG-29). Of this repository's 3,653
 files, 69% keep their path at 80 characters under a cloud checkout and 45% under

@@ -362,9 +362,10 @@ caller's recall scope:
 }
 ```
 
-For `landmark_list` it holds `landmarks`, each of the fields LMK-02 names and no
-other, sanitized under LMK-03. A quarantined event only counts (LMK-04), and a
-purged one counts by its kind alone, so neither leaves a marker or a tombstone
+For `landmark_list` it holds `landmarks`, each of its `run`, rendered as an
+item's is, and the fields LMK-02 names, sanitized under LMK-03, and no other. A
+quarantined event only counts (LMK-04), and a purged one counts by its kind
+alone, never as an error, so neither leaves a quarantine marker or a tombstone
 here:
 
 ```json

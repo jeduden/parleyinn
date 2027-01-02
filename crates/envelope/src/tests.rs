@@ -313,8 +313,8 @@ fn an_item_costs_the_estimate_of_its_rendering() {
 }
 
 /// A headline that says something of everything a landmark holds.
-fn headline() -> Headline {
-    Headline {
+fn headline() -> StructuralHeadline {
+    StructuralHeadline {
         turns: Some((1, 2)),
         events: vec![("transcript_line", 8)],
         tools: Names {
@@ -337,7 +337,7 @@ fn a_headline_holds_each_of_its_fields_even_where_it_says_nothing() {
             "other_tools": 2, "files": ["a.rs", "b\".rs"], "other_files": 1, "errors": 1})
     );
     assert_eq!(
-        Headline::default().to_value(),
+        StructuralHeadline::default().to_value(),
         json!({"turns": null, "events": {}, "tools": {}, "other_tools": 0,
             "files": [], "other_files": 0, "errors": 0})
     );

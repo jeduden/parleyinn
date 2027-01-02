@@ -121,7 +121,7 @@ fn what_failed_to_read_is_told_by_its_cause() {
 }
 
 #[test]
-fn the_reader_reads_within_its_own_deadline() {
+fn the_reader_hands_the_server_every_closed_span() {
     let held = Held::new();
     held.process.with_context(&DEV, |ctx| {
         let home = ctx.home().unwrap();

@@ -10,8 +10,8 @@
 )]
 
 use envelope::{
-    Continuation, Envelope, Headline, IntegrityStatus, Item, Landmark, Names, Origin,
-    QuarantineMarker, Run, Structural, Tombstone, TombstoneReason, TrustLevel, WARNING,
+    Continuation, Envelope, IntegrityStatus, Item, Landmark, Names, Origin, QuarantineMarker, Run,
+    Structural, StructuralHeadline, Tombstone, TombstoneReason, TrustLevel, WARNING,
 };
 use serde_json::Value;
 
@@ -178,7 +178,7 @@ fn a_landmark_list_s_envelope_holds_landmarks_alone() {
         structural: Some(Structural::Landmarks(vec![
             landmark(
                 "A1·12–20",
-                Headline {
+                StructuralHeadline {
                     turns: Some((2, 2)),
                     events: vec![("unparsed_line", 1), ("transcript_line", 8)],
                     tools: names(&[("Edit", 3), ("<field:4107f4f6>", 1)], 2),
@@ -186,7 +186,7 @@ fn a_landmark_list_s_envelope_holds_landmarks_alone() {
                     errors: 1,
                 },
             ),
-            landmark("A1·1–11", Headline::default()),
+            landmark("A1·1–11", StructuralHeadline::default()),
         ])),
         ..envelope(vec![])
     };

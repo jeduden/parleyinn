@@ -308,6 +308,7 @@ fn landmarks_name(w: &mut World, calls: usize) -> Result<(), String> {
     let envelope: Value = serde_json::from_str(&landmarks.text)
         .map_err(|e| format!("landmark_list answered {:?}: {e}", landmarks.text))?;
     let listed = envelope["structural"]["landmarks"].as_array();
+    let listed = listed.filter(|l| !l.is_empty());
     let named: u64 = listed
         .ok_or("landmark_list answered no landmarks")?
         .iter()

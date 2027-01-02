@@ -20,7 +20,7 @@ use administration::quarantine::Quarantine;
 use audit::entry::{Counter, Kind, Occurrence};
 use ingest::spans::Span;
 use ingest::{IngestError, landmark as of_span, run_end};
-use mcp::landmark_list::Headline;
+use mcp::landmark_list::StructuralHeadline;
 use record::id::Address;
 use serde_json::json;
 use store::Store;
@@ -168,7 +168,7 @@ struct SpanListed {
     /// How many of its events are quarantined.
     quarantined: usize,
     /// What its landmark says; none while it is open (LMK-02).
-    headline: Option<Headline>,
+    headline: Option<StructuralHeadline>,
 }
 
 /// What the list shows, and what it cannot read.
@@ -305,7 +305,7 @@ fn shown(listed: &Listed, as_json: bool) -> String {
 }
 
 /// What a landmark says, as the end of its span's line.
-fn in_words(headline: &Headline) -> String {
+fn in_words(headline: &StructuralHeadline) -> String {
     let mut words = String::new();
     let mut say = |part: String| {
         words.push_str(", ");
