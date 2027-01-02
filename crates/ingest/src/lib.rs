@@ -43,6 +43,7 @@
 pub mod completion;
 pub mod event_marks;
 mod held;
+pub mod landmark;
 pub mod live;
 mod long_text;
 pub mod observed;

@@ -562,6 +562,10 @@ fn mcp(
             node.device().public(),
             node.personal_room(),
         );
+        let landmarks = landmark::served::Reader {
+            device_key: node.device().public(),
+        };
+        let server = server.with_landmarks(Box::new(landmarks));
         Ok((server, node.device_writer()))
     });
     let (server, device_writer) = match served {

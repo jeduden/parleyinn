@@ -1,0 +1,333 @@
+use administration::quarantine::Selector;
+use ingest::landmark::{MOST_CHARACTERS, MOST_NAMES};
+use record::event::EventKind;
+use serde_json::json;
+
+use super::*;
+use crate::Note;
+use crate::tests::erasure_calls::quarantine_what;
+use crate::tests::recall_calls::{Fixed, bound, fixture_of, lines, recording, run_name, tool};
+use crate::tests::unread_calls::unread_by;
+use crate::tests::{Fixture, envelope_of, refusal};
+
+/// A record of these closed spans, newest first, whatever the store holds.
+struct Spans(Vec<ClosedSpan>);
+
+impl Landmarks for Spans {
+    fn read(
+        &self,
+        _store: &Store,
+        writers: &BTreeSet<WriterId>,
+        from: Option<Address>,
+        quarantine: &Quarantine<'_>,
+        take: &mut dyn FnMut(ClosedSpan) -> bool,
+    ) -> Result<(), LandmarksError> {
+        let in_scope: Vec<_> = self
+            .0
+            .iter()
+            .filter(|s| writers.contains(&s.writer))
+            .collect();
+        let holds = |s: &&ClosedSpan, a: Address| (s.writer, s.from) == (a.writer, a.seq);
+        let first = match from {
+            Some(from) => in_scope.iter().position(|s| holds(s, from)),
+            None => Some(0),
+        };
+        for span in &in_scope[first.ok_or(LandmarksError::NoSuchSpan)?..] {
+            let mut span = (*span).clone();
+            // The headline's errors tell a quarantine reached the reader.
+            span.headline.errors =
+                u64::from(quarantine.set().names(Address::new(span.writer, span.from)));
+            if !take(span) {
+                break;
+            }
+        }
+
+        Ok(())
+    }
+}
+
+/// A record whose read fails so.
+struct Failing(LandmarksError);
+
+impl Landmarks for Failing {
+    fn read(
+        &self,
+        _store: &Store,
+        _writers: &BTreeSet<WriterId>,
+        _from: Option<Address>,
+        _quarantine: &Quarantine<'_>,
+        _take: &mut dyn FnMut(ClosedSpan) -> bool,
+    ) -> Result<(), LandmarksError> {
+        Err(self.0.clone())
+    }
+}
+
+/// The closed span of event `seq` of `writer`, calling `tools`.
+fn span(writer: WriterId, seq: u64, tools: Vec<(String, u64)>) -> ClosedSpan {
+    let seq = Seq::new(seq).unwrap();
+    let tools = Names {
+        shown: tools,
+        left_out: 0,
+    };
+
+    ClosedSpan {
+        writer,
+        from: seq,
+        to: seq,
+        headline: Headline {
+            tools,
+            ..Headline::default()
+        },
+    }
+}
+
+fn landmarks(result: &Value) -> Vec<Value> {
+    let envelope = envelope_of(result);
+    assert_eq!(envelope["items"], json!([]));
+    envelope["structural"]["landmarks"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+fn ranges(result: &Value) -> Vec<String> {
+    let of = |l: &Value| l["address_range"].as_str().unwrap().to_owned();
+    landmarks(result).iter().map(of).collect()
+}
+
+/// A server of `f` whose record holds a closed span for each of `seqs`.
+fn server_of(f: &Fixture, seqs: &[u64]) -> Server {
+    let writer = f.ingested.writer;
+    let spans = seqs
+        .iter()
+        .map(|n| span(writer, *n, vec![("Bash".to_owned(), 2)]));
+
+    f.server().with_landmarks(Box::new(Spans(spans.collect())))
+}
+
+#[test]
+fn the_landmarks_in_scope_are_listed_under_the_structural_mark() {
+    let f = fixture_of(&lines(3, 5));
+    let mut server = server_of(&f, &[2, 1]).with_runs(Box::new(Fixed(run_name(&f))));
+
+    let result = bound(&mut server, "landmark_list", json!({}));
+
+    let listed = landmarks(&result);
+    let writer = f.ingested.writer;
+    assert_eq!(
+        listed[0],
+        json!({
+            "address_range": shown_range((f.ingested.room, writer, None), Seq::new(2).unwrap(), Seq::new(2).unwrap()),
+            "run": "current", "turns": null, "events": {}, "tools": {"Bash": 2},
+            "other_tools": 0, "files": [], "other_files": 0, "errors": 0,
+        })
+    );
+    assert_eq!(listed.len(), 2);
+    assert_eq!(server.take_notes(), []);
+}
+
+#[test]
+fn another_run_s_landmarks_come_with_scope_room_alone_and_say_so() {
+    let f = fixture_of(&lines(3, 5));
+    let mut server = server_of(&f, &[1]).with_runs(Box::new(Fixed("another".to_owned())));
+
+    let own = bound(&mut server, "landmark_list", json!({}));
+    let room = bound(&mut server, "landmark_list", json!({"scope": "room"}));
+
+    assert_eq!(landmarks(&own), Vec::<Value>::new());
+    assert_eq!(landmarks(&room)[0]["run"], "other");
+}
+
+#[test]
+fn a_writer_with_a_label_is_named_by_it() {
+    let f = fixture_of(&lines(3, 5));
+    let writer = f.ingested.writer;
+    let spans = Spans(vec![span(writer, 1, Vec::new())]);
+    let mut server = recording(&f).with_landmarks(Box::new(spans));
+
+    let result = tool(&mut server, "landmark_list", json!({"scope": "room"}));
+
+    assert!(ranges(&result)[0].starts_with("A1"), "{result}");
+}
+
+#[test]
+fn a_tier_no_landmark_has_lists_none_and_the_finest_lists_all() {
+    let f = fixture_of(&lines(3, 5));
+    let mut server = server_of(&f, &[1]);
+
+    for (tier, want) in [("T0", 1), ("t0", 1), ("T1", 0)] {
+        let arguments = json!({"scope": "room", "tier": tier});
+        let result = tool(&mut server, "landmark_list", arguments);
+
+        assert_eq!(landmarks(&result).len(), want, "{tier}");
+    }
+}
+
+/// LMK-04: what reads the landmarks is told the node's quarantine set.
+#[test]
+fn the_reader_is_given_the_quarantine_set() {
+    let f = fixture_of(&lines(3, 5));
+    let seq = Seq::new(1).unwrap();
+    quarantine_what(
+        &f,
+        Selector::Range {
+            writer: f.ingested.writer,
+            first: seq,
+            last: seq,
+        },
+    );
+
+    let result = tool(
+        &mut server_of(&f, &[2, 1]),
+        "landmark_list",
+        json!({"scope": "room"}),
+    );
+
+    let errors: Vec<_> = landmarks(&result)
+        .iter()
+        .map(|l| l["errors"].clone())
+        .collect();
+    assert_eq!(errors, [0, 1]);
+}
+
+/// The kinds of event a run's writer may hold, and some it may not.
+const KINDS: [EventKind; 12] = [
+    EventKind::UnparsedLine,
+    EventKind::TranscriptLine,
+    EventKind::NodeIdentityChange,
+    EventKind::RepeatReference,
+    EventKind::RepeatOwner,
+    EventKind::HookObservation,
+    EventKind::PromptMatch,
+    EventKind::CompletionEvent,
+    EventKind::CertificateRecord,
+    EventKind::PinCandidate,
+    EventKind::JoinRequest,
+    EventKind::SegmentRefusal,
+];
+
+/// A landmark as long as LMK-02's limits let one be, in the characters
+/// that cost the most model tokens.
+fn longest_landmark(writer: WriterId, seq: u64) -> ClosedSpan {
+    let width = MOST_CHARACTERS / MOST_NAMES;
+    let many = 1 << 53;
+    let name = |n: usize| {
+        let name = "0a".repeat(width / 2);
+        format!(
+            "{}{name}",
+            ["0A", "1B", "2C", "3D"][n % 4].repeat(1 + n / 4)
+        )[..width]
+            .to_owned()
+    };
+    let names = || Names {
+        shown: (0..MOST_NAMES).map(|n| (name(n), many)).collect(),
+        left_out: usize::MAX,
+    };
+    let at = Seq::new(seq).unwrap();
+
+    ClosedSpan {
+        writer,
+        from: at,
+        to: at,
+        headline: Headline {
+            turns: Some((many, many)),
+            events: KINDS.iter().map(|k| (k.as_str(), many)).collect(),
+            tools: names(),
+            files: names(),
+            errors: many,
+        },
+    }
+}
+
+/// RCL-03: each call stays within the cap, and its cursor goes on with
+/// the first landmark left out.
+#[test]
+fn the_longest_landmarks_are_listed_one_call_each_within_the_cap() {
+    let f = fixture_of(&lines(3, 5));
+    let spans = [3, 2, 1].map(|n| longest_landmark(f.ingested.writer, n));
+    let mut server = f.server().with_landmarks(Box::new(Spans(spans.into())));
+    let mut arguments = json!({"scope": "room"});
+    let mut listed = Vec::new();
+
+    for more in [true, true, false] {
+        let result = tool(&mut server, "landmark_list", arguments.clone());
+
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(tokens::estimate(text) <= CAP, "{}", tokens::estimate(text));
+        let envelope = envelope_of(&result);
+        assert_eq!(envelope["truncated"], more);
+        arguments["cursor"] = envelope["next_cursor"].clone();
+        listed.extend(ranges(&result));
+        let cut = server.take_notes().contains(&Note::Truncated(TOOL));
+        assert_eq!(cut, more);
+    }
+
+    assert_eq!(listed.len(), 3);
+    assert!(
+        listed
+            .iter()
+            .zip([3, 2, 1])
+            .all(|(r, n)| r.ends_with(&n.to_string())),
+        "{listed:?}"
+    );
+}
+
+#[test]
+fn many_short_landmarks_fill_a_call_to_near_its_cap() {
+    let f = fixture_of(&lines(3, 5));
+    let many: Vec<u64> = (1..=200).rev().collect();
+    let mut server = server_of(&f, &many);
+
+    let result = tool(&mut server, "landmark_list", json!({"scope": "room"}));
+
+    let cost = tokens::estimate(result["content"][0]["text"].as_str().unwrap());
+    assert!((CAP * 3 / 4..=CAP).contains(&cost), "{cost}");
+}
+
+#[test]
+fn a_cursor_that_names_no_closed_span_or_does_not_read_is_refused() {
+    let f = fixture_of(&lines(3, 5));
+    let mut server = server_of(&f, &[1]);
+    let elsewhere = Cursor {
+        writer: f.ingested.writer,
+        seq: Seq::new(2).unwrap(),
+        offset: 0,
+        to: Seq::new(2).unwrap(),
+    };
+
+    for cursor in [json!(elsewhere.encode()), json!("zz"), json!(3)] {
+        let arguments = json!({"scope": "room", "cursor": cursor});
+        let result = tool(&mut server, "landmark_list", arguments);
+
+        assert_eq!(refusal(&result), BAD_CURSOR, "{cursor}");
+    }
+}
+
+/// I6, ENG-03: a list cut short would read as all there is.
+#[test]
+fn landmarks_that_could_not_be_read_are_refused_and_noted_with_their_cause() {
+    let f = fixture_of(&lines(3, 5));
+    for (fails, want) in [
+        (LandmarksError::TimedOut, Unread::LandmarksInTime),
+        (
+            LandmarksError::Unread("w:3 is corrupt".to_owned()),
+            Unread::Record,
+        ),
+    ] {
+        let mut server = f.server().with_landmarks(Box::new(Failing(fails)));
+
+        let result = tool(&mut server, "landmark_list", json!({"scope": "room"}));
+
+        assert_eq!(unread_by(&server, TOOL, &refusal(&result)), want);
+    }
+}
+
+#[test]
+fn a_server_given_no_reader_refuses_rather_than_listing_none() {
+    let f = fixture_of(&lines(3, 5));
+    let mut server = f.server().with_landmarks(Box::new(NoSource));
+
+    let result = tool(&mut server, "landmark_list", json!({"scope": "room"}));
+
+    assert_eq!(unread_by(&server, TOOL, &refusal(&result)), Unread::Record);
+}

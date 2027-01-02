@@ -268,6 +268,141 @@ impl Item {
     }
 }
 
+/// The names a landmark gives of one kind of structural field, each
+/// sanitized before it comes here (LMK-03).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Names {
+    /// Each with the calls that gave it, in the order shown.
+    pub shown: Vec<(String, u64)>,
+    /// How many more there are.
+    pub left_out: usize,
+}
+
+/// What a landmark says of its span: structural fields alone (LMK-02).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Headline {
+    /// The first and last turn of its run it lies in, counted from 1;
+    /// none before the first.
+    pub turns: Option<(u64, u64)>,
+    /// How many events of each kind it holds.
+    pub events: Vec<(&'static str, u64)>,
+    /// The tools called.
+    pub tools: Names,
+    /// The files the calls touched.
+    pub files: Names,
+    /// How many tool results are errors.
+    pub errors: u64,
+}
+
+impl Headline {
+    /// Its fields in the order shown, each value as JSON.
+    fn fields(&self) -> [(&'static str, String); 7] {
+        let counts = |counts: &mut dyn Iterator<Item = (&str, u64)>| {
+            let counts: Vec<String> = counts
+                .map(|(name, n)| format!("{}:{n}", Value::from(name)))
+                .collect();
+            format!("{{{}}}", counts.join(","))
+        };
+        let files: Vec<&str> = self.files.shown.iter().map(|(f, _)| f.as_str()).collect();
+        let tools = &mut self.tools.shown.iter().map(|(t, n)| (t.as_str(), *n));
+
+        [
+            ("turns", json!(self.turns.map(|(a, b)| [a, b])).to_string()),
+            ("events", counts(&mut self.events.iter().copied())),
+            ("tools", counts(tools)),
+            ("other_tools", self.tools.left_out.to_string()),
+            ("files", json!(files).to_string()),
+            ("other_files", self.files.left_out.to_string()),
+            ("errors", self.errors.to_string()),
+        ]
+    }
+
+    /// The headline as a JSON value.
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        parsed(&object(&self.fields()))
+    }
+}
+
+/// The JSON object of `fields`, each value JSON already.
+fn object(fields: &[(&'static str, String)]) -> String {
+    let fields: Vec<String> = fields
+        .iter()
+        .map(|(name, value)| format!("\"{name}\":{value}"))
+        .collect();
+
+    format!("{{{}}}", fields.join(","))
+}
+
+/// The value of `json`, which this crate wrote.
+fn parsed(json: &str) -> Value {
+    serde_json::from_str(json).unwrap_or_default()
+}
+
+/// A landmark: the headline of one closed span.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Landmark {
+    /// The span's address range, as ParleyInn renders addresses.
+    pub address_range: String,
+    pub run: Run,
+    pub headline: Headline,
+}
+
+impl Landmark {
+    /// The conservative estimate of the model tokens it takes in the
+    /// envelope (§8.4), with the comma that joins it.
+    #[must_use]
+    pub fn tokens(&self) -> u64 {
+        tokens::estimate(&self.render()) + 1
+    }
+
+    fn render(&self) -> String {
+        let mut fields = vec![
+            (
+                "address_range",
+                Value::from(self.address_range.as_str()).to_string(),
+            ),
+            ("run", Value::from(self.run.as_str()).to_string()),
+        ];
+        fields.extend(self.headline.fields());
+
+        object(&fields)
+    }
+}
+
+/// What an envelope marked structural holds in place of items: nothing
+/// recalled can enter it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Structural {
+    /// ParleyInn's own counts, each under a name it ships (`stat_list`,
+    /// §9.2).
+    Counts(Vec<(&'static str, u64)>),
+    /// Landmarks, in the order listed (`landmark_list`, §9.2).
+    Landmarks(Vec<Landmark>),
+}
+
+impl Structural {
+    fn render(&self) -> String {
+        match self {
+            Self::Counts(counts) => {
+                let fields: Vec<_> = counts
+                    .iter()
+                    .map(|(name, n)| (*name, n.to_string()))
+                    .collect();
+                object(&fields)
+            }
+            Self::Landmarks(landmarks) => {
+                let landmarks: Vec<String> = landmarks.iter().map(Landmark::render).collect();
+                object(&[("landmarks", format!("[{}]", landmarks.join(",")))])
+            }
+        }
+    }
+
+    fn to_value(&self) -> Value {
+        parsed(&self.render())
+    }
+}
+
 /// An envelope of recalled events.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Envelope {
@@ -280,10 +415,8 @@ pub struct Envelope {
     pub truncated: bool,
     /// Where a further call continues, when truncated.
     pub next_cursor: Option<String>,
-    /// The envelope's structural fields, when it is marked structural:
-    /// ParleyInn's own counts, each under a name it ships. Nothing
-    /// recalled can enter them (`stat_list`, §9.2).
-    pub structural: Option<Vec<(&'static str, u64)>>,
+    /// The envelope's structural fields, when it is marked structural.
+    pub structural: Option<Structural>,
 }
 
 impl Envelope {
@@ -299,8 +432,8 @@ impl Envelope {
             "truncated": self.truncated,
             "next_cursor": self.next_cursor,
         });
-        if let Some(fields) = &self.structural {
-            value["structural"] = fields.iter().map(|(name, n)| (*name, json!(n))).collect();
+        if let Some(structural) = &self.structural {
+            value["structural"] = structural.to_value();
         }
 
         value
@@ -314,13 +447,10 @@ impl Envelope {
     #[must_use]
     pub fn render(&self) -> String {
         let items: Vec<String> = self.items.iter().map(Item::render).collect();
-        let structural = self.structural.as_ref().map_or_else(String::new, |fields| {
-            let fields: Vec<String> = fields
-                .iter()
-                .map(|(name, n)| format!("\"{name}\":{n}"))
-                .collect();
-            format!("\"structural\":{{{}}},", fields.join(","))
-        });
+        let structural = self
+            .structural
+            .as_ref()
+            .map_or_else(String::new, |s| format!("\"structural\":{},", s.render()));
 
         let tombstones: Vec<String> = self.tombstones.iter().map(Tombstone::render).collect();
 

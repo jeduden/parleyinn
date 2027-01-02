@@ -191,7 +191,7 @@ fn a_structural_envelope_is_marked_and_holds_counts_alone() {
         quarantine_markers: vec![],
         truncated: false,
         next_cursor: None,
-        structural: Some(vec![("events", 12), ("runs", 2)]),
+        structural: Some(Structural::Counts(vec![("events", 12), ("runs", 2)])),
     };
 
     let text = envelope.render();
@@ -310,4 +310,59 @@ fn an_item_costs_the_estimate_of_its_rendering() {
     assert!(big.tokens() > small.tokens() + 1000);
     assert_eq!(Envelope::default().items, vec![]);
     assert!(!Envelope::default().truncated);
+}
+
+/// A headline that says something of everything a landmark holds.
+fn headline() -> Headline {
+    Headline {
+        turns: Some((1, 2)),
+        events: vec![("transcript_line", 8)],
+        tools: Names {
+            shown: vec![("Edit".into(), 3)],
+            left_out: 2,
+        },
+        files: Names {
+            shown: vec![("a.rs".into(), 2), ("b\".rs".into(), 1)],
+            left_out: 1,
+        },
+        errors: 1,
+    }
+}
+
+#[test]
+fn a_headline_holds_each_of_its_fields_even_where_it_says_nothing() {
+    assert_eq!(
+        headline().to_value(),
+        json!({"turns": [1, 2], "events": {"transcript_line": 8}, "tools": {"Edit": 3},
+            "other_tools": 2, "files": ["a.rs", "b\".rs"], "other_files": 1, "errors": 1})
+    );
+    assert_eq!(
+        Headline::default().to_value(),
+        json!({"turns": null, "events": {}, "tools": {}, "other_tools": 0,
+            "files": [], "other_files": 0, "errors": 0})
+    );
+}
+
+#[test]
+fn landmarks_render_under_the_structural_mark_and_cost_what_they_render_to() {
+    let landmark = Landmark {
+        address_range: "A1·1–9".into(),
+        run: Run::Current,
+        headline: headline(),
+    };
+    let listed = |n: usize| Structural::Landmarks(vec![landmark.clone(); n]);
+
+    let value = listed(2).to_value();
+
+    assert_eq!(value.as_object().unwrap().len(), 1);
+    assert_eq!(value["landmarks"][1]["address_range"], "A1·1–9");
+    assert_eq!(value["landmarks"][1]["run"], "current");
+    assert_eq!(value["landmarks"][1]["tools"], json!({"Edit": 3}));
+    let cost = |n| tokens::estimate(&listed(n).render());
+    assert!(cost(3) - cost(2) <= landmark.tokens());
+    assert_eq!(
+        object(&[("a", "1".into()), ("b", "{}".into())]),
+        r#"{"a":1,"b":{}}"#
+    );
+    assert_eq!(parsed(r#"{"a":1}"#), json!({"a": 1}));
 }

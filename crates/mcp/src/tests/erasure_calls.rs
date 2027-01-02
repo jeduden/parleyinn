@@ -24,7 +24,7 @@ fn seq(n: u64) -> Seq {
 }
 
 /// Purges events `first` to `last` of the fixture's run.
-pub(super) fn purge(f: &Fixture, first: u64, last: u64) {
+pub(crate) fn purge(f: &Fixture, first: u64, last: u64) {
     purge_for(f, first, last, &Reason::Purged);
 }
 
@@ -48,7 +48,7 @@ fn purge_for(f: &Fixture, first: u64, last: u64, reason: &Reason) {
 }
 
 /// Quarantines events `first` to `last` of the fixture's run.
-pub(super) fn quarantine(f: &Fixture, first: u64, last: u64) {
+pub(crate) fn quarantine(f: &Fixture, first: u64, last: u64) {
     let selector = Selector::Range {
         writer: f.ingested.writer,
         first: seq(first),
@@ -58,7 +58,7 @@ pub(super) fn quarantine(f: &Fixture, first: u64, last: u64) {
 }
 
 /// Quarantines the events `selector` holds.
-pub(super) fn quarantine_what(f: &Fixture, selector: Selector) {
+pub(crate) fn quarantine_what(f: &Fixture, selector: Selector) {
     let mut store = Store::open(&f.home.store()).unwrap();
     let node = Node::find(&f.home, &store).unwrap();
     let add = Act::QuarantineAdd {

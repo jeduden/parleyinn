@@ -6,7 +6,7 @@
     reason = "each test binary that shares this file uses part of it"
 )]
 
-use envelope::Envelope;
+use envelope::{Envelope, Headline, Landmark, Names, Run, Structural};
 use serde_json::Value;
 
 /// The fields every envelope has; a structural one adds `structural`.
@@ -64,9 +64,74 @@ pub fn check(envelope: &Envelope, contents: &[&str]) {
         assert_eq!(marker.as_object().expect("a marker").len(), 1);
         assert!(marker["range"].is_string());
     }
-    if let Some(counts) = &envelope.structural {
-        let shown = parsed["structural"].as_object().expect("structural");
-        assert_eq!(shown.len(), counts.len());
+    if let Some(structural) = &envelope.structural {
+        check_structural(&parsed["structural"], structural);
+    }
+}
+
+/// Checks that `shown` holds what `structural` does and no more.
+fn check_structural(shown: &Value, structural: &Structural) {
+    let shown = shown.as_object().expect("structural");
+    match structural {
+        Structural::Counts(counts) => assert_eq!(shown.len(), counts.len()),
+        Structural::Landmarks(landmarks) => check_landmarks(shown, landmarks),
+    }
+}
+
+/// Checks that `shown` holds `landmarks` alone, each of the closed shape
+/// with its file names back exactly.
+fn check_landmarks(shown: &serde_json::Map<String, Value>, landmarks: &[Landmark]) {
+    assert_eq!(shown.len(), 1);
+    let shown = shown["landmarks"].as_array().expect("landmarks");
+    assert_eq!(shown.len(), landmarks.len());
+    for (shown, landmark) in shown.iter().zip(landmarks) {
+        assert_eq!(shown.as_object().expect("a landmark").len(), 9);
+        assert_eq!(shown["address_range"], landmark.address_range.as_str());
+        let files: Vec<&str> = landmark
+            .headline
+            .files
+            .shown
+            .iter()
+            .map(|f| &*f.0)
+            .collect();
+        assert_eq!(shown["files"], serde_json::json!(files));
+        for (tool, calls) in &landmark.headline.tools.shown {
+            assert_eq!(shown["tools"][tool], *calls);
+        }
+    }
+}
+
+/// What an input of `length` marks structural: counts, one landmark of
+/// each of `parts`, or nothing.
+fn structural(parts: &[&str], length: usize) -> Option<Structural> {
+    match length % 5 {
+        0 | 1 => Some(Structural::Counts(vec![
+            ("events", length as u64),
+            ("runs", 1),
+        ])),
+        2 => Some(Structural::Landmarks(
+            parts.iter().map(|part| landmark(part)).collect(),
+        )),
+        _ => None,
+    }
+}
+
+/// A landmark each of whose names is `name`.
+pub fn landmark(name: &str) -> Landmark {
+    let names = || Names {
+        shown: vec![(name.to_owned(), 2)],
+        left_out: 1,
+    };
+    Landmark {
+        address_range: name.to_owned(),
+        run: Run::Other,
+        headline: Headline {
+            turns: None,
+            events: vec![("transcript_line", 3)],
+            tools: names(),
+            files: names(),
+            errors: 1,
+        },
     }
 }
 
@@ -117,8 +182,8 @@ pub fn content(seed: u64) -> String {
 /// content back exactly.
 pub fn encode(data: &[u8]) {
     use envelope::{
-        Continuation, IntegrityStatus, Item, Origin, QuarantineMarker, Run, Tombstone,
-        TombstoneReason, TrustLevel,
+        Continuation, IntegrityStatus, Item, Origin, QuarantineMarker, Tombstone, TombstoneReason,
+        TrustLevel,
     };
 
     let text = String::from_utf8_lossy(data);
@@ -176,7 +241,7 @@ pub fn encode(data: &[u8]) {
             .collect(),
         truncated: cursor.is_some(),
         next_cursor: cursor,
-        structural: (data.len() % 5 < 2).then(|| vec![("events", data.len() as u64), ("runs", 1)]),
+        structural: structural(&parts, data.len()),
     };
     check(&envelope, &parts);
 }

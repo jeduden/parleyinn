@@ -209,7 +209,7 @@ impl Server {
 }
 
 /// Whether an event of `writer` belongs to the calling run.
-fn run_of(scope: &Scope, writer: WriterId) -> Run {
+pub(crate) fn run_of(scope: &Scope, writer: WriterId) -> Run {
     if scope.is_current(writer) {
         Run::Current
     } else {

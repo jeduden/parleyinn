@@ -1,20 +1,17 @@
-//! `stat_list`, `landmark_list` and `pin_list` (§9.2, RCL-01). The
-//! record holds no landmark and no pin before M3 and M2 record them,
-//! so those two answer an envelope with no item. `stat_list` answers an
-//! envelope marked structural: counts derived from the record within
-//! the recall scope, no content.
+//! `stat_list` and `pin_list` (§9.2, RCL-01). The record holds no pin
+//! before M2 records them, so `pin_list` answers an envelope with no
+//! item. `stat_list` answers an envelope marked structural: counts
+//! derived from the record within the recall scope, no content.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use administration::{AdminError, join};
-use envelope::Envelope;
+use envelope::{Envelope, Structural};
 use serde_json::Value;
 
 use crate::refusal::{Refusal, unread};
 use crate::scope::{self, RecallScope};
 use crate::{Served, Server, Unread};
-
-const BAD_TIER: &str = "the tier is not a short word";
 
 /// `arguments` with the scope `room` when they name none and the server
 /// serves no run: a call with no run is served in no other scope. The
@@ -29,29 +26,6 @@ fn unbound_default(mut arguments: Value, run: Option<&str>) -> (Value, bool) {
 }
 
 impl Server {
-    /// `landmark_list`: the landmark blocks of the scope, in the
-    /// envelope; none are recorded yet.
-    pub(crate) fn landmark_list(
-        &mut self,
-        arguments: &Value,
-        run: Option<&str>,
-    ) -> Result<Served, Refusal> {
-        match &arguments["tier"] {
-            Value::Null => {}
-            Value::String(tier)
-                if tier.len() <= 16 && tier.bytes().all(|b| b.is_ascii_alphanumeric()) => {}
-            _ => return Err(BAD_TIER.into()),
-        }
-        let scope = self.scope_of(arguments, run, "landmark_list")?;
-        self.note_extended("landmark_list", &scope);
-        self.quarantine()?;
-
-        Ok(Served {
-            envelope: Envelope::default(),
-            scope: Some(scope.name),
-        })
-    }
-
     /// `pin_list`: the qualifying pins that restore to the calling
     /// agent, or the pins of the room named, in the envelope; none are
     /// recorded yet. It is served in the scope the call names, like the
@@ -105,12 +79,12 @@ impl Server {
 
         Ok(Served {
             envelope: Envelope {
-                structural: Some(vec![
+                structural: Some(Structural::Counts(vec![
                     ("events", counts.events),
                     ("runs", runs),
                     ("compactions", counts.compactions),
                     ("recalls", counts.recalls),
-                ]),
+                ])),
                 ..Envelope::default()
             },
             scope: Some(scope.name),

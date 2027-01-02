@@ -617,11 +617,7 @@ impl Marks {
     /// A range as ParleyInn renders it: with its writer's label when it
     /// has one, else in the full form.
     fn render(&self, first: Seq, last: Seq) -> String {
-        match (self.label, first == last) {
-            (Some(label), true) => range::short(label, first),
-            (Some(label), false) => range::range(label, first, last),
-            (None, _) => format!("parinn:room/{}/w/{}/{first}-{last}", self.room, self.writer),
-        }
+        shown_range((self.room, self.writer, self.label), first, last)
     }
 
     /// The tombstones and the quarantine markers, in the order the call
@@ -641,6 +637,20 @@ impl Marks {
         }
 
         (tombstones, markers)
+    }
+}
+
+/// The range `first` to `last` of a writer in a room as ParleyInn renders
+/// it: with the writer's label when it has one, else in the full form.
+pub(crate) fn shown_range(
+    (room, writer, label): (RoomId, WriterId, Option<Label>),
+    first: Seq,
+    last: Seq,
+) -> String {
+    match (label, first == last) {
+        (Some(label), true) => range::short(label, first),
+        (Some(label), false) => range::range(label, first, last),
+        (None, _) => format!("parinn:room/{room}/w/{writer}/{first}-{last}"),
     }
 }
 

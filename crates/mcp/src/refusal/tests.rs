@@ -26,6 +26,10 @@ fn each_thing_that_cannot_be_read_has_a_fixed_text_of_its_own() {
             "the record cannot be read at this address: run parinn verify",
         ),
         (
+            Unread::LandmarksInTime,
+            "the landmarks were not read within their deadline: ask for scope \"run\", or search with event_search",
+        ),
+        (
             Unread::WideningQuarantine(act),
             &format!(
                 "the selector of the widening quarantine at {act} cannot be read, so every recall is refused until this node's principal releases it at a terminal: parinn quarantine release --range {act}"

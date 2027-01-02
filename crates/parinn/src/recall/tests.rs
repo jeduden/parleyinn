@@ -127,6 +127,7 @@ fn a_failed_read_is_counted_as_refused_and_its_detail_says_what_failed() {
             failed("event_get", Unread::QuarantineSet),
             failed("stat_list", Unread::Record),
             failed("event_expand", Unread::RecordAtAddress),
+            failed("landmark_list", Unread::LandmarksInTime),
         ],
     );
 
@@ -150,10 +151,14 @@ fn a_failed_read_is_counted_as_refused_and_its_detail_says_what_failed() {
                 "event_expand",
                 "a call was refused: the record could not be read"
             ),
+            (
+                "landmark_list",
+                "a call was refused: the landmarks were not read in time"
+            ),
         ]
     );
-    for entry in &got {
-        assert_eq!(entry.0, "failed");
+    for (i, entry) in got.iter().enumerate() {
+        assert_eq!(entry.0, if i == 4 { "timed-out" } else { "failed" });
         assert_eq!(entry.1.as_deref(), Some("recall_refused"));
     }
 }

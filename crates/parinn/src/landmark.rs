@@ -4,8 +4,10 @@
 //! derived from the record on every call. It shows structural fields
 //! alone, never a line's text. A quarantine changes no span: each says
 //! how many of its events are quarantined, and one that holds any shows
-//! its run's name, which its lines give, as a hash (SEC-12, LMK-04).
-//! Landmarks join it with LMK-02.
+//! its run's name, which its lines give, as a hash (SEC-12, LMK-04). A
+//! closed span shows its landmark too (LMK-02).
+
+pub(crate) mod served;
 
 use std::fmt;
 use std::io::Write;
@@ -17,7 +19,8 @@ use administration::origin::DeviceKeys;
 use administration::quarantine::Quarantine;
 use audit::entry::{Counter, Kind, Occurrence};
 use ingest::spans::Span;
-use ingest::{IngestError, run_end};
+use ingest::{IngestError, landmark as of_span, run_end};
+use mcp::landmark_list::Headline;
 use record::id::Address;
 use serde_json::json;
 use store::Store;
@@ -159,10 +162,18 @@ fn audit_not_listed(
     }
 }
 
+/// One span as listed.
+struct SpanListed {
+    span: Span,
+    /// How many of its events are quarantined.
+    quarantined: usize,
+    /// What its landmark says; none while it is open (LMK-02).
+    headline: Option<Headline>,
+}
+
 /// What the list shows, and what it cannot read.
 struct Listed {
-    /// Each span, with how many of its events are quarantined.
-    spans: Vec<(Span, usize)>,
+    spans: Vec<SpanListed>,
     /// Recorded run ends that did not read.
     unread: usize,
     /// Transcript lines a purge erased, whose marks are gone.
@@ -211,12 +222,17 @@ impl From<AdminError> for ReadError {
 fn listed(store: &Store, node: &Node, passed: &dyn Fn() -> bool) -> Result<Listed, ReadError> {
     let keys = DeviceKeys::load(store, &node.device().public()).map_err(IngestError::Store)?;
     let held = run_end::recorded(store, &keys, passed)?;
-    let read = run_end::spans(store, &keys, &held.ends, passed)?;
+    let read = run_end::spans(store, &keys, &held.ends, None, passed)?;
     let quarantine = Quarantine::load(store, node.personal_room())?;
     let mut spans = Vec::new();
-    for span in read.spans {
-        let quarantined = quarantined(&span, &quarantine, passed)?;
-        spans.push((span, quarantined));
+    for (span, turn) in of_span::with_turns(read.spans) {
+        let read = of_span::read(store, &span, &quarantine, passed)?;
+        let headline = span.closed.then(|| served::headline(&read, turn));
+        spans.push(SpanListed {
+            span,
+            quarantined: read.quarantined,
+            headline,
+        });
     }
 
     Ok(Listed {
@@ -226,69 +242,54 @@ fn listed(store: &Store, node: &Node, passed: &dyn Fn() -> bool) -> Result<Liste
     })
 }
 
-/// How many events of `span` `quarantine` holds, unless the deadline has
-/// `passed`, which is looked at first and again every [`CHECKED`] events.
-fn quarantined(
-    span: &Span,
-    quarantine: &Quarantine<'_>,
-    passed: &dyn Fn() -> bool,
-) -> Result<usize, ReadError> {
-    let mut held = 0;
-    let seqs = std::iter::successors(Some(span.from), |s| s.next());
-    for (counted, seq) in seqs.take_while(|s| *s <= span.to).enumerate() {
-        if counted % CHECKED == 0 && passed() {
-            return Err(IngestError::DeadlinePassed.into());
-        }
-        held += usize::from(quarantine.holds(Address::new(span.writer, seq))?);
-    }
-
-    Ok(held)
-}
-
-/// How many events are counted between two looks at the deadline.
-const CHECKED: usize = 256;
-
 /// The list as printed: one object, or a line for each span and one for
 /// the purged transcript lines.
 fn shown(listed: &Listed, as_json: bool) -> String {
     let spans = &listed.spans;
     let address = |span: &Span, seq| Address::new(span.writer, seq).to_string();
-    let run = |span: &Span, quarantined| match quarantined {
-        0 => span.run.shown(),
-        _ => span.run.shown_as_hash(),
+    let run = |s: &SpanListed| match s.quarantined {
+        0 => s.span.run.shown(),
+        _ => s.span.run.shown_as_hash(),
     };
     if as_json {
         let spans: Vec<_> = spans
             .iter()
-            .map(|(s, quarantined)| {
-                json!({
-                    "run": run(s, *quarantined),
+            .map(|listed| {
+                let s = &listed.span;
+                let mut shown = json!({
+                    "run": run(listed),
                     "writer": s.writer.to_string(),
                     "from": address(s, s.from),
                     "to": address(s, s.to),
                     "start": s.start.as_str(),
                     "closed": s.closed,
-                    "quarantined_events": quarantined,
-                })
+                    "quarantined_events": listed.quarantined,
+                });
+                if let Some(headline) = &listed.headline {
+                    shown["landmark"] = headline.to_value();
+                }
+                shown
             })
             .collect();
         return json!({"spans": spans, "purged_transcript_lines": listed.purged}).to_string();
     }
     let mut lines: Vec<String> = spans
         .iter()
-        .map(|(s, quarantined)| {
-            let held = match quarantined {
+        .map(|listed| {
+            let s = &listed.span;
+            let held = match listed.quarantined {
                 0 => String::new(),
                 1 => ", 1 quarantined event".to_owned(),
                 n => format!(", {n} quarantined events"),
             };
             format!(
-                "{} {}-{} {} {}{held}",
-                run(s, *quarantined),
+                "{} {}-{} {} {}{held}{}",
+                run(listed),
                 address(s, s.from),
                 s.to,
                 s.start.as_str(),
                 if s.closed { "closed" } else { "open" },
+                listed.headline.as_ref().map(in_words).unwrap_or_default(),
             )
         })
         .collect();
@@ -301,6 +302,50 @@ fn shown(listed: &Listed, as_json: bool) -> String {
     });
 
     lines.join("\n")
+}
+
+/// What a landmark says, as the end of its span's line.
+fn in_words(headline: &Headline) -> String {
+    let mut words = String::new();
+    let mut say = |part: String| {
+        words.push_str(", ");
+        words.push_str(&part);
+    };
+    if let Some((turn, _)) = headline.turns {
+        say(format!("turn {turn}"));
+    }
+    for (kind, n) in &headline.events {
+        say(format!("{n} {kind}"));
+    }
+    match headline.errors {
+        0 => {}
+        1 => say("1 error".to_owned()),
+        n => say(format!("{n} errors")),
+    }
+    let tools: Vec<_> = headline
+        .tools
+        .shown
+        .iter()
+        .map(|(t, n)| format!("{t} x{n}"))
+        .collect();
+    let files: Vec<_> = headline
+        .files
+        .shown
+        .iter()
+        .map(|(f, _)| f.clone())
+        .collect();
+    for (what, names, left_out) in [
+        ("tools", tools, headline.tools.left_out),
+        ("files", files, headline.files.left_out),
+    ] {
+        let more = (left_out > 0).then(|| format!("and {left_out} more"));
+        let names: Vec<String> = names.into_iter().chain(more).collect();
+        if !names.is_empty() {
+            say(format!("{what}: {}", names.join(" ")));
+        }
+    }
+
+    words
 }
 
 #[cfg(test)]

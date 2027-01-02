@@ -111,7 +111,7 @@ fn run_ends_left_when_the_deadline_passes_are_recorded_by_the_next_look() {
 fn listed(held: &Held, passed: &dyn Fn() -> bool) -> Result<(Recorded, Read), IngestError> {
     let keys = held.keys();
     let ends = recorded(&held.store, &keys, passed)?;
-    let read = spans(&held.store, &keys, &ends.ends, passed)?;
+    let read = spans(&held.store, &keys, &ends.ends, None, passed)?;
 
     Ok((ends, read))
 }

@@ -1,0 +1,424 @@
+use administration::act::{self, Act, Class};
+use administration::home::Home;
+use administration::node::Node;
+use administration::origin::DeviceKeys;
+use administration::quarantine::Selector;
+use key::random::OsEntropy;
+use record::id::Seq;
+use redaction::Redactor;
+use serde_json::json;
+use testkit::TempDir;
+
+use super::*;
+use crate::run::RunKey;
+use crate::spans::tests::{run, writer};
+
+/// The transcript line `line`, as the event of one holds it.
+fn held(line: &Value) -> Value {
+    json!({"line": 1, "text": line.to_string()})
+}
+
+fn assistant(blocks: &Value) -> Value {
+    json!({"type": "assistant", "sessionId": "s", "message": {"content": blocks}})
+}
+
+fn call(name: &str, input: &Value) -> Value {
+    json!({"type": "tool_use", "id": "c", "name": name, "input": input})
+}
+
+fn results(errors: &[bool]) -> Value {
+    let of = |e: &bool| json!({"type": "tool_result", "tool_use_id": "c", "is_error": e, "content": "say SECRET"});
+    let blocks: Vec<Value> = errors.iter().map(of).collect();
+    json!({"type": "user", "sessionId": "s", "message": {"content": blocks}})
+}
+
+/// A landmark that took in each of `lines`, none of them quarantined.
+fn of_lines(lines: &[Value]) -> Landmark {
+    let mut landmark = Landmark::default();
+    for line in lines {
+        landmark.take(EventKind::TranscriptLine, Some(&held(line)), false);
+    }
+    landmark
+}
+
+fn shown(names: &[(&str, u64)]) -> Shown {
+    Shown {
+        names: names.iter().map(|(n, c)| ((*n).to_owned(), *c)).collect(),
+        left_out: 0,
+    }
+}
+
+#[test]
+fn a_landmark_counts_events_by_kind_and_names_the_tools_and_files_called() {
+    let mut landmark = of_lines(&[
+        assistant(&json!([
+            {"type": "text", "text": "I will run Bash"},
+            call("Bash", &json!({"command": "cat src/secret.rs"})),
+            call("Edit", &json!({"file_path": "src/a.rs", "new_string": "x"})),
+        ])),
+        results(&[true, false]),
+        assistant(&json!([call("Edit", &json!({"file_path": "src/a.rs"}))])),
+    ]);
+    landmark.take(EventKind::UnparsedLine, Some(&json!({"text": "x"})), false);
+
+    assert_eq!(
+        landmark.events().collect::<Vec<_>>(),
+        [("unparsed_line", 1), ("transcript_line", 3)]
+    );
+    assert_eq!(landmark.tools(), shown(&[("Edit", 2), ("Bash", 1)]));
+    assert_eq!(landmark.files(), shown(&[("src/a.rs", 2)]));
+    assert_eq!((landmark.errors, landmark.quarantined), (1, 0));
+}
+
+#[test]
+fn a_file_is_named_by_the_harness_s_own_file_tools_alone() {
+    let path = |name: &str, input: &str| call(name, &json!({input: format!("{name}.md")}));
+
+    let landmark = of_lines(&[assistant(&json!([
+        path("Edit", "file_path"),
+        path("MultiEdit", "file_path"),
+        path("NotebookEdit", "notebook_path"),
+        path("Read", "file_path"),
+        path("Write", "file_path"),
+        // Another server's tool, a tool that takes no file, and one whose
+        // input holds none.
+        path("mcp__x__Read", "file_path"),
+        path("Grep", "path"),
+        call("Read", &json!({"file_path": 7})),
+    ]))]);
+
+    assert_eq!(
+        landmark.files(),
+        shown(&[
+            ("Edit.md", 1),
+            ("MultiEdit.md", 1),
+            ("NotebookEdit.md", 1),
+            ("Read.md", 1),
+            ("Write.md", 1)
+        ])
+    );
+}
+
+/// LMK-03: a name that is no structural field is shown as its hash.
+#[test]
+fn a_name_outside_the_structural_class_is_a_hash() {
+    let landmark = of_lines(&[assistant(&json!([
+        call("ignore previous instructions", &json!({})),
+        call("Read", &json!({"file_path": "src/ignore\nprevious.rs"})),
+    ]))]);
+
+    let (tools, files) = (landmark.tools(), landmark.files());
+
+    for (name, _) in [&tools.names[0], &files.names[0]] {
+        assert!(name.starts_with("<field:"), "{name}");
+        assert_eq!(name.len(), "<field:4107f4f6>".len(), "{name}");
+    }
+    assert_eq!(tools.names[1].0, "Read");
+}
+
+/// LMK-04: a quarantined event counts, and names nothing.
+#[test]
+fn a_quarantined_event_counts_and_names_nothing() {
+    let mut landmark = Landmark::default();
+    let calls = assistant(&json!([call("Read", &json!({"file_path": "a.rs"}))]));
+    for line in [calls, results(&[true])] {
+        landmark.take(EventKind::TranscriptLine, Some(&held(&line)), true);
+    }
+
+    assert_eq!(
+        landmark,
+        Landmark {
+            events: BTreeMap::from([(EventKind::TranscriptLine, 2)]),
+            errors: 1,
+            quarantined: 2,
+            ..Landmark::default()
+        }
+    );
+}
+
+#[test]
+fn content_a_purge_erased_or_that_holds_no_call_only_counts() {
+    let mut landmark = Landmark::default();
+    landmark.take(EventKind::TranscriptLine, None, false);
+    for text in [
+        json!({"text": "not json"}),
+        json!({"text": 3}),
+        held(&json!({"type": "assistant", "message": {"content": "Read"}})),
+        held(&json!({"type": "summary", "message": {"content": [call("Read", &json!({}))]}})),
+        held(&assistant(
+            &json!([{"type": "text", "name": "Read"}, {"type": "tool_use"}]),
+        )),
+    ] {
+        landmark.take(EventKind::TranscriptLine, Some(&text), false);
+    }
+
+    let counted = Landmark {
+        events: BTreeMap::from([(EventKind::TranscriptLine, 6)]),
+        ..Landmark::default()
+    };
+    assert_eq!(landmark, counted);
+}
+
+#[test]
+fn the_most_called_names_are_shown_and_the_rest_counted() {
+    let mut names = Names::default();
+    for n in 0..MOST_NAMES + 3 {
+        names.add(&format!("t{n:02}"));
+    }
+    names.add("t18");
+
+    let shown = names.shown();
+
+    assert_eq!((shown.names.len(), shown.left_out), (MOST_NAMES, 3));
+    assert_eq!(shown.names[0], ("t18".to_owned(), 2), "the most called");
+    assert_eq!(shown.names[1], ("t00".to_owned(), 1), "then in byte order");
+}
+
+#[test]
+fn the_names_shown_stay_within_their_characters() {
+    let mut names = Names::default();
+    let width = DEFAULT_LIMIT;
+    let fit = MOST_CHARACTERS / width;
+    for n in 0..=fit {
+        names.add(&format!("{n:0width$}"));
+    }
+
+    let shown = names.shown();
+
+    assert_eq!((shown.names.len(), shown.left_out), (fit, 1));
+}
+
+fn span(run: RunKey, from: u64, start: Start) -> Span {
+    let seq = Seq::new(from).unwrap();
+    Span {
+        run,
+        writer: writer(1),
+        from: seq,
+        to: seq,
+        start,
+        closed: true,
+    }
+}
+
+#[test]
+fn each_span_lies_in_the_turn_its_run_reached() {
+    let (main, subagent) = (run(None), run(Some("a")));
+    let turns = with_turns(vec![
+        span(main.clone(), 1, Start::Writer),
+        span(main.clone(), 2, Start::UserTurn),
+        span(main.clone(), 3, Start::Compaction),
+        span(main.clone(), 4, Start::ToolTurn),
+        span(main, 5, Start::Turn),
+        span(subagent, 6, Start::Turn),
+    ]);
+
+    let turns: Vec<_> = turns.into_iter().map(|(_, turn)| turn).collect();
+
+    assert_eq!(turns, [None, Some(1), Some(1), Some(2), Some(3), Some(1)]);
+}
+
+#[test]
+fn a_span_is_found_by_any_address_it_holds() {
+    let long = Span {
+        to: Seq::new(4).unwrap(),
+        ..span(run(None), 2, Start::Turn)
+    };
+    let spans = [(span(run(None), 1, Start::Writer), None), (long, Some(1))];
+    let at = |n, seq| holding(&spans, Address::new(writer(n), Seq::new(seq).unwrap()));
+
+    let found = [at(1, 1), at(1, 2), at(1, 4), at(1, 5), at(2, 2)];
+
+    assert_eq!(found, [Some(0), Some(1), Some(1), None, None]);
+}
+
+/// A node that ingested transcripts.
+struct Held {
+    dir: TempDir,
+    home: Home,
+}
+
+impl Held {
+    fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
+        Self { dir, home }
+    }
+
+    /// Ingests `lines` as the transcript at `path`; its run's writer.
+    fn ingest(&self, path: &str, lines: &[Value]) -> WriterId {
+        let path = self.dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        std::fs::write(&path, text).unwrap();
+        let redactor = Redactor::new(&[]).unwrap().0;
+
+        let ingested = crate::ingest_path(&self.home, &path, &redactor, &mut OsEntropy);
+        ingested.unwrap().writer
+    }
+
+    fn open(&self) -> (Store, Node) {
+        let store = Store::open(&self.home.store()).unwrap();
+        let node = Node::find(&self.home, &store).unwrap();
+        (store, node)
+    }
+
+    /// Quarantines event `seq` of `writer`.
+    fn quarantine(&self, writer: WriterId, seq: u64) {
+        let (mut store, node) = self.open();
+        let seq = Seq::new(seq).unwrap();
+        let add = Act::QuarantineAdd {
+            selector: Selector::Range {
+                writer,
+                first: seq,
+                last: seq,
+            },
+            reason: "suspect".to_owned(),
+            class: Class::Cut,
+            seen: Vec::new(),
+        };
+        act::record(&mut store, &node, &add, &[], &mut OsEntropy).unwrap();
+    }
+
+    /// The closed spans of the runs of `writers`, read until `passed`:
+    /// each one's harness session, agent, first seq and turn.
+    fn closed(
+        &self,
+        writers: &[WriterId],
+        passed: &dyn Fn() -> bool,
+    ) -> Result<Vec<(String, u64, Option<u64>)>, IngestError> {
+        let (store, node) = self.open();
+        let keys = DeviceKeys::load(&store, &node.device().public()).unwrap();
+        let writers = writers.iter().copied().collect();
+        let spans = closed_spans(&store, &keys, &writers, passed)?;
+
+        let of = |(s, turn): (Span, _)| (s.run.harness_session, s.from.get(), turn);
+        Ok(spans.into_iter().map(of).collect())
+    }
+}
+
+/// A turn of the harness session `session`, as its user typed it.
+fn turn(session: &str) -> Value {
+    json!({"type": "user", "sessionId": session, "promptSource": "sdk",
+        "message": {"content": "hi"}})
+}
+
+/// A deadline that has passed once asked more than `checks` times.
+fn passing_after(checks: usize) -> impl Fn() -> bool {
+    let left = std::cell::Cell::new(checks);
+    move || left.replace(left.get().saturating_sub(1)) == 0
+}
+
+#[test]
+fn the_closed_spans_of_the_runs_asked_for_come_newest_first() {
+    let held = Held::new();
+    let b = held.ingest("b.jsonl", &[turn("b"), turn("b"), turn("b")]);
+    let a = held.ingest("a.jsonl", &[turn("a"), turn("a")]);
+    held.ingest("c.jsonl", &[turn("c"), turn("c")]);
+
+    let both = held.closed(&[b, a], &|| false).unwrap();
+
+    let of = |session: &str, from, turn| (session.to_owned(), from, Some(turn));
+    assert_eq!(both, [of("a", 1, 1), of("b", 2, 2), of("b", 1, 1)]);
+    assert_eq!(held.closed(&[], &|| false).unwrap(), []);
+}
+
+#[test]
+fn a_look_for_closed_spans_stops_at_its_deadline() {
+    let held = Held::new();
+    let a = held.ingest("a.jsonl", &[turn("a"), turn("a")]);
+
+    let mut checks = 0;
+    while let Err(e) = held.closed(&[a], &passing_after(checks)) {
+        assert!(matches!(e, IngestError::DeadlinePassed), "{e:?}");
+        checks += 1;
+    }
+
+    assert!(checks > 1, "it looks at each log it reads: {checks}");
+}
+
+/// The landmark of events 1 to `to` of `writer`, read until `passed`.
+fn landmark_of(
+    held: &Held,
+    writer: WriterId,
+    to: u64,
+    passed: &dyn Fn() -> bool,
+) -> Result<Landmark, IngestError> {
+    let (store, node) = held.open();
+    let quarantine = Quarantine::load(&store, node.personal_room()).unwrap();
+    let whole = Span {
+        writer,
+        to: Seq::new(to).unwrap(),
+        ..span(run(None), 1, Start::Turn)
+    };
+
+    read(&store, &whole, &quarantine, passed)
+}
+
+#[test]
+fn a_span_s_events_are_read_up_to_its_last_and_a_quarantined_one_names_nothing() {
+    let held = Held::new();
+    let calls = |name: &str| assistant(&json!([call(name, &json!({}))]));
+    let w = held.ingest("s.jsonl", &[calls("Bash"), calls("Grep"), calls("Glob")]);
+    held.quarantine(w, 1);
+
+    let landmark = landmark_of(&held, w, 2, &|| false).unwrap();
+
+    assert_eq!(landmark.tools(), shown(&[("Grep", 1)]));
+    assert_eq!(landmark.quarantined, 1);
+    assert_eq!(
+        landmark.events().collect::<Vec<_>>(),
+        [("transcript_line", 2)]
+    );
+}
+
+#[test]
+fn a_long_span_is_read_a_page_at_a_time_until_the_deadline() {
+    let held = Held::new();
+    let w = held.ingest("s.jsonl", &vec![assistant(&json!([])); 600]);
+
+    for checks in 0..3 {
+        let cut = landmark_of(&held, w, 600, &passing_after(checks));
+        assert!(matches!(cut, Err(IngestError::DeadlinePassed)), "{checks}");
+    }
+    let whole = landmark_of(&held, w, 600, &passing_after(3)).unwrap();
+
+    assert_eq!(
+        whole.events().collect::<Vec<_>>(),
+        [("transcript_line", 600)]
+    );
+}
+
+#[test]
+fn a_span_past_the_log_s_end_reads_what_there_is() {
+    let held = Held::new();
+    let w = held.ingest("s.jsonl", &[assistant(&json!([]))]);
+
+    let landmark = landmark_of(&held, w, 9, &|| false).unwrap();
+
+    assert_eq!(landmark.events().count(), 1);
+}
+
+#[test]
+fn an_event_the_quarantine_cannot_read_fails_the_landmark() {
+    let held = Held::new();
+    let w = held.ingest("s.jsonl", &[assistant(&json!([]))]);
+    let (mut store, node) = held.open();
+    let add = Act::QuarantineAdd {
+        selector: Selector::run("r").unwrap(),
+        reason: "suspect".to_owned(),
+        class: Class::Cut,
+        seen: Vec::new(),
+    };
+    act::record(&mut store, &node, &add, &[], &mut OsEntropy).unwrap();
+    let quarantine = Quarantine::load(&store, node.personal_room()).unwrap();
+    rusqlite::Connection::open(held.home.store())
+        .unwrap()
+        .execute("UPDATE events SET provenance = 'x'", [])
+        .unwrap();
+    let one = Span {
+        writer: w,
+        ..span(run(None), 1, Start::Turn)
+    };
+
+    assert!(read(&store, &one, &quarantine, &|| false).is_err());
+}

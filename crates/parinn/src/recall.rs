@@ -228,6 +228,10 @@ fn unread(tool: &'static str, what: mcp::Unread, cause: &str) -> Occurrence<'sta
         mcp::Unread::Record | mcp::Unread::RecordAtAddress => {
             "a call was refused: the record could not be read"
         }
+        mcp::Unread::LandmarksInTime => {
+            let detail = "a call was refused: the landmarks were not read in time";
+            return refused_recall(Kind::TimedOut, tool, detail);
+        }
     };
 
     refused_recall(Kind::Failed, tool, detail)

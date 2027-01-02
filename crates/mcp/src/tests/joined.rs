@@ -124,6 +124,7 @@ impl Joining {
 
         Server::new(store, "v9", this.device_key, this.personal_room)
             .with_runs(Box::new(recall_calls::Fixed(run.to_owned())))
+            .with_landmarks(Box::new(NoSpan))
     }
 
     /// Runs `statement` on the store.
