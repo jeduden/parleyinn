@@ -23,7 +23,7 @@ phases:
     status: "✅"
   - n: 5
     title: "Sanitized landmarks"
-    status: "🔳"
+    status: "✅"
   - n: 6
     title: "Tiered roll-up"
     status: "🔲"
@@ -209,16 +209,15 @@ One landmark per closed span, structural fields only, sanitized;
 quarantined events count but give no text; the `landmark_list` tool.
 LMK-02 to LMK-04. Freezes LMK-03's field length.
 
-Done so far: `@LMK-02` passes, and so do the `@runs` rows of `@LMK-03` and
-`@LMK-04`, which stay `@pending`: LMK-04's flagged row waits for M5. LMK-02's
-second row asked for a trusted `user` event, which none is before OQ-40. It now
-asks for one matched to the prompt its hook handler got with the attended mark:
-a landmark reads no trust level.
+Done: `@LMK-02` and `@LMK-03` pass, and so does the `@runs` row of `@LMK-04`,
+which stays `@pending` for its flagged row until M5. LMK-02's second row asked
+for a trusted `user` event, which none is before OQ-40. It now asks for one
+matched to the prompt its hook handler got with the attended mark: a landmark
+reads no trust level.
 
-Open: LMK-03's length, which needs an ADR (ENG-29); its row waits for it. Of
-this repository's 3,653 files, 69% keep their path at 80 characters under a
-cloud checkout and 45% under a home directory's; at 120, 99% and 97%; at 160,
-over 99% of both.
+LMK-03's length is frozen at 160 characters, under
+[ADR-2701021353](../docs/adr/ADR-2701021353-structural-field-length.md): of this
+repository's 3,653 files, 96% keep their path even in an agent worktree.
 
 For later phases:
 

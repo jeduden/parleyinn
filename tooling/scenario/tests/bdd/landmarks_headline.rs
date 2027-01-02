@@ -315,7 +315,7 @@ fn typed() -> Value {
 /// The value a scenario's cell stands for.
 fn spelled(value: &str) -> String {
     match value {
-        "a 81-character path of allowed chars" => long_path(81),
+        "a 161-character path of allowed chars" => long_path(161),
         value => value.to_owned(),
     }
 }

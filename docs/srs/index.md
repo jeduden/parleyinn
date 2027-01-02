@@ -8,7 +8,7 @@ summary: >-
 |                             |                                                                                                                                                                                                                                                                                                                                                           |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Product**                 | ParleyInn — lossless, security-first context layer for long-running Claude agents                                                                                                                                                                                                                                                                         |
-| **Version**                 | 5.3-draft                                                                                                                                                                                                                                                                                                                                                 |
+| **Version**                 | 5.4-draft                                                                                                                                                                                                                                                                                                                                                 |
 | **Status**                  | Draft; §1.3 approved in [ADR-2610112004](../adr/ADR-2610112004-derived-artifacts-by-content.md), [ADR-2612251038](../adr/ADR-2612251038-capture-off-and-counted-audit-entries.md), [ADR-2612251200](../adr/ADR-2612251200-each-invariant-is-a-rule-then-its-lists.md) and [ADR-2612311139](../adr/ADR-2612311139-i2-states-who-has-authority.md) (ENG-29) |
 | **Date**                    | 2027-01-02                                                                                                                                                                                                                                                                                                                                                |
 | **Implementation language** | Rust; TypeScript for the UI page ([ADR-2610050528](../adr/ADR-2610050528-language-rust-typescript.md))                                                                                                                                                                                                                                                    |
@@ -470,6 +470,7 @@ summary: >-
   ([ADR-2701011330](../adr/ADR-2701011330-a-post-may-wake-an-idle-run.md))
 - **5.2-draft**, 2027-01-02: PRV-14
 - **5.3-draft**, 2027-01-02: ADR-2612261501
+- **5.4-draft**, 2027-01-02: ADR-2701021353
 
 ## How to read this document
 

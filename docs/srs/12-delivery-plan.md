@@ -338,7 +338,6 @@ removes its row and its †.
 | NFR-01's `PermissionRequest` targets: 50 ms beyond the wait, 10 s below the harness timeout                       | S9, with the held-request behaviour                                                     |
 | PIN-08's 1,000-model-token pin budget and INJ-07's 2,000-model-token restore block limit                          | M2, with OQ-56                                                                          |
 | PIN-03's 1,000 characters per pin (OQ-56)                                                                         | M2                                                                                      |
-| LMK-03's 80-character structural field (S8 saw an 85-character file path in a real run)                           | M3                                                                                      |
 | LMK-05's tier size k = 8                                                                                          | M3                                                                                      |
 | CMP-05's 10 s and 512 MiB kernel limits; CMP-06's 8,000-model-token output cap                                    | M4                                                                                      |
 | §11's 95% of planted values recalled exactly, 0.9 flagging precision, recall tools called in 80% of tasks         | M5's evaluation                                                                         |

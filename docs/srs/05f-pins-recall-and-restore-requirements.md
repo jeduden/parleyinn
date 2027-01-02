@@ -379,7 +379,7 @@ many more of each there are.
 
 Every structural field untrusted input can influence (file paths, tool names,
 MCP server names) MUST be sanitized to an allow-listed character set
-(`A–Z a–z 0–9 . _ / @ : + -`) and a maximum length (default 80†); non-conforming
+(`A–Z a–z 0–9 . _ / @ : + -`) and a maximum length (default 160); non-conforming
 values MUST be replaced with `<field:HASH8>`.
 
 ### LMK-04
