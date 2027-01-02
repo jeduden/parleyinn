@@ -371,3 +371,12 @@ fn landmarks_render_under_the_structural_mark_and_cost_what_they_render_to() {
     );
     assert_eq!(parsed(r#"{"a":1}"#), json!({"a": 1}));
 }
+
+#[test]
+fn a_quarantine_marker_costs_the_estimate_of_its_text() {
+    let marker = QuarantineMarker {
+        range: "A1·12".into(),
+    };
+
+    assert_eq!(marker.tokens(), tokens::estimate(r#"{"range":"A1·12"}"#));
+}

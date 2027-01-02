@@ -783,4 +783,7 @@ fn the_erased_events_of_each_range_are_counted_and_listed() {
     assert_eq!(counted, want.into());
     assert_eq!(store.erased_in(&range(1, 1, 5)).unwrap(), [seq(2), seq(3)]);
     assert_eq!(store.erased_in(&range(1, 4, 5)).unwrap(), []);
+    let log = store.log(writer(1)).unwrap();
+    let erased: Vec<bool> = log.iter().map(crate::Stored::erased).collect();
+    assert_eq!(erased, [false, true, true, false, false, true]);
 }

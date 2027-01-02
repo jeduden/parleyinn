@@ -274,7 +274,7 @@ pub fn envelope(items: &Value) -> String {
 /// What `landmark_list` returns of `landmarks`, one JSON array.
 #[must_use]
 pub fn landmarks(landmarks: &Value) -> String {
-    json!({"parinn_envelope": 1, "structural": {"landmarks": landmarks}, "items": []}).to_string()
+    format!("{{\"parinn_envelope\":1,\"structural\":{{\"landmarks\":{landmarks}}},\"items\":[]}}")
 }
 
 /// Sets the stdout of `result`'s `toolUseResult` to `output`, when the
