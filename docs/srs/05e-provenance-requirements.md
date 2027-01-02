@@ -336,7 +336,9 @@ It MUST NOT take the run from the call's arguments or from any other field of
 the call.
 While its ingest serves runs, a call whose run it cannot find, because the call
 carries no tool-use id, no line carries the id within that bound, or lines of
-two runs carry it, MUST be refused with an explicit error, counted per cause,
+two runs carry it, or one run's line carries it and its ingest could not, within
+that bound, read every line the harness session's transcripts held when it found
+that one, MUST be refused with an explicit error, counted per cause,
 audited and shown by `parinn status`, and never served under a guessed run.
 While its ingest serves none, because the server holds no session binding yet
 (REC-13) or capture is off (ADM-02), there is no run to find: it MUST look for

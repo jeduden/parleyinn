@@ -334,6 +334,7 @@ Feature: Provenance and trust (PRV)
       | the MCP server restarts and holds no session binding yet                             | the call is served under no run: answered in scope "room", refused in "run", counted as "recall_refused"   | that it was served under no run        |
       | capture is off                                                                       | the call is served under no run: answered in scope "room", refused in "run", counted as "recall_refused"   | that it was served under no run        |
       | lines of both runs carry the call's tool-use id                                      | the call is refused with an explicit error, and the counter "tool_call_run_ambiguous" increases by 1       | the cause                              |
+      | one run's line carries the call's tool-use id, and the other's lines cannot be read  | the call is refused with an explicit error, and the counter "tool_call_run_ambiguous" increases by 1       | the cause and how long the call waited |
       | the call's arguments name the other run                                              | the call is served under the run its line belongs to, not the run its arguments name                       | the run its line belongs to            |
 
   @PRV-15 @P0 @I2 @pending

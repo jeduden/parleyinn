@@ -13,6 +13,22 @@ fn transcripts() -> (TempDir, PathBuf, PathBuf) {
 }
 
 #[test]
+fn a_directory_lists_its_transcripts_none_where_missing_and_fails_where_it_is_none() {
+    let (_dir, main, subagents) = transcripts();
+    let agent = subagents.join("a.jsonl");
+    fs::write(&agent, "").unwrap();
+    fs::write(subagents.join("a.meta.json"), "").unwrap();
+
+    assert_eq!(subagent_transcripts(&subagents).unwrap(), [agent]);
+    assert!(
+        subagent_transcripts(&subagents.join("none"))
+            .unwrap()
+            .is_empty()
+    );
+    assert!(subagent_transcripts(&main).is_err());
+}
+
+#[test]
 fn a_stamp_is_kept_of_each_main_transcript_and_its_subagents_links_unfollowed() {
     let (dir, main, subagents) = transcripts();
     let (agent, link) = (subagents.join("a.jsonl"), subagents.join("l.jsonl"));
@@ -96,5 +112,7 @@ fn a_rest_ends_at_an_ask_and_the_next_one_runs_its_time() {
     assert!(started.elapsed() < Duration::from_secs(10));
 
     assert!(!passes.state().asked);
-    passes.rest(Duration::from_millis(1));
+    let (resting, time) = (crate::capture::now_instant(), Duration::from_millis(20));
+    passes.rest(time);
+    assert!(resting.elapsed() >= time, "{:?}", resting.elapsed());
 }
