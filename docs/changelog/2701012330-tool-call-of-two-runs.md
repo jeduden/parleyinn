@@ -13,6 +13,12 @@ summary: >-
   waited for its own line. If lines are still unread then, it is refused and
   counted under `tool_call_run_ambiguous`. With nothing left to read it waits
   for nothing.
-- So while one transcript of a harness session keeps failing to read, each of
-  that session's calls is refused. The failed read is audited and counted
-  under `live_ingest_failed`.
+- So each call of a harness session is refused, after those 2 s, for as long
+  as one of its transcripts cannot be read to its end:
+  - It cannot be read, its tool-use ids cannot be read, or the directory of
+    the subagents' transcripts cannot be listed. Each is audited and counted
+    under `live_ingest_failed`.
+  - It was rewritten and waits for `parinn ingest`, which is audited and
+    counted under `transcript_generation_waits`. Run `parinn ingest` to end it.
+- A directory of subagents' transcripts that cannot be listed was passed over
+  in silence before. Now it is audited once until it can be listed again.
