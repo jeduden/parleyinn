@@ -497,3 +497,26 @@ fn a_room_scope_with_no_room_reaches_nothing() {
 
     assert_eq!(none.limits(None), None);
 }
+
+#[test]
+fn a_run_s_rooms_are_told_whatever_scope_its_call_was_resolved_to() {
+    let dir = TempDir::new().unwrap();
+    let store = store(&dir);
+    let left_out = RefCell::default();
+    let call = |run| Call {
+        store: &store,
+        node: node(1),
+        run,
+        any_held_room: false,
+        joins_left_out: &left_out,
+    };
+    let of_run = call(Some("s1"));
+    let bound = resolve(&of_run, &json!({"scope": "room"}), None, NO_RUN).unwrap();
+    let unbound = resolve(&call(None), &json!({"scope": "room"}), None, NO_RUN).unwrap();
+
+    let rooms = of_run.rooms_of(&bound).unwrap();
+
+    assert_eq!(rooms, BTreeSet::from([room(1), room(2)]));
+    let personal = call(None).rooms_of(&unbound).unwrap();
+    assert_eq!(personal, BTreeSet::from([room(1)]));
+}

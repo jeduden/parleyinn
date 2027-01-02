@@ -120,6 +120,12 @@ impl Call<'_> {
         Ok(rooms)
     }
 
+    /// The rooms the calling run has a seat in, whichever `scope`, which
+    /// its call was resolved to, reaches.
+    pub(crate) fn rooms_of(&self, scope: &Scope) -> Result<BTreeSet<RoomId>, store::StoreError> {
+        self.run_rooms(&scope.current)
+    }
+
     /// Whether this node holds `room`: a seat it holds lies in it.
     fn holds(&self, room: RoomId) -> Result<bool, store::StoreError> {
         Ok(self.store.seats()?.iter().any(|seat| seat.room == room))

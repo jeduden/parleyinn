@@ -143,7 +143,7 @@ block: where every seat of the run's principal in a room has left it or lost it
 to a kick or a bar, what qualified there for that principal's agents, a trust
 grant's pins included, MUST keep restoring as it stood, in causal order, before
 the act that ended its last member seat there, until that principal's own act
-changes it, or until a certificate it qualified through is revoked (PRV-10) or
+changes it, or until a revocation refuses the event it qualified by (PRV-10) or
 the trust grant it qualified by covers nothing (OWN-29), as in any other room;
 after a change of ownership, the intent MUST restore in such a room only as
 LANE-11 says.
@@ -156,7 +156,7 @@ LANE-11 says.
 
 When a pin that qualifies on another of the principal's nodes does not qualify
 on this node, because its seat certificate or token key does not cover the pin's
-room, a certificate it chains through is revoked or its event has not arrived,
+room, a revocation refuses its event (PRV-10) or its event has not arrived,
 the restore block MUST state how many such pins exist and the reason, without
 their text, audited.
 

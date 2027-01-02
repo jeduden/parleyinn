@@ -1,6 +1,4 @@
-//! `stat_list` and `pin_list` (§9.2, RCL-01). The record holds no pin
-//! before M2 records them, so `pin_list` answers an envelope with no
-//! item. `stat_list` answers an envelope marked structural: counts
+//! `stat_list` (§9.2, RCL-01): an envelope marked structural, of counts
 //! derived from the record within the recall scope, no content.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,7 +14,7 @@ use crate::{Served, Server, Unread};
 /// `arguments` with the scope `room` when they name none and the server
 /// serves no run: a call with no run is served in no other scope. The
 /// server chose it, not the caller, so it is not noted as an extension.
-fn unbound_default(mut arguments: Value, run: Option<&str>) -> (Value, bool) {
+pub(crate) fn unbound_default(mut arguments: Value, run: Option<&str>) -> (Value, bool) {
     let chosen = run.is_none() && arguments["scope"].is_null();
     if chosen {
         arguments["scope"] = serde_json::json!("room");
@@ -26,33 +24,6 @@ fn unbound_default(mut arguments: Value, run: Option<&str>) -> (Value, bool) {
 }
 
 impl Server {
-    /// `pin_list`: the qualifying pins that restore to the calling
-    /// agent, or the pins of the room named, in the envelope; none are
-    /// recorded yet. It is served in the scope the call names, like the
-    /// other recall tools.
-    pub(crate) fn pin_list(
-        &mut self,
-        arguments: &Value,
-        run: Option<&str>,
-    ) -> Result<Served, Refusal> {
-        // A room alone asks for that room's pins (§9.2): the scope `room`.
-        let mut arguments = arguments.clone();
-        if arguments["scope"].is_null() && !arguments["room"].is_null() {
-            arguments["scope"] = serde_json::json!("room");
-        }
-        let (arguments, chosen) = unbound_default(arguments, run);
-        let scope = self.scope_of(&arguments, run, "pin_list")?;
-        if !chosen {
-            self.note_extended("pin_list", &scope);
-        }
-        self.quarantine()?;
-
-        Ok(Served {
-            envelope: Envelope::default(),
-            scope: Some(scope.name),
-        })
-    }
-
     /// `stat_list`: the counts within the scope the call names, in an
     /// envelope marked structural. A call that names no scope is served
     /// in the calling run, or in the personal room while the server

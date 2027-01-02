@@ -192,6 +192,22 @@ fn both_runs(w: &mut World) -> Result<(), String> {
     call(w, Some("toolu_both"), &json!({}))
 }
 
+#[when(
+    regex = r"^one run's line carries the call's tool-use id, and the other's lines cannot be read$"
+)]
+fn other_stays_unread(w: &mut World) -> Result<(), String> {
+    append_call(w, MAIN, "toolu_unread")?;
+    read_all(w, MAIN)?;
+    // No UTF-8, so each read of it fails.
+    let path = named(w, SUBAGENT)?;
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+    file.write_all(&[0xff, b'\n']).map_err(|e| e.to_string())?;
+    call(w, Some("toolu_unread"), &json!({}))
+}
+
 #[when(regex = r"^the call's arguments name the other run$")]
 fn arguments_name_other(w: &mut World) -> Result<(), String> {
     append_call(w, MAIN, "toolu_args")?;

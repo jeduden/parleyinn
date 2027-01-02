@@ -138,6 +138,9 @@ M2's scope in §12.2 holds LANE-23's own-principal join, which phases 18 and
 19 build. No phase above builds REC-02's last step, which gives a later run of
 an agent the pins of the rooms its earlier runs joined.
 
+`pin_list` (RCL-01) returns the calling run's own pins and pin candidates. The
+pins of a room it names come with LANE-27, in M7; until then it answers none.
+
 INJ-05's rule for pins landed with that join. Once M3's phase 7 adds the
 landmark index, an ambiguous compaction leaves it out in the same change.
 

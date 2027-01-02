@@ -20,6 +20,25 @@ type Stamp = (u64, Option<SystemTime>);
 /// directory of subagents' transcripts that cannot be listed.
 type Stamps = BTreeMap<PathBuf, Option<Stamp>>;
 
+/// The transcripts in `directory`, a main run's directory of subagents'
+/// transcripts: none where it is missing, as no subagent ran yet.
+///
+/// # Errors
+///
+/// Fails when the directory, or an entry of it, cannot be listed.
+pub(super) fn subagent_transcripts(directory: &Path) -> io::Result<Vec<PathBuf>> {
+    let listing = match fs::read_dir(directory) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        listing => listing?,
+    };
+    let paths: Vec<PathBuf> = listing
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<io::Result<_>>()?;
+    let transcript = |path: &PathBuf| path.extension().is_some_and(|e| e == "jsonl");
+
+    Ok(paths.into_iter().filter(transcript).collect())
+}
+
 /// The stamp of each of the main runs' transcripts `mains` and of each
 /// subagent's under them. No transcript's link is followed. Only names,
 /// lengths and times are looked at, of the directory ingest lists too: it
@@ -29,16 +48,12 @@ fn stamps(mains: &[PathBuf]) -> Stamps {
     for main in mains {
         found.insert(main.clone(), stamp(main));
         let directory = ingest::run::subagents(main);
-        match fs::read_dir(&directory) {
-            Ok(listing) => found.extend(
-                listing
-                    .flatten()
-                    .map(|entry| entry.path())
-                    .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
-                    .map(|path| (path.clone(), stamp(&path))),
-            ),
-            // No subagent ran yet.
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        match subagent_transcripts(&directory) {
+            Ok(paths) => found.extend(paths.into_iter().map(|path| {
+                let stamp = stamp(&path);
+                (path, stamp)
+            })),
+            // The pass that lists it audits this.
             Err(_) => {
                 found.insert(directory, None);
             }

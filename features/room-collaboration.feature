@@ -275,7 +275,7 @@ Feature: Room collaboration (LANE)
     Then its restore block still names the kicked seat's room with that room's qualifying pins, naming each room its run has had a seat in during the run (PIN-10), with the run's seat id only where that seat is still a member
     And a room one of its run's seats left keeps its qualifying pins in the restore block the same way, named with no seat id
     And where that kick ended the last member seat of "bob" in the room, making it a foreign room, its pins there are what qualified for his agents before the kick: his device-seat pins, the versions he stamped and the pins a trust grant of his covers everywhere, by their versions from before the kick, and no version added after it
-    And once the node holds a revocation of the device key that certified the seat of such a trust-granted pin, that pin no longer restores, as in any other room
+    And once the node holds a revocation of the device key that certified the seat of such a trust-granted pin, that pin no longer restores where a revocation refuses its event, as in any other room
     And no room or seat id in it comes from the harness
 
   @LANE-31 @P1 @I6 @I8 @I10 @pending

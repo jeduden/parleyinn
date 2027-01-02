@@ -346,13 +346,43 @@ impl Served {
         seat.unwrap()
     }
 
-    /// What the MCP server answers the `n`th call of `room_join_request`,
+    /// What the MCP server answers `room_join_request` as the `n`th call,
     /// of the main run or of its subagent `agent`, and whether it is an
-    /// error. The line the call is on names its run (PRV-14), so the
-    /// server reads it first.
+    /// error.
     #[track_caller]
     fn join_request(&mut self, agent: Option<&str>, n: u64) -> (String, bool) {
-        let id = format!("toolu_join{n}");
+        let arguments = json!({"room": self.room});
+
+        self.call(agent, n, "room_join_request", &arguments)
+    }
+
+    /// The text of each item `pin_list`, naming nothing, returns to the
+    /// main run as the `n`th call.
+    #[track_caller]
+    fn pin_list(&mut self, n: u64) -> Vec<String> {
+        let (answer, is_error) = self.call(None, n, "pin_list", &json!({}));
+        assert!(!is_error, "{answer}");
+        let envelope: Value = serde_json::from_str(&answer).unwrap();
+        let items = envelope["items"].as_array().unwrap().iter();
+
+        items
+            .map(|i| i["content"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// What the MCP server answers the `n`th call, one of `tool` with
+    /// `arguments`, of the main run or of its subagent `agent`, and whether
+    /// it is an error. The line the call is on names its run (PRV-14), so the
+    /// server reads it first.
+    #[track_caller]
+    fn call(
+        &mut self,
+        agent: Option<&str>,
+        n: u64,
+        tool: &str,
+        arguments: &Value,
+    ) -> (String, bool) {
+        let id = format!("toolu_call{n}");
         let (mut line, _) = recorded_call("Bash").unwrap();
         line["message"]["content"][0]["id"] = json!(id);
         line["uuid"] = json!(uuid(n));
@@ -365,8 +395,8 @@ impl Served {
         })
         .unwrap();
         let params = json!({
-            "name": "room_join_request",
-            "arguments": {"room": self.room},
+            "name": tool,
+            "arguments": arguments,
             "_meta": {"claudecode/toolUseId": id},
         });
         let reply = self.harness.request("tools/call", params).unwrap();
@@ -417,6 +447,18 @@ fn a_run_joins_a_room_on_its_principals_ask_and_never_on_its_own() {
     let Served { dir, harness, .. } = served;
     harness.stop().unwrap();
     at_terminal(dir.path(), &["verify"]);
+}
+
+#[test]
+fn pin_list_returns_a_run_the_pins_of_each_room_it_has_a_seat_in() {
+    let mut served = Served::new();
+
+    let before = served.pin_list(1);
+    served.join();
+    let joined = served.pin_list(2);
+
+    assert_eq!(before, ["A personal pin."]);
+    assert_eq!(joined, ["A personal pin.", "A pin of the room."]);
 }
 
 #[test]

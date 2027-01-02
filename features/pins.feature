@@ -145,5 +145,5 @@ Feature: Pins (PIN)
     Examples:
       | reason                                                          |
       | its seat certificate or token key does not cover the pin's room |
-      | a certificate it chains through is revoked                      |
+      | a revocation refuses its event                                  |
       | its event has not arrived                                       |

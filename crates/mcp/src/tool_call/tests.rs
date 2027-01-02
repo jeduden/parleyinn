@@ -118,6 +118,11 @@ fn each_cause_has_its_own_name_and_fixed_refusal() {
 
     assert_eq!((names.len(), refusals.len()), (3, 3));
     assert!(refusals.iter().all(|r| r.contains("tool-use id")));
+    assert_eq!(
+        Cause::Ambiguous.refusal(),
+        "transcript lines of two runs carry the call's tool-use id, or may, as some were \
+         still unread after 2 s, so the run that made it cannot be told"
+    );
 }
 
 /// Before a session binding is held, and while capture is off (ADM-02),

@@ -43,6 +43,7 @@ pub mod expand;
 mod item;
 mod join_request;
 pub mod landmark_list;
+mod pin_list;
 pub mod recording;
 mod refusal;
 pub mod scope;
