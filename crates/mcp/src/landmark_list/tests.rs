@@ -319,7 +319,7 @@ fn longest_landmark(writer: WriterId, seq: u64) -> ClosedSpan {
     }
 }
 
-/// RCL-03: each call stays within the cap, and its cursor goes on with
+/// SRS §9.2: each call stays within the cap, and its cursor goes on with
 /// the first landmark left out.
 #[test]
 fn the_longest_landmarks_are_listed_one_call_each_within_the_cap() {

@@ -154,7 +154,7 @@ fn events(w: &World) -> Result<(Vec<Event>, WriterId), String> {
                 seq: stored.link.header.address.seq.get(),
                 provenance: stored.link.header.provenance.clone(),
                 stamp: stored.transcript_timestamp,
-                calls: called(&stored.content.unwrap_or_default()),
+                calls: called(&stored.content.unwrap_or_default())?,
             });
         }
     }
@@ -163,17 +163,19 @@ fn events(w: &World) -> Result<(Vec<Event>, WriterId), String> {
 }
 
 /// The tools the transcript line an event holds as `content` calls.
-fn called(content: &Value) -> Vec<String> {
-    let text = content["text"].as_str().unwrap_or_default();
-    let line: Value = serde_json::from_str(text).unwrap_or_default();
+fn called(content: &Value) -> Result<Vec<String>, String> {
+    let Some(text) = content["text"].as_str() else {
+        return Ok(Vec::new());
+    };
+    let line: Value = serde_json::from_str(text).map_err(|e| format!("{text:?}: {e}"))?;
     let parts = line["message"]["content"].as_array();
 
-    parts
+    Ok(parts
         .into_iter()
         .flatten()
         .filter(|part| part["type"] == "tool_use")
         .filter_map(|part| part["name"].as_str().map(str::to_owned))
-        .collect()
+        .collect())
 }
 
 /// Whether the quarantine `selector` holds `event`, as the scenario
@@ -353,6 +355,34 @@ fn restore_block_holds(w: &mut World, pins: &[&str]) -> Result<(), String> {
     Err(format!("the restore block is {block:?}, not {wanted:?}"))
 }
 
+/// Fails if a restore block holds a landmark, by its address range or by
+/// writer and seqs: none enters one before INJ-01, which must then prove
+/// here that a cut quarantine leaves it in.
+fn no_landmark_restored(w: &mut World) -> Result<(), String> {
+    let listed = call_tool(w, "landmark_list", json!({}))?;
+    let listed: Value = serde_json::from_str(&listed.text).map_err(|e| e.to_string())?;
+    let ranges: Vec<String> = listed["structural"]["landmarks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l["address_range"].as_str().map(str::to_owned))
+        .collect();
+    if ranges.is_empty() {
+        return Err(format!("no landmark to look for: {listed}"));
+    }
+    let block = restore_block_of(w, "compact")?;
+    let held = ranges.iter().find(|range| {
+        let writer = range.rsplit('/').nth(1).unwrap_or(range);
+        block.contains(writer) || block.contains("landmark")
+    });
+
+    held.map_or(Ok(()), |range| {
+        Err(format!(
+            "the restore block holds the landmark {range}: {block:?}"
+        ))
+    })
+}
+
 /// Fails unless the last quarantine recorded is an act of `class`.
 fn last_quarantine_is(w: &World, class: &str) -> Result<(), String> {
     let (_, act) = last_act(w, "quarantine_add")?;
@@ -370,9 +400,9 @@ fn last_quarantine_is(w: &World, class: &str) -> Result<(), String> {
     regex = r"^a quarantine that would remove a pin, a pin version or a landmark from a restore block takes effect only as a confirmed widening principal act$"
 )]
 fn removes_a_pin_only_as_a_widening_act(w: &mut World) -> Result<(), String> {
-    // What the scenario quarantined was in no restore block. No landmark
-    // enters one before INJ-01: each block below is compared whole.
+    // What the scenario quarantined was in no restore block.
     last_quarantine_is(w, "cut")?;
+    no_landmark_restored(w)?;
 
     let pin = pinned(w, PIN)?;
     let second = edit_pin(w, &pin, EDITED)?;
@@ -393,8 +423,7 @@ fn removes_a_pin_only_as_a_widening_act(w: &mut World) -> Result<(), String> {
 )]
 fn leaves_after_a_cut_only_through_a_widening_one(w: &mut World) -> Result<(), String> {
     // The step before proves it of the personal room's pins.
-    // No landmark is in a restore block yet: INJ-01 puts it there, and must
-    // check it here too.
+    no_landmark_restored(w)?;
     let (room, first) = pinned_in_a_room(w, "release")?;
     let (add, first) = (["quarantine", "add", "--room", &room], first.as_str());
     succeeds(w, &["quarantine", "add", "--range", first])?;

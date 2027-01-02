@@ -162,14 +162,34 @@ fn a_store_that_does_not_read_lists_no_landmarks_as_if_there_were_none() {
     }
 }
 
-/// LMK-02: each count is shown under its own name.
+/// LMK-02: each field is shown under its own name.
 #[test]
 fn a_headline_shows_what_the_landmark_counted() {
-    let mut read = Landmark::default();
-    (read.errors, read.purged) = (2, 3);
+    let shown = Held::new().process.with_context(&DEV, |ctx| {
+        let home = ctx.home().unwrap();
+        let store = Store::open(&home.store()).unwrap();
+        let node = Node::find(&home, &store).unwrap();
+        let keys = DeviceKeys::load(&store, &node.device().public()).unwrap();
+        let writer = store.ingested_runs().unwrap()[0].writer;
+        let quarantine = Quarantine::load(&store, node.personal_room()).unwrap();
+        let spans = landmark::closed_spans(&store, &keys, &[writer].into(), &|| false).unwrap();
+        let (span, turn) = spans.last().unwrap();
+        let mut read = landmark::read(&store, span, &quarantine, &|| false).unwrap();
+        (read.errors, read.purged) = (2, 3);
+        headline(&read, *turn)
+    });
 
-    let shown = headline(&read, Some(4));
-
-    assert_eq!((shown.errors, shown.purged), (2, 3));
-    assert_eq!(shown.turns, Some((4, 4)));
+    let one = |name: &str| Names {
+        shown: vec![(name.to_owned(), 1)],
+        left_out: 0,
+    };
+    let wanted = StructuralHeadline {
+        turns: Some((1, 1)),
+        events: vec![("transcript_line", 2)],
+        tools: one("Read"),
+        files: one("src/a.rs"),
+        errors: 2,
+        purged: 3,
+    };
+    assert_eq!(shown, wanted);
 }

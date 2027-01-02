@@ -257,7 +257,9 @@ fn harness_session(
 /// recorded, so [`Store::ingested_runs`] says which logs to open: ingest
 /// adds a log to it before the log's first event. It is no part of the
 /// record, so where it says nothing of a log, that log's own lines do
-/// (I10), and no landmark is lost with a row.
+/// (I10), and no landmark is lost with a row. A log no line of which names
+/// a harness session is left out: it has no span, as [`crate::run_end::spans`]
+/// takes a log's run from its lines too.
 fn of_same_harness_sessions(
     store: &Store,
     keys: &DeviceKeys,

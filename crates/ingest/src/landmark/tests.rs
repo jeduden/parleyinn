@@ -338,6 +338,7 @@ fn a_look_for_closed_spans_stops_at_its_deadline() {
             Err(e) => assert!(matches!(e, IngestError::DeadlinePassed), "{e:?}"),
         }
         checks += 1;
+        assert!(checks < 1000, "the look never ends");
     }
 
     assert!(checks > 1, "it looks at each log it reads: {checks}");
@@ -376,6 +377,25 @@ fn a_span_s_events_are_read_up_to_its_last_and_a_quarantined_one_names_nothing()
         landmark.events().collect::<Vec<_>>(),
         [("transcript_line", 2)]
     );
+}
+
+/// SEC-31: the count says which events a later purge need not look for, so
+/// it is of the span's own events a purge erased, and of no other.
+#[test]
+fn a_span_s_purged_events_are_counted_as_the_record_holds_them() {
+    let held = Held::new();
+    let call = |name: &str| assistant(&json!([call(name, &json!({}))]));
+    let w = held.ingest("s.jsonl", &["Bash", "Grep", "Glob", "Read"].map(call));
+    let of_first_three = || landmark_of(&held, w, 3, &|| false).unwrap();
+    assert_eq!(of_first_three().purged, 0);
+
+    crate::tests::purged(&held.home, w, 1);
+    let landmark = of_first_three();
+    assert_eq!(landmark.purged, 1);
+    assert_eq!(landmark.tools(), shown(&[("Glob", 1), ("Grep", 1)]));
+
+    crate::tests::purged(&held.home, w, 4);
+    assert_eq!(of_first_three().purged, 3, "the fourth lies past it");
 }
 
 #[test]
@@ -542,6 +562,12 @@ fn a_log_s_harness_session_is_the_first_its_lines_name_however_late() {
 
     assert_eq!(named(late).as_deref(), Some("a"));
     assert_eq!(named(never), None);
+    // So it has no span to leave out: none is read of it with every log.
+    let (_, node) = held.open();
+    let keys = DeviceKeys::load(&store, &node.device().public()).unwrap();
+    let all = crate::run_end::spans(&store, &keys, &[], None, &|| false).unwrap();
+    assert!(all.spans.iter().all(|s| s.writer == late), "{all:?}");
+    assert_eq!(held.closed(&[never], &|| false).unwrap(), []);
     let out_of_time = harness_session(&store, late, &passing_after(1));
     assert!(matches!(out_of_time, Err(IngestError::DeadlinePassed)));
 }

@@ -503,6 +503,14 @@ fn a_landmark_derived_after_a_purge_stays_until_more_of_its_range_goes() {
 
     let more = ready(f.plan(4, 4));
     assert_eq!(ranges(&f.copies(&[more])), [(5, 6)]);
+
+    // One derived between two purges and recorded only after both still goes
+    // with a purge that erases nothing new of its range.
+    let fourth = ready(f.plan(4, 4));
+    carry_out(&mut f.store, &f.node, &[fourth], None, &[], &mut OsEntropy).unwrap();
+    f.append(&[landmark(&f, 8, (2, 4), 1)]);
+    let again = ready(f.plan(1, 2));
+    assert_eq!(ranges(&f.copies(&[again])), [(8, 8)]);
 }
 
 /// A range of another writer's log holds nothing of the one purged.

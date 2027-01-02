@@ -28,6 +28,13 @@ fn an_empty_value_conforms() {
     assert!(!s.is_replaced());
 }
 
+/// LMK-03 fixes the number, so no other test may read it by name alone.
+#[test]
+fn the_default_limit_is_160_characters() {
+    assert!(!sanitize(&"a".repeat(160), DEFAULT_LIMIT).is_replaced());
+    assert!(sanitize(&"a".repeat(161), DEFAULT_LIMIT).is_replaced());
+}
+
 #[test]
 fn a_value_of_exactly_the_limit_is_kept() {
     let value = "a".repeat(DEFAULT_LIMIT);

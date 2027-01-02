@@ -505,7 +505,9 @@ enum Copied {
 /// recall result does: RCL-03 forbids a cap under which one would, and a
 /// test beside the cap, `mcp::expand::CAP`, holds it to that. So every
 /// recall result is told here in full, and what does come as `long`
-/// possibly holds a copy, whatever its class.
+/// possibly holds a copy, whatever its class. That never refuses it: it is
+/// recorded whole, and its address reported, even where the landmark it
+/// quotes was derived after the purge.
 fn copied(
     store: &Store,
     class: &Provenance,
