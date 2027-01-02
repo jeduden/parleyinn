@@ -342,3 +342,21 @@ fn a_recall_result_names_the_range_of_each_landmark_and_how_much_of_it_was_purge
     let want = [(a, 0, false), (b, 0, false), (one_range, 0, false)];
     assert_eq!(quoted, want);
 }
+
+/// SEC-31: a landmark that says no count may hold anything of its range,
+/// and one that gives no range names nothing.
+#[test]
+fn a_landmark_with_no_count_was_derived_before_any_purge_and_one_with_no_range_is_none() {
+    let (range, text) = ranged(2, 5);
+    let landmarks = json!([
+        {"purged": 1},
+        {"address_range": 7, "purged": 1},
+        {"address_range": text, "purged": "3"},
+    ]);
+    let held = json!({ENVELOPE_KEY: 1, "structural": {"landmarks": landmarks}, "items": []});
+
+    let named = named_events(&own(), &line(&[&held.to_string()]).to_string());
+
+    let said: Vec<_> = named.iter().map(|n| (n.range, n.purged)).collect();
+    assert_eq!(said, [(range, 0)]);
+}

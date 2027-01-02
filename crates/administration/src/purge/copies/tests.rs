@@ -504,3 +504,21 @@ fn a_landmark_derived_after_a_purge_stays_until_more_of_its_range_goes() {
     let more = ready(f.plan(4, 4));
     assert_eq!(ranges(&f.copies(&[more])), [(5, 6)]);
 }
+
+/// A range of another writer's log holds nothing of the one purged.
+#[test]
+fn a_recorded_landmark_of_another_writer_stays() {
+    let mut f = fixture();
+    let room = RoomId::derive(&[1; 32], &[1; 16]);
+    let of = |n: u8| {
+        let first = Address::new(WriterId::derive(&[n; 32]), seq(1));
+        json!({"address_range": format!("{}-4", first.full(&room)), "purged": 0})
+    };
+    // Some writer among them sorts after the one purged.
+    let others: Vec<_> = (1..=9).map(of).collect();
+    f.append(&[holding(5, own(), &transcript::landmarks(&json!(others)))]);
+
+    let left = f.left(&[ready(f.plan(2, 2))]);
+
+    assert_eq!((ranges(&left.plans), left.possible), (vec![], vec![]));
+}

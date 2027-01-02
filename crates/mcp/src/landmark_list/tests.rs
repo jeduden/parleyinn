@@ -78,7 +78,7 @@ impl Landmarks for Unscoped {
 }
 
 /// A record whose read fails so.
-struct Failing(LandmarksError);
+struct Failing(fn() -> LandmarksError);
 
 impl Landmarks for Failing {
     fn deadline(&self) -> Box<dyn Fn() -> bool> {
@@ -93,7 +93,7 @@ impl Landmarks for Failing {
         _take: &mut dyn FnMut(ClosedSpan) -> bool,
         _passed: &dyn Fn() -> bool,
     ) -> Result<(), LandmarksError> {
-        Err(self.0.clone())
+        Err((self.0)())
     }
 }
 
@@ -388,9 +388,12 @@ fn a_cursor_that_names_no_closed_span_or_does_not_read_is_refused() {
 fn landmarks_that_could_not_be_read_are_refused_and_noted_with_their_cause() {
     let f = fixture_of(&lines(3, 5));
     for (fails, want) in [
-        (LandmarksError::TimedOut, Unread::LandmarksInTime),
         (
-            LandmarksError::Unread("w:3 is corrupt".to_owned()),
+            (|| LandmarksError::TimedOut) as fn() -> LandmarksError,
+            Unread::LandmarksInTime,
+        ),
+        (
+            || LandmarksError::Unread("w:3 is corrupt".into()),
             Unread::Record,
         ),
     ] {
@@ -445,4 +448,26 @@ fn a_span_of_a_writer_out_of_scope_is_not_listed() {
     let listed = ranges(&result);
     assert_eq!(listed.len(), 1);
     assert!(listed[0].ends_with('2'), "{listed:?}");
+}
+
+/// ENG-04: the error keeps its cause, and says each in words.
+#[test]
+fn a_landmarks_error_keeps_the_cause_of_a_failed_read_alone() {
+    let unread = LandmarksError::Unread("w:3 is corrupt".into());
+
+    assert_eq!(
+        unread.to_string(),
+        "the landmarks do not read: w:3 is corrupt"
+    );
+    assert_eq!(unread.source().unwrap().to_string(), "w:3 is corrupt");
+    for (e, want) in [
+        (LandmarksError::TimedOut, "the deadline passed"),
+        (
+            LandmarksError::NoSuchSpan,
+            "no closed span holds the address",
+        ),
+    ] {
+        assert_eq!(e.to_string(), want);
+        assert!(e.source().is_none(), "{want}");
+    }
 }

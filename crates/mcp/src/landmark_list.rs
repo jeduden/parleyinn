@@ -6,6 +6,8 @@
 //! a cursor.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
 
 use administration::quarantine::Quarantine;
 use envelope::{Envelope, Landmark, Structural, tokens};
@@ -40,14 +42,33 @@ pub struct ClosedSpan {
 }
 
 /// Why no landmark could be read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum LandmarksError {
     /// The deadline passed first.
     TimedOut,
     /// No closed span holds the address to go on from.
     NoSuchSpan,
     /// The record does not read: why, for the log alone.
-    Unread(String),
+    Unread(Box<dyn Error + Send + Sync>),
+}
+
+impl Display for LandmarksError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TimedOut => f.write_str("the deadline passed"),
+            Self::NoSuchSpan => f.write_str("no closed span holds the address"),
+            Self::Unread(cause) => write!(f, "the landmarks do not read: {cause}"),
+        }
+    }
+}
+
+impl Error for LandmarksError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Unread(cause) => Some(&**cause),
+            Self::TimedOut | Self::NoSuchSpan => None,
+        }
+    }
 }
 
 /// What reads the landmarks of the record.
@@ -94,7 +115,7 @@ impl Landmarks for NoReader {
     ) -> Result<(), LandmarksError> {
         let none = "this server was given no reader of landmarks";
 
-        Err(LandmarksError::Unread(none.to_owned()))
+        Err(LandmarksError::Unread(none.into()))
     }
 }
 
@@ -236,14 +257,8 @@ impl Server {
         match read {
             Ok(()) => Ok(listing),
             Err(LandmarksError::NoSuchSpan) => Err(BAD_CURSOR.into()),
-            Err(LandmarksError::TimedOut) => Err(Refusal::Unread {
-                what: Unread::LandmarksInTime,
-                cause: "the deadline passed".to_owned(),
-            }),
-            Err(LandmarksError::Unread(cause)) => Err(Refusal::Unread {
-                what: Unread::Record,
-                cause,
-            }),
+            Err(e @ LandmarksError::TimedOut) => Err(unread(Unread::LandmarksInTime)(e)),
+            Err(LandmarksError::Unread(cause)) => Err(unread(Unread::Record)(cause)),
         }
     }
 }

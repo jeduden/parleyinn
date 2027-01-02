@@ -66,7 +66,7 @@ impl Landmarks for Reader {
 fn not_read(e: IngestError) -> LandmarksError {
     match e {
         IngestError::DeadlinePassed => LandmarksError::TimedOut,
-        e => LandmarksError::Unread(e.to_string()),
+        e => LandmarksError::Unread(Box::new(e)),
     }
 }
 

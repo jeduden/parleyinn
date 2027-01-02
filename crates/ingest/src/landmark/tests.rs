@@ -331,8 +331,12 @@ fn a_look_for_closed_spans_stops_at_its_deadline() {
     let a = held.ingest("a.jsonl", &[turn("a"), turn("a")]);
 
     let mut checks = 0;
-    while let Err(e) = held.closed(&[a], &passing_after(checks)) {
-        assert!(matches!(e, IngestError::DeadlinePassed), "{e:?}");
+    let whole = held.closed(&[a], &|| false).unwrap();
+    loop {
+        match held.closed(&[a], &passing_after(checks)) {
+            Ok(spans) => break assert_eq!(spans, whole, "never a part"),
+            Err(e) => assert!(matches!(e, IngestError::DeadlinePassed), "{e:?}"),
+        }
         checks += 1;
     }
 

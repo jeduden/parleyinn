@@ -794,4 +794,23 @@ fn the_erased_events_of_each_range_are_counted_and_listed() {
     no_content.content = None;
     no_key.commitment_key = None;
     assert!(!no_content.erased() && !no_key.erased());
+    let mut payload = log[1].clone();
+    payload.payload = Some(crate::payload::PayloadReference {
+        name: "p".to_owned(),
+        size: 1,
+        preview: String::new(),
+    });
+    assert!(!payload.erased());
+}
+
+#[test]
+fn a_stored_seq_that_is_none_is_an_error_never_passed_over() {
+    assert_eq!(read_seq(3).unwrap(), Seq::new(3).unwrap());
+    for n in [0, -1] {
+        let e = read_seq(n).unwrap_err();
+        assert!(
+            matches!(&e, StoreError::Corrupt { what, .. } if *what == format!("seq {n}")),
+            "{e:?}"
+        );
+    }
 }

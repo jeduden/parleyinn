@@ -238,13 +238,21 @@ impl<'p> Erasing<'p> {
         if named.purged == 0 {
             return Ok(Some(first));
         }
-        let mut gone: BTreeSet<Seq> = store.erased_in(&named.range)?.into_iter().collect();
+        let before: BTreeSet<Seq> = store.erased_in(&named.range)?.into_iter().collect();
+        let mut gone = before.clone();
         for range in self.within(&named.range) {
             let seqs = std::iter::successors(Some(range.first.seq), |s| s.next());
             gone.extend(seqs.take_while(|s| *s <= range.last));
         }
 
-        Ok((gone.len() as u64 > named.purged).then_some(first))
+        if gone.len() as u64 <= named.purged {
+            return Ok(None);
+        }
+        // One gone before it was derived may be among them: another is surer.
+        let now = gone.iter().find(|s| !before.contains(s));
+        let of = |seq: &Seq| Address::new(named.range.first.writer, *seq);
+
+        Ok(Some(now.map_or(first, of)))
     }
 
     /// Why the event at `address` goes, if it does.

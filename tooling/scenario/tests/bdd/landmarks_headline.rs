@@ -87,7 +87,7 @@ fn calls_landmark_list(w: &mut World) -> Result<(), String> {
     let path = transcript(w, RUN)?;
     let mut number = 0;
     for (n, (prompt, rest)) in PROMPTS.iter().zip(turns()).enumerate() {
-        let id = format!("7761911f-d0d3-455b-a491-45a2837bbf5{n}");
+        let id = prompt_id(n);
         let submit = prompt_submit(w, RUN, &id, prompt)?;
         run_hook(w, "UserPromptSubmit", &submit, &attended)?;
         let typed = typed_line(prompt, &id, "typed", RUN)?;
@@ -210,25 +210,37 @@ fn one_landmark_per_closed_span(w: &mut World) -> Result<(), String> {
     ))
 }
 
-/// Fails unless the device seat holds an attended match of every prompt.
+/// The prompt id of the run's turn `n`, from 0.
+fn prompt_id(n: usize) -> String {
+    format!("7761911f-d0d3-455b-a491-45a2837bbf5{n}")
+}
+
+/// Fails unless an attended match of each of the run's prompts is
+/// recorded, and of no other prompt.
 fn matched_attended(w: &World) -> Result<(), String> {
     let store = store(w)?;
-    let mut found = 0;
+    let mut found = Vec::new();
     for writer in store.writers().map_err(|e| e.to_string())? {
         for event in store.log(writer).map_err(|e| e.to_string())? {
             let said = event.content.unwrap_or_default();
-            found += usize::from(
-                event.link.header.kind == EventKind::PromptMatch
-                    && said["result"] == "matched"
-                    && said["attended"] == true,
-            );
+            if event.link.header.kind == EventKind::PromptMatch {
+                found.push(
+                    [&said["prompt_id"], &said["result"], &said["attended"]].map(Value::clone),
+                );
+            }
         }
     }
-    if found == PROMPTS.len() {
+    found.sort_by_key(|[id, ..]| id.to_string());
+    let wanted: Vec<_> = (0..PROMPTS.len())
+        .map(|n| [json!(prompt_id(n)), json!("matched"), json!(true)])
+        .collect();
+    if found == wanted {
         return Ok(());
     }
 
-    Err(format!("{found} of {} prompts were matched", PROMPTS.len()))
+    Err(format!(
+        "the prompt matches are {found:?}, wanting {wanted:?}"
+    ))
 }
 
 #[then(

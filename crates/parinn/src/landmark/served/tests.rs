@@ -44,6 +44,17 @@ impl Held {
         most: usize,
         passed: &dyn Fn() -> bool,
     ) -> Result<Vec<(u64, Value)>, LandmarksError> {
+        self.read_after(from, most, passed, || ())
+    }
+
+    /// As [`Self::read`], once `before` has run on the store it opened.
+    fn read_after(
+        &self,
+        from: Option<u64>,
+        most: usize,
+        passed: &dyn Fn() -> bool,
+        before: impl Fn(),
+    ) -> Result<Vec<(u64, Value)>, LandmarksError> {
         self.process.with_context(&DEV, |ctx| {
             let home = ctx.home().unwrap();
             let store = Store::open(&home.store()).unwrap();
@@ -52,6 +63,7 @@ impl Held {
             let reader = Reader {
                 device_key: node.device().public(),
             };
+            before();
             let from = from.map(|n| Address::new(self.writer, Seq::new(n).unwrap()));
             let mut taken = Vec::new();
             reader.read(
@@ -86,7 +98,7 @@ fn a_read_goes_on_from_the_span_asked_for_and_stops_when_told() {
     // Event 5 lies in the open span.
     for none in [5, 99] {
         let gone = held.read(Some(none), 9, &|| false);
-        assert_eq!(gone, Err(LandmarksError::NoSuchSpan), "{none}");
+        assert!(matches!(gone, Err(LandmarksError::NoSuchSpan)), "{none}");
     }
 }
 
@@ -98,10 +110,10 @@ fn a_read_whose_deadline_passes_says_so() {
     let passed = || left.replace(left.get().saturating_sub(1)) == 0;
     loop {
         left.set(checks);
-        let Err(e) = held.read(None, 9, &passed) else {
-            break;
-        };
-        assert_eq!(e, LandmarksError::TimedOut);
+        match held.read(None, 9, &passed) {
+            Ok(all) => break assert_eq!(all.len(), 2, "never a part"),
+            Err(e) => assert!(matches!(e, LandmarksError::TimedOut), "{e:?}"),
+        }
         checks += 1;
     }
 
@@ -113,11 +125,10 @@ fn what_failed_to_read_is_told_by_its_cause() {
     let e = IngestError::Admin(administration::AdminError::NoHome);
     let cause = e.to_string();
 
-    assert_eq!(not_read(e), LandmarksError::Unread(cause));
-    assert_eq!(
-        not_read(IngestError::DeadlinePassed),
-        LandmarksError::TimedOut
-    );
+    let told = not_read(e);
+    assert_eq!(std::error::Error::source(&told).unwrap().to_string(), cause);
+    let late = not_read(IngestError::DeadlinePassed);
+    assert!(matches!(late, LandmarksError::TimedOut), "{late:?}");
 }
 
 #[test]
@@ -130,4 +141,35 @@ fn a_call_s_deadline_has_not_passed_as_it_starts() {
 
         assert!(!Reader { device_key }.deadline()());
     });
+}
+
+/// I6: a store that does not read fails the call, whichever read meets it.
+#[test]
+fn a_store_that_does_not_read_lists_no_landmarks_as_if_there_were_none() {
+    for table in ["seats", "ingested_runs", "events"] {
+        let held = Held::new();
+        let broken = held.process.parinn_home().join("store.db");
+        let read = held.read_after(None, 9, &|| false, || {
+            let conn = rusqlite::Connection::open(&broken).unwrap();
+            let drop = format!("PRAGMA foreign_keys = OFF; DROP TABLE {table};");
+            conn.execute_batch(&drop).unwrap();
+        });
+
+        assert!(
+            matches!(read, Err(LandmarksError::Unread(_))),
+            "{table}: {read:?}"
+        );
+    }
+}
+
+/// LMK-02: each count is shown under its own name.
+#[test]
+fn a_headline_shows_what_the_landmark_counted() {
+    let mut read = Landmark::default();
+    (read.errors, read.purged) = (2, 3);
+
+    let shown = headline(&read, Some(4));
+
+    assert_eq!((shown.errors, shown.purged), (2, 3));
+    assert_eq!(shown.turns, Some((4, 4)));
 }

@@ -257,7 +257,15 @@ pub(crate) fn erased_in(
     })?;
     let seqs: Vec<i64> = rows.collect::<Result<_, _>>()?;
 
-    Ok(seqs.into_iter().filter_map(crate::seq_of).collect())
+    seqs.into_iter().map(read_seq).collect()
+}
+
+/// The seq stored as `n`.
+fn read_seq(n: i64) -> Result<Seq, StoreError> {
+    crate::seq_of(n).ok_or_else(|| StoreError::Corrupt {
+        address: None,
+        what: format!("seq {n}"),
+    })
 }
 
 /// How many events of each of `named` are there and a purge erased, where

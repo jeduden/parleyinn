@@ -393,6 +393,14 @@ fn a_recall_result_of_an_erased_event_is_a_copy_and_any_other_line_naming_it_onl
     assert_eq!(of(&own, &page), Some(Copied::Possibly));
     let both = envelope(&[(2, &erased), (1, "")]);
     assert_eq!(of(&own, &both), Some(Copied::Recalled));
+    // A landmark over both, derived before the purge and after it.
+    let room = RoomId::derive(&[1; 32], &[1; 16]);
+    let range = format!("{}-2", Address::new(writer, Seq::FIRST).full(&room));
+    for (purged, want) in [(0, Some(Copied::Recalled)), (1, None), (2, None)] {
+        let landmark = json!([{"address_range": range, "purged": purged}]);
+        let text = testkit::transcript::landmarks(&landmark);
+        assert_eq!(of(&own, &text), want, "{purged}");
+    }
 }
 
 /// A plan with every field filled, its one line a long one in `dir`.
