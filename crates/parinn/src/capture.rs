@@ -128,12 +128,15 @@ pub(crate) struct Running {
     /// The paths whose tool-use ids failed to scan, each audited once
     /// until a scan succeeds.
     unscanned: BTreeSet<PathBuf>,
+    /// The directories of subagents' transcripts that could not be listed,
+    /// each audited once until it lists again.
+    unlisted: BTreeSet<PathBuf>,
     /// The rewritten transcripts left waiting for `parinn ingest`, each
     /// audited once until it is ingested again (REC-07).
     waiting: BTreeSet<PathBuf>,
     asks: join::Asks,
     /// The transcripts the last pass failed to read, in a way the next
-    /// read may mend.
+    /// read may mend, and the directories of them it could not list.
     unread: BTreeSet<PathBuf>,
     /// What it has read of the record to record run ends (LMK-01).
     ends: run_ends::RunEnds,
@@ -169,6 +172,7 @@ impl Capture {
             transcripts: BTreeMap::new(),
             refused: BTreeSet::new(),
             unscanned: BTreeSet::new(),
+            unlisted: BTreeSet::new(),
             waiting: BTreeSet::new(),
             asks: join::Asks::default(),
             unread: BTreeSet::new(),
@@ -276,7 +280,8 @@ impl Running {
 
     /// The transcripts of the bound harness sessions: each main run's
     /// and each subagent's that has appeared, resolved again before each
-    /// read (SEC-18).
+    /// read (SEC-18). A directory of subagents' transcripts that cannot be
+    /// listed gives none, and is audited.
     fn transcripts(&mut self) -> Vec<PathBuf> {
         let mut found = Vec::new();
         for bound in self.sessions.clone() {
@@ -284,15 +289,16 @@ impl Running {
                 continue;
             }
             found.push(bound.main.clone());
-            let Ok(listing) = fs::read_dir(ingest::run::subagents(&bound.main)) else {
-                continue;
+            let directory = ingest::run::subagents(&bound.main);
+            let mut subagents = match passes::listed(&directory) {
+                Ok(subagents) => subagents,
+                Err(e) => {
+                    self.audit_unlisted(directory, &e);
+                    continue;
+                }
             };
-            let mut subagents: Vec<PathBuf> = listing
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
-                .filter(|p| !self.refused.contains(p))
-                .collect();
+            self.unlisted.remove(&directory);
+            subagents.retain(|p| !self.refused.contains(p));
             subagents.sort();
             for path in subagents {
                 let read = if self.transcripts.contains_key(&path) {
@@ -305,6 +311,19 @@ impl Running {
         }
 
         found
+    }
+
+    /// Audits, once until it lists again, a directory of subagents'
+    /// transcripts that could not be listed; the next poll tries again (I6).
+    fn audit_unlisted(&mut self, directory: PathBuf, e: &io::Error) {
+        if !self.unlisted.insert(directory) {
+            return;
+        }
+        self.audit(&ingest_failed(
+            "a directory of subagents' transcripts could not be listed; the next read tries again",
+        ));
+        // After the audit entry, which must not wait on the log.
+        tracing::warn!(error = %e, "list the subagents' transcripts");
     }
 
     /// Ingests what each transcript gained, takes up the asks for its runs
@@ -338,8 +357,9 @@ impl Running {
     /// [`read_transcripts`](Self::read_transcripts), as a pass the calls
     /// wait for (PRV-14). It is complete once it read every line there was: a
     /// transcript that fails to read or scan, or waits for `parinn ingest`,
-    /// may hold another run's line that carries a call's tool-use id, so it
-    /// holds back each call, however often it failed (I2, I9).
+    /// or one in a directory that cannot be listed, may hold another run's
+    /// line that carries a call's tool-use id, so it holds back each call,
+    /// however often it failed (I2, I9).
     fn read_pass(&mut self, passed: &dyn Fn() -> bool) -> bool {
         let shared = Arc::clone(&self.capture.shared);
         self.serve_sessions();
@@ -355,8 +375,9 @@ impl Running {
 
     /// Ingests what each transcript gained, and reads the tool-use ids
     /// of the lines it read. Whether the pass counts as read: each
-    /// transcript that failed in a way the next read may mend had failed
-    /// in the pass before too. One that fails twice in a row holds nothing
+    /// transcript that failed in a way the next read may mend, and each
+    /// directory of them that could not be listed, had failed in the pass
+    /// before too. One that fails twice in a row holds nothing
     /// back, or one that never reads would hold back every run end; its
     /// failures are audited. Once a deadline has `passed` it reads no
     /// further, which is no failure, but the pass does not count as read:
@@ -377,7 +398,8 @@ impl Running {
             ..self.capture.inputs.clone()
         };
         let failed = transcripts.iter().filter(|t| self.unread.contains(*t));
-        let (mut unread, mut cut) = (failed.cloned().collect::<BTreeSet<_>>(), false);
+        let failed = failed.chain(&self.unlisted).cloned();
+        let (mut unread, mut cut) = (failed.collect::<BTreeSet<_>>(), false);
         for path in &transcripts {
             if passed() {
                 cut = true;
@@ -639,9 +661,13 @@ impl Running {
     }
 }
 
-/// Whether one of the transcripts at `paths` is still there.
+/// Whether one of `paths` may still be there: one that cannot be looked up
+/// is not known to be gone.
 fn any_left(paths: &BTreeSet<PathBuf>) -> bool {
-    paths.iter().any(|path| fs::symlink_metadata(path).is_ok())
+    let gone = |e: io::Error| e.kind() == io::ErrorKind::NotFound;
+    paths
+        .iter()
+        .any(|path| !fs::symlink_metadata(path).is_err_and(gone))
 }
 
 /// An entry under `counter` naming `key`, of the MCP server.

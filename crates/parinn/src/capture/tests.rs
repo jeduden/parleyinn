@@ -15,6 +15,7 @@ mod repeated;
 mod roots;
 mod rounds;
 mod run_ends;
+mod unlisted;
 mod unscanned;
 
 pub(super) const SESSION: &str = "5e55a0de-0000-4000-8000-0000000000d1";
@@ -84,6 +85,7 @@ impl Fixture {
             transcripts: BTreeMap::new(),
             refused: BTreeSet::new(),
             unscanned: BTreeSet::new(),
+            unlisted: BTreeSet::new(),
             waiting: BTreeSet::new(),
             asks: join::Asks::default(),
             unread: BTreeSet::new(),

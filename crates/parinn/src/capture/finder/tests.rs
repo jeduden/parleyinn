@@ -29,6 +29,25 @@ fn a_finder_returns_the_runs_read_or_none_once_its_wait_passes() {
     assert!(shared.stopping());
 }
 
+/// A panic while the runs of the tool-use ids were held spoils them: no id
+/// then names a run, so no call is served under a wrong one (I2).
+#[test]
+fn spoiled_runs_name_none_and_take_no_more() {
+    let shared = Arc::new(Shared::default());
+    shared.read("toolu_1".to_owned(), "s".to_owned());
+    let holder = shared.clone();
+    let spoiled = std::thread::spawn(move || {
+        let _held = holder.tool_uses.lock().unwrap();
+        panic!("spoil the runs");
+    });
+    assert!(spoiled.join().is_err());
+
+    shared.read("toolu_2".to_owned(), "s".to_owned());
+
+    assert!(shared.runs_of("toolu_1").is_empty());
+    assert!(shared.runs_of("toolu_2").is_empty());
+}
+
 fn calling(id: &str) -> String {
     format!(
         "{}\n",
