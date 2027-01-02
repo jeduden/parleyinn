@@ -356,7 +356,7 @@ starts none, and no quarantine MAY move one.
 
 - Pri: P0
 - Ver: T
-- Traces: I2
+- Traces: I2, I5
 
 ParleyInn MUST produce one landmark per closed span containing only structural
 fields: address range, turn range, event counts by kind, tool names with call

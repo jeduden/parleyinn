@@ -9,7 +9,7 @@ use administration::act::{self, Act, Class};
 use administration::purge::{self, Planned, Reason};
 use administration::quarantine::Selector;
 use record::event::Provenance;
-use record::id::{Address, Seq};
+use record::id::{Address, AddressRange, Seq};
 use record::recall_result;
 
 /// A fixture of ten lines, the first line `needle` for a search.
@@ -105,8 +105,8 @@ fn a_recorded_recall_result_names_each_event_it_holds_and_no_other() {
     let f = ten();
     purge(&f, 3, 5);
     let mut server = super::recall_calls::recording(&f);
-    let held = |seqs: &[u64]| -> Vec<Address> {
-        let of = |n: &u64| Address::new(f.ingested.writer, seq(*n));
+    let held = |seqs: &[u64]| -> Vec<AddressRange> {
+        let of = |n: &u64| AddressRange::one(Address::new(f.ingested.writer, seq(*n)));
         seqs.iter().map(of).collect()
     };
     for (tool, arguments, seqs) in [
@@ -121,7 +121,7 @@ fn a_recorded_recall_result_names_each_event_it_holds_and_no_other() {
         for server in recall_result::OWN_SERVER_NAMES {
             let class = Provenance::Mcp(server.to_owned());
             let named = recall_result::named_events(&class, &line);
-            let copied: Vec<Address> = named.iter().map(|n| n.range.first).collect();
+            let copied: Vec<AddressRange> = named.iter().map(|n| n.range).collect();
             assert_eq!(copied, held(seqs), "{tool}: {line}");
             assert!(named.iter().all(|n| n.recalled), "{tool}: {line}");
         }

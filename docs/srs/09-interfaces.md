@@ -114,7 +114,7 @@ recorded apart from provenance (domain model:
   - Parameters: `scope` (default `run`), `room`, `tier`, `cursor`
   - Returns: The landmarks of the closed spans in scope (LMK-02), each run's
     newest first, in the envelope marked structural; with a `tier` that holds
-    none, no landmark; a recall tool, it records a recall event (RCL-07)
+    none, an empty list; a recall tool, it records a recall event (RCL-07)
   - Limits: 4,000 model tokens per call; continuation cursor; 2 s deadline, past
     which it is refused, never answered in part
 - `pin_list`

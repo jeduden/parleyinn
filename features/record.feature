@@ -1,7 +1,7 @@
 Feature: Record (REC)
 
   The scenarios for SRS §5.1, one per requirement, tagged with its id, priority
-  and traced invariants. One tagged @pending is declared, not yet written: its
+  and traced invariants. Each tagged @pending is declared, not yet written: its
   steps are bound when the plan that implements the requirement lands.
 
   @REC-01 @P0 @I1

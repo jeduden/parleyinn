@@ -558,7 +558,7 @@ directory and content but for its harness session's fields. Purge and ingest
 MUST take as such a recall result only what ParleyInn's own MCP server returned,
 by its event's provenance, in an envelope that itself so names or covers the
 purged event or such a copy. Any other line naming one in an envelope, as a CLI
-verb's output (RCL-04) does, may quote or forge it and is an event of its own
+verb's output (RCL-04) does, may quote, forge or copy it and is an event of its own
 (I1, I5): both MUST keep, audit and count it, and name its address. Purge MUST
 also erase, with their keys, every prompt commitment whose `prompt_id` a purged
 event's line carries, matched or not, and every one recorded inside the purged

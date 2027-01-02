@@ -15,7 +15,7 @@ use cucumber::{given, then, when};
 use serde_json::{Value, json};
 
 use crate::World;
-use crate::erasure::{expect_success, person_runs};
+use crate::erasure::{expect_success, person_runs, purge_run_events};
 use crate::live::store;
 use crate::recall_scope::{bind_run, call_bound};
 use crate::record::last_run;
@@ -249,6 +249,40 @@ fn no_character_of_the_user(w: &mut World, matched: String) -> Result<(), String
         None => Ok(()),
         Some(c) => Err(format!("landmark_list answered {c:?} of a prompt: {text}")),
     }
+}
+
+#[then(
+    regex = r#"^once the person purges the tool call of a closed span, "landmark_list" says 1 of that span's events was purged and names neither its tool nor its file, and says 0 of each other span$"#
+)]
+fn says_what_a_purge_erased(w: &mut World) -> Result<(), String> {
+    let writer = own_writer(w, RUN)?;
+    let log = store(w)?.log(writer).map_err(|e| e.to_string())?;
+    let call = log
+        .iter()
+        .find(|e| {
+            e.content
+                .as_ref()
+                .is_some_and(|c| c.to_string().contains("docs/b.md"))
+        })
+        .ok_or("no event holds the span's one tool call")?;
+    let seq = call.link.header.address.seq.get();
+    let before = answered(w)?;
+    purge_run_events(w, RUN, seq, seq)?;
+    call_bound(w, "landmark_list", json!({}))?;
+    let mut wanted = before;
+    wanted[0]["purged"] = json!(1);
+    wanted[0]["tools"] = json!({});
+    wanted[0]["files"] = json!([]);
+    let got = answered(w)?;
+    if got == wanted {
+        return Ok(());
+    }
+
+    Err(format!(
+        "after the purge landmark_list answered {}, wanting {}",
+        json!(got),
+        json!(wanted)
+    ))
 }
 
 /// Fills the transcript `name` with `lines`, and ingests it.
