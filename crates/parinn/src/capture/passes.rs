@@ -26,7 +26,7 @@ type Stamps = BTreeMap<PathBuf, Option<Stamp>>;
 /// # Errors
 ///
 /// Fails when the directory, or an entry of it, cannot be listed.
-pub(super) fn listed(directory: &Path) -> io::Result<Vec<PathBuf>> {
+pub(super) fn subagent_transcripts(directory: &Path) -> io::Result<Vec<PathBuf>> {
     let listing = match fs::read_dir(directory) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         listing => listing?,
@@ -48,7 +48,7 @@ fn stamps(mains: &[PathBuf]) -> Stamps {
     for main in mains {
         found.insert(main.clone(), stamp(main));
         let directory = ingest::run::subagents(main);
-        match listed(&directory) {
+        match subagent_transcripts(&directory) {
             Ok(paths) => found.extend(paths.into_iter().map(|path| {
                 let stamp = stamp(&path);
                 (path, stamp)

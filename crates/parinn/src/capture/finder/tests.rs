@@ -35,12 +35,11 @@ fn a_finder_returns_the_runs_read_or_none_once_its_wait_passes() {
 fn spoiled_runs_name_none_and_take_no_more() {
     let shared = Arc::new(Shared::default());
     shared.read("toolu_1".to_owned(), "s".to_owned());
-    let holder = shared.clone();
-    let spoiled = std::thread::spawn(move || {
-        let _held = holder.tool_uses.lock().unwrap();
+    let spoiled = std::panic::catch_unwind(|| {
+        let _held = shared.tool_uses.lock().unwrap();
         panic!("spoil the runs");
     });
-    assert!(spoiled.join().is_err());
+    assert!(spoiled.is_err());
 
     shared.read("toolu_2".to_owned(), "s".to_owned());
 

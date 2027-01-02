@@ -19,9 +19,13 @@ fn a_directory_lists_its_transcripts_none_where_missing_and_fails_where_it_is_no
     fs::write(&agent, "").unwrap();
     fs::write(subagents.join("a.meta.json"), "").unwrap();
 
-    assert_eq!(listed(&subagents).unwrap(), [agent]);
-    assert!(listed(&subagents.join("none")).unwrap().is_empty());
-    assert!(listed(&main).is_err());
+    assert_eq!(subagent_transcripts(&subagents).unwrap(), [agent]);
+    assert!(
+        subagent_transcripts(&subagents.join("none"))
+            .unwrap()
+            .is_empty()
+    );
+    assert!(subagent_transcripts(&main).is_err());
 }
 
 #[test]

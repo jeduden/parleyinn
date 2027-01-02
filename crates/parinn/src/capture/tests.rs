@@ -85,7 +85,7 @@ impl Fixture {
             transcripts: BTreeMap::new(),
             refused: BTreeSet::new(),
             unscanned: BTreeSet::new(),
-            unlisted: BTreeSet::new(),
+            unlisted_subagents: BTreeSet::new(),
             waiting: BTreeSet::new(),
             asks: join::Asks::default(),
             unread: BTreeSet::new(),

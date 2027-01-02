@@ -130,7 +130,7 @@ pub(crate) struct Running {
     unscanned: BTreeSet<PathBuf>,
     /// The directories of subagents' transcripts that could not be listed,
     /// each audited once until it lists again.
-    unlisted: BTreeSet<PathBuf>,
+    unlisted_subagents: BTreeSet<PathBuf>,
     /// The rewritten transcripts left waiting for `parinn ingest`, each
     /// audited once until it is ingested again (REC-07).
     waiting: BTreeSet<PathBuf>,
@@ -172,7 +172,7 @@ impl Capture {
             transcripts: BTreeMap::new(),
             refused: BTreeSet::new(),
             unscanned: BTreeSet::new(),
-            unlisted: BTreeSet::new(),
+            unlisted_subagents: BTreeSet::new(),
             waiting: BTreeSet::new(),
             asks: join::Asks::default(),
             unread: BTreeSet::new(),
@@ -290,14 +290,14 @@ impl Running {
             }
             found.push(bound.main.clone());
             let directory = ingest::run::subagents(&bound.main);
-            let mut subagents = match passes::listed(&directory) {
+            let mut subagents = match passes::subagent_transcripts(&directory) {
                 Ok(subagents) => subagents,
                 Err(e) => {
-                    self.audit_unlisted(directory, &e);
+                    self.audit_unlisted_subagents(directory, &e);
                     continue;
                 }
             };
-            self.unlisted.remove(&directory);
+            self.unlisted_subagents.remove(&directory);
             subagents.retain(|p| !self.refused.contains(p));
             subagents.sort();
             for path in subagents {
@@ -315,12 +315,12 @@ impl Running {
 
     /// Audits, once until it lists again, a directory of subagents'
     /// transcripts that could not be listed; the next poll tries again (I6).
-    fn audit_unlisted(&mut self, directory: PathBuf, e: &io::Error) {
-        if !self.unlisted.insert(directory) {
+    fn audit_unlisted_subagents(&mut self, directory: PathBuf, e: &io::Error) {
+        if !self.unlisted_subagents.insert(directory) {
             return;
         }
         self.audit(&ingest_failed(
-            "a directory of subagents' transcripts could not be listed; the next read tries again",
+            "a directory of subagents' transcripts could not be listed; live ingest tries again",
         ));
         // After the audit entry, which must not wait on the log.
         tracing::warn!(error = %e, "list the subagents' transcripts");
@@ -398,7 +398,7 @@ impl Running {
             ..self.capture.inputs.clone()
         };
         let failed = transcripts.iter().filter(|t| self.unread.contains(*t));
-        let failed = failed.chain(&self.unlisted).cloned();
+        let failed = failed.chain(&self.unlisted_subagents).cloned();
         let (mut unread, mut cut) = (failed.collect::<BTreeSet<_>>(), false);
         for path in &transcripts {
             if passed() {
