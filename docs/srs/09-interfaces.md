@@ -116,7 +116,7 @@ recorded apart from provenance (domain model:
     newest first, in the envelope marked structural; with a `tier` that holds
     none, an empty list; a recall tool, it records a recall event (RCL-07)
   - Limits: 4,000 model tokens per call; continuation cursor; 2 s deadline, past
-    which it is refused, never answered in part
+    which it is refused, audited and counted, never answered in part
 - `pin_list`
   - Pri: P0
   - Parameters: `scope` (default `run`), `room` (optional, P1), `cursor`
@@ -365,11 +365,11 @@ caller's recall scope:
 
 For `landmark_list` it holds `landmarks`, each of its `run`, rendered as an
 item's is, and the fields LMK-02 names, sanitized under LMK-03, and no other.
-The address range is in its full form, and `purged` counts the events a purge
-had erased, so that a later purge or ingest can tell whether a recorded recall
-result holds something of an event purged since (SEC-31). A quarantined event
-only counts (LMK-04), and a purged one counts by its kind alone, never as an
-error, so neither leaves a quarantine marker or a tombstone here:
+The address range is in its full form, and `purged` counts the events the record
+holds as purged, so that a later purge or ingest can tell whether a recorded
+recall result holds something of an event purged since (SEC-31). A quarantined
+event only counts (LMK-04), and a purged one counts by its kind alone, never as
+an error, so neither leaves a quarantine marker or a tombstone here:
 
 ```json
 {

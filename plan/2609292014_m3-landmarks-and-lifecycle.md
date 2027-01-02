@@ -209,11 +209,11 @@ One landmark per closed span, structural fields only, sanitized;
 quarantined events count but give no text; the `landmark_list` tool.
 LMK-02 to LMK-04. Freezes LMK-03's field length.
 
-Done so far: `@LMK-02` passes, and `@LMK-03` but for its length row and
-`@LMK-04` but for its flagged row, which waits for M5. LMK-02's second row asked
-for a trusted `user` event, which none is before OQ-40. It now asks for one
-matched to the prompt its hook handler got with the attended mark: a landmark
-reads no trust level.
+Done so far: `@LMK-02` passes, and so do the `@runs` rows of `@LMK-03` and
+`@LMK-04`, which stay `@pending`: LMK-04's flagged row waits for M5. LMK-02's
+second row asked for a trusted `user` event, which none is before OQ-40. It now
+asks for one matched to the prompt its hook handler got with the attended mark:
+a landmark reads no trust level.
 
 Open: LMK-03's length, which needs an ADR (ENG-29); its row waits for it. Of
 this repository's 3,653 files, 69% keep their path at 80 characters under a

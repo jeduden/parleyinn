@@ -365,10 +365,11 @@ run's turns are numbered from 1 in the order of its spans, and a span before its
 first turn has none. A touched file path is one a call of a harness file tool
 (`Edit`, `MultiEdit`, `NotebookEdit`, `Read` or `Write`) names in its input. The
 error indicator is the number of tool results the harness marks as errors. The
-last count is how many of the span's events a purge, by a retention policy
-included, had erased when the landmark was derived. A landmark MUST name at most
-16 tools and 16 file paths, each list at most 800 characters long and holding
-those with the most calls, and MUST give how many more of each there are.
+last count is how many of the span's events the record holds as purged, under a
+retention policy included. A landmark MUST name at most 16 tools and 16 file
+paths, each list at most 800 characters long and holding those with the most
+calls, equal ones in order of their names, and MUST give how many more of each
+there are.
 
 ### LMK-03
 

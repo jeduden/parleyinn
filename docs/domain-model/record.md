@@ -136,10 +136,10 @@ from
   first recorded it, as a structural **repeat owner** event in the device seat
   records. A fork's line read before its owner's is **held** at an ingest marker
   until its owner's transcript is ingested or gone, or 30 s pass. A line whose
-  `uuid`, or own MCP server's recall result, names a purged event, or a landmark
-  in it covers one, is refused, audited and counted. An **ingest
-  position** is the byte offset and consumed-prefix hash, such lines zeroed
-  (REC-03, REC-07, SEC-31).
+  `uuid`, or own MCP server's recall result, names, or covers by a landmark, a
+  purged event is refused, audited and counted. An **ingest position** is the
+  byte offset and consumed-prefix hash, purged and refused lines zeroed (REC-03,
+  REC-07, SEC-31).
 - **Worktree checkpoint**: An event recording a worktree's commit, branch and
   redacted diff since the previous worktree checkpoint (REC-20).
 - **Derived artifact**: Anything computed from the record and the node's key
