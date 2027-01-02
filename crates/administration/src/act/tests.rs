@@ -941,18 +941,21 @@ fn a_recorded_pin_candidate_reads_back_untrusted_beside_no_pin() {
         .append(
             writer,
             &[
-                candidate(json!({"text": "Always run tests", "pin_type": "constraint"})),
+                candidate(
+                    json!({"text": "Always run tests", "pin_type": "constraint", "run": "s1"}),
+                ),
                 unreadable[0].clone(),
                 unreadable[1].clone(),
             ],
         )
         .unwrap();
 
-    let found = crate::pin::candidates(&s.store, &s.node).unwrap();
+    let found = crate::pin::candidates(&s.store, writer).unwrap();
 
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].text, "Always run tests");
     assert_eq!(found[0].pin_type, "constraint");
+    assert_eq!(found[0].run.as_deref(), Some("s1"));
     assert!(crate::pin::pins(&acts(&s.store, &s.node).unwrap()).is_empty());
 }
 

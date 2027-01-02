@@ -44,6 +44,7 @@ fn candidate() -> Candidate {
         address: record::id::Address::new(writer, Seq::new(9).unwrap()),
         pin_type: "constraint".to_owned(),
         text: "Always run tests".to_owned(),
+        run: None,
     }
 }
 

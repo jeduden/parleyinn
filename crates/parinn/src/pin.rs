@@ -686,7 +686,7 @@ struct Listed {
 impl Listed {
     /// What the node `taking` holds open has to list, `pins` of its pins.
     fn of(taking: &Taking, pins: Pins) -> Result<Self, AdminError> {
-        let candidates = pin::candidates(&taking.store, &taking.node)?;
+        let candidates = pin::candidates(&taking.store, taking.node.device_writer())?;
         let quarantine = Quarantine::load(&taking.store, taking.node.personal_room())?;
         let versions = pins
             .listed

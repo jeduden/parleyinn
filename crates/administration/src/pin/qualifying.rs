@@ -34,17 +34,17 @@ use record::id::{Address, RoomId, Seq, WriterId};
 use serde_json::Value;
 use store::{Store, StoredSeat};
 
-use super::{Pin, Version, acts_in_copy, pins, restores};
+use super::{Pin, Version, acts_in_copy, acts_where, pins, restores};
 use crate::AdminError;
 use crate::act::{Class, Recorded, acts_in};
-use crate::node::Node;
+use crate::node::{Node, ThisNode};
 use crate::purge::kept::KeptActs;
 use crate::quarantine::{self, Selector, WriterFacts};
 
 /// Qualifying pins (PIN-06, PIN-10), what a restore block takes its pins
 /// from (INJ-03). They read as a slice of pins and cannot change. Only
-/// [`qualifying()`] makes one that holds a pin, so no pin list stands in
-/// for them; the default holds none.
+/// [`qualifying()`] and [`qualifying_in()`] make one that holds a pin, so
+/// no pin list stands in for them; the default holds none.
 ///
 /// ```compile_fail,E0423
 /// use administration::pin::QualifyingPins;
@@ -77,14 +77,51 @@ pub fn qualifying(
     node: &Node,
     acts: &[Recorded],
 ) -> Result<QualifyingPins, AdminError> {
-    let before = replaced_seats_acts(store, node.device_writer(), node.personal_room())?;
-    let own = acts.iter().filter(|a| a.writer == node.device_writer());
+    let (own, personal) = (node.device_writer(), node.personal_room());
 
-    Ok(QualifyingPins(by_acts(
-        before.iter().chain(own),
+    Ok(QualifyingPins(qualified(store, own, personal, acts)?))
+}
+
+/// The pins that qualify in the personal room of `node` and in `rooms`, as
+/// [`qualifying()`] gives them, for what reads its record with no key of
+/// it. `own` is the writer of its device seat in its personal room.
+///
+/// # Errors
+///
+/// Fails when the store does.
+pub fn qualifying_in(
+    store: &Store,
+    node: ThisNode,
+    own: WriterId,
+    rooms: &BTreeSet<RoomId>,
+) -> Result<QualifyingPins, AdminError> {
+    let wanted = |room| room == node.personal_room || rooms.contains(&room);
+    let acts = acts_where(store, node, own, wanted)?;
+
+    Ok(QualifyingPins(qualified(
+        store,
+        own,
+        node.personal_room,
+        &acts,
+    )?))
+}
+
+/// The pins that qualify among those `acts` leave, where `own` is the
+/// writer of the node's device seat in `personal`, its personal room.
+fn qualified(
+    store: &Store,
+    own: WriterId,
+    personal: RoomId,
+    acts: &[Recorded],
+) -> Result<Vec<Pin>, AdminError> {
+    let before = replaced_seats_acts(store, own, personal)?;
+    let of_own = acts.iter().filter(|a| a.writer == own);
+
+    Ok(by_acts(
+        before.iter().chain(of_own),
         pins(acts),
         &PinWriters::of(store, acts)?,
-    )))
+    ))
 }
 
 /// How many quarantines, or releases of one, among `acts` and those of the
@@ -117,15 +154,7 @@ pub fn unreadable_quarantine_acts(
 ///
 /// Fails when the store does.
 pub(crate) fn qualifying_in_copy(copy: &Store, seat: &StoredSeat) -> Result<Vec<Pin>, AdminError> {
-    let before = replaced_seats_acts(copy, seat.writer, seat.room)?;
-    let acts = acts_in_copy(copy, seat)?;
-    let own = acts.iter().filter(|a| a.writer == seat.writer);
-
-    Ok(by_acts(
-        before.iter().chain(own),
-        pins(&acts),
-        &PinWriters::of(copy, &acts)?,
-    ))
+    qualified(copy, seat.writer, seat.room, &acts_in_copy(copy, seat)?)
 }
 
 /// What `act`, a quarantine, names as seen in other rooms; none when it

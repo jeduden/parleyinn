@@ -25,8 +25,8 @@ use crate::quarantine;
 
 pub(crate) use qualifying::qualifying_in_copy;
 pub use qualifying::{
-    PinWriters, QualifyingPins, qualifying, removed_from_restore_block, seen_elsewhere,
-    unreadable_quarantine_acts,
+    PinWriters, QualifyingPins, qualifying, qualifying_in, removed_from_restore_block,
+    seen_elsewhere, unreadable_quarantine_acts,
 };
 
 /// The act's name in the record.
@@ -126,15 +126,18 @@ pub struct Candidate {
     pub address: Address,
     pub pin_type: String,
     pub text: String,
+    /// The name of the run that proposed it; none when no run was served.
+    pub run: Option<String>,
 }
 
-/// The pin candidates in `node`'s device seat's writer, in seq order.
+/// The pin candidates in `device`, the writer of this node's device seat
+/// in its personal room, in seq order.
 ///
 /// # Errors
 ///
 /// Fails when the store does.
-pub fn candidates(store: &Store, node: &Node) -> Result<Vec<Candidate>, AdminError> {
-    let log = store.log(node.device_writer())?;
+pub fn candidates(store: &Store, device: WriterId) -> Result<Vec<Candidate>, AdminError> {
+    let log = store.log(device)?;
 
     Ok(log
         .into_iter()
@@ -145,6 +148,10 @@ pub fn candidates(store: &Store, node: &Node) -> Result<Vec<Candidate>, AdminErr
                 address: s.link.header.address,
                 pin_type: content.get("pin_type")?.as_str()?.to_owned(),
                 text: content.get("text")?.as_str()?.to_owned(),
+                run: content
+                    .get("run")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
             })
         })
         .collect())

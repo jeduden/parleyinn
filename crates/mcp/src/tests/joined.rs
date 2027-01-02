@@ -6,7 +6,7 @@ use administration::act::{Act, record_in};
 use administration::join::{Ask, JoinedSeat, ask_at, record, record_under};
 use administration::node::ThisNode;
 use key::signing::SeatKey;
-use record::id::SeatId;
+use record::id::{Address, SeatId};
 use store::{IngestedRun, StoredSeat};
 
 /// The name of the run.
@@ -71,6 +71,25 @@ impl Joining {
 
     pub(crate) fn room(&self) -> RoomId {
         self.created.room
+    }
+
+    /// Records the principal act `act` in `writer`, one of this node's
+    /// device seats'.
+    pub(crate) fn act(&mut self, writer: WriterId, act: &Act) -> Address {
+        record_in(
+            &mut self.store,
+            &self.node,
+            writer,
+            act,
+            &[],
+            &mut OsEntropy,
+        )
+        .unwrap()
+    }
+
+    /// The writer of this node's device seat in the personal room.
+    pub(crate) fn device_writer(&self) -> WriterId {
+        self.node.device_writer()
     }
 
     /// Records the principal's ask for the run seat `seat` to join the
