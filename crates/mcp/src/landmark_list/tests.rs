@@ -3,7 +3,9 @@ use std::rc::Rc;
 
 use administration::quarantine::Selector;
 use ingest::landmark::{MOST_CHARACTERS, MOST_NAMES};
-use record::event::EventKind;
+use record::event::{EventKind, Provenance};
+use record::id::AddressRange;
+use record::recall_result;
 use serde_json::json;
 
 use super::*;
@@ -176,7 +178,7 @@ fn the_landmarks_in_scope_are_listed_under_the_structural_mark() {
         json!({
             "address_range": shown_range((f.ingested.room, writer, None), Seq::new(2).unwrap(), Seq::new(2).unwrap()),
             "run": "current", "turns": null, "events": {}, "tools": {"Bash": 2},
-            "other_tools": 0, "files": [], "other_files": 0, "errors": 0,
+            "other_tools": 0, "files": [], "other_files": 0, "errors": 0, "purged": 0,
         })
     );
     assert_eq!(listed.len(), 2);
@@ -195,16 +197,32 @@ fn another_run_s_landmarks_come_with_scope_room_alone_and_say_so() {
     assert_eq!(landmarks(&room)[0]["run"], "other");
 }
 
+/// SEC-31: a recorded result names each event its landmarks come from,
+/// though the writer has a label, which only its node could resolve.
 #[test]
-fn a_writer_with_a_label_is_named_by_it() {
+fn a_recorded_result_names_the_range_of_each_landmark() {
     let f = fixture_of(&lines(3, 5));
     let writer = f.ingested.writer;
-    let spans = Spans(vec![span(writer, 1, Vec::new())]);
+    let mut of_two = span(writer, 1, Vec::new());
+    (of_two.to, of_two.headline.purged) = (Seq::new(2).unwrap(), 1);
+    let spans = Spans(vec![of_two]);
     let mut server = recording(&f).with_landmarks(Box::new(spans));
 
     let result = tool(&mut server, "landmark_list", json!({"scope": "room"}));
 
-    assert!(ranges(&result)[0].starts_with("A1"), "{result}");
+    let line = json!({"message": {"content": [{"content": result["content"]}]}}).to_string();
+    let named = recall_result::named_events(&Provenance::Mcp("parinn".to_owned()), &line);
+    let [named] = named.as_slice() else {
+        panic!("{named:?}");
+    };
+    let range = AddressRange {
+        first: Address::new(writer, Seq::FIRST),
+        last: Seq::new(2).unwrap(),
+    };
+    assert_eq!(
+        (named.range, named.purged, named.recalled),
+        (range, 1, true)
+    );
 }
 
 #[test]
@@ -296,6 +314,7 @@ fn longest_landmark(writer: WriterId, seq: u64) -> ClosedSpan {
             tools: names(),
             files: names(),
             errors: many,
+            purged: many,
         },
     }
 }

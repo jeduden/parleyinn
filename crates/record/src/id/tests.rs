@@ -123,3 +123,15 @@ fn an_address_error_names_the_input_shortened_and_the_forms() {
             .contains(&format!("\"{}…\"", "x".repeat(80)))
     );
 }
+
+#[test]
+fn a_range_of_one_event_begins_and_ends_at_it() {
+    let address = Address::new(WriterId::derive(&[1; 32]), Seq::new(3).unwrap());
+
+    let one = AddressRange::one(address);
+
+    assert_eq!(
+        (one.first, one.last, one.end()),
+        (address, address.seq, address)
+    );
+}

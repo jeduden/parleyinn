@@ -15,13 +15,13 @@ use cucumber::{given, then, when};
 use serde_json::{Value, json};
 
 use crate::World;
-use crate::erasure::{expect_success, person_runs, writer_of};
+use crate::erasure::{expect_success, person_runs};
 use crate::live::store;
 use crate::recall_scope::{bind_run, call_bound};
 use crate::record::last_run;
 use crate::record_hooks::{attended_mark, prompt_submit, run_hook, session_start, typed_line};
 use crate::record_search::last_reply;
-use crate::record_transcript::ingest;
+use crate::record_transcript::{ingest, transcript_events};
 use crate::security_redaction::{append, transcript};
 
 /// The run LMK-02's steps play. Its harness session has the same name.
@@ -120,9 +120,18 @@ fn answered(w: &mut World) -> Result<Vec<Value>, String> {
         .ok_or_else(|| format!("the envelope holds no landmarks: {envelope}"))
 }
 
+/// The writer of the one run the scenario plays.
+fn the_writer(w: &World) -> Result<WriterId, String> {
+    let events = transcript_events(w)?;
+    let (writer, _) = events.first().ok_or("the run holds no transcript line")?;
+
+    Ok(*writer)
+}
+
 /// The run's log: the seq of each `user` event a prompt's line gave, and every
 /// event's seq with its kind, both in order.
 struct Log {
+    writer: WriterId,
     typed: Vec<u64>,
     kinds: Vec<(u64, &'static str)>,
 }
@@ -131,6 +140,7 @@ impl Log {
     fn of(w: &World, writer: WriterId) -> Result<Self, String> {
         let log = store(w)?.log(writer).map_err(|e| e.to_string())?;
         let mut read = Self {
+            writer,
             typed: Vec::new(),
             kinds: Vec::new(),
         };
@@ -161,19 +171,23 @@ impl Log {
     regex = r"^there is one landmark per closed span with its address range, turn range, event counts by kind, tool call counts, touched file paths and error indicator$"
 )]
 fn one_landmark_per_closed_span(w: &mut World) -> Result<(), String> {
-    let log = Log::of(w, writer_of(w, "A1")?)?;
+    let log = Log::of(w, the_writer(w)?)?;
     // The first span starts with the log, whatever lies before its turn.
     let [_, second, third] = log.typed.as_slice() else {
         return Err(format!("the record holds typed lines at {:?}", log.typed));
     };
+    let store = store(w)?;
+    let seat = store.seat(log.writer).map_err(|e| e.to_string())?;
+    let room = seat.ok_or("the run has no seat")?.room;
     let of = |turn: u64, from: u64, to: u64, said: Value| {
         let mut wanted = said;
-        wanted["address_range"] = json!(format!("A1·{from}–{to}"));
+        wanted["address_range"] = json!(format!("parinn:room/{room}/w/{}/{from}-{to}", log.writer));
         wanted["run"] = json!("current");
         wanted["turns"] = json!([turn, turn]);
         wanted["events"] = json!(log.counts(from, to));
         wanted["other_tools"] = json!(0);
         wanted["other_files"] = json!(0);
+        wanted["purged"] = json!(0);
         wanted
     };
     let wanted = [
@@ -227,7 +241,7 @@ fn matched_attended(w: &World) -> Result<(), String> {
     regex = r#"^no landmark carries any character of a "user" event( matched to the prompt its hook handler got with the attended mark)?$"#
 )]
 fn no_character_of_the_user(w: &mut World, matched: String) -> Result<(), String> {
-    let log = Log::of(w, writer_of(w, "A1")?)?;
+    let log = Log::of(w, the_writer(w)?)?;
     if log.typed.len() != PROMPTS.len() {
         return Err(format!("the record holds typed lines at {:?}", log.typed));
     }
@@ -344,7 +358,7 @@ fn held_event(w: &mut World, command: String) -> Result<(), String> {
     let name = "flagged-and-quarantined";
     record(w, name, [lines, vec![held, typed()]].concat())?;
     // A recall gives the writer its label.
-    crate::record_search::call_tool(w, "landmark_list", json!({}))?;
+    crate::record_search::call_tool(w, "event_search", json!({"query": "Write"}))?;
     let content = held_content(w)?;
     if let Some(missing) = HELD.iter().find(|name| !content.contains(**name)) {
         return Err(format!("A1·12 names no {missing}: {content}"));
@@ -356,7 +370,7 @@ fn held_event(w: &mut World, command: String) -> Result<(), String> {
 
 /// The content of the event A1·12.
 fn held_content(w: &World) -> Result<String, String> {
-    let writer = writer_of(w, "A1")?;
+    let writer = the_writer(w)?;
     let log = store(w)?.log(writer).map_err(|e| e.to_string())?;
     let event = log.get(11).ok_or("the run holds no twelfth event")?;
 
@@ -372,7 +386,7 @@ fn counts_the_held_event(w: &mut World) -> Result<(), String> {
         .filter_map(|(_, n)| n.as_u64())
         .sum();
     // The run's events but the last, which opens the open span.
-    let held = store(w)?.log(writer_of(w, "A1")?);
+    let held = store(w)?.log(the_writer(w)?);
     let held = held.map_err(|e| e.to_string())?.len() as u64 - 1;
     if counted == held {
         return Ok(());

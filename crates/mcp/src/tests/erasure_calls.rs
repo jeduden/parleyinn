@@ -121,7 +121,7 @@ fn a_recorded_recall_result_names_each_event_it_holds_and_no_other() {
         for server in recall_result::OWN_SERVER_NAMES {
             let class = Provenance::Mcp(server.to_owned());
             let named = recall_result::named_events(&class, &line);
-            let copied: Vec<Address> = named.iter().map(|n| n.address).collect();
+            let copied: Vec<Address> = named.iter().map(|n| n.range.first).collect();
             assert_eq!(copied, held(seqs), "{tool}: {line}");
             assert!(named.iter().all(|n| n.recalled), "{tool}: {line}");
         }

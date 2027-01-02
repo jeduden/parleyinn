@@ -176,7 +176,6 @@ impl Server {
         };
         let scope = self.scope_of(arguments, run, TOOL)?;
         self.note_extended(TOOL, &scope);
-        self.assign_labels(TOOL)?;
         let listing = if finest {
             self.listing(&scope, from, &passed)?
         } else {
@@ -202,7 +201,6 @@ impl Server {
         passed: &dyn Fn() -> bool,
     ) -> Result<Listing, Refusal> {
         let quarantine = self.quarantine()?;
-        let labels = self.labels(TOOL)?;
         let seats = self.store.seats().map_err(unread(Unread::Record))?;
         let rooms: BTreeMap<WriterId, RoomId> = seats
             .iter()
@@ -216,9 +214,8 @@ impl Server {
             let Some(room) = rooms.get(&span.writer) else {
                 return true;
             };
-            let label = labels.get(&span.writer).copied();
             let fits = listing.take(Landmark {
-                address_range: shown_range((*room, span.writer, label), span.from, span.to),
+                address_range: shown_range((*room, span.writer, None), span.from, span.to),
                 run: run_of(scope, span.writer),
                 headline: span.headline,
             });

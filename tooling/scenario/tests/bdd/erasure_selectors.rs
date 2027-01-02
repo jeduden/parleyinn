@@ -380,6 +380,8 @@ fn removes_a_pin_only_as_a_widening_act(w: &mut World) -> Result<(), String> {
 )]
 fn leaves_after_a_cut_only_through_a_widening_one(w: &mut World) -> Result<(), String> {
     // The step before proves it of the personal room's pins.
+    // No landmark is in a restore block yet: INJ-01 puts it there, and must
+    // check it here too.
     let (room, first) = pinned_in_a_room(w, "release")?;
     let (add, first) = (["quarantine", "add", "--room", &room], first.as_str());
     succeeds(w, &["quarantine", "add", "--range", first])?;

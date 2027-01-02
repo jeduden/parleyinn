@@ -326,6 +326,7 @@ fn headline() -> StructuralHeadline {
             left_out: 1,
         },
         errors: 1,
+        purged: 3,
     }
 }
 
@@ -334,19 +335,19 @@ fn a_headline_holds_each_of_its_fields_even_where_it_says_nothing() {
     assert_eq!(
         headline().to_value(),
         json!({"turns": [1, 2], "events": {"transcript_line": 8}, "tools": {"Edit": 3},
-            "other_tools": 2, "files": ["a.rs", "b\".rs"], "other_files": 1, "errors": 1})
+            "other_tools": 2, "files": ["a.rs", "b\".rs"], "other_files": 1, "errors": 1, "purged": 3})
     );
     assert_eq!(
         StructuralHeadline::default().to_value(),
         json!({"turns": null, "events": {}, "tools": {}, "other_tools": 0,
-            "files": [], "other_files": 0, "errors": 0})
+            "files": [], "other_files": 0, "errors": 0, "purged": 0})
     );
 }
 
 #[test]
 fn landmarks_render_under_the_structural_mark_and_cost_what_they_render_to() {
     let landmark = Landmark {
-        address_range: "A1·1–9".into(),
+        address_range: "parinn:room/r/w/w/1-9".into(),
         run: Run::Current,
         headline: headline(),
     };
@@ -355,7 +356,10 @@ fn landmarks_render_under_the_structural_mark_and_cost_what_they_render_to() {
     let value = listed(2).to_value();
 
     assert_eq!(value.as_object().unwrap().len(), 1);
-    assert_eq!(value["landmarks"][1]["address_range"], "A1·1–9");
+    assert_eq!(
+        value["landmarks"][1]["address_range"],
+        "parinn:room/r/w/w/1-9"
+    );
     assert_eq!(value["landmarks"][1]["run"], "current");
     assert_eq!(value["landmarks"][1]["tools"], json!({"Edit": 3}));
     let cost = |n| tokens::estimate(&listed(n).render());

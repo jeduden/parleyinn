@@ -349,6 +349,11 @@ fn in_words(headline: &StructuralHeadline) -> String {
         1 => say("1 error".to_owned()),
         n => say(format!("{n} errors")),
     }
+    match headline.purged {
+        0 => {}
+        1 => say("1 purged event".to_owned()),
+        n => say(format!("{n} purged events")),
+    }
     let tools: Vec<_> = headline
         .tools
         .shown

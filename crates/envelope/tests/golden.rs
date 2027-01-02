@@ -177,16 +177,17 @@ fn a_landmark_list_s_envelope_holds_landmarks_alone() {
     let listed = Envelope {
         structural: Some(Structural::Landmarks(vec![
             landmark(
-                "A1·12–20",
+                "parinn:room/r/w/w/12-20",
                 StructuralHeadline {
                     turns: Some((2, 2)),
                     events: vec![("unparsed_line", 1), ("transcript_line", 8)],
                     tools: names(&[("Edit", 3), ("<field:4107f4f6>", 1)], 2),
                     files: names(&[("crates/store/src/fts.rs", 2)], 0),
                     errors: 1,
+                    purged: 1,
                 },
             ),
-            landmark("A1·1–11", StructuralHeadline::default()),
+            landmark("parinn:room/r/w/w/1-11", StructuralHeadline::default()),
         ])),
         ..envelope(vec![])
     };

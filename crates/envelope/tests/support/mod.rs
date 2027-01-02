@@ -91,7 +91,7 @@ fn check_landmarks(shown: &serde_json::Map<String, Value>, landmarks: &[Landmark
 
 /// Checks that `shown` holds what `landmark` does and no more.
 fn check_landmark(shown: &Value, landmark: &Landmark) {
-    assert_eq!(shown.as_object().expect("a landmark").len(), 9);
+    assert_eq!(shown.as_object().expect("a landmark").len(), 10);
     assert_eq!(shown["address_range"], landmark.address_range.as_str());
     let files: Vec<&str> = landmark
         .headline
@@ -113,7 +113,8 @@ fn check_landmark(shown: &Value, landmark: &Landmark) {
     }
     assert_eq!(shown["other_tools"], said.tools.left_out);
     assert_eq!(shown["other_files"], said.files.left_out);
-    assert_eq!(shown["errors"], said.errors);
+    let counts = [&shown["errors"], &shown["purged"]].map(Value::as_u64);
+    assert_eq!(counts, [Some(said.errors), Some(said.purged)]);
     for (tool, calls) in &landmark.headline.tools.shown {
         assert_eq!(shown["tools"][tool], *calls);
     }
@@ -149,6 +150,7 @@ pub fn landmark(name: &str) -> Landmark {
             tools: names(),
             files: names(),
             errors: 1,
+            purged: 2,
         },
     }
 }

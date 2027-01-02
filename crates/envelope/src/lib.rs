@@ -292,11 +292,14 @@ pub struct StructuralHeadline {
     pub files: Names,
     /// How many tool results are errors.
     pub errors: u64,
+    /// How many of its events a purge had erased, which it names nothing
+    /// of: a later purge tells by it whether it holds a copy (SEC-31).
+    pub purged: u64,
 }
 
 impl StructuralHeadline {
     /// Its fields in the order shown, each value as JSON.
-    fn fields(&self) -> [(&'static str, String); 7] {
+    fn fields(&self) -> [(&'static str, String); 8] {
         let counts = |counts: &mut dyn Iterator<Item = (&str, u64)>| {
             let counts: Vec<String> = counts
                 .map(|(name, n)| format!("{}:{n}", Value::from(name)))
@@ -314,6 +317,7 @@ impl StructuralHeadline {
             ("files", json!(files).to_string()),
             ("other_files", self.files.left_out.to_string()),
             ("errors", self.errors.to_string()),
+            ("purged", self.purged.to_string()),
         ]
     }
 
@@ -342,7 +346,9 @@ fn parsed(json: &str) -> Value {
 /// A landmark: the headline of one closed span.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Landmark {
-    /// The span's address range, as ParleyInn renders addresses.
+    /// The span's address range in the full form, which names its writer
+    /// on any node: a purge finds a recorded recall result holding the
+    /// landmark by it (SEC-31).
     pub address_range: String,
     pub run: Run,
     pub headline: StructuralHeadline,

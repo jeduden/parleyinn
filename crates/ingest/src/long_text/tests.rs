@@ -5,6 +5,8 @@ use record::id::{RoomId, Seq, WriterId};
 use serde_json::json;
 use testkit::TempDir;
 
+use record::id::Address;
+
 use super::*;
 
 const AWS: &str = "AKIAIOSFODNN7EXAMPLE";
@@ -180,9 +182,11 @@ fn a_long_line_names_an_erased_event_only_when_an_envelope_does() {
         RoomId::derive(&[1; 32], &[1; 16]),
     );
     let at = |n| Address::new(writer, Seq::new(n).unwrap());
-    let erased = |named: &BTreeSet<Address>| match named {
-        named if named.contains(&at(3)) => Err(IngestError::Empty("store".into())),
-        named => Ok(named.contains(&at(2))),
+    let erased = |named: &BTreeSet<AddressRange>| match named {
+        named if named.contains(&AddressRange::one(at(3))) => {
+            Err(IngestError::Empty("store".into()))
+        }
+        named => Ok(named.contains(&AddressRange::one(at(2)))),
     };
     let named = |key: &str, seqs: &[u64]| {
         let item = |n: &u64| json!({"address": at(*n).full(&room)});
@@ -223,7 +227,7 @@ fn a_long_line_asks_for_an_event_it_names_again_only_once_it_forgot_it() {
         std::fs::write(&path, format!("{line}\n")).unwrap();
         let redacted = LongText::redact(&path, dir.path(), &long(&line), &redactor());
         let asked = std::cell::Cell::new(0);
-        let erased = |named: &BTreeSet<Address>| {
+        let erased = |named: &BTreeSet<AddressRange>| {
             asked.set(asked.get() + named.len());
             Ok(false)
         };

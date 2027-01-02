@@ -85,6 +85,8 @@ pub struct Landmark {
     files: Names,
     /// The tool results the harness marks as errors.
     pub errors: u64,
+    /// The events among them whose content a purge erased.
+    pub purged: u64,
     /// The quarantined events among its events.
     pub quarantined: usize,
 }
@@ -178,6 +180,7 @@ pub fn read(
             &|_, _| true,
             &mut |event| {
                 let header = &event.link.header;
+                landmark.purged += u64::from(event.erased());
                 match quarantine.holds(header.address) {
                     Ok(held) => landmark.take(header.kind, event.content.as_ref(), held),
                     Err(e) => unread = Some(e),

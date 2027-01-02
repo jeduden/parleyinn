@@ -175,9 +175,7 @@ Ingest refuses such a recall result, and keeps and names any other line naming
 the event. `parinn doctor` fails on a pending purge, killed or not, and names
 its residue. A retention purge owes its entries as an act does. `parinn verify`
 reports a pending purge until no residue is left. Open: harness lines copying a
-prompt and OQ-57's hash stay, and so do a purged event's tool names and file
-paths in a recorded `landmark_list` result, which names ranges, not events.
-SEC-33 has no milestone.
+prompt and OQ-57's hash stay. SEC-33 has no milestone.
 
 ## Phase 4: Spans
 
@@ -226,8 +224,8 @@ For later phases:
   A release build reads about 70,000 transcript lines of 1.2 kB in the tool's
   2 s; past that it refuses the call, as scope `room` on a large node will meet.
 - A purged turn start lowers the number of its run's later turns.
-- A recorded `landmark_list` result keeps what it named: a later purge misses it
-  (phase 3). A later quarantine holds no recorded result of any recall tool.
+- A purge takes each recorded `landmark_list` result whose range holds an event
+  it erases. A later quarantine holds no recorded result of any recall tool.
 
 ## Phase 6: Tiered roll-up
 

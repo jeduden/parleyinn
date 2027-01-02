@@ -84,6 +84,7 @@ pub(super) fn headline(read: &Landmark, turn: Option<u64>) -> StructuralHeadline
         tools: names(read.tools()),
         files: names(read.files()),
         errors: read.errors,
+        purged: read.purged,
     }
 }
 

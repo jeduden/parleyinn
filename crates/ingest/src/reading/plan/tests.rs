@@ -1,5 +1,7 @@
 use record::id::{RoomId, Seq};
 
+use record::id::Address;
+
 use super::*;
 use crate::reading::found::Tally;
 

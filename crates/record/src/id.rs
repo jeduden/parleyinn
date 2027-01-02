@@ -191,6 +191,31 @@ impl fmt::Display for Address {
     }
 }
 
+/// The events of one writer from `first` to the one at `last`: an address
+/// range, as the store and its readers compare them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AddressRange {
+    pub first: Address,
+    pub last: Seq,
+}
+
+impl AddressRange {
+    /// The range that holds the event at `address` alone.
+    #[must_use]
+    pub fn one(address: Address) -> Self {
+        Self {
+            first: address,
+            last: address.seq,
+        }
+    }
+
+    /// The address of its last event.
+    #[must_use]
+    pub fn end(&self) -> Address {
+        Address::new(self.first.writer, self.last)
+    }
+}
+
 /// Text that names no address.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddressError {

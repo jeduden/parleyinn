@@ -12,7 +12,7 @@ use key::random::{Entropy, draw};
 use provenance::{Classified, Classifier};
 use record::commitment::CommitmentKey;
 use record::event::{EventKind, Provenance};
-use record::id::{Address, WriterId};
+use record::id::{AddressRange, WriterId};
 use record::recall_result;
 use redaction::{Redacted, Redactor};
 use serde_json::{Value, json};
@@ -487,7 +487,7 @@ fn refusal(decision: &Decision) -> Option<Found> {
 
 /// What a line holds of an event a purge erased, as the envelopes in it
 /// tell (SEC-31).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Copied {
     /// It is a recall result that names one: a copy, never recorded.
     Recalled,
@@ -513,20 +513,23 @@ fn copied(
     long: Option<&mut LongText>,
 ) -> Result<Option<Copied>, IngestError> {
     if let Some(long) = long {
-        let erased = |named: &BTreeSet<Address>| Ok(!store.erased_among(named)?.is_empty());
+        let erased = |named: &BTreeSet<AddressRange>| Ok(!store.erased_among(named)?.is_empty());
         return Ok(long.names_any(&erased)?.then_some(Copied::Possibly));
     }
     let named = recall_result::named_events(class, text);
-    let erased = store.erased_among(&named.iter().map(|n| n.address).collect())?;
-    let recalled = named
-        .iter()
-        .any(|n| n.recalled && erased.contains(&n.address));
+    let erased = store.erased_among(&named.iter().map(|n| n.range).collect())?;
+    // A landmark derived after a purge says so and holds nothing of it.
+    let copied = named.iter().filter(|n| {
+        let erased = erased.get(&n.range).copied().unwrap_or_default();
+        erased as u64 > n.purged
+    });
 
-    Ok(match (recalled, erased.is_empty()) {
-        (true, _) => Some(Copied::Recalled),
-        (false, false) => Some(Copied::Possibly),
-        (false, true) => None,
-    })
+    Ok(copied
+        .map(|n| match n.recalled {
+            true => Copied::Recalled,
+            false => Copied::Possibly,
+        })
+        .min())
 }
 
 /// The text of `line` redacted, or, of a long one, the whole and the head

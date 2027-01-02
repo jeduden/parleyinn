@@ -125,6 +125,7 @@ fn full() -> StructuralHeadline {
             left_out: 3,
         },
         errors: 2,
+        purged: 2,
     }
 }
 
@@ -132,15 +133,16 @@ fn full() -> StructuralHeadline {
 fn a_landmark_s_words_say_each_thing_it_holds_and_nothing_it_does_not() {
     assert_eq!(
         in_words(&full()),
-        ", turn 2, 1 unparsed_line, 8 transcript_line, 2 errors, \
+        ", turn 2, 1 unparsed_line, 8 transcript_line, 2 errors, 2 purged events, \
          tools: Edit x2 Bash x1, files: src/a.rs b and 3 more"
     );
     assert_eq!(in_words(&StructuralHeadline::default()), "");
     let one = StructuralHeadline {
         errors: 1,
+        purged: 1,
         ..StructuralHeadline::default()
     };
-    assert_eq!(in_words(&one), ", 1 error");
+    assert_eq!(in_words(&one), ", 1 error, 1 purged event");
 }
 
 #[test]

@@ -109,10 +109,8 @@ fn a_name_outside_the_structural_class_is_a_hash() {
 
     let (tools, files) = (landmark.tools(), landmark.files());
 
-    for (name, _) in [&tools.names[0], &files.names[0]] {
-        assert!(name.starts_with("<field:"), "{name}");
-        assert_eq!(name.len(), "<field:4107f4f6>".len(), "{name}");
-    }
+    assert_eq!(tools.names[0].0, "<field:2e4221a7>");
+    assert_eq!(files.names[0].0, "<field:86cce341>");
     assert_eq!(tools.names[1].0, "Read");
 }
 

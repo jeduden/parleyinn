@@ -363,20 +363,23 @@ caller's recall scope:
 ```
 
 For `landmark_list` it holds `landmarks`, each of its `run`, rendered as an
-item's is, and the fields LMK-02 names, sanitized under LMK-03, and no other. A
-quarantined event only counts (LMK-04), and a purged one counts by its kind
-alone, never as an error, so neither leaves a quarantine marker or a tombstone
-here:
+item's is, and the fields LMK-02 names, sanitized under LMK-03, and no other.
+The address range is in its full form, and `purged` counts the events a purge
+had erased, so that a later purge or ingest can tell whether a recorded recall
+result holds something of an event purged since (SEC-31). A quarantined event
+only counts (LMK-04), and a purged one counts by its kind alone, never as an
+error, so neither leaves a quarantine marker or a tombstone here:
 
 ```json
 {
   "landmarks": [
     {
-      "address_range": "A1·12–20", "run": "current", "turns": [2, 2],
+      "address_range": "parinn:room/<room id>/w/<writer id>/12-20",
+      "run": "current", "turns": [2, 2],
       "events": { "transcript_line": 9 },
       "tools": { "Edit": 3, "Bash": 1 }, "other_tools": 0,
       "files": ["crates/store/src/fts.rs"], "other_files": 0,
-      "errors": 1
+      "errors": 1, "purged": 0
     }
   ]
 }
