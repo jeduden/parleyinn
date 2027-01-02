@@ -10,8 +10,8 @@
 )]
 
 use envelope::{
-    Continuation, Envelope, IntegrityStatus, Item, Origin, QuarantineMarker, Run, Tombstone,
-    TombstoneReason, TrustLevel, WARNING,
+    Continuation, Envelope, IntegrityStatus, Item, Landmark, Names, Origin, QuarantineMarker, Run,
+    Structural, StructuralHeadline, Tombstone, TombstoneReason, TrustLevel, WARNING,
 };
 use serde_json::Value;
 
@@ -152,11 +152,60 @@ fn a_quarantine_marker_is_its_range_alone_beside_a_retention_tombstone() {
 #[test]
 fn a_structural_envelope_holds_counts_alone() {
     let counts = Envelope {
-        structural: Some(vec![("events", 40), ("runs", 2), ("recalls", 3)]),
+        structural: Some(Structural::Counts(vec![
+            ("events", 40),
+            ("runs", 2),
+            ("recalls", 3),
+        ])),
         ..envelope(vec![])
     };
 
     assert_eq!(counts.render(), golden("structural").trim_end_matches('\n'));
+}
+
+#[test]
+fn a_landmark_list_s_envelope_holds_landmarks_alone() {
+    let landmark = |address_range: &str, headline| Landmark {
+        address_range: address_range.to_owned(),
+        run: Run::Current,
+        headline,
+    };
+    let names = |shown: &[(&str, u64)], left_out| Names {
+        shown: shown.iter().map(|(n, c)| ((*n).to_owned(), *c)).collect(),
+        left_out,
+    };
+    let listed = Envelope {
+        structural: Some(Structural::Landmarks(vec![
+            landmark(
+                "parinn:room/r/w/w/12-20",
+                StructuralHeadline {
+                    turns: Some((2, 2)),
+                    events: vec![("unparsed_line", 1), ("transcript_line", 8)],
+                    tools: names(&[("Edit", 3), ("<field:4107f4f6>", 1)], 2),
+                    files: names(&[("crates/store/src/fts.rs", 2)], 0),
+                    errors: 1,
+                    purged: 1,
+                },
+            ),
+            landmark("parinn:room/r/w/w/1-11", StructuralHeadline::default()),
+        ])),
+        ..envelope(vec![])
+    };
+
+    assert_eq!(listed.render(), golden("landmarks").trim_end_matches('\n'));
+}
+
+/// SEC-06: for any name, a landmark's rendering keeps the closed shape.
+#[test]
+fn the_round_trip_holds_for_seeded_landmarks() {
+    for seed in 0..512 {
+        let landmark = support::landmark(&support::content(seed));
+        let listed = Envelope {
+            structural: Some(Structural::Landmarks(vec![landmark])),
+            ..envelope(vec![])
+        };
+        support::check(&listed, &[]);
+    }
 }
 
 #[test]
@@ -167,6 +216,7 @@ fn the_golden_files_carry_the_warning() {
         "hostile",
         "cut",
         "structural",
+        "landmarks",
         "continued",
         "tombstones",
         "quarantine_markers",
@@ -207,7 +257,7 @@ fn the_round_trip_holds_for_the_optional_fields_too() {
             quarantine_markers: vec![QuarantineMarker {
                 range: content.clone(),
             }],
-            structural: Some(vec![("events", seed), ("runs", 1)]),
+            structural: Some(Structural::Counts(vec![("events", seed), ("runs", 1)])),
             ..envelope(vec![hit])
         };
         support::check(&full, &[content.as_str()]);

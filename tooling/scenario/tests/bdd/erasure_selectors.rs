@@ -4,7 +4,7 @@
 //! limit; and, by phase 17 of plan 2609292013, the class of a quarantine
 //! that removes a pin from a restore block (SEC-12).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -55,8 +55,15 @@ fn run_lines(name: &str, count: u64, early: u64, stamp: &str) -> Result<Vec<Valu
         } else {
             stamp
         };
-        lines.push(json!({"type": "queue-operation", "operation": "dequeue",
-                          "timestamp": at, "sessionId": name}));
+        // A turn near the end closes the span that holds the calls.
+        lines.push(if seq + 2 == count {
+            json!({"type": "user", "promptSource": "sdk", "timestamp": at, "sessionId": name,
+                "uuid": format!("{first}0000000-0000-4000-8000-00000000ffff"),
+                "message": {"role": "user", "content": "go on"}})
+        } else {
+            json!({"type": "queue-operation", "operation": "dequeue",
+                "timestamp": at, "sessionId": name})
+        });
     }
 
     Ok(lines)
@@ -128,6 +135,8 @@ struct Event {
     seq: u64,
     provenance: Provenance,
     stamp: Option<String>,
+    /// The tools it calls.
+    calls: Vec<String>,
 }
 
 /// Every event of the two runs, with what a selector reads of it.
@@ -145,11 +154,28 @@ fn events(w: &World) -> Result<(Vec<Event>, WriterId), String> {
                 seq: stored.link.header.address.seq.get(),
                 provenance: stored.link.header.provenance.clone(),
                 stamp: stored.transcript_timestamp,
+                calls: called(&stored.content.unwrap_or_default())?,
             });
         }
     }
 
     Ok((out, first.ok_or("run r-1 was not recorded")?))
+}
+
+/// The tools the transcript line an event holds as `content` calls.
+fn called(content: &Value) -> Result<Vec<String>, String> {
+    let Some(text) = content["text"].as_str() else {
+        return Ok(Vec::new());
+    };
+    let line: Value = serde_json::from_str(text).map_err(|e| format!("{text:?}: {e}"))?;
+    let parts = line["message"]["content"].as_array();
+
+    Ok(parts
+        .into_iter()
+        .flatten()
+        .filter(|part| part["type"] == "tool_use")
+        .filter_map(|part| part["name"].as_str().map(str::to_owned))
+        .collect())
 }
 
 /// Whether the quarantine `selector` holds `event`, as the scenario
@@ -255,10 +281,14 @@ fn matched_absent(w: &mut World) -> Result<(), String> {
     let selector = er(w).selector.clone().ok_or("no step chose a selector")?;
     let (events, first) = events(w)?;
     let writers: BTreeSet<WriterId> = events.iter().map(|e| e.writer).collect();
+    let mut calls = BTreeMap::new();
     for writer in writers {
         let seen = recall_all(w, writer)?;
         for event in events.iter().filter(|e| e.writer == writer) {
             let held = selected(&selector, event, first)?;
+            for tool in event.calls.iter().filter(|_| !held) {
+                *calls.entry(tool.clone()).or_default() += 1;
+            }
             let shown = seen.items.contains(&event.seq);
             if held && (shown || !seen.quarantined(event.seq)) {
                 return Err(format!(
@@ -282,20 +312,30 @@ fn matched_absent(w: &mut World) -> Result<(), String> {
     }
     restore_block_holds(w, &[])?;
     // No trusted-only export is built yet, so none can carry an event.
-    no_landmark(w)
+    landmarks_name(w, &calls)
 }
 
-/// Fails if a landmark is recorded: none is built yet, so none can carry
-/// a quarantined event, nor be removed from a restore block.
-fn no_landmark(w: &mut World) -> Result<(), String> {
+/// Fails unless the landmarks count the `calls` of each tool no quarantine
+/// holds, and no other: a quarantined one names no tool (LMK-04).
+fn landmarks_name(w: &mut World, calls: &BTreeMap<String, u64>) -> Result<(), String> {
     let landmarks = call_tool(w, "landmark_list", json!({}))?;
-    if !landmarks.is_error && landmarks.items().is_empty() {
+    let envelope: Value = serde_json::from_str(&landmarks.text)
+        .map_err(|e| format!("landmark_list answered {:?}: {e}", landmarks.text))?;
+    let listed = envelope["structural"]["landmarks"].as_array();
+    let mut named = BTreeMap::new();
+    for (tool, n) in listed
+        .ok_or("landmark_list answered no landmarks")?
+        .iter()
+        .flat_map(|l| l["tools"].as_object().into_iter().flatten())
+    {
+        *named.entry(tool.clone()).or_default() += n.as_u64().unwrap_or_default();
+    }
+    if named == *calls {
         return Ok(());
     }
 
     Err(format!(
-        "landmark_list answered {:?}, though no landmark is built yet",
-        landmarks.text
+        "the landmarks name the tool calls {named:?}, wanting {calls:?}: {envelope}"
     ))
 }
 
@@ -313,6 +353,34 @@ fn restore_block_holds(w: &mut World, pins: &[&str]) -> Result<(), String> {
     }
 
     Err(format!("the restore block is {block:?}, not {wanted:?}"))
+}
+
+/// Fails if a restore block holds a landmark, by its address range or by
+/// writer and seqs: none enters one before INJ-01, which must then prove
+/// here that a cut quarantine leaves it in.
+fn no_landmark_restored(w: &mut World) -> Result<(), String> {
+    let listed = call_tool(w, "landmark_list", json!({}))?;
+    let listed: Value = serde_json::from_str(&listed.text).map_err(|e| e.to_string())?;
+    let ranges: Vec<String> = listed["structural"]["landmarks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l["address_range"].as_str().map(str::to_owned))
+        .collect();
+    if ranges.is_empty() {
+        return Err(format!("no landmark to look for: {listed}"));
+    }
+    let block = restore_block_of(w, "compact")?;
+    let held = ranges.iter().find(|range| {
+        let writer = range.rsplit('/').nth(1).unwrap_or(range);
+        block.contains(writer) || block.contains("landmark")
+    });
+
+    held.map_or(Ok(()), |range| {
+        Err(format!(
+            "the restore block holds the landmark {range}: {block:?}"
+        ))
+    })
 }
 
 /// Fails unless the last quarantine recorded is an act of `class`.
@@ -334,7 +402,7 @@ fn last_quarantine_is(w: &World, class: &str) -> Result<(), String> {
 fn removes_a_pin_only_as_a_widening_act(w: &mut World) -> Result<(), String> {
     // What the scenario quarantined was in no restore block.
     last_quarantine_is(w, "cut")?;
-    no_landmark(w)?;
+    no_landmark_restored(w)?;
 
     let pin = pinned(w, PIN)?;
     let second = edit_pin(w, &pin, EDITED)?;
@@ -355,7 +423,7 @@ fn removes_a_pin_only_as_a_widening_act(w: &mut World) -> Result<(), String> {
 )]
 fn leaves_after_a_cut_only_through_a_widening_one(w: &mut World) -> Result<(), String> {
     // The step before proves it of the personal room's pins.
-    no_landmark(w)?;
+    no_landmark_restored(w)?;
     let (room, first) = pinned_in_a_room(w, "release")?;
     let (add, first) = (["quarantine", "add", "--room", &room], first.as_str());
     succeeds(w, &["quarantine", "add", "--range", first])?;

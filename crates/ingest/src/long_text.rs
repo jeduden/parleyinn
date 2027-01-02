@@ -9,7 +9,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use record::id::Address;
+use record::id::AddressRange;
 use record::recall_result::{Keys, Pieces};
 use redaction::stream::{Chunking, StreamError};
 use redaction::{Redacted, Redactor};
@@ -111,7 +111,7 @@ impl LongText {
     /// Fails when the spool cannot be read or `erased` does.
     pub(crate) fn names_any(
         &mut self,
-        erased: &dyn Fn(&BTreeSet<Address>) -> Result<bool, IngestError>,
+        erased: &dyn Fn(&BTreeSet<AddressRange>) -> Result<bool, IngestError>,
     ) -> Result<bool, IngestError> {
         let mut keys = Keys::default();
         if !self.any_piece(&mut |piece| Ok(keys.end_in(piece)))? {
@@ -123,7 +123,7 @@ impl LongText {
             let named = pieces.take(piece);
             // One held is asked for once, and a line may name any number,
             // so only so many are remembered.
-            let asked: BTreeSet<Address> = named.difference(&held).copied().collect();
+            let asked: BTreeSet<AddressRange> = named.difference(&held).copied().collect();
             if held.len() > ASKED {
                 held.clear();
             }

@@ -53,7 +53,7 @@ fn each_tool_declares_the_parameters_section_9_2_specifies() {
 
     assert_eq!(params("event_expand"), ["cursor", "range", "room", "scope"]);
     assert_eq!(params("event_get"), ["address", "cursor", "room", "scope"]);
-    assert_eq!(params("landmark_list"), ["room", "scope", "tier"]);
+    assert_eq!(params("landmark_list"), ["cursor", "room", "scope", "tier"]);
     assert_eq!(params("pin_list"), ["cursor", "room", "scope"]);
     assert_eq!(params("stat_list"), ["room", "scope"]);
     assert_eq!(params("room_join_request"), ["room"]);

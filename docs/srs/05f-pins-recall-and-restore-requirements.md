@@ -356,11 +356,20 @@ starts none, and no quarantine MAY move one.
 
 - Pri: P0
 - Ver: T
-- Traces: I2
+- Traces: I2, I5
 
 ParleyInn MUST produce one landmark per closed span containing only structural
 fields: address range, turn range, event counts by kind, tool names with call
-counts, touched file paths, and an error indicator.
+counts, touched file paths, an error indicator, and a count of purged events. A
+run's turns are numbered from 1 in the order of its spans, and a span before its
+first turn has none. A touched file path is one a call of a harness file tool
+(`Edit`, `MultiEdit`, `NotebookEdit`, `Read` or `Write`) names in its input. The
+error indicator is the number of tool results the harness marks as errors, none
+of a purged event. The last count is how many of the span's events the record
+holds as purged, under a retention policy included. A landmark MUST name at most
+16 tools and 16 file paths, each list at most 800 characters long and holding
+those with the most calls, equal ones in order of their names, and MUST give how
+many more of each there are.
 
 ### LMK-03
 
@@ -370,7 +379,7 @@ counts, touched file paths, and an error indicator.
 
 Every structural field untrusted input can influence (file paths, tool names,
 MCP server names) MUST be sanitized to an allow-listed character set
-(`A–Z a–z 0–9 . _ / @ : + -`) and a maximum length (default 80†); non-conforming
+(`A–Z a–z 0–9 . _ / @ : + -`) and a maximum length (default 160); non-conforming
 values MUST be replaced with `<field:HASH8>`.
 
 ### LMK-04

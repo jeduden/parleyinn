@@ -9,7 +9,7 @@ use administration::act::{self, Act, Class};
 use administration::purge::{self, Planned, Reason};
 use administration::quarantine::Selector;
 use record::event::Provenance;
-use record::id::{Address, Seq};
+use record::id::{Address, AddressRange, Seq};
 use record::recall_result;
 
 /// A fixture of ten lines, the first line `needle` for a search.
@@ -24,7 +24,7 @@ fn seq(n: u64) -> Seq {
 }
 
 /// Purges events `first` to `last` of the fixture's run.
-pub(super) fn purge(f: &Fixture, first: u64, last: u64) {
+pub(crate) fn purge(f: &Fixture, first: u64, last: u64) {
     purge_for(f, first, last, &Reason::Purged);
 }
 
@@ -48,7 +48,7 @@ fn purge_for(f: &Fixture, first: u64, last: u64, reason: &Reason) {
 }
 
 /// Quarantines events `first` to `last` of the fixture's run.
-pub(super) fn quarantine(f: &Fixture, first: u64, last: u64) {
+pub(crate) fn quarantine(f: &Fixture, first: u64, last: u64) {
     let selector = Selector::Range {
         writer: f.ingested.writer,
         first: seq(first),
@@ -58,7 +58,7 @@ pub(super) fn quarantine(f: &Fixture, first: u64, last: u64) {
 }
 
 /// Quarantines the events `selector` holds.
-pub(super) fn quarantine_what(f: &Fixture, selector: Selector) {
+pub(crate) fn quarantine_what(f: &Fixture, selector: Selector) {
     let mut store = Store::open(&f.home.store()).unwrap();
     let node = Node::find(&f.home, &store).unwrap();
     let add = Act::QuarantineAdd {
@@ -105,8 +105,8 @@ fn a_recorded_recall_result_names_each_event_it_holds_and_no_other() {
     let f = ten();
     purge(&f, 3, 5);
     let mut server = super::recall_calls::recording(&f);
-    let held = |seqs: &[u64]| -> Vec<Address> {
-        let of = |n: &u64| Address::new(f.ingested.writer, seq(*n));
+    let held = |seqs: &[u64]| -> Vec<AddressRange> {
+        let of = |n: &u64| AddressRange::one(Address::new(f.ingested.writer, seq(*n)));
         seqs.iter().map(of).collect()
     };
     for (tool, arguments, seqs) in [
@@ -121,7 +121,7 @@ fn a_recorded_recall_result_names_each_event_it_holds_and_no_other() {
         for server in recall_result::OWN_SERVER_NAMES {
             let class = Provenance::Mcp(server.to_owned());
             let named = recall_result::named_events(&class, &line);
-            let copied: Vec<Address> = named.iter().map(|n| n.address).collect();
+            let copied: Vec<AddressRange> = named.iter().map(|n| n.range).collect();
             assert_eq!(copied, held(seqs), "{tool}: {line}");
             assert!(named.iter().all(|n| n.recalled), "{tool}: {line}");
         }

@@ -1,9 +1,10 @@
 //! The store's search index, seats, writers, meta and closing appends.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use record::digest::RecordDigest;
+use record::id::AddressRange;
 
 /// A seat's row as SQLite returns it: its writer, seat, room and
 /// certificate.
@@ -271,14 +272,27 @@ impl Store {
         recall::event_facts(&self.conn, address)
     }
 
-    /// The addresses of `named` whose event the store holds and a purge
-    /// erased.
+    /// How many events of each of `named` the store holds and a purge
+    /// erased, where any is.
     ///
     /// # Errors
     ///
     /// Fails when SQLite does.
-    pub fn erased_among(&self, named: &BTreeSet<Address>) -> Result<BTreeSet<Address>, StoreError> {
+    pub fn erased_among(
+        &self,
+        named: &BTreeSet<AddressRange>,
+    ) -> Result<BTreeMap<AddressRange, usize>, StoreError> {
         recall::erased_among(&self.conn, named)
+    }
+
+    /// The seqs of the events of `range` the store holds and a purge
+    /// erased, in order.
+    ///
+    /// # Errors
+    ///
+    /// Fails when SQLite does.
+    pub fn erased_in(&self, range: &AddressRange) -> Result<Vec<Seq>, StoreError> {
+        recall::erased_in(&mut self.conn.prepare(recall::ERASED)?, range)
     }
 
     /// The counts of the events `reach` reaches (`stat_list`).

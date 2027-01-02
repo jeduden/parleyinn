@@ -42,6 +42,7 @@ mod event_search;
 pub mod expand;
 mod item;
 mod join_request;
+pub mod landmark_list;
 mod pin_list;
 pub mod recording;
 mod refusal;
@@ -121,6 +122,8 @@ pub struct Server {
     /// Whether a call with no run may read any room this node holds, as
     /// only the principal at a terminal may (VIEW-09).
     any_held_room: bool,
+    /// What reads the landmarks `landmark_list` serves.
+    landmarks: Box<dyn landmark_list::Landmarks>,
     /// What the calls since `take_notes` came to, for the caller to log.
     notes: RefCell<Vec<Note>>,
     /// The joins the call being served passed over (LANE-23, I6).
@@ -159,7 +162,16 @@ impl Server {
             any_held_room: false,
             notes: RefCell::new(Vec::new()),
             joins_left_out: RefCell::default(),
+            landmarks: Box::new(landmark_list::NoReader),
         }
+    }
+
+    /// This server, reading the landmarks it serves through `landmarks`
+    /// (LMK-02).
+    #[must_use]
+    pub fn with_landmarks(mut self, landmarks: Box<dyn landmark_list::Landmarks>) -> Self {
+        self.landmarks = landmarks;
+        self
     }
 
     /// This server, finding each tool call's run through `runs`

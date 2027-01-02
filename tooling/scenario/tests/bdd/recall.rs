@@ -688,7 +688,7 @@ fn calls_six_tools(w: &mut World) -> Result<(), String> {
 }
 
 #[then(
-    regex = r#"^each returns its content in the envelope, "stat_list" its counts in an envelope marked structural$"#
+    regex = r#"^each returns its content in the envelope, "stat_list" its counts and "landmark_list" its landmarks in an envelope marked structural$"#
 )]
 fn each_in_envelope(w: &mut World) -> Result<(), String> {
     let calls = recall(w).calls.clone();
@@ -714,8 +714,14 @@ fn each_in_envelope(w: &mut World) -> Result<(), String> {
                     return Err("stat_list returned items".to_owned());
                 }
             }
-            ("stat_list", None) => {
-                return Err("stat_list's envelope is not marked structural".to_owned());
+            ("landmark_list", Some(held)) => {
+                let only = held.len() == 1 && held.contains_key("landmarks");
+                if !only || envelope["items"] != json!([]) {
+                    return Err(format!("landmark_list answered {envelope}"));
+                }
+            }
+            ("stat_list" | "landmark_list", None) => {
+                return Err(format!("{tool}'s envelope is not marked structural"));
             }
             (_, Some(_)) => return Err(format!("{tool}'s envelope is marked structural")),
             (_, None) => {}

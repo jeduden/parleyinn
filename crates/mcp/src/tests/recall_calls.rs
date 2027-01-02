@@ -12,7 +12,7 @@ use record::range::Label;
 
 /// A fixture whose transcript holds the lines `lines`, each an
 /// unparsed line, so its text is the line itself.
-pub(super) fn fixture_of(lines: &[String]) -> Fixture {
+pub(crate) fn fixture_of(lines: &[String]) -> Fixture {
     let dir = TempDir::new().unwrap();
     let home = Home::locate(Some(dir.path().join(".parinn").as_os_str()), None).unwrap();
     let path = dir.path().join("t.jsonl");
@@ -27,13 +27,13 @@ pub(super) fn fixture_of(lines: &[String]) -> Fixture {
 }
 
 /// `n` lines of `width` characters each, no two alike.
-pub(super) fn lines(n: usize, width: usize) -> Vec<String> {
+pub(crate) fn lines(n: usize, width: usize) -> Vec<String> {
     (1..=n)
         .map(|i| format!("line {i} {}", "w".repeat(width)))
         .collect()
 }
 
-pub(super) fn tool(server: &mut Server, name: &str, arguments: Value) -> Value {
+pub(crate) fn tool(server: &mut Server, name: &str, arguments: Value) -> Value {
     call(
         server,
         json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": name, "arguments": arguments}}),
@@ -42,13 +42,13 @@ pub(super) fn tool(server: &mut Server, name: &str, arguments: Value) -> Value {
 }
 
 /// The writer of the device seat of the fixture's node.
-pub(super) fn device(f: &Fixture) -> WriterId {
+pub(crate) fn device(f: &Fixture) -> WriterId {
     let store = Store::open(&f.home.store()).unwrap();
     Node::find(&f.home, &store).unwrap().device_writer()
 }
 
 /// A server that records each recall without redacting anything.
-pub(super) fn recording(f: &Fixture) -> Server {
+pub(crate) fn recording(f: &Fixture) -> Server {
     f.server().with_recall_writer(RecallWriter {
         writer: device(f),
         redact: Some(Box::new(|t| (t.to_owned(), Vec::new(), false))),
@@ -56,7 +56,7 @@ pub(super) fn recording(f: &Fixture) -> Server {
 }
 
 /// The recall events the device seat recorded.
-pub(super) fn recalls(f: &Fixture) -> Vec<Value> {
+pub(crate) fn recalls(f: &Fixture) -> Vec<Value> {
     let store = Store::open(&f.home.store()).unwrap();
     store
         .log(device(f))
@@ -68,7 +68,7 @@ pub(super) fn recalls(f: &Fixture) -> Vec<Value> {
 }
 
 /// Runs that find the run of any tool-use id as `name`.
-pub(super) struct Fixed(pub(super) String);
+pub(crate) struct Fixed(pub(crate) String);
 
 impl tool_call::Runs for Fixed {
     fn serving(&self) -> bool {
@@ -85,7 +85,7 @@ impl tool_call::Runs for Fixed {
 }
 
 /// Runs that find no run for any tool-use id.
-pub(super) struct NoRun;
+pub(crate) struct NoRun;
 
 impl tool_call::Runs for NoRun {
     fn serving(&self) -> bool {
@@ -102,13 +102,13 @@ impl tool_call::Runs for NoRun {
 }
 
 /// The name of the run the fixture's ingest recorded.
-pub(super) fn run_name(f: &Fixture) -> String {
+pub(crate) fn run_name(f: &Fixture) -> String {
     let store = Store::open(&f.home.store()).unwrap();
     store.ingested_runs().unwrap()[0].run_name()
 }
 
 /// A call under a tool-use id.
-pub(super) fn bound(server: &mut Server, name: &str, arguments: Value) -> Value {
+pub(crate) fn bound(server: &mut Server, name: &str, arguments: Value) -> Value {
     call(
         server,
         json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {
@@ -118,11 +118,11 @@ pub(super) fn bound(server: &mut Server, name: &str, arguments: Value) -> Value 
         .clone()
 }
 
-pub(super) fn text_of(result: &Value) -> &str {
+pub(crate) fn text_of(result: &Value) -> &str {
     result["content"][0]["text"].as_str().unwrap()
 }
 
-pub(super) fn contents(envelope: &Value) -> Vec<String> {
+pub(crate) fn contents(envelope: &Value) -> Vec<String> {
     envelope["items"]
         .as_array()
         .unwrap()

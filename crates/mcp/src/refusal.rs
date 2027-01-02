@@ -29,6 +29,8 @@ pub enum Unread {
     /// The record at an address the call asked for: another may still
     /// be read.
     RecordAtAddress,
+    /// The landmarks, before their deadline passed.
+    LandmarksInTime,
 }
 
 impl Unread {
@@ -46,6 +48,9 @@ impl Unread {
             Self::QuarantineSet => "the quarantine set cannot be read: run parinn verify",
             Self::Record => "the record cannot be read: run parinn verify",
             Self::RecordAtAddress => "the record cannot be read at this address: run parinn verify",
+            Self::LandmarksInTime => {
+                "the landmarks were not read within their deadline: ask for scope \"run\", or search with event_search"
+            }
         };
 
         fixed.to_owned()

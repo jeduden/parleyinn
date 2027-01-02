@@ -366,6 +366,14 @@ pub struct Stored {
     pub transcript_timestamp: Option<String>,
 }
 
+impl Stored {
+    /// Whether a purge erased its content: all of it is gone.
+    #[must_use]
+    pub fn erased(&self) -> bool {
+        self.content.is_none() && self.commitment_key.is_none() && self.payload.is_none()
+    }
+}
+
 /// A seat that writes in this store: its writer, id, room and seat
 /// certificate, kept as the certificate's own JSON.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,7 +1,8 @@
 //! The copies a purge finds of what it erases (SEC-31), in any writer,
 //! and in turn the copies of those:
 //!
-//! - The recorded recall results that name an event it purges. What
+//! - The recorded recall results that name an event it purges, or, in a
+//!   landmark, a range that holds one. What
 //!   ParleyInn's own MCP server returned to an agent holds the content of
 //!   each event it names, and the line the harness wrote of it is
 //!   recorded like any other.
@@ -12,11 +13,11 @@
 //! Every other line naming one may hold a copy as well, or more: it
 //! stays, and the purge names it (I1, I6).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use record::event::EventKind;
-use record::id::{Address, Seq};
-use record::recall_result::{self, NamedEvent};
+use record::id::{Address, AddressRange, Seq};
+use record::recall_result::{self, NamedEvents};
 use record::repeated_line::same_content;
 use serde_json::Value;
 use store::{Erase, Scan, Store, Unread};
@@ -33,7 +34,7 @@ pub(super) struct EnvelopeLines {
     /// How far the record was read for them.
     pub(super) scan: Scan,
     /// Each, with the events it names.
-    lines: BTreeMap<Address, Vec<NamedEvent>>,
+    lines: BTreeMap<Address, Vec<NamedEvents>>,
     /// The lines that could not be read to look for one, or to tell
     /// whether another holds the same.
     pub(super) unread: Unread,
@@ -98,10 +99,13 @@ impl EnvelopeLines {
                 self.unread.extend(unread);
                 found.extend(erasing.take(again));
             }
-            let results = self.lines.iter().flat_map(|(line, named)| {
-                let recalled = named.iter().filter(|n| n.recalled);
-                recalled.map(|n| (n.address, *line))
-            });
+            let mut results = Vec::new();
+            for (line, named) in &self.lines {
+                for named in named.iter().filter(|n| n.recalled) {
+                    let of = erasing.copied_by(store, named)?;
+                    results.extend(of.map(|of| (of, *line)));
+                }
+            }
             found.extend(erasing.take(results));
             unsearched = found.into_iter().map(alone).collect();
         }
@@ -109,7 +113,10 @@ impl EnvelopeLines {
         let possible = self
             .lines
             .iter()
-            .filter(|(line, named)| !gone(**line) && named.iter().any(|n| gone(n.address)))
+            .filter(|(line, named)| {
+                let mut quoted = named.iter().filter(|n| !n.recalled);
+                !gone(**line) && quoted.any(|n| erasing.first_in(&n.range).is_some())
+            })
             .map(|(line, _)| *line)
             .collect();
         let mut plans = Vec::new();
@@ -194,6 +201,58 @@ impl<'p> Erasing<'p> {
         }
 
         taken
+    }
+
+    /// The ranges within `range` that go.
+    fn within<'r>(&'r self, range: &'r AddressRange) -> impl Iterator<Item = AddressRange> + 'r {
+        let clipped = |first: Address, last: Seq| AddressRange {
+            first: first.max(range.first),
+            last: last.min(range.last),
+        };
+        // The one plan that may begin before the range reaches into it.
+        let before = self.planned.range(..range.first).next_back();
+        let planned = before
+            .into_iter()
+            .chain(self.planned.range(range.first..=range.end()))
+            .map(|(_, plan)| plan.erase)
+            .filter(|e| e.writer == range.first.writer && e.last >= range.first.seq)
+            .map(move |e| clipped(Address::new(e.writer, e.first), e.last));
+        let copies = self.copies.range(range.first..=range.end());
+
+        planned.chain(copies.map(|(copy, _)| AddressRange::one(*copy)))
+    }
+
+    /// The first event of `range` that goes.
+    fn first_in(&self, range: &AddressRange) -> Option<Address> {
+        self.within(range).map(|r| r.first).min()
+    }
+
+    /// An event that goes of which the recall result that names `named`
+    /// holds a copy. A landmark holds one of each event of its range but
+    /// those a purge had erased when it was derived: it says how many, so
+    /// it holds one once more than that are gone.
+    fn copied_by(&self, store: &Store, named: &NamedEvents) -> Result<Option<Address>, AdminError> {
+        let Some(first) = self.first_in(&named.range) else {
+            return Ok(None);
+        };
+        if named.purged == 0 {
+            return Ok(Some(first));
+        }
+        let before: BTreeSet<Seq> = store.erased_in(&named.range)?.into_iter().collect();
+        let mut gone = before.clone();
+        for range in self.within(&named.range) {
+            let seqs = std::iter::successors(Some(range.first.seq), |s| s.next());
+            gone.extend(seqs.take_while(|s| *s <= range.last));
+        }
+
+        if gone.len() as u64 <= named.purged {
+            return Ok(None);
+        }
+        // One gone before it was derived may be among them: another is surer.
+        let now = gone.iter().find(|s| !before.contains(s));
+        let of = |seq: &Seq| Address::new(named.range.first.writer, *seq);
+
+        Ok(Some(now.map_or(first, of)))
     }
 
     /// Why the event at `address` goes, if it does.

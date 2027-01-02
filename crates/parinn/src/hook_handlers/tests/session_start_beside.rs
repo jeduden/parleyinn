@@ -2,6 +2,7 @@
 //! locked past its hook budget is held beside it, with no hook order, so
 //! its harness session never counts as not having run (REC-28, REC-29).
 
+use super::session_end::LOCKED_STORE_BUDGET;
 use super::*;
 
 #[test]
@@ -14,7 +15,7 @@ fn a_start_observation_is_kept_with_no_hook_order_while_the_store_stays_locked()
     // Another process keeps the store's write lock past the budget.
     let other = rusqlite::Connection::open(p.parinn_home().join("store.db")).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
-    p.hook_budget = Some(Duration::from_millis(500));
+    p.hook_budget = Some(LOCKED_STORE_BUDGET);
 
     let ran = hook(&mut p, "SessionStart", |p| session_start(p, "s1", "resume"));
 

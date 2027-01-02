@@ -100,7 +100,7 @@ commands:
   hook <hook>                            run the hook handler on the hook input on stdin
   ingest --all | --path P [--json]       record every transcript under the roots, or the one at P
   intent set ROOM TEXT [--json]          set a room's intent, its lead pin (widening)
-  landmark list [--json]                 list each run's spans by address range
+  landmark list [--json]                 list each run's spans, a closed one with its landmark
   licenses                               print the third-party license texts built in
   mcp                                    serve the MCP tools over stdio
   pin add [--room ID] [--type T] [--priority N] TEXT  add a pin (widening)
@@ -562,6 +562,10 @@ fn mcp(
             node.device().public(),
             node.personal_room(),
         );
+        let landmarks = landmark::served::Reader {
+            device_key: node.device().public(),
+        };
+        let server = server.with_landmarks(Box::new(landmarks));
         Ok((server, node.device_writer()))
     });
     let (server, device_writer) = match served {

@@ -89,6 +89,36 @@ fn a_recall_result_naming_a_purged_event_is_refused_and_one_naming_a_held_one_re
     assert!(kept[2].contains("parinn_envelope"), "{kept:?}");
 }
 
+/// SEC-31: what `landmark_list` answered names tools and files of every
+/// event of a range, but of those a purge had erased by then.
+#[test]
+fn a_recorded_landmark_is_refused_once_more_of_its_range_is_purged_than_it_says() {
+    let dir = TempDir::new().unwrap();
+    let (home, owner) = recorded(&dir);
+    purged(&home, owner.writer, 2);
+    let first = Address::new(owner.writer, Seq::FIRST).full(&owner.room);
+    let of = |purged: u64, to: u64| {
+        let range = format!("{first}-{to}");
+        transcript::landmarks(&json!([{"address_range": range, "purged": purged}]))
+    };
+    let tool = "mcp__parinn__landmark_list";
+    let lines = [
+        called(tool, 1, &of(0, 3)),
+        called(tool, 2, &of(1, 3)),
+        called(tool, 3, &of(2, 3)),
+        called("mcp__other__read", 4, &of(0, 3)),
+    ];
+
+    let read = ingested(&dir, &home, "later.jsonl", &lines);
+
+    assert_eq!(
+        (read.recall_results_refused, read.refused, read.events),
+        (2, 0, 4 + 2),
+        "{read:?}"
+    );
+    assert_eq!(read.possible_copies.len(), 1, "the other server's");
+}
+
 /// Entropy that runs `then` at the draw `left` counts down to, as another
 /// command would between two steps of an ingest.
 struct Between<F: FnMut()> {

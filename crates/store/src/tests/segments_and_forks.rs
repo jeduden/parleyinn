@@ -247,6 +247,9 @@ fn a_segment_of_an_unsupported_format_version_is_refused_named_and_left_unchange
         store
             .event(Address::new(writer(1), Seq::FIRST))
             .unwrap_err(),
+        store
+            .kind_and_content(Address::new(writer(1), Seq::FIRST))
+            .unwrap_err(),
         store.append(writer(1), &new_events(1)).unwrap_err(),
         store.append_open(writer(1), &new_events(1)).unwrap_err(),
         store.close_segment(writer(1)).unwrap_err(),

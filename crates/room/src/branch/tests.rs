@@ -46,7 +46,7 @@ fn a_name_is_sanitized_at_construction() {
     assert!(replaced.name().starts_with("<field:") && replaced.name().ends_with('>'));
     assert_eq!(
         replaced.name(),
-        provenance::structural_field::sanitize("feat ure`x`", 80).as_str()
+        provenance::structural_field::sanitize("feat ure`x`", DEFAULT_LIMIT).as_str()
     );
 }
 

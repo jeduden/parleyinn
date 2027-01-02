@@ -445,14 +445,14 @@ impl<'a> Reading<'a> {
     /// Reads `stored`, its content from the character `offset` on.
     fn step(&mut self, server: &Server, stored: &Stored, offset: usize) -> Result<Step, Refusal> {
         let address = stored.link.header.address;
-        if erased(stored) && self.purged.is_none() {
+        if stored.erased() && self.purged.is_none() {
             let read = tombstones(server, self.seat);
             self.purged = Some(read.map_err(unread(Unread::RecordAtAddress))?);
         }
         let purged = self.purged.as_deref().unwrap_or_default();
         let reason =
             held_back(stored, purged, &self.quarantine).map_err(unread(Unread::RecordAtAddress))?;
-        if reason.is_none() && erased(stored) {
+        if reason.is_none() && stored.erased() {
             // Content gone that no tombstone explains is a loss, not a purge.
             return Err(Refusal::Text(format!(
                 "the content at {} was removed, and no tombstone explains it: run parinn verify",
@@ -495,11 +495,6 @@ fn tombstones(
     recorded(&server.store, writers.of(seat))
 }
 
-/// Whether a purge erased the event's content: all of it is gone.
-fn erased(stored: &Stored) -> bool {
-    stored.content.is_none() && stored.commitment_key.is_none() && stored.payload.is_none()
-}
-
 /// Why the event is not returned, when it is not: a tombstone records
 /// that a purge erased its content, or a quarantine holds it (RCL-06). A
 /// purge wins, since nothing is left to hold. Content gone with no
@@ -511,7 +506,7 @@ fn held_back(
     quarantine: &Quarantine<'_>,
 ) -> Result<Option<Held>, administration::AdminError> {
     let address = stored.link.header.address;
-    if erased(stored) {
+    if stored.erased() {
         return purged
             .iter()
             .find(|t| t.covers(address))
@@ -617,11 +612,7 @@ impl Marks {
     /// A range as ParleyInn renders it: with its writer's label when it
     /// has one, else in the full form.
     fn render(&self, first: Seq, last: Seq) -> String {
-        match (self.label, first == last) {
-            (Some(label), true) => range::short(label, first),
-            (Some(label), false) => range::range(label, first, last),
-            (None, _) => format!("parinn:room/{}/w/{}/{first}-{last}", self.room, self.writer),
-        }
+        shown_range((self.room, self.writer, self.label), first, last)
     }
 
     /// The tombstones and the quarantine markers, in the order the call
@@ -641,6 +632,20 @@ impl Marks {
         }
 
         (tombstones, markers)
+    }
+}
+
+/// The range `first` to `last` of a writer in a room as ParleyInn renders
+/// it: with the writer's label when it has one, else in the full form.
+pub(crate) fn shown_range(
+    (room, writer, label): (RoomId, WriterId, Option<Label>),
+    first: Seq,
+    last: Seq,
+) -> String {
+    match (label, first == last) {
+        (Some(label), true) => range::short(label, first),
+        (Some(label), false) => range::range(label, first, last),
+        (None, _) => format!("parinn:room/{room}/w/{writer}/{first}-{last}"),
     }
 }
 

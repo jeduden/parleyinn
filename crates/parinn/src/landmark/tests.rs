@@ -19,10 +19,16 @@ fn span(closed: bool) -> Span {
     }
 }
 
-/// The list of `spans`, each with how many quarantined events it holds.
+/// The list of `spans`, each with how many quarantined events it holds,
+/// and with no landmark.
 fn listed(spans: Vec<(Span, usize)>) -> Listed {
+    let of = |(span, quarantined)| SpanListed {
+        span,
+        quarantined,
+        headline: None,
+    };
     Listed {
-        spans,
+        spans: spans.into_iter().map(of).collect(),
         unread: 0,
         purged: 0,
     }
@@ -103,6 +109,58 @@ fn a_span_holding_quarantined_events_says_how_many_and_shows_its_run_as_a_hash()
         .collect();
     let hash = "<field:043a7187>";
     assert_eq!(spans, [("s", Some(0)), (hash, Some(1)), (hash, Some(2))]);
+}
+
+/// A headline that says something of everything a landmark holds.
+fn full() -> StructuralHeadline {
+    StructuralHeadline {
+        turns: Some((2, 2)),
+        events: vec![("unparsed_line", 1), ("transcript_line", 8)],
+        tools: mcp::landmark_list::Names {
+            shown: vec![("Edit".to_owned(), 2), ("Bash".to_owned(), 1)],
+            left_out: 0,
+        },
+        files: mcp::landmark_list::Names {
+            shown: vec![("src/a.rs".to_owned(), 2), ("b".to_owned(), 1)],
+            left_out: 3,
+        },
+        errors: 2,
+        purged: 2,
+    }
+}
+
+#[test]
+fn a_landmark_s_words_say_each_thing_it_holds_and_nothing_it_does_not() {
+    assert_eq!(
+        in_words(&full()),
+        ", turn 2, 1 unparsed_line, 8 transcript_line, 2 errors, 2 purged events, \
+         tools: Edit x2 Bash x1, files: src/a.rs b and 3 more"
+    );
+    assert_eq!(in_words(&StructuralHeadline::default()), "");
+    let one = StructuralHeadline {
+        errors: 1,
+        purged: 1,
+        ..StructuralHeadline::default()
+    };
+    assert_eq!(in_words(&one), ", 1 error, 1 purged event");
+}
+
+#[test]
+fn a_closed_span_is_listed_with_its_landmark() {
+    let mut list = listed(vec![(span(true), 0), (span(false), 0)]);
+    list.spans[0].headline = Some(full());
+
+    let text = shown(&list, false);
+    let json: serde_json::Value = serde_json::from_str(&shown(&list, true)).unwrap();
+
+    let lines: Vec<_> = text.lines().collect();
+    assert!(
+        lines[0].ends_with(&format!(" closed{}", in_words(&full()))),
+        "{text}"
+    );
+    assert!(lines[1].ends_with(" open"), "{text}");
+    assert_eq!(json["spans"][0]["landmark"], full().to_value());
+    assert_eq!(json["spans"][1].get("landmark"), None);
 }
 
 #[test]
@@ -277,7 +335,7 @@ fn a_quarantine_changes_no_span_and_each_counts_the_events_it_holds() {
     assert_eq!(
         out,
         format!(
-            "t {writer}:1-1 turn closed\n\
+            "t {writer}:1-1 turn closed, turn 1, 1 transcript_line\n\
              <field:e3b98a4d> {writer}:2-2 turn open, 1 quarantined event\n\
              0 purged transcript lines start and name no span\n"
         )

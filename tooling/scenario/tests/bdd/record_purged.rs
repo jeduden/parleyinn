@@ -13,10 +13,10 @@
 
 use std::fs;
 
-use ::record::id::Address;
+use ::record::id::{Address, RoomId};
 use cucumber::{then, when};
 use serde_json::{Value, json};
-use testkit::transcript::{envelope, mcp_pair};
+use testkit::transcript::{envelope, landmarks, mcp_pair};
 
 use crate::World;
 use crate::live::wait_until;
@@ -81,9 +81,30 @@ fn gain_lines(w: &mut World, name: &str, more: u64) -> Result<(), String> {
 }
 
 /// Purges the event read from `line` of the transcript `name`, then
-/// appends to that transcript, as the harness records them, a call of
-/// ParleyInn's own MCP server and its result, a recall of that event.
+/// appends to that transcript a recall of that event.
 pub(crate) fn recall_purged_line(w: &mut World, name: &str, line: u64) -> Result<(), String> {
+    gain_answer(
+        w,
+        name,
+        line,
+        "mcp__parinn__event_expand",
+        |address, room| {
+            envelope(&json!([{"address": address.full(room), "content": "what the line said"}]))
+        },
+    )
+}
+
+/// Purges the event read from `line` of the transcript `name`, then
+/// appends to that transcript, as the harness records them, a call of
+/// `tool`, of ParleyInn's own MCP server, and its result, what `answer`
+/// says of that event's address and room.
+fn gain_answer(
+    w: &mut World,
+    name: &str,
+    line: u64,
+    tool: &str,
+    answer: impl Fn(Address, &RoomId) -> String,
+) -> Result<(), String> {
     let address = address_of(w, name, line)?;
     let seat = open(w)?.seat(address.writer).map_err(|e| e.to_string())?;
     let room = seat.ok_or("the line's writer holds no seat")?.room;
@@ -91,8 +112,7 @@ pub(crate) fn recall_purged_line(w: &mut World, name: &str, line: u64) -> Result
     let held = fs::read_to_string(transcript(w, name)?).map_err(|e| e.to_string())?;
     let first = held.lines().next().unwrap_or_default();
     let first: Value = serde_json::from_str(first).map_err(|e| e.to_string())?;
-    let items = json!([{"address": address.full(&room), "content": "what the line said"}]);
-    for mut recorded in mcp_pair("mcp__parinn__event_expand", 1, &envelope(&items))? {
+    for mut recorded in mcp_pair(tool, 1, &answer(address, &room))? {
         recorded["sessionId"] = first["sessionId"].clone();
         append(w, name, &recorded)?;
     }
@@ -120,6 +140,21 @@ fn purged_then_appended(
 )]
 fn purged_then_recalled(w: &mut World, name: String, line: u64, more: u64) -> Result<(), String> {
     recall_purged_line(w, &name, line)?;
+
+    gain_lines(w, &name, more)
+}
+
+#[when(
+    regex = r#"^"([^"]+)" is appended to by a recall result holding a landmark, derived before the purge, whose address range contains its line (\d+), and by (\d+) more lines, after a purge of that line$"#
+)]
+fn purged_then_landmarked(w: &mut World, name: String, line: u64, more: u64) -> Result<(), String> {
+    // The range begins one line before the purged one and ends one after.
+    let before = address_of(w, &name, line - 1)?;
+    let last = address_of(w, &name, line + 1)?.seq.get();
+    gain_answer(w, &name, line, "mcp__parinn__landmark_list", |_, room| {
+        let range = format!("{}-{last}", before.full(room));
+        landmarks(&json!([{"address_range": range, "purged": 0}]))
+    })?;
 
     gain_lines(w, &name, more)
 }

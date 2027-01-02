@@ -227,11 +227,11 @@ impl Held {
     }
 
     fn spans(&self) -> Result<Read, IngestError> {
-        spans(&self.store, &self.keys(), &self.ends(), &|| false)
+        spans(&self.store, &self.keys(), &self.ends(), None, &|| false)
     }
 
     fn logs(&self) -> Vec<Log> {
-        run_writers(&self.store, &self.keys())
+        run_writers(&self.store, &self.keys(), &|_| true)
             .unwrap()
             .into_iter()
             .map(|writer| Log {
@@ -919,7 +919,7 @@ fn a_store_that_cannot_list_its_seats_fails_the_spans_and_the_record_after_an_id
     held.sql("UPDATE seats SET certificate = certificate || '?'");
     let mut tracker = Tracker::default();
 
-    let listed = spans(&held.store, &keys, &[], &|| false);
+    let listed = spans(&held.store, &keys, &[], None, &|| false);
     let failed = held.record(&mut tracker, "s", &mut OsEntropy);
 
     assert!(listed.is_err(), "{listed:?}");

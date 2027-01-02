@@ -23,7 +23,7 @@ phases:
     status: "✅"
   - n: 5
     title: "Sanitized landmarks"
-    status: "🔲"
+    status: "✅"
   - n: 6
     title: "Tiered roll-up"
     status: "🔲"
@@ -187,46 +187,46 @@ run seat's writer when its harness session is resumed under another MCP
 server, not by a room as first written: no branch link exists before M7.
 `@LANE-01`, which owns that routing, now asks for the span at that move.
 
-LMK-01 says how spans and run ends are decided. Beyond it:
+A run end is recorded once two passes in a row that read every transcript find
+the very same one. Left for later phases:
 
-- A run end is recorded once two passes over the transcripts in a row
-  find the very same one, so a subagent's last lines are in even when
-  read after its report. The first pass that fails to read a transcript
-  does not count.
-- A line's event past its source's first transcript generation says which
-  it is of (§8.2), so a run's lines keep their order (REC-07).
-
-Left for later phases:
-
-- The list derives its spans on every call and asks the store about each
-  event while anything is quarantined, so phase 5's `landmark_list` needs
-  them kept. No requirement sets it a budget yet.
-- Each line's marks are parsed on every read; the ingest benchmark does
-  not measure it yet (NFR-04).
-- The first look for run ends of a resumed harness session reads its
-  runs' logs whole, and each look reads the list of every ingested run.
-  The looks an MCP server makes as it stops share one deadline; past it,
-  a run end still due is counted and not recorded.
-- A writer whose lines name no harness session holds no span.
-- A subagent that ends while its parent is in the middle of a turn gets no
-  background-end line: the harness tells the parent in an attachment line,
-  from which REC-28 records no completion event. Its run ends only with
-  its harness session, as does one that held a call run in the background
-  and stopped in the middle of a turn.
+- No requirement sets the list, or the look for run ends, a budget yet, and the
+  ingest benchmark does not measure them (NFR-04). The looks an MCP server makes
+  as it stops share one deadline; past it, a run end still due is counted and
+  not recorded.
+- A subagent that ends in the middle of its parent's turn gets no background-end
+  line, so its run ends only with its harness session, as does one that stopped
+  in the middle of a turn holding a call run in the background.
 - A run end recorded before the final background-end line is written
   names an earlier one, and keeps naming it unless the run gains an event.
-- A transcript that goes on failing to read holds no run end back; lines
-  read later are closed only by a later end.
 - A purged line says nothing of other lines either: a span that starts by
   one is missing, or starts at an earlier background-end line.
-- When the last span of a run closes whose end no MCP server recorded is
-  open (OQ-50).
+- When a run's last span closes if no MCP server recorded its end (OQ-50).
 
 ## Phase 5: Sanitized landmarks
 
 One landmark per closed span, structural fields only, sanitized;
 quarantined events count but give no text; the `landmark_list` tool.
 LMK-02 to LMK-04. Freezes LMK-03's field length.
+
+Done: `@LMK-02` and `@LMK-03` pass, and so does the `@runs` row of `@LMK-04`,
+which stays `@pending` for its flagged row until M5. LMK-02's second row asked
+for a trusted `user` event, which none is before OQ-40. It now asks for one
+matched to the prompt its hook handler got with the attended mark: a landmark
+reads no trust level.
+
+LMK-03's length is frozen at 160 characters, under
+[ADR-2701021353](../docs/adr/ADR-2701021353-structural-field-length.md): of this
+repository's 3,653 files, 96% keep their path even in an agent worktree.
+
+For later phases:
+
+- Landmarks are derived on every call, from the harness sessions in scope alone.
+  A release build reads about 70,000 transcript lines of 1.2 kB in the tool's
+  2 s; past that it refuses the call, as scope `room` on a large node will meet.
+- A purged turn start lowers the number of its run's later turns.
+- A later quarantine holds no recorded result of any recall tool (I5), as on
+  main before this phase. A purge takes those of `landmark_list` since here.
 
 ## Phase 6: Tiered roll-up
 

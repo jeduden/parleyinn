@@ -21,7 +21,7 @@ fn notes_of(server: &Server) -> Vec<Note> {
 
 /// What the failed call of `name` that said `said` could not read: it
 /// left one note of it, whose cause the answer does not hold.
-pub(super) fn unread_by(server: &Server, name: &str, said: &str) -> Unread {
+pub(crate) fn unread_by(server: &Server, name: &str, said: &str) -> Unread {
     let notes = notes_of(server);
     let [Note::Unread { tool, what, cause }] = notes.as_slice() else {
         panic!("{name} said {said:?} and left {notes:?}");

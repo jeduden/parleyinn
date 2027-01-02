@@ -251,3 +251,13 @@ fn a_call_with_no_result_line_is_passed_over_for_one_with_a_result() {
     assert_eq!(answer, result);
     assert_eq!(call_in(&lines[..1], "Bash"), None);
 }
+
+#[test]
+fn a_landmark_result_is_an_envelope_with_no_items() {
+    let text = landmarks(&json!([{"purged": 0}]));
+
+    let read: Value = serde_json::from_str(&text).unwrap();
+    assert!(text.starts_with("{\"parinn_envelope\":1,"), "{text}");
+    assert_eq!(read["structural"]["landmarks"], json!([{"purged": 0}]));
+    assert_eq!(read["items"], json!([]));
+}

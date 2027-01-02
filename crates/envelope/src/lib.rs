@@ -275,6 +275,161 @@ impl Item {
     }
 }
 
+/// The names a landmark gives of one kind of structural field, each
+/// sanitized before it comes here (LMK-03).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Names {
+    /// Each with the calls that gave it, in the order shown.
+    pub shown: Vec<(String, u64)>,
+    /// How many more there are.
+    pub left_out: usize,
+}
+
+/// What a landmark says of its span: structural fields alone (LMK-02).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StructuralHeadline {
+    /// The first and last turn of its run it lies in, counted from 1;
+    /// none before the first.
+    pub turns: Option<(u64, u64)>,
+    /// How many events of each kind it holds.
+    pub events: Vec<(&'static str, u64)>,
+    /// The tools called.
+    pub tools: Names,
+    /// The files the calls touched.
+    pub files: Names,
+    /// How many tool results are errors.
+    pub errors: u64,
+    /// How many of its events a purge had erased, which it names nothing
+    /// of: a later purge tells by it whether it holds a copy (SEC-31).
+    pub purged: u64,
+}
+
+impl StructuralHeadline {
+    /// Its fields in the order shown.
+    fn fields(&self) -> Vec<(&str, Ordered<'_>)> {
+        let files: Vec<&str> = self.files.shown.iter().map(|(f, _)| f.as_str()).collect();
+        let tools = self.tools.shown.iter().map(|(t, n)| (t.as_str(), *n));
+
+        vec![
+            ("turns", json!(self.turns.map(|(a, b)| [a, b])).into()),
+            ("events", Ordered::counts(self.events.iter().copied())),
+            ("tools", Ordered::counts(tools)),
+            ("other_tools", json!(self.tools.left_out).into()),
+            ("files", json!(files).into()),
+            ("other_files", json!(self.files.left_out).into()),
+            ("errors", json!(self.errors).into()),
+            ("purged", json!(self.purged).into()),
+        ]
+    }
+
+    /// The headline as a JSON value.
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        Ordered::Object(self.fields()).to_value()
+    }
+}
+
+/// A JSON value whose objects keep the order of their fields as text,
+/// which [`Value`] does not.
+enum Ordered<'a> {
+    Plain(Value),
+    Object(Vec<(&'a str, Self)>),
+    List(Vec<Self>),
+}
+
+impl From<Value> for Ordered<'_> {
+    fn from(value: Value) -> Self {
+        Self::Plain(value)
+    }
+}
+
+impl<'a> Ordered<'a> {
+    fn counts(counts: impl Iterator<Item = (&'a str, u64)>) -> Self {
+        Self::Object(counts.map(|(name, n)| (name, json!(n).into())).collect())
+    }
+
+    fn render(&self) -> String {
+        match self {
+            Self::Plain(value) => value.to_string(),
+            Self::Object(fields) => {
+                let fields: Vec<String> = fields
+                    .iter()
+                    .map(|(name, value)| format!("{}:{}", Value::from(*name), value.render()))
+                    .collect();
+                format!("{{{}}}", fields.join(","))
+            }
+            Self::List(values) => {
+                let values: Vec<String> = values.iter().map(Self::render).collect();
+                format!("[{}]", values.join(","))
+            }
+        }
+    }
+
+    fn to_value(&self) -> Value {
+        match self {
+            Self::Plain(value) => value.clone(),
+            Self::Object(fields) => {
+                let fields = fields.iter().map(|(n, v)| ((*n).to_owned(), v.to_value()));
+                Value::Object(fields.collect())
+            }
+            Self::List(values) => values.iter().map(Self::to_value).collect(),
+        }
+    }
+}
+
+/// A landmark: the headline of one closed span.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Landmark {
+    /// The span's address range in the full form, which names its writer
+    /// on any node: a purge finds a recorded recall result holding the
+    /// landmark by it (SEC-31).
+    pub address_range: String,
+    pub run: Run,
+    pub headline: StructuralHeadline,
+}
+
+impl Landmark {
+    /// The conservative estimate of the model tokens it takes in the
+    /// envelope (§8.4), with the comma that joins it.
+    #[must_use]
+    pub fn tokens(&self) -> u64 {
+        tokens::estimate(&self.ordered().render()) + 1
+    }
+
+    fn ordered(&self) -> Ordered<'_> {
+        let mut fields = vec![
+            ("address_range", json!(self.address_range).into()),
+            ("run", json!(self.run.as_str()).into()),
+        ];
+        fields.extend(self.headline.fields());
+
+        Ordered::Object(fields)
+    }
+}
+
+/// What an envelope marked structural holds in place of items: counts and
+/// sanitized structural fields (LMK-03), never an event's text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Structural {
+    /// ParleyInn's own counts, each under a name it ships (`stat_list`,
+    /// §9.2).
+    Counts(Vec<(&'static str, u64)>),
+    /// Landmarks, in the order listed (`landmark_list`, §9.2).
+    Landmarks(Vec<Landmark>),
+}
+
+impl Structural {
+    fn ordered(&self) -> Ordered<'_> {
+        match self {
+            Self::Counts(counts) => Ordered::counts(counts.iter().copied()),
+            Self::Landmarks(landmarks) => {
+                let landmarks = landmarks.iter().map(Landmark::ordered).collect();
+                Ordered::Object(vec![("landmarks", Ordered::List(landmarks))])
+            }
+        }
+    }
+}
+
 /// An envelope of recalled events.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Envelope {
@@ -287,10 +442,8 @@ pub struct Envelope {
     pub truncated: bool,
     /// Where a further call continues, when truncated.
     pub next_cursor: Option<String>,
-    /// The envelope's structural fields, when it is marked structural:
-    /// ParleyInn's own counts, each under a name it ships. Nothing
-    /// recalled can enter them (`stat_list`, §9.2).
-    pub structural: Option<Vec<(&'static str, u64)>>,
+    /// The envelope's structural fields, when it is marked structural.
+    pub structural: Option<Structural>,
 }
 
 impl Envelope {
@@ -306,8 +459,8 @@ impl Envelope {
             "truncated": self.truncated,
             "next_cursor": self.next_cursor,
         });
-        if let Some(fields) = &self.structural {
-            value["structural"] = fields.iter().map(|(name, n)| (*name, json!(n))).collect();
+        if let Some(structural) = &self.structural {
+            value["structural"] = structural.ordered().to_value();
         }
 
         value
@@ -321,12 +474,8 @@ impl Envelope {
     #[must_use]
     pub fn render(&self) -> String {
         let items: Vec<String> = self.items.iter().map(Item::render).collect();
-        let structural = self.structural.as_ref().map_or_else(String::new, |fields| {
-            let fields: Vec<String> = fields
-                .iter()
-                .map(|(name, n)| format!("\"{name}\":{n}"))
-                .collect();
-            format!("\"structural\":{{{}}},", fields.join(","))
+        let structural = self.structural.as_ref().map_or_else(String::new, |s| {
+            format!("\"structural\":{},", s.ordered().render())
         });
 
         let tombstones: Vec<String> = self.tombstones.iter().map(Tombstone::render).collect();

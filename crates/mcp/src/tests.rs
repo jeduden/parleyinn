@@ -1,26 +1,48 @@
 use super::*;
 use administration::home::Home;
 use administration::node::Node;
+use administration::quarantine::Quarantine;
 use ingest::{Ingested, ingest_path};
 use key::random::OsEntropy;
+use record::id::Address;
 use serde_json::{Value, json};
 use std::sync::mpsc;
 use testkit::TempDir;
 
 mod candidate_calls;
-mod erasure_calls;
+pub(crate) mod erasure_calls;
 mod held_rooms;
 mod join_calls;
 pub(crate) mod joined;
-mod recall_calls;
+pub(crate) mod recall_calls;
 mod recall_scopes;
 mod search_calls;
-mod unread_calls;
+pub(crate) mod unread_calls;
 
 pub(crate) struct Fixture {
     _dir: TempDir,
     home: Home,
     pub(crate) ingested: Ingested,
+}
+
+/// A record that holds no closed span.
+pub(crate) struct NoSpan;
+
+impl landmark_list::Landmarks for NoSpan {
+    fn deadline(&self) -> Box<dyn Fn() -> bool> {
+        Box::new(|| false)
+    }
+
+    fn read(
+        &self,
+        _record: (&Store, &BTreeSet<WriterId>),
+        _from: Option<Address>,
+        _quarantine: &Quarantine<'_>,
+        _take: &mut dyn FnMut(landmark_list::ClosedSpan) -> bool,
+        _passed: &dyn Fn() -> bool,
+    ) -> Result<(), landmark_list::LandmarksError> {
+        Ok(())
+    }
 }
 
 pub(crate) fn fixture() -> Fixture {
@@ -41,6 +63,7 @@ impl Fixture {
         let store = Store::open(&self.home.store()).unwrap();
         let node = Node::find(&self.home, &store).unwrap();
         Server::new(store, "v9", node.device().public(), node.personal_room())
+            .with_landmarks(Box::new(NoSpan))
     }
 
     pub(crate) fn sql(&self, statement: &str) {
@@ -50,7 +73,7 @@ impl Fixture {
 }
 
 /// The envelope a successful `event_get` result carries as its text.
-fn envelope_of(result: &Value) -> Value {
+pub(crate) fn envelope_of(result: &Value) -> Value {
     assert_eq!(result["isError"], false, "{result}");
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
 }
@@ -286,7 +309,7 @@ fn the_trust_level_derives_from_the_policy_and_the_event_alone() {
 }
 
 /// The text of a tool error.
-fn refusal(result: &Value) -> String {
+pub(crate) fn refusal(result: &Value) -> String {
     assert_eq!(result["isError"], true, "{result}");
     result["content"][0]["text"].as_str().unwrap().to_owned()
 }

@@ -49,6 +49,7 @@ mod erasure;
 mod erasure_prefix;
 mod erasure_selectors;
 mod landmarks;
+mod landmarks_headline;
 mod landmarks_session;
 mod landmarks_story;
 mod lane;

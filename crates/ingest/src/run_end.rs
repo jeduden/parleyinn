@@ -395,7 +395,8 @@ pub struct Read {
 /// or one it replaced, `keys` (REC-24), closed where `ends` or a later
 /// span say. It holds one event of one writer's log at a time, and keeps
 /// of them only the spans and which runs and calls start, continue and
-/// end one another (LMK-01).
+/// end one another (LMK-01). With `only`, it reads no other writer's log,
+/// so these must be every writer of each harness session they are of.
 ///
 /// # Errors
 ///
@@ -405,6 +406,7 @@ pub fn spans(
     store: &Store,
     keys: &DeviceKeys,
     ends: &[RunEnd],
+    only: Option<&BTreeSet<WriterId>>,
     passed: &dyn Fn() -> bool,
 ) -> Result<Read, IngestError> {
     let mut index = Index::default();
@@ -412,7 +414,8 @@ pub fn spans(
     let mut purged = 0;
     // What one writer's line says bears on another's spans, and a
     // writer's first lines are of the run its first naming line names.
-    for writer in run_writers(store, keys)? {
+    let among = |writer| only.is_none_or(|only| only.contains(&writer));
+    for writer in run_writers(store, keys, &among)? {
         let mut first = None;
         visit(store, writer, &|_, _| true, passed, &mut |event| {
             purged += usize::from(purged_line(&event));
@@ -488,9 +491,18 @@ fn visit(
 /// are derived from them, so they come from the seats and the device
 /// keys, never from [`Store::ingested_runs`], which is no part of the
 /// record (I10).
-fn run_writers(store: &Store, keys: &DeviceKeys) -> Result<Vec<WriterId>, StoreError> {
+///
+/// Only the seats of the writers `among` takes are looked at, as a
+/// signature takes longer to check than the rest.
+pub(crate) fn run_writers(
+    store: &Store,
+    keys: &DeviceKeys,
+    among: &dyn Fn(WriterId) -> bool,
+) -> Result<Vec<WriterId>, StoreError> {
     let records_a_run = |seat: &StoredSeat| {
-        !is_device_seat(seat) && (keys.certified(seat) || keys.certified_by_replaced_key(seat))
+        among(seat.writer)
+            && !is_device_seat(seat)
+            && (keys.certified(seat) || keys.certified_by_replaced_key(seat))
     };
 
     Ok(store

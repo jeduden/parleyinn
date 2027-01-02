@@ -21,14 +21,17 @@ fn own() -> Provenance {
 fn addresses(text: &str) -> Vec<Address> {
     let named = named_events(&own(), text);
 
-    named.iter().map(|n| n.address).collect()
+    named.iter().map(|n| n.range.first).collect()
 }
 
 /// The addresses of those `line` is a recall result of.
 fn recalled_in(line: &str) -> Vec<Address> {
     let named = named_events(&own(), line).into_iter();
 
-    named.filter(|n| n.recalled).map(|n| n.address).collect()
+    named
+        .filter(|n| n.recalled)
+        .map(|n| n.range.first)
+        .collect()
 }
 
 /// An envelope of `items`, as the server writes it.
@@ -63,7 +66,7 @@ fn only_what_parleyinn_s_own_server_returned_is_a_recall_result() {
     let recalled = |class: &Provenance| {
         let named = named_events(class, &text);
         assert_eq!(named.len(), 1, "{class:?}");
-        assert_eq!(named[0].address, address, "{class:?}");
+        assert_eq!(named[0].range.first, address, "{class:?}");
         named[0].recalled
     };
 
@@ -249,7 +252,7 @@ fn a_text_too_long_to_hold_names_the_same_events_a_piece_at_a_time() {
             assert!(pieces.before.len() <= ITEM, "it holds no more of the text");
         }
 
-        assert_eq!(named, [a, b].into(), "{size}");
+        assert_eq!(named, [a, b].map(AddressRange::one).into(), "{size}");
     }
 }
 
@@ -283,9 +286,77 @@ fn a_text_escaped_too_deep_to_read_in_pieces_says_so() {
                 named.extend(pieces.take(piece));
             }
 
-            assert!(pieces.too_deep() || named == [a].into(), "{level}");
+            assert!(
+                pieces.too_deep() || named == [AddressRange::one(a)].into(),
+                "{level}"
+            );
             assert_eq!(pieces.too_deep(), level > 8, "{level}");
         }
         levels = serde_json::Value::String(levels).to_string();
     }
+}
+
+/// The range of events `first` to `last` of the writer [`full`] names, and
+/// its full form.
+fn ranged(first: u64, last: u64) -> (AddressRange, String) {
+    let ((from, shown), (to, _)) = (full(first), full(last));
+    let range = AddressRange {
+        first: from,
+        last: to.seq,
+    };
+
+    (range, format!("{shown}-{last}"))
+}
+
+/// An envelope of a landmark of each of `ranges`, each derived once a
+/// purge had erased as many of its events as it says.
+fn of_landmarks(ranges: &[(&str, u64)]) -> String {
+    let landmark =
+        |(range, purged): &(&str, u64)| json!({"address_range": range, "purged": purged});
+    let landmarks: Vec<Value> = ranges.iter().map(landmark).collect();
+
+    json!({ENVELOPE_KEY: 1, "structural": {"landmarks": landmarks}, "items": []}).to_string()
+}
+
+/// SEC-31: a landmark holds names out of its whole range.
+#[test]
+fn a_recall_result_names_the_range_of_each_landmark_and_how_much_of_it_was_purged() {
+    let ((a, first), (b, second), (_, one)) = (ranged(2, 5), ranged(7, 9), full(12));
+    let (one_range, label) = (AddressRange::one(full(12).0), "A1\u{b7}2\u{2013}5");
+    let text = of_landmarks(&[
+        (&second, 0),
+        (&first, 3),
+        (&first, 2),
+        (&one, 0),
+        (label, 0),
+    ]);
+    let said = |class: &Provenance, text: &str| -> Vec<_> {
+        let named = named_events(class, text).into_iter();
+        named.map(|n| (n.range, n.purged, n.recalled)).collect()
+    };
+
+    let recalled = said(&own(), &line(&[&text]).to_string());
+    let quoted = said(&Provenance::Web, &line(&[&text]).to_string());
+
+    assert_eq!(recalled, [(a, 2, true), (b, 0, true), (one_range, 0, true)]);
+    let want = [(a, 0, false), (b, 0, false), (one_range, 0, false)];
+    assert_eq!(quoted, want);
+}
+
+/// SEC-31: a landmark that says no count may hold anything of its range,
+/// and one that gives no range names nothing.
+#[test]
+fn a_landmark_with_no_count_was_derived_before_any_purge_and_one_with_no_range_is_none() {
+    let (range, text) = ranged(2, 5);
+    let landmarks = json!([
+        {"purged": 1},
+        {"address_range": 7, "purged": 1},
+        {"address_range": text, "purged": "3"},
+    ]);
+    let held = json!({ENVELOPE_KEY: 1, "structural": {"landmarks": landmarks}, "items": []});
+
+    let named = named_events(&own(), &line(&[&held.to_string()]).to_string());
+
+    let said: Vec<_> = named.iter().map(|n| (n.range, n.purged)).collect();
+    assert_eq!(said, [(range, 0)]);
 }

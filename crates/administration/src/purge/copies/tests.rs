@@ -440,3 +440,93 @@ fn an_act_owes_its_audit_entries_for_the_copies_the_purge_took_too() {
         [(Some("1".to_owned()), false), (Some("5".to_owned()), true)]
     );
 }
+
+/// The line of what `landmark_list` answered: a landmark of events
+/// `first` to `last` of the ingest seat, `purged` of them erased before.
+fn landmark(f: &Fixture, n: u8, (first, last): (u64, u64), purged: u64) -> NewEvent {
+    let room = RoomId::derive(&[1; 32], &[1; 16]);
+    let range = format!("{}-{last}", f.at(first).full(&room));
+
+    holding(
+        n,
+        own(),
+        &transcript::landmarks(&json!([{"address_range": range, "purged": purged}])),
+    )
+}
+
+/// SEC-31: a landmark names tools and files of any event of its range.
+#[test]
+fn a_recorded_landmark_goes_with_any_event_of_its_range() {
+    let mut f = fixture();
+    let web = NewEvent {
+        provenance: Provenance::Web,
+        ..landmark(&f, 9, (1, 4), 0)
+    };
+    f.append(&[
+        landmark(&f, 5, (1, 4), 0),
+        landmark(&f, 6, (3, 4), 0),
+        landmark(&f, 7, (1, 1), 0),
+        // A copy of a copy.
+        landmark(&f, 8, (5, 7), 0),
+        web,
+    ]);
+    let plan = ready(f.plan(2, 2));
+
+    let left = f.left(std::slice::from_ref(&plan));
+
+    assert_eq!(ranges(&left.plans), [(5, 5), (8, 8)]);
+    assert_eq!(left.possible, [f.at(9)], "it may quote the landmark");
+    let other = ready(f.plan(4, 4));
+    assert_eq!(ranges(&f.copies(&[other])), [(5, 6), (8, 8)]);
+}
+
+/// I1: a landmark derived after a purge holds nothing of what that one
+/// erased, so a purge over that event again leaves it, and a later one of another
+/// event takes it.
+#[test]
+fn a_landmark_derived_after_a_purge_stays_until_more_of_its_range_goes() {
+    let mut f = fixture();
+    let plan = ready(f.plan(2, 2));
+    carry_out(&mut f.store, &f.node, &[plan], None, &[], &mut OsEntropy).unwrap();
+    f.append(&[
+        landmark(&f, 5, (2, 4), 1),
+        landmark(&f, 6, (2, 4), 0),
+        // It would go if event 2, which lies outside its range, counted.
+        landmark(&f, 7, (1, 1), 1),
+    ]);
+
+    // It begins before the first two landmarks' range, and erases event 1 alone.
+    let again = ready(f.plan(1, 2));
+    let left = f.left(&[again]);
+    assert_eq!(ranges(&left.plans), [(6, 6)]);
+    assert_eq!(left.possible, []);
+
+    let more = ready(f.plan(4, 4));
+    assert_eq!(ranges(&f.copies(&[more])), [(5, 6)]);
+
+    // One derived between two purges and recorded only after both still goes
+    // with a purge that erases nothing new of its range.
+    let fourth = ready(f.plan(4, 4));
+    carry_out(&mut f.store, &f.node, &[fourth], None, &[], &mut OsEntropy).unwrap();
+    f.append(&[landmark(&f, 8, (2, 4), 1)]);
+    let again = ready(f.plan(1, 2));
+    assert_eq!(ranges(&f.copies(&[again])), [(8, 8)]);
+}
+
+/// A range of another writer's log holds nothing of the one purged.
+#[test]
+fn a_recorded_landmark_of_another_writer_stays() {
+    let mut f = fixture();
+    let room = RoomId::derive(&[1; 32], &[1; 16]);
+    let of = |n: u8| {
+        let first = Address::new(WriterId::derive(&[n; 32]), seq(1));
+        json!({"address_range": format!("{}-4", first.full(&room)), "purged": 0})
+    };
+    // Some writer among them sorts after the one purged.
+    let others: Vec<_> = (1..=9).map(of).collect();
+    f.append(&[holding(5, own(), &transcript::landmarks(&json!(others)))]);
+
+    let left = f.left(&[ready(f.plan(2, 2))]);
+
+    assert_eq!((ranges(&left.plans), left.possible), (vec![], vec![]));
+}

@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use record::commitment::Commitment;
 use record::digest::RecordDigest;
 use record::event::{EventKind, Provenance};
-use record::id::{Address, RoomId, Seq, WriterId};
+use record::id::{Address, AddressRange, RoomId, Seq, WriterId};
 use record::range::Label;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Statement, params};
 use serde_json::Value;
 
 use crate::{SeenHead, Store, StoreError, source};
@@ -241,26 +241,66 @@ pub struct EventFacts {
     pub erased: bool,
 }
 
-/// The addresses of `named` whose event is there and a purge erased. An
-/// ingest asks for all a recall result names, so one statement serves
-/// them (NFR-04).
+/// Selects the seqs of a writer's events between two that a purge erased.
+pub(crate) const ERASED: &str = "SELECT seq FROM events WHERE writer = ?1 AND seq BETWEEN ?2 AND ?3
+    AND content IS NULL AND commitment_key IS NULL AND payload IS NULL ORDER BY seq";
+
+/// The seqs of the events of `range` that are there and a purge erased,
+/// in order, as `statement`, of [`ERASED`], selects them.
+pub(crate) fn erased_in(
+    statement: &mut Statement<'_>,
+    range: &AddressRange,
+) -> Result<Vec<Seq>, StoreError> {
+    let (first, last) = (crate::sql(range.first.seq), crate::sql(range.last));
+    let rows = statement.query_map(params![range.first.writer.to_string(), first, last], |r| {
+        r.get(0)
+    })?;
+    let seqs: Vec<i64> = rows.collect::<Result<_, _>>()?;
+
+    seqs.into_iter().map(read_seq).collect()
+}
+
+/// The seq stored as `n`.
+fn read_seq(n: i64) -> Result<Seq, StoreError> {
+    crate::seq_of(n).ok_or_else(|| StoreError::Corrupt {
+        address: None,
+        what: format!("seq {n}"),
+    })
+}
+
+/// How many events of each of `named` are there and a purge erased, where
+/// any is. An ingest asks for all a line names, and a line may name any
+/// number of ranges of one log, so each log is read once for them all
+/// (NFR-04).
 pub(crate) fn erased_among(
     conn: &Connection,
-    named: &BTreeSet<Address>,
-) -> Result<BTreeSet<Address>, StoreError> {
+    named: &BTreeSet<AddressRange>,
+) -> Result<BTreeMap<AddressRange, usize>, StoreError> {
     if named.is_empty() {
-        return Ok(BTreeSet::new());
+        return Ok(BTreeMap::new());
     }
-    let mut statement = conn.prepare(
-        "SELECT 1 FROM events WHERE writer = ?1 AND seq = ?2
-            AND content IS NULL AND commitment_key IS NULL AND payload IS NULL",
-    )?;
-    let mut erased = BTreeSet::new();
-    for address in named {
-        let at = rusqlite::params![address.writer.to_string(), crate::sql(address.seq)];
-        if statement.exists(at)? {
-            erased.insert(*address);
-        }
+    let mut statement = conn.prepare(ERASED)?;
+    let alone = |range: &AddressRange| range.first.seq == range.last;
+    // From the first event any range of a log begins at to the last one.
+    let mut whole: BTreeMap<WriterId, AddressRange> = BTreeMap::new();
+    for range in named.iter().filter(|r| !alone(r)) {
+        let of_log = whole.entry(range.first.writer).or_insert(*range);
+        of_log.last = of_log.last.max(range.last);
+    }
+    let mut gone = BTreeMap::new();
+    for (writer, range) in &whole {
+        gone.insert(*writer, erased_in(&mut statement, range)?);
+    }
+    let mut erased = BTreeMap::new();
+    for range in named {
+        let found = match gone.get(&range.first.writer).filter(|_| !alone(range)) {
+            Some(seqs) => {
+                let before = seqs.partition_point(|s| *s < range.first.seq);
+                seqs.partition_point(|s| *s <= range.last) - before
+            }
+            None => erased_in(&mut statement, range)?.len(),
+        };
+        erased.extend((found > 0).then_some((*range, found)));
     }
 
     Ok(erased)

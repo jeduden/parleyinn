@@ -9,7 +9,7 @@
 use record::digest::Digest;
 
 /// The default maximum length of a structural field, in bytes (LMK-03).
-pub const DEFAULT_LIMIT: usize = 80;
+pub const DEFAULT_LIMIT: usize = 160;
 
 /// A structural field after sanitizing.
 #[derive(Debug, Clone, PartialEq, Eq)]

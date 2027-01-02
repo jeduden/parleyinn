@@ -111,9 +111,12 @@ recorded apart from provenance (domain model:
   - Limits: 8,000 model tokens per call
 - `landmark_list`
   - Pri: P0
-  - Parameters: `scope` (default `run`), `room`, `tier`
-  - Returns: Landmark blocks with address ranges, in the envelope
-  - Limits: 4,000 model tokens
+  - Parameters: `scope` (default `run`), `room`, `tier`, `cursor`
+  - Returns: The landmarks of the closed spans in scope (LMK-02), each run's
+    newest first, in the envelope marked structural; with a `tier` that holds
+    none, an empty list; a recall tool, it records a recall event (RCL-07)
+  - Limits: 4,000 model tokens per call; continuation cursor; 2 s deadline, past
+    which it is refused, audited and counted, never answered in part
 - `pin_list`
   - Pri: P0
   - Parameters: `scope` (default `run`), `room` (optional, P1), `cursor`
@@ -343,9 +346,9 @@ content
 (RCL-04). An address both purged and quarantined appears only as a tombstone
 (RCL-06). A call that reaches the per-call cap continues from its cursor, and
 each entry appears on the page that reaches it. An envelope marked
-structural (`stat_list`) carries a `structural` object of the counts `events`,
-`runs`, `compactions` and `recalls` within the caller's recall scope, and no
-item (RCL-04):
+structural carries a `structural` object and no item (RCL-04). For `stat_list`
+it holds the counts `events`, `runs`, `compactions` and `recalls` within the
+caller's recall scope:
 
 ```json
 {
@@ -357,6 +360,29 @@ item (RCL-04):
   "quarantine_markers": [],
   "truncated": false,
   "next_cursor": null
+}
+```
+
+For `landmark_list` it holds `landmarks`, each of its `run`, rendered as an
+item's is, and the fields LMK-02 names, sanitized under LMK-03, and no other.
+The address range is in its full form, and `purged` counts the events the record
+holds as purged, so that a later purge or ingest can tell whether a recorded
+recall result holds something of an event purged since (SEC-31). A quarantined
+event only counts (LMK-04), and a purged one counts by its kind alone, never as
+an error, so neither leaves a quarantine marker or a tombstone here:
+
+```json
+{
+  "landmarks": [
+    {
+      "address_range": "parinn:room/<room id>/w/<writer id>/12-20",
+      "run": "current", "turns": [2, 2],
+      "events": { "transcript_line": 9 },
+      "tools": { "Edit": 3, "Bash": 1 }, "other_tools": 0,
+      "files": ["crates/store/src/fts.rs"], "other_files": 0,
+      "errors": 1, "purged": 0
+    }
+  ]
 }
 ```
 

@@ -519,12 +519,17 @@ fn an_event_shows_its_classes_timestamp_and_erasure() {
     assert_eq!(facts.provenance, Provenance::Web);
     assert_eq!(facts.timestamp.as_deref(), Some("2026-01-01T00:00:00Z"));
     assert!(!facts.erased);
-    let erased = |s: &Store| s.erased_among(&[at(1), at(2)].into()).unwrap();
+    let one = |n| AddressRange::one(at(n));
+    let erased = |s: &Store| s.erased_among(&[one(1), one(2)].into()).unwrap();
     assert!(erased(&store).is_empty());
     assert_eq!(store.event_facts(at(2)).unwrap(), None);
     let erase = "UPDATE events SET content = NULL, commitment_key = NULL";
     store.conn.execute(erase, []).unwrap();
-    assert_eq!(erased(&store), [at(1)].into(), "the other is not there");
+    assert_eq!(
+        erased(&store),
+        [(one(1), 1)].into(),
+        "the other is not there"
+    );
     assert!(store.erased_among(&[].into()).unwrap().is_empty());
     store
         .conn
@@ -533,7 +538,7 @@ fn an_event_shows_its_classes_timestamp_and_erasure() {
     assert!(store.event_facts(at(1)).is_err());
     let renamed = "ALTER TABLE events RENAME COLUMN payload TO other";
     store.conn.execute(renamed, []).unwrap();
-    assert!(store.erased_among(&[at(1)].into()).is_err());
+    assert!(store.erased_among(&[one(1)].into()).is_err());
 }
 
 #[test]
@@ -737,5 +742,75 @@ fn a_cited_head_that_does_not_parse_names_the_event_citing_it() {
             .unwrap_err();
 
         assert!(err.to_string().contains(&says), "{column}: {err}");
+    }
+}
+
+/// SEC-31: a landmark names a range, and a line may name many of one log.
+#[test]
+fn the_erased_events_of_each_range_are_counted_and_listed() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open(&dir);
+    for n in [1, 2] {
+        seat(&mut store, writer(n), room(1));
+        let lines: Vec<_> = ["a", "b", "c", "d", "e", "f"]
+            .map(|text| line(text, Provenance::Web))
+            .into();
+        store.append(writer(n), &lines).unwrap();
+    }
+    let erase = "UPDATE events SET content = NULL, commitment_key = NULL WHERE seq IN (2, 3, 6)";
+    store.conn.execute(erase, []).unwrap();
+    let seq = |n: u64| Seq::new(n).unwrap();
+    let range = |w, first, last| AddressRange {
+        first: Address::new(writer(w), seq(first)),
+        last: seq(last),
+    };
+    // The second outlasts each later one of its log.
+    let wide = [
+        range(1, 1, 2),
+        range(1, 1, 6),
+        range(1, 2, 5),
+        range(1, 4, 5),
+        range(2, 3, 9),
+    ];
+    let named = wide.into_iter().chain([range(1, 6, 6), range(1, 1, 1)]);
+
+    let counted = store.erased_among(&named.collect()).unwrap();
+
+    let want = [
+        (range(1, 1, 2), 1),
+        (range(1, 1, 6), 3),
+        (range(1, 2, 5), 2),
+        (range(1, 6, 6), 1),
+        (range(2, 3, 9), 2),
+    ];
+    assert_eq!(counted, want.into());
+    assert_eq!(store.erased_in(&range(1, 1, 5)).unwrap(), [seq(2), seq(3)]);
+    assert_eq!(store.erased_in(&range(1, 4, 5)).unwrap(), []);
+    let log = store.log(writer(1)).unwrap();
+    let erased: Vec<bool> = log.iter().map(crate::Stored::erased).collect();
+    assert_eq!(erased, [false, true, true, false, false, true]);
+    // An event that still holds any part of itself is not erased.
+    let (mut no_content, mut no_key) = (log[0].clone(), log[0].clone());
+    no_content.content = None;
+    no_key.commitment_key = None;
+    assert!(!no_content.erased() && !no_key.erased());
+    let mut payload = log[1].clone();
+    payload.payload = Some(crate::payload::PayloadReference {
+        name: "p".to_owned(),
+        size: 1,
+        preview: String::new(),
+    });
+    assert!(!payload.erased());
+}
+
+#[test]
+fn a_stored_seq_that_is_none_is_an_error_never_passed_over() {
+    assert_eq!(read_seq(3).unwrap(), Seq::new(3).unwrap());
+    for n in [0, -1] {
+        let e = read_seq(n).unwrap_err();
+        assert!(
+            matches!(&e, StoreError::Corrupt { what, .. } if *what == format!("seq {n}")),
+            "{e:?}"
+        );
     }
 }

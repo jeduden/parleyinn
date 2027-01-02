@@ -113,7 +113,7 @@ fn runs_of(w: &mut World, name: &str) -> Result<Vec<IngestedRun>, String> {
 }
 
 /// The writer of the transcript `name`'s own run: the first kept.
-fn own_writer(w: &mut World, name: &str) -> Result<WriterId, String> {
+pub(crate) fn own_writer(w: &mut World, name: &str) -> Result<WriterId, String> {
     runs_of(w, name)?
         .first()
         .map(|r| r.writer)
