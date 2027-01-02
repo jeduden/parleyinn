@@ -488,9 +488,14 @@ fn a_landmark_derived_after_a_purge_stays_until_more_of_its_range_goes() {
     let mut f = fixture();
     let plan = ready(f.plan(2, 2));
     carry_out(&mut f.store, &f.node, &[plan], None, &[], &mut OsEntropy).unwrap();
-    f.append(&[landmark(&f, 5, (2, 4), 1), landmark(&f, 6, (2, 4), 0)]);
+    f.append(&[
+        landmark(&f, 5, (2, 4), 1),
+        landmark(&f, 6, (2, 4), 0),
+        // Only what goes within its range counts: event 2 does not.
+        landmark(&f, 7, (1, 1), 1),
+    ]);
 
-    // It begins before the landmarks' range, and erases event 1 alone.
+    // It begins before the first two landmarks' range, and erases event 1 alone.
     let again = ready(f.plan(1, 2));
     let left = f.left(&[again]);
     assert_eq!(ranges(&left.plans), [(6, 6)]);

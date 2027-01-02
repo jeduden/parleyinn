@@ -764,8 +764,10 @@ fn the_erased_events_of_each_range_are_counted_and_listed() {
         first: Address::new(writer(w), seq(first)),
         last: seq(last),
     };
+    // The second outlasts each later one of its log.
     let wide = [
         range(1, 1, 2),
+        range(1, 1, 6),
         range(1, 2, 5),
         range(1, 4, 5),
         range(2, 3, 9),
@@ -776,6 +778,7 @@ fn the_erased_events_of_each_range_are_counted_and_listed() {
 
     let want = [
         (range(1, 1, 2), 1),
+        (range(1, 1, 6), 3),
         (range(1, 2, 5), 2),
         (range(1, 6, 6), 1),
         (range(2, 3, 9), 2),
@@ -786,4 +789,9 @@ fn the_erased_events_of_each_range_are_counted_and_listed() {
     let log = store.log(writer(1)).unwrap();
     let erased: Vec<bool> = log.iter().map(crate::Stored::erased).collect();
     assert_eq!(erased, [false, true, true, false, false, true]);
+    // An event that still holds any part of itself is not erased.
+    let (mut no_content, mut no_key) = (log[0].clone(), log[0].clone());
+    no_content.content = None;
+    no_key.commitment_key = None;
+    assert!(!no_content.erased() && !no_key.erased());
 }

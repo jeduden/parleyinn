@@ -42,8 +42,8 @@ summary: >-
   rooms, or a foreign room named in the call (VIEW-09)
 - `parinn landmark list`: The principal's list of every span of each run
   recorded under this node's device key or one it replaced (LMK-01, REC-24), a
-  closed one with its landmark (LMK-02): structural fields alone, so in no
-  envelope (RCL-04)
+  closed one with its landmark (LMK-02): ids, counts and structural fields
+  alone, so in no envelope (RCL-04)
 - `parinn pin add|edit|unpin|list`, `parinn list-removal make <room> <pin>`: Pin
   management: add a pin, edit a pin (a new pin version, which keeps its own
   author; only the pin's author, its first version's, edits it, or for a

@@ -65,7 +65,7 @@ pub fn named_events(class: &Provenance, text: &str) -> Vec<NamedEvents> {
         .map(|range| (range, as_named(range, 0, false)))
         .collect();
     for (range, purged) in recalled(class, text) {
-        // Of two landmarks of one range, the one derived first counts.
+        // Of two landmarks of one range, the lower count decides.
         let before = named.get(&range).filter(|n| n.recalled);
         let purged = before.map_or(purged, |n| n.purged.min(purged));
         named.insert(range, as_named(range, purged, true));

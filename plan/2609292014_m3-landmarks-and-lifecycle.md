@@ -224,8 +224,8 @@ For later phases:
   A release build reads about 70,000 transcript lines of 1.2 kB in the tool's
   2 s; past that it refuses the call, as scope `room` on a large node will meet.
 - A purged turn start lowers the number of its run's later turns.
-- A purge takes each recorded `landmark_list` result whose range holds an event
-  it erases. A later quarantine holds no recorded result of any recall tool.
+- A later quarantine holds no recorded result of any recall tool (I5), as on
+  main before this phase. A purge takes those of `landmark_list` since here.
 
 ## Phase 6: Tiered roll-up
 
